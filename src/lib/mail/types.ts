@@ -1,0 +1,58 @@
+// Cserélhető levelezőszolgáltató-adapter felülete.
+
+export type ProviderAttachment = { name: string; size: number; mimeType: string };
+
+export type ProviderMessage = {
+  providerMessageId: string;
+  providerThreadId: string;
+  rfc822MessageId: string | null;
+  direction: 'in' | 'out';
+  from: string;
+  fromName: string;
+  replyTo: string | null;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  bodyText: string;
+  attachments: ProviderAttachment[];
+  isAutomated: boolean;
+  sentAt: Date;
+};
+
+export type ProviderThread = { providerThreadId: string; subject: string; messages: ProviderMessage[] };
+
+export type OutgoingMessage = {
+  providerThreadId: string;
+  inReplyTo: { providerMessageId: string; rfc822MessageId: string | null };
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  /** Egyedi azonosító; a levél fejlécébe kerül, ezzel ellenőrizzük vissza a bizonytalan küldést. */
+  marker: string;
+};
+
+export type ProviderStatus = { provider: string; connected: boolean; account: string | null; detail: string };
+
+/** Időtúllépés: a küldés eredménye bizonytalan, újrapróbálás előtt vissza kell ellenőrizni. */
+export class ProviderTimeoutError extends Error {
+  constructor(msg = 'A levelezőszolgáltató nem válaszolt időben.') { super(msg); this.name = 'ProviderTimeoutError'; }
+}
+/** Biztosan sikertelen küldés (a szolgáltató elutasította). */
+export class ProviderSendError extends Error {
+  constructor(msg: string) { super(msg); this.name = 'ProviderSendError'; }
+}
+
+export interface MailProvider {
+  readonly name: string;
+  status(): Promise<ProviderStatus>;
+  canSendAs(from: string): Promise<boolean>;
+  /** Az inbox szálai (bejövő + saját válaszok) a megadott időszakból. */
+  fetchThreads(opts: { sinceDays: number }): Promise<ProviderThread[]>;
+  send(msg: OutgoingMessage): Promise<{ providerMessageId: string; providerThreadId: string }>;
+  /** Visszaellenőrzés az elküldött levelek között a marker alapján. */
+  findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string } | null>;
+}

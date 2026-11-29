@@ -1,0 +1,18 @@
+import { redirect } from 'next/navigation';
+import { currentUser } from '@/lib/auth';
+import { LoginForm } from './LoginForm';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Page() {
+  if (await currentUser()) redirect('/levelek');
+  return (
+    <main className="shell" style={{ display: 'grid', placeItems: 'center', minHeight: '100dvh' }}>
+      <div className="card stack" style={{ width: '100%', maxWidth: 380 }}>
+        <h1 style={{ margin: 0, fontSize: 22 }}>Arctavia Desk</h1>
+        <p className="muted small" style={{ margin: 0 }}>Belső alkalmazás – csak engedélyezett felhasználóknak.</p>
+        <LoginForm />
+      </div>
+    </main>
+  );
+}

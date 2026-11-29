@@ -1,0 +1,107 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { api, newKey } from './api';
+
+export type PreviewData = {
+  draftId: string; threadId: string; version: number; expectedLastMessageId: string;
+  from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string;
+  problems: { code: string; message: string }[]; blockers: string[]; individualReasons: string[]; riskFlags: string[];
+};
+export type Outcome = { ok: boolean; status: string; code?: string; message: string; jobId?: string; draftId: string };
+
+const REASON: Record<string, string> = {
+  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
+  frissult_szal: 'A szálba a tervezet óta új levél érkezett',
+  kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
+  kezi_tervezet: 'Kézi tervezet',
+};
+
+export function statusBadge(s: string) {
+  const map: Record<string, [string, string]> = {
+    elkuldve: ['Elküldve', 'b-ok'], sikertelen: ['Sikertelen', 'b-bad'], ellenorzes_alatt: ['Ellenőrzés alatt', 'b-warn'],
+    elutasitva: ['Nem küldtük el', 'b-bad'], mar_jovahagyva: ['Már jóváhagyva', 'b-info'], kuldes_alatt: ['Küldés alatt', 'b-info'], sorban: ['Sorban', 'b-info'],
+  };
+  const [t, c] = map[s] ?? [s, ''];
+  return <span className={`badge ${c}`}>{t}</span>;
+}
+
+/**
+ * Küldés előtti előnézet és rögzített jóváhagyás. Mutatja a tényleges címzetteket és Márk BCC-jét.
+ * mode='egyedi': megnyitott levélnézetből; mode='lista': kártyáról (kockázatos esetben a levél megnyitását kéri).
+ */
+export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string; mode: 'egyedi' | 'lista'; onClose: () => void; onDone: () => void }) {
+  const [pv, setPv] = useState<PreviewData | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<Outcome | null>(null);
+  const key = useRef(newKey('s'));
+  const sent = useRef(false);
+
+  useEffect(() => {
+    api<PreviewData & { error?: string }>(`/api/drafts/${draftId}/preview`).then((r) => (r.ok ? setPv(r.data) : setErr(r.data?.error ?? 'Hiba')));
+  }, [draftId]);
+
+  const blocked = !pv || pv.problems.length > 0 || pv.blockers.length > 0 || pv.individualReasons.includes('frissult_szal') || (mode === 'lista' && pv.individualReasons.length > 0);
+
+  async function send() {
+    if (!pv || sent.current) return; // dupla koppintás ellen
+    sent.current = true; setBusy(true);
+    const r = await api<Outcome & { error?: string }>(`/api/drafts/${draftId}/send`, 'POST', {
+      version: pv.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key.current, mode,
+    });
+    setBusy(false);
+    setOut(r.data?.status ? r.data : { ok: false, status: 'elutasitva', message: r.data?.error ?? 'Hiba', draftId });
+    if (r.data?.status === 'elutasitva') sent.current = false;
+  }
+  async function reconcile() {
+    if (!out?.jobId) return;
+    setBusy(true);
+    const r = await api<Outcome>(`/api/jobs/${out.jobId}/reconcile`, 'POST', {});
+    setBusy(false); setOut(r.data);
+  }
+
+  return (
+    <div className="sheet-bg" role="dialog" aria-modal="true" aria-label="Küldés jóváhagyása" onClick={(e) => { if (e.target === e.currentTarget && !busy) { if (out) onDone(); onClose(); } }}>
+      <div className="sheet">
+        <div className="row"><h2>OK és küldés</h2><span className="spacer" /><button className="btn ghost small" onClick={() => { if (out) onDone(); onClose(); }}>Bezár</button></div>
+        {err && <div className="alert bad">{err}</div>}
+        {!pv && !err && <p className="muted">Előnézet betöltése…</p>}
+        {pv && (
+          <>
+            <dl className="kv" aria-label="Tényleges címzettek">
+              <dt>Feladó</dt><dd>{pv.from}</dd>
+              <dt>Címzett</dt><dd data-testid="pv-to">{pv.to.join(', ')}</dd>
+              {pv.cc.length > 0 && (<><dt>Másolat</dt><dd>{pv.cc.join(', ')}</dd></>)}
+              <dt>Titkos másolat</dt><dd data-testid="pv-bcc">{pv.bcc.length ? `${pv.bcc.join(', ')} (Márk, automatikusan)` : <span className="b-bad">hiányzik</span>}</dd>
+              <dt>Tárgy</dt><dd>{pv.subject}</dd>
+            </dl>
+            <details open={mode === 'lista'}><summary className="small muted">Elküldendő szöveg</summary>
+              <div className="msg"><pre>{pv.body}</pre></div>
+            </details>
+            {pv.problems.map((p) => <div key={p.code} className="alert bad" role="alert">Beállítási hiba: {p.message} <Link href="/beallitasok">Beállítások ›</Link></div>)}
+            {pv.blockers.map((b) => <div key={b} className="alert bad" role="alert">{b}</div>)}
+            {pv.individualReasons.length > 0 && (
+              <div className="alert warn">
+                {mode === 'lista' ? 'Ezt a levelet a megnyitott levélnézetből kell jóváhagyni: ' : 'Figyelem: '}
+                {pv.individualReasons.map((r) => REASON[r] ?? r).join('; ')}.
+                {mode === 'lista' && <> <Link href={`/levelek/${pv.threadId}`}>Levél megnyitása ›</Link></>}
+              </div>
+            )}
+            {out && (
+              <div className={`alert ${out.ok ? 'ok' : out.status === 'ellenorzes_alatt' ? 'warn' : 'bad'}`} role="status" data-testid="send-result">
+                {statusBadge(out.status)} {out.message}
+                {out.status === 'ellenorzes_alatt' && <div style={{ marginTop: 8 }}><button className="btn small" disabled={busy} onClick={reconcile}>Visszaellenőrzés az elküldött levelek között</button></div>}
+              </div>
+            )}
+            {!out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
+              <button className="btn primary" disabled={blocked || busy} onClick={send} data-testid="confirm-send">
+                {busy ? 'Küldés…' : `Igen, elküldöm${pv.cc.length ? '' : ''} (${pv.to.length + pv.cc.length} címzett + BCC)`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

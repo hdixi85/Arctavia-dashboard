@@ -1,0 +1,197 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '@/components/api';
+import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
+import type { Card, MessageRow } from '@/lib/inbox';
+import { fmtDate, fmtDateTime } from '@/lib/time';
+
+type Data = {
+  card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
+  jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
+};
+const PRIO: Record<string, string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
+const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
+const PH = /\[[^\]\n]{2,}\]/g;
+
+function presets() {
+  const d = (days: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(h, 0, 0, 0); return x; };
+  return [['Holnap 9:00', d(1, 9)], ['3 nap múlva', d(3, 9)], ['Jövő héten', d(7, 9)]] as [string, Date][];
+}
+const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress: string; demo: boolean }) {
+  const router = useRouter();
+  const { card: c, messages } = data;
+  const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
+  const [body, setBody] = useState(c.draft_body ?? '');
+  const [to, setTo] = useState((c.draft_to ?? []).join(', '));
+  const [cc, setCc] = useState((c.draft_cc ?? []).join(', '));
+  const [replyAll, setReplyAll] = useState(false);
+  const [version, setVersion] = useState(c.draft_version ?? 1);
+  const [dirty, setDirty] = useState(false);
+  const [msg, setMsg] = useState<{ t: string; k: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [snooze, setSnooze] = useState('');
+  useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
+  const [busy, setBusy] = useState(false);
+  const ph = useMemo(() => body.match(PH) ?? [], [body]);
+
+  function toggleReplyAll(on: boolean) {
+    setReplyAll(on); setDirty(true);
+    if (!replyMsg) return;
+    const primary = (replyMsg.reply_to || replyMsg.from_addr).toLowerCase();
+    if (on) {
+      const extra = [...replyMsg.to_addrs, ...replyMsg.cc_addrs].map((x) => x.toLowerCase()).filter((x) => x !== ourAddress.toLowerCase() && x !== primary);
+      setCc([...new Set([...cc.split(/[,\s]+/).filter(Boolean), ...extra])].join(', '));
+    } else setCc('');
+  }
+  async function save(): Promise<boolean> {
+    if (!c.draft_id) return false;
+    setBusy(true);
+    const r = await api<{ version?: number; error?: string }>(`/api/drafts/${c.draft_id}`, 'PUT', { version, body, to, cc, replyAll });
+    setBusy(false);
+    if (!r.ok) { setMsg({ t: r.data?.error ?? 'Mentési hiba', k: 'bad' }); return false; }
+    setVersion(r.data.version!); setDirty(false); setMsg({ t: 'Tervezet mentve.', k: 'ok' });
+    return true;
+  }
+  async function act(a: Record<string, unknown>, done: string) {
+    setBusy(true);
+    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', a);
+    setBusy(false);
+    setMsg(r.ok ? { t: done, k: 'ok' } : { t: r.data?.error ?? 'Hiba', k: 'bad' });
+    router.refresh();
+  }
+  async function job(id: string, op: 'reconcile' | 'retry') {
+    setBusy(true);
+    const r = await api<Outcome>(`/api/jobs/${id}/${op}`, 'POST', {});
+    setBusy(false); setMsg({ t: r.data.message, k: r.data.ok ? 'ok' : 'warn' }); router.refresh();
+  }
+
+  const canReply = !!c.draft_id && c.state !== 'megvalaszolva';
+  return (
+    <div className="stack">
+      <div className="card stack">
+        <div className="row">
+          <span className={`badge b-${c.priority}`}>{PRIO[c.priority]}</span>
+          <span className="small">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}{c.state === 'kesobbre' && c.snooze_until ? ` – ${fmtDateTime(c.snooze_until)}` : ''}</span>
+          {c.category === 'tajekoztato' && <span className="small muted">· Tájékoztató</span>}
+        </div>
+        <h2 style={{ margin: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{c.subject}</h2>
+        <div className="small muted">Prioritás oka: {c.priority_reason || '—'}{c.priority_overridden ? ' (kézi felülbírálat)' : ''}</div>
+        <div className="row">
+          <label className="small muted" htmlFor="prio">Felülbírálat:</label>
+          <select id="prio" value={c.priority} style={{ width: 'auto', minHeight: 36 }} disabled={busy}
+            onChange={(e) => act({ type: 'priority', value: e.target.value }, 'Prioritás módosítva.')}>
+            <option value="surgos">Sürgős</option><option value="fontos">Fontos</option><option value="alacsony">Alacsony</option>
+          </select>
+        </div>
+        <div className="row small">
+          <span className="muted">Projekt:</span>
+          <select aria-label="Kapcsolás projekthez" value={c.project_id ?? ''} style={{ width: 'auto', minHeight: 36 }} disabled={busy}
+            onChange={(e) => act({ type: 'link', projectId: e.target.value || null }, 'Projektkapcsolás mentve.')}>
+            <option value="">– nincs –</option>
+            {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {!c.project_id && c.project_suggestion && (
+            <button className="btn small" disabled={busy} onClick={() => act({ type: 'link', projectId: c.project_suggestion }, 'Projekthez kapcsolva.')}>
+              Javaslat: {c.suggestion_name} – kapcsolom
+            </button>
+          )}
+        </div>
+      </div>
+
+      {msg && <div className={`alert ${msg.k}`} role="status">{msg.t}</div>}
+
+      {c.draft_summary && <div className="card"><div className="lbl">Mit válaszolnánk</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
+        {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
+        <div className="row" style={{ marginTop: 6 }}>{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+          {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>
+      </div>}
+
+      <div className="section-title">Szál előzményei ({messages.length})</div>
+      <div className="stack" data-testid="messages">
+        {messages.map((m) => (
+          <article key={m.id} className={`card msg ${m.direction}`}>
+            <div className="row small"><b>{m.direction === 'out' ? 'Mi (' + m.from_addr + ')' : (m.from_name || m.from_addr)}</b><span className="spacer" /><span className="muted tiny">{fmtDateTime(m.sent_at)}</span></div>
+            <div className="tiny muted rcpt">
+              Feladó: {m.from_addr}{m.reply_to ? ` · Válaszcím: ${m.reply_to}` : ''}<br />
+              Címzett: {m.to_addrs.join(', ') || '—'}{m.cc_addrs.length ? ` · Másolat: ${m.cc_addrs.join(', ')}` : ''}{m.bcc_addrs.length ? ` · Titkos másolat: ${m.bcc_addrs.join(', ')}` : ''}
+            </div>
+            <pre>{m.body_text}</pre>
+            {m.attachments.length > 0 && <div className="row tiny" style={{ marginTop: 6 }}>{m.attachments.map((a) => <span key={a.name} className="badge b-info">📎 {a.name} ({Math.max(1, Math.round(a.size / 1024))} kB)</span>)}</div>}
+          </article>
+        ))}
+      </div>
+
+      {canReply && (
+        <>
+          <div className="section-title">Válasz</div>
+          <div className="card stack">
+            <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
+            <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
+            <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
+            <div className="tiny muted">Titkos másolat: Márk automatikusan megkapja (a szerver teszi rá, nem kapcsolható ki).</div>
+            <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
+              <textarea id="body" value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="draft-body" /></div>
+            {ph.length > 0 && <div className="alert warn small">Töltsd ki küldés előtt: {ph.join(' · ')}</div>}
+            <div className="row">
+              <button className="btn" disabled={!dirty || busy} onClick={save}>Mentés</button>
+              <span className="spacer" />
+              <button className="btn primary" disabled={busy || ph.length > 0} data-testid="detail-send"
+                onClick={async () => { if (dirty && !(await save())) return; setSending(true); }}>OK és küldés</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {data.jobs.length > 0 && (
+        <>
+          <div className="section-title">Küldések</div>
+          <div className="stack">
+            {data.jobs.map((j) => (
+              <div key={j.id} className="card stack small">
+                <div className="row">{statusBadge(j.status)}<span className="muted">{fmtDateTime(j.approved_at)} · {j.draft_version}. verzió</span></div>
+                <div className="rcpt">Címzett: {j.to_addrs.join(', ')} · BCC: {j.bcc_addrs.join(', ')}</div>
+                {j.last_error && <div className="muted">{j.last_error}</div>}
+                <div className="row">
+                  {j.status === 'ellenorzes_alatt' && <button className="btn small" disabled={busy} onClick={() => job(j.id, 'reconcile')}>Visszaellenőrzés</button>}
+                  {j.status === 'sikertelen' && <button className="btn small" disabled={busy} onClick={() => job(j.id, 'retry')}>Újrapróbálás</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="section-title">Műveletek</div>
+      <div className="card stack">
+        {c.state !== 'nem_igenyel' && c.state !== 'megvalaszolva' && (
+          <>
+            <div className="lbl">Későbbre</div>
+            <div className="row">{presets().map(([l, d]) => <button key={l} className="btn small" disabled={busy} onClick={() => act({ type: 'kesobbre', until: d.toISOString() }, `Későbbre téve: ${fmtDateTime(d)}`)}>{l}</button>)}</div>
+            <div className="row">
+              <input type="datetime-local" aria-label="Későbbre időpont" value={snooze} onChange={(e) => setSnooze(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
+              <button className="btn small" disabled={busy} onClick={() => act({ type: 'kesobbre', until: new Date(snooze).toISOString() }, 'Későbbre téve.')}>Beállítás</button>
+            </div>
+            <button className="btn" disabled={busy} onClick={() => act({ type: 'nem_igenyel' }, 'Nem igényel választ – áthelyezve.')}>Nem igényel választ</button>
+          </>
+        )}
+        {(c.state === 'nem_igenyel' || c.category === 'tajekoztato' || c.state === 'kesobbre') && (
+          <button className="btn" disabled={busy} onClick={() => act({ type: 'visszasorol' }, 'Visszasorolva a válaszra váró levelek közé.')}>Visszasorolás: válaszra vár</button>
+        )}
+        {c.category === 'normal' && c.state !== 'megvalaszolva' && (
+          <button className="btn ghost small" disabled={busy} onClick={() => act({ type: 'category', value: 'tajekoztato' }, 'Tájékoztatóba sorolva.')}>Tájékoztató (hírlevél, értesítés)</button>
+        )}
+        {demo && c.state === 'valaszra_var' && (
+          <button className="btn ghost small" disabled={busy} onClick={async () => { setBusy(true); await api('/api/demo/incoming', 'POST', { threadId: c.id }); setBusy(false); setMsg({ t: 'Demó: új levél érkezett a szálba – a régi tervezet érvénytelen lett, új készült.', k: 'info' }); router.refresh(); }}>
+            Demó: új bejövő levél szimulálása ebbe a szálba
+          </button>
+        )}
+      </div>
+
+      {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} />}
+    </div>
+  );
+}

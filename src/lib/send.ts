@@ -1,0 +1,321 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { audit } from './audit';
+import { q, q1, tx } from './db';
+import { isValidEmail, normEmail, uniq } from './email';
+import { type DraftRow, type MessageRow, placeholders, type ThreadRow } from './inbox';
+import { mailProvider } from './mail';
+import { ProviderTimeoutError } from './mail/types';
+import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
+
+// ---------------------------------------------------------------------------------------------
+// Előnézet és ellenőrzések
+// ---------------------------------------------------------------------------------------------
+export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet';
+export const INDIVIDUAL_LABEL: Record<IndividualReason, string> = {
+  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
+  frissult_szal: 'A szálba a tervezet óta új levél érkezett',
+  kockazat: 'Jogi, pénzügyi, szerződéses vagy tisztázatlan vállalás',
+  kezi_tervezet: 'Üres vagy kézi tervezet',
+};
+
+export type Preview = {
+  draftId: string; threadId: string; version: number; expectedLastMessageId: string;
+  from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string;
+  problems: ConfigProblem[];            // beállítási hiba → küldés blokkolva
+  blockers: string[];                   // tartalmi akadály (pl. kitöltendő rész) → küldés blokkolva
+  individualReasons: IndividualReason[]; // kötegből kizárva, csak egyedi nézetből hagyható jóvá
+  riskFlags: string[];
+};
+
+let cachedCanSend: { at: number; from: string; ok: boolean } | null = null;
+async function canSendAs(from: string): Promise<boolean> {
+  if (cachedCanSend && cachedCanSend.from === from && Date.now() - cachedCanSend.at < 60_000) return cachedCanSend.ok;
+  const ok = await mailProvider().canSendAs(from);
+  cachedCanSend = { at: Date.now(), from, ok };
+  return ok;
+}
+export function resetSendAsCache() { cachedCanSend = null; }
+
+export async function sendConfigProblems(): Promise<ConfigProblem[]> {
+  const cfg = await getSendConfig();
+  return checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false);
+}
+
+export async function preview(draftId: string): Promise<Preview | null> {
+  const d = await q1<DraftRow>('SELECT * FROM drafts WHERE id = $1', [draftId]);
+  if (!d) return null;
+  const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [d.thread_id]);
+  if (!t) return null;
+  const cfg = await getSendConfig();
+  const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false);
+  const to = uniq(d.to_addrs);
+  const cc = uniq(d.cc_addrs, to);
+  const bcc = isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+  const blockers: string[] = [];
+  if (d.status !== 'aktiv') blockers.push('A tervezet már nem aktuális.');
+  if (!to.length) blockers.push('Nincs címzett.');
+  const bad = [...to, ...cc].filter((x) => !isValidEmail(x));
+  if (bad.length) blockers.push('Érvénytelen cím: ' + bad.join(', '));
+  if (!d.body.trim()) blockers.push('Üres a levél szövege.');
+  const ph = placeholders(d.body);
+  if (ph.length) blockers.push('Kitöltendő rész maradt a szövegben: ' + ph.join(', '));
+
+  const reasons: IndividualReason[] = [];
+  const known = new Set(t.participants.map(normEmail));
+  if ([...to, ...cc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');
+  if (d.reply_to_message_id !== t.last_inbound_id || (t.last_message_id && t.last_message_id !== t.last_inbound_id)) reasons.push('frissult_szal');
+  if (d.risk_flags.length) reasons.push('kockazat');
+  if (d.source === 'kezi') reasons.push('kezi_tervezet');
+
+  return {
+    draftId: d.id, threadId: t.id, version: d.version, expectedLastMessageId: t.last_message_id ?? '',
+    from: normEmail(cfg.fromAddress), to, cc, bcc, subject: d.subject, body: d.body,
+    problems, blockers, individualReasons: reasons, riskFlags: d.risk_flags,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Jóváhagyás + küldés
+// ---------------------------------------------------------------------------------------------
+export type SendOutcome = {
+  draftId: string;
+  ok: boolean;
+  status: 'elkuldve' | 'sikertelen' | 'ellenorzes_alatt' | 'elutasitva' | 'mar_jovahagyva';
+  code?: string;
+  message: string;
+  jobId?: string;
+};
+
+export class SendRejected extends Error { constructor(public code: string, msg: string) { super(msg); } }
+
+const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+
+/**
+ * Rögzített jóváhagyás + küldés. A jóváhagyás a tervezet verziójához, a tényleges címzettekhez és a szál
+ * aktuális utolsó leveléhez kötött. Dupla koppintás: ugyanaz az idempotencia-kulcs ugyanazt az eredményt adja.
+ * Párhuzamos jóváhagyás: (draft_id, draft_version) egyedi → csak egy küldés jöhet létre.
+ */
+export async function approveAndSend(args: {
+  userId: string; draftId: string; version: number; expectedLastMessageId: string; idempotencyKey: string;
+  batchId?: string; mode: 'egyedi' | 'koteg';
+}): Promise<SendOutcome> {
+  const { userId, draftId } = args;
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.idempotencyKey)) return { draftId, ok: false, status: 'elutasitva', code: 'BAD_KEY', message: 'Hibás kérésazonosító.' };
+
+  // 1) Ugyanazzal a kulccsal már jóváhagyták? (dupla koppintás / újraküldött kérés)
+  const prior = await jobByKey(args.idempotencyKey);
+  if (prior) return { draftId, ok: prior.status === 'elkuldve', status: prior.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId: prior.id, message: 'Ezt a jóváhagyást már rögzítettük – nem küldjük el újra.' };
+
+  const pv = await preview(draftId);
+  if (!pv) return { draftId, ok: false, status: 'elutasitva', code: 'NOT_FOUND', message: 'A tervezet nem található.' };
+  if (pv.problems.length) return { draftId, ok: false, status: 'elutasitva', code: 'CONFIG', message: pv.problems.map((p) => p.message).join(' ') };
+  if (pv.blockers.length) return { draftId, ok: false, status: 'elutasitva', code: 'BLOCKED', message: pv.blockers.join(' ') };
+  if (args.mode === 'koteg' && pv.individualReasons.length)
+    return { draftId, ok: false, status: 'elutasitva', code: 'INDIVIDUAL_REQUIRED', message: 'Külön, megnyitott levélnézetből hagyható jóvá: ' + pv.individualReasons.map((r) => INDIVIDUAL_LABEL[r]).join('; ') };
+  if (pv.individualReasons.includes('frissult_szal'))
+    return { draftId, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.' };
+
+  let jobId: string;
+  try {
+    jobId = await tx(async (c) => {
+      const d = (await c.query<DraftRow>('SELECT * FROM drafts WHERE id = $1 FOR UPDATE', [draftId])).rows[0];
+      const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [d.thread_id])).rows[0];
+      if (d.status !== 'aktiv') throw new SendRejected('DRAFT_INACTIVE', 'A tervezet már nem aktuális.');
+      if (d.version !== args.version) throw new SendRejected('VERSION_CONFLICT', 'A tervezet közben módosult. Nézd át az új változatot, és hagyd jóvá újra.');
+      if (t.last_message_id !== args.expectedLastMessageId || d.reply_to_message_id !== t.last_inbound_id)
+        throw new SendRejected('THREAD_UPDATED', 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.');
+      const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
+                                     WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
+      if (pending.rowCount) throw new SendRejected('PENDING_SEND', 'Ennek a levélnek egy korábbi küldése még ellenőrzés alatt áll. Előbb ellenőrizd vissza.');
+
+      const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
+      const a = await c.query<{ id: string }>(
+        `INSERT INTO send_approvals (draft_id, draft_version, thread_id, thread_last_message_id, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, body_sha256,
+           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds],
+      );
+      const marker = 'ad' + randomBytes(10).toString('hex');
+      const j = await c.query<{ id: string }>(`INSERT INTO send_jobs (approval_id, marker) VALUES ($1, $2) RETURNING id`, [a.rows[0].id, marker]);
+      await audit({ userId, action: 'send_approved', entityType: 'draft', entityId: draftId,
+        details: { version: d.version, mode: args.mode, to: pv.to, cc: pv.cc, bcc: pv.bcc, from: pv.from, approvalId: a.rows[0].id, batchId: args.batchId ?? null } }, c);
+      return j.rows[0].id;
+    });
+  } catch (e) {
+    if (e instanceof SendRejected) return { draftId, ok: false, status: 'elutasitva', code: e.code, message: e.message };
+    const pg = e as { code?: string; constraint?: string };
+    if (pg.code === '23505') {
+      // párhuzamos jóváhagyás ugyanarra a verzióra, vagy ugyanaz a kulcs
+      const again = await jobByKey(args.idempotencyKey);
+      const existing = again ?? (await q1<{ id: string; status: string }>(
+        `SELECT j.id, j.status FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = $1 AND a.draft_version = $2`, [draftId, args.version]));
+      return { draftId, ok: false, status: 'mar_jovahagyva', code: 'ALREADY_APPROVED', jobId: existing?.id, message: 'Ezt a tervezetet már jóváhagyták – nem küldjük el kétszer.' };
+    }
+    throw e;
+  }
+  return executeJob(jobId, userId);
+}
+
+async function jobByKey(key: string) {
+  return q1<{ id: string; status: string }>(
+    `SELECT j.id, j.status FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.idempotency_key = $1`, [key]);
+}
+
+type JobFull = { id: string; marker: string; status: string; attempts: number; approval_id: string; draft_id: string; thread_id: string;
+  from_addr: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_sha256: string; thread_last_message_id: string };
+
+async function loadJob(jobId: string) {
+  return q1<JobFull>(`SELECT j.id, j.marker, j.status, j.attempts, j.approval_id, a.draft_id, a.thread_id, a.from_addr, a.to_addrs, a.cc_addrs, a.bcc_addrs,
+                             a.subject, a.body_sha256, a.thread_last_message_id
+                      FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE j.id = $1`, [jobId]);
+}
+
+/** A küldés végrehajtása. Az állapotváltás atomi, így egy feladatot egyszerre csak egy folyamat küldhet. */
+async function executeJob(jobId: string, userId: string): Promise<SendOutcome> {
+  const claimed = await q<{ id: string }>(
+    `UPDATE send_jobs SET status = 'kuldes_alatt', attempts = attempts + 1, updated_at = now() WHERE id = $1 AND status IN ('sorban', 'sikertelen') RETURNING id`, [jobId]);
+  const job = await loadJob(jobId);
+  if (!job) return { draftId: '', ok: false, status: 'elutasitva', code: 'NOT_FOUND', message: 'A küldési feladat nem található.' };
+  if (!claimed.length) return { draftId: job.draft_id, ok: job.status === 'elkuldve', status: job.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId, message: 'A küldés már folyamatban van vagy megtörtént.' };
+
+  const d = await q1<DraftRow>('SELECT * FROM drafts WHERE id = $1', [job.draft_id]);
+  const replyTo = await q1<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [d!.reply_to_message_id]);
+  const thread = await q1<ThreadRow & { provider_thread_id: string }>('SELECT * FROM mail_threads WHERE id = $1', [job.thread_id]);
+  if (sha256(d!.body) !== job.body_sha256) {
+    await q(`UPDATE send_jobs SET status = 'sikertelen', last_error = $2, updated_at = now() WHERE id = $1`, [jobId, 'A jóváhagyott szöveg megváltozott.']);
+    return { draftId: job.draft_id, ok: false, status: 'sikertelen', jobId, message: 'A jóváhagyott szöveg közben megváltozott – nem küldtük el.' };
+  }
+  try {
+    const r = await mailProvider().send({
+      providerThreadId: thread!.provider_thread_id,
+      inReplyTo: { providerMessageId: replyTo!.provider_message_id, rfc822MessageId: replyTo!.rfc822_message_id },
+      from: job.from_addr, to: job.to_addrs, cc: job.cc_addrs, bcc: job.bcc_addrs, subject: job.subject, body: d!.body, marker: job.marker,
+    });
+    await markSent(job, r.providerMessageId, userId, d!.body);
+    return { draftId: job.draft_id, ok: true, status: 'elkuldve', jobId, message: 'Elküldve.' };
+  } catch (e) {
+    // név alapján (a Next.js bundle-ben az osztályazonosság chunkonként eltérhet)
+    const err = e as Error;
+    if (e instanceof ProviderTimeoutError || err?.name === 'ProviderTimeoutError') {
+      await q(`UPDATE send_jobs SET status = 'ellenorzes_alatt', last_error = $2, updated_at = now() WHERE id = $1`, [jobId, err.message]);
+      await audit({ userId, action: 'send_uncertain', entityType: 'send_job', entityId: jobId, details: { error: err.message } });
+      return { draftId: job.draft_id, ok: false, status: 'ellenorzes_alatt', jobId, message: 'A szolgáltató nem válaszolt időben. Ellenőrzés alatt – újraküldés előtt visszaellenőrizzük az elküldött levelek között.' };
+    }
+    const msg = (e as Error).message;
+    await q(`UPDATE send_jobs SET status = 'sikertelen', last_error = $2, updated_at = now() WHERE id = $1`, [jobId, msg]);
+    await audit({ userId, action: 'send_failed', entityType: 'send_job', entityId: jobId, details: { error: msg } });
+    return { draftId: job.draft_id, ok: false, status: 'sikertelen', jobId, message: 'Sikertelen küldés: ' + msg };
+  }
+}
+
+async function markSent(job: JobFull, providerMessageId: string, userId: string, body: string) {
+  await tx(async (c) => {
+    await c.query(`UPDATE send_jobs SET status = 'elkuldve', provider_message_id = $2, last_error = NULL, updated_at = now() WHERE id = $1`, [job.id, providerMessageId]);
+    await c.query(`UPDATE drafts SET status = 'elkuldve', updated_at = now() WHERE id = $1`, [job.draft_id]);
+    const m = await c.query<{ id: string }>(
+      `INSERT INTO mail_messages (thread_id, provider_message_id, rfc822_message_id, direction, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, subject, body_text, sent_at)
+       VALUES ($1,$2,$3,'out',$4,'Arctavia',$5,$6,$7,$8,$9, now()) ON CONFLICT (thread_id, provider_message_id) DO NOTHING RETURNING id`,
+      [job.thread_id, providerMessageId, `<${job.marker}@arctavia-desk>`, job.from_addr, job.to_addrs, job.cc_addrs, job.bcc_addrs, job.subject, body]);
+    await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', last_message_id = coalesce($2, last_message_id), last_message_at = now(), updated_at = now() WHERE id = $1`,
+      [job.thread_id, m.rows[0]?.id ?? null]);
+    await audit({ userId, action: 'send_succeeded', entityType: 'send_job', entityId: job.id, details: { providerMessageId, to: job.to_addrs, cc: job.cc_addrs, bcc: job.bcc_addrs } }, c);
+  });
+}
+
+/** Bizonytalan küldés visszaellenőrzése az elküldött levelek között (újrapróbálás előtt kötelező). */
+export async function reconcileJob(jobId: string, userId: string): Promise<SendOutcome> {
+  const job = await loadJob(jobId);
+  if (!job) return { draftId: '', ok: false, status: 'elutasitva', code: 'NOT_FOUND', message: 'Nincs ilyen küldés.' };
+  if (job.status === 'elkuldve') return { draftId: job.draft_id, ok: true, status: 'elkuldve', jobId, message: 'Már elküldöttként rögzítve.' };
+  if (job.status !== 'ellenorzes_alatt') return { draftId: job.draft_id, ok: false, status: job.status as SendOutcome['status'], jobId, message: 'Ez a küldés nem ellenőrzés alatt áll.' };
+  const found = await mailProvider().findSentByMarker(job.marker, { to: job.to_addrs, subject: job.subject });
+  if (found) {
+    const d = await q1<DraftRow>('SELECT body FROM drafts WHERE id = $1', [job.draft_id]);
+    await markSent(job, found.providerMessageId, userId, d?.body ?? '');
+    await audit({ userId, action: 'send_reconciled', entityType: 'send_job', entityId: jobId, details: { found: true } });
+    return { draftId: job.draft_id, ok: true, status: 'elkuldve', jobId, message: 'Visszaellenőrizve: a levél elment. Nem küldjük újra.' };
+  }
+  await q(`UPDATE send_jobs SET status = 'sikertelen', last_error = 'Visszaellenőrizve: nem található az elküldött levelek között.', updated_at = now() WHERE id = $1`, [jobId]);
+  await audit({ userId, action: 'send_reconciled', entityType: 'send_job', entityId: jobId, details: { found: false } });
+  return { draftId: job.draft_id, ok: false, status: 'sikertelen', jobId, message: 'Visszaellenőrizve: a levél nem ment el. Újrapróbálható.' };
+}
+
+/** Újrapróbálás friss felhasználói jóváhagyással – csak visszaellenőrzött, biztosan sikertelen küldésre, változatlan szálban. */
+export async function retryJob(jobId: string, userId: string): Promise<SendOutcome> {
+  const job = await loadJob(jobId);
+  if (!job) return { draftId: '', ok: false, status: 'elutasitva', code: 'NOT_FOUND', message: 'Nincs ilyen küldés.' };
+  if (job.status === 'ellenorzes_alatt') return { draftId: job.draft_id, ok: false, status: 'ellenorzes_alatt', jobId, message: 'Előbb ellenőrizd vissza, hogy elment-e.' };
+  if (job.status !== 'sikertelen') return { draftId: job.draft_id, ok: job.status === 'elkuldve', status: job.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId, message: 'Nincs mit újrapróbálni.' };
+  const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [job.thread_id]);
+  if (t?.last_message_id !== job.thread_last_message_id) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba közben új levél érkezett – új jóváhagyás szükséges.' };
+  await audit({ userId, action: 'send_retry', entityType: 'send_job', entityId: jobId });
+  return executeJob(jobId, userId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// OK mindegyik (kötegelt jóváhagyás)
+// ---------------------------------------------------------------------------------------------
+export type BatchItem = Preview & { eligible: boolean; reasonText: string };
+
+export async function batchPrepare(draftIds: string[]): Promise<BatchItem[]> {
+  const out: BatchItem[] = [];
+  for (const id of draftIds.slice(0, 50)) {
+    const p = await preview(id);
+    if (!p) continue;
+    const reasons = [
+      ...p.problems.map((x) => x.message),
+      ...p.blockers,
+      ...p.individualReasons.map((r) => INDIVIDUAL_LABEL[r]),
+    ];
+    out.push({ ...p, eligible: reasons.length === 0, reasonText: reasons.join('; ') });
+  }
+  return out;
+}
+
+export async function batchApprove(args: {
+  userId: string; batchKey: string; items: { draftId: string; version: number; expectedLastMessageId: string }[];
+}): Promise<{ batchId: string; results: SendOutcome[] }> {
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.batchKey)) throw new SendRejected('BAD_KEY', 'Hibás kötegazonosító.');
+  const b = await q<{ id: string }>(
+    `INSERT INTO send_batches (created_by, batch_key) VALUES ($1, $2) ON CONFLICT (batch_key) DO UPDATE SET batch_key = EXCLUDED.batch_key RETURNING id`,
+    [args.userId, args.batchKey]);
+  const batchId = b[0].id;
+  await audit({ userId: args.userId, action: 'batch_approved', entityType: 'send_batch', entityId: batchId, details: { count: args.items.length, drafts: args.items.map((i) => i.draftId) } });
+  const results: SendOutcome[] = [];
+  for (const it of args.items) {
+    try {
+      results.push(await approveAndSend({ userId: args.userId, draftId: it.draftId, version: it.version, expectedLastMessageId: it.expectedLastMessageId,
+        idempotencyKey: `${args.batchKey}_${it.draftId.replace(/-/g, '')}`, batchId, mode: 'koteg' }));
+    } catch (e) {
+      results.push({ draftId: it.draftId, ok: false, status: 'sikertelen', message: (e as Error).message });
+    }
+  }
+  return { batchId, results };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mérőszámok
+// ---------------------------------------------------------------------------------------------
+export async function metrics(days = 30) {
+  const r = await q1<{ approvals: string; unedited: string; avg_queue: string | null; median_queue: string | null }>(`
+    SELECT count(*) AS approvals,
+           count(*) FILTER (WHERE NOT draft_edited) AS unedited,
+           avg(queue_seconds) AS avg_queue,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY queue_seconds) AS median_queue
+    FROM send_approvals WHERE approved_at > now() - ($1 || ' days')::interval`, [String(days)]);
+  const stuck = await q1<{ waiting: string; jobs: string; snoozed: string }>(`
+    SELECT
+      (SELECT count(*) FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id
+        WHERE t.state = 'valaszra_var' AND t.category = 'normal' AND m.sent_at < now() - interval '3 days') AS waiting,
+      (SELECT count(*) FROM send_jobs WHERE status IN ('ellenorzes_alatt', 'sikertelen')) AS jobs,
+      (SELECT count(*) FROM mail_threads WHERE state = 'kesobbre' AND snooze_until <= now()) AS snoozed`);
+  const approvals = Number(r?.approvals ?? 0);
+  return {
+    days,
+    approvals,
+    uneditedRatio: approvals ? Number(r!.unedited) / approvals : null,
+    avgQueueSeconds: r?.avg_queue ? Number(r.avg_queue) : null,
+    medianQueueSeconds: r?.median_queue ? Number(r.median_queue) : null,
+    stuck: { waitingOver3Days: Number(stuck?.waiting ?? 0), sendProblems: Number(stuck?.jobs ?? 0), overdueSnoozed: Number(stuck?.snoozed ?? 0) },
+  };
+}

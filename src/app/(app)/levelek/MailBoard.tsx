@@ -1,0 +1,97 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { api } from '@/components/api';
+import { BatchSheet } from '@/components/BatchSheet';
+import { SendSheet } from '@/components/SendSheet';
+import type { Card } from '@/lib/inbox';
+import { fmtDate, fmtShort } from '@/lib/time';
+
+const PRIO: Record<string, string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
+const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
+const CHIPS: [string, string, string][] = [
+  ['dontes', 'Döntésre vár', 'dontes'], ['osszes', 'Összes', 'osszes'], ['kesobbre', 'Későbbre', 'kesobbre'],
+  ['tajekoztato', 'Tájékoztató', 'tajekoztato'], ['lezart', 'Lezárt', 'lezart'],
+];
+
+export function MailBoard({ filter, cards, counts, configProblems }: {
+  filter: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[];
+}) {
+  const router = useRouter();
+  const [sendFor, setSendFor] = useState<string | null>(null);
+  const [batch, setBatch] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var');
+
+  return (
+    <div className="stack">
+      {configProblems.length > 0 && (
+        <div className="alert bad" role="alert">
+          <b>A küldés blokkolva.</b> {configProblems.map((p) => p.message).join(' ')} <Link href="/beallitasok">Beállítások ›</Link>
+        </div>
+      )}
+
+      <section className="dontes" aria-labelledby="dontes-h">
+        <div className="row"><h2 id="dontes-h" style={{ margin: 0, fontSize: 16 }}>Döntésre vár</h2><span className="spacer" />
+          <button className="btn small ghost" disabled={syncing} onClick={async () => { setSyncing(true); await api('/api/sync', 'POST', {}); setSyncing(false); router.refresh(); }}>
+            {syncing ? 'Frissítés…' : '↻ Frissítés'}
+          </button>
+        </div>
+        <div className="kpis">
+          <Link className="kpi" href="/levelek?f=dontes"><div className="n" data-testid="kpi-valasz">{counts.dontes ?? 0}</div><div className="l">jóváhagyható / megválaszolandó levél</div></Link>
+          <Link className="kpi" href="/levelek?f=kesobbre"><div className="n" style={{ color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }} data-testid="kpi-lejart">{counts.lejart ?? 0}</div><div className="l">lejárt teendő</div></Link>
+          <Link className="kpi" href="/beallitasok#kuldesek"><div className="n" style={{ color: (counts.ellenorzes ?? 0) > 0 ? 'var(--warn)' : undefined }}>{counts.ellenorzes ?? 0}</div><div className="l">ellenőrizendő küldés</div></Link>
+        </div>
+        <p className="tiny muted" style={{ margin: '8px 0 0' }}>A projektdöntések és a döntésre kész játékértékelések a 2. és 4. fázisban kerülnek ide.</p>
+      </section>
+
+      <nav className="chips" aria-label="Szűrők">
+        {CHIPS.map(([k, label, countKey]) => (
+          <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>
+            {label}{counts[countKey] !== undefined ? ` (${counts[countKey]})` : ''}
+          </Link>
+        ))}
+      </nav>
+
+      {withDraft.length > 1 && (
+        <button className="btn" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} látható tervezet)</button>
+      )}
+
+      {cards.length === 0 && <p className="empty">Nincs levél ebben a nézetben.</p>}
+      <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="mail-list">
+        {cards.map((c) => (
+          <li key={c.id} className="card mailcard" data-testid="mail-card">
+            <div className="row">
+              <span className={`badge b-${c.priority}`} title={c.priority_reason}>{PRIO[c.priority]}</span>
+              <span className="tiny muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>
+              {c.category === 'tajekoztato' && <span className="tiny muted">· Tájékoztató</span>}
+              <span className="spacer" />
+              <span className="tiny muted">{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
+            </div>
+            <div className="small ellipsis"><b>{c.from_name || c.from_addr}</b> <span className="muted">{c.from_name ? `<${c.from_addr}>` : ''}</span></div>
+            <Link href={`/levelek/${c.id}`} className="subj" style={{ textDecoration: 'none' }}>{c.subject}</Link>
+            {c.draft_summary && <div className="sugg"><span className="tiny muted">Válaszjavaslat:</span> {c.draft_summary}</div>}
+            {!c.draft_summary && c.priority_reason && <div className="tiny muted">{c.priority_reason}</div>}
+            <div className="row tiny">
+              {(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+              {c.project_name && <span className="muted">Projekt: {c.project_name}</span>}
+              {!c.project_name && c.suggestion_name && <span className="muted">Javasolt projekt: {c.suggestion_name}</span>}
+              {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
+            </div>
+            <div className="row">
+              {c.draft_id && c.state === 'valaszra_var' && (
+                <button className="btn primary small" onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">OK és küldés</button>
+              )}
+              <Link className="btn small" href={`/levelek/${c.id}`}>Részletek</Link>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
+      {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
+    </div>
+  );
+}

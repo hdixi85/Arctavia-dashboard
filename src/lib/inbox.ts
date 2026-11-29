@@ -1,0 +1,341 @@
+import { aiProvider } from './ai';
+import { audit } from './audit';
+import { q, q1, tx, type Tx } from './db';
+import { normEmail, uniq } from './email';
+import { mailProvider } from './mail';
+import type { ProviderThread } from './mail/types';
+import { getSendConfig } from './settings';
+import { budapestDay } from './time';
+
+// ---------------------------------------------------------------------------------------------
+// Típusok
+// ---------------------------------------------------------------------------------------------
+export type ThreadRow = {
+  id: string; provider_thread_id: string; subject: string; participants: string[];
+  last_message_id: string | null; last_inbound_id: string | null; last_message_at: string | null;
+  category: 'normal' | 'tajekoztato'; priority: 'surgos' | 'fontos' | 'alacsony'; priority_reason: string; priority_overridden: boolean;
+  state: 'uj' | 'valaszra_var' | 'kesobbre' | 'nem_igenyel' | 'megvalaszolva'; state_overridden: boolean;
+  snooze_until: string | null; project_id: string | null; project_suggestion: string | null;
+};
+export type MessageRow = {
+  id: string; thread_id: string; provider_message_id: string; rfc822_message_id: string | null; direction: 'in' | 'out';
+  from_addr: string; from_name: string; reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[];
+  subject: string; body_text: string; attachments: { name: string; size: number; mimeType: string }[]; is_automated: boolean; sent_at: string;
+};
+export type DraftRow = {
+  id: string; thread_id: string; reply_to_message_id: string; status: 'aktiv' | 'elavult' | 'elkuldve' | 'elvetve'; version: number;
+  lang: string; summary: string; subject: string; body: string; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean;
+  risk_flags: string[]; risk_note: string; decision_deadline: string | null; source: string; edited: boolean; ready_at: string; updated_at: string;
+};
+
+export const PRIORITY_LABEL: Record<ThreadRow['priority'], string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+export const STATE_LABEL: Record<ThreadRow['state'], string> = {
+  uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva',
+};
+export const RISK_LABEL: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
+
+// ---------------------------------------------------------------------------------------------
+// Címzettek – mindig az alkalmazás számolja a levél fejléceiből, soha nem az AI vagy a levéltörzs.
+// ---------------------------------------------------------------------------------------------
+export function defaultRecipients(replyTo: Pick<MessageRow, 'from_addr' | 'reply_to' | 'to_addrs' | 'cc_addrs'>, replyAll: boolean, ourAddress: string) {
+  const primary = normEmail(replyTo.reply_to || replyTo.from_addr);
+  const to = [primary];
+  const cc = replyAll ? uniq([...replyTo.to_addrs, ...replyTo.cc_addrs], [ourAddress, primary]) : [];
+  return { to, cc };
+}
+
+export const PLACEHOLDER_RE = /\[[^\]\n]{2,}\]/g;
+export function placeholders(body: string): string[] { return body.match(PLACEHOLDER_RE) ?? []; }
+
+// ---------------------------------------------------------------------------------------------
+// Szinkronizálás: szolgáltató → adatbázis, majd háttérfeldolgozás (rangsor, tervezet, társítás)
+// ---------------------------------------------------------------------------------------------
+export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number };
+
+export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<SyncResult> {
+  const provider = mailProvider();
+  const threads = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30 });
+  const res: SyncResult = { threads: threads.length, newMessages: 0, draftsCreated: 0, draftsInvalidated: 0, unsnoozed: 0 };
+  for (const t of threads) {
+    const r = await upsertThread(provider.name, t);
+    res.newMessages += r.newMessages;
+    if (r.changed) {
+      const p = await processThread(r.threadId);
+      res.draftsCreated += p.draftCreated ? 1 : 0;
+      res.draftsInvalidated += p.invalidated;
+    }
+  }
+  res.unsnoozed = await wakeSnoozed();
+  return res;
+}
+
+async function upsertThread(provider: string, t: ProviderThread): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
+  return tx(async (c) => {
+    const ins = await c.query<{ id: string }>(
+      `INSERT INTO mail_threads (provider, provider_thread_id, subject) VALUES ($1,$2,$3)
+       ON CONFLICT (provider, provider_thread_id) DO UPDATE SET subject = mail_threads.subject
+       RETURNING id`,
+      [provider, t.providerThreadId, t.subject],
+    );
+    const threadId = ins.rows[0].id;
+    await c.query('SELECT id FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId]);
+    let newMessages = 0;
+    for (const m of t.messages) {
+      const r = await c.query(
+        `INSERT INTO mail_messages (thread_id, provider_message_id, rfc822_message_id, direction, from_addr, from_name, reply_to, to_addrs, cc_addrs, bcc_addrs, subject, body_text, attachments, is_automated, sent_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         ON CONFLICT (thread_id, provider_message_id) DO NOTHING`,
+        [threadId, m.providerMessageId, m.rfc822MessageId, m.direction, normEmail(m.from), m.fromName, m.replyTo ? normEmail(m.replyTo) : null,
+          m.to.map(normEmail), m.cc.map(normEmail), m.bcc.map(normEmail), m.subject, m.bodyText, JSON.stringify(m.attachments), m.isAutomated, m.sentAt],
+      );
+      newMessages += r.rowCount ?? 0;
+    }
+    const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
+    const agg = await c.query<{ last_id: string; last_at: string; last_in: string | null; participants: string[] }>(
+      `SELECT
+         (SELECT id FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_id,
+         (SELECT max(sent_at) FROM mail_messages WHERE thread_id = $1) AS last_at,
+         (SELECT id FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_in,
+         (SELECT coalesce(array_agg(DISTINCT a), '{}') FROM (
+            SELECT from_addr AS a FROM mail_messages WHERE thread_id = $1
+            UNION SELECT reply_to FROM mail_messages WHERE thread_id = $1 AND reply_to IS NOT NULL
+            UNION SELECT unnest(to_addrs) FROM mail_messages WHERE thread_id = $1
+            UNION SELECT unnest(cc_addrs) FROM mail_messages WHERE thread_id = $1) s) AS participants`,
+      [threadId],
+    );
+    const a = agg.rows[0];
+    await c.query(
+      `UPDATE mail_threads SET last_message_id = $2, last_message_at = $3, last_inbound_id = $4, participants = $5, updated_at = now() WHERE id = $1`,
+      [threadId, a.last_id, a.last_at, a.last_in, a.participants],
+    );
+    return { threadId, newMessages, changed: before.rows[0].last_message_id !== a.last_id };
+  });
+}
+
+/**
+ * Háttérfeldolgozás egy szálra. Egy szálhoz egy aktuális tervezet tartozik:
+ * új bejövő levélnél a régi tervezet érvénytelenné válik és új készül;
+ * ha a legutolsó levél a miénk (pl. Gmailből válaszoltak), a szál megválaszolt.
+ */
+export async function processThread(threadId: string): Promise<{ draftCreated: boolean; invalidated: number }> {
+  const cfg = await getSendConfig();
+  const thread = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [threadId]);
+  if (!thread || !thread.last_message_id) return { draftCreated: false, invalidated: 0 };
+  const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [threadId]);
+  const last = messages[messages.length - 1];
+  const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+
+  // Az AI-hívás a tranzakción kívül fut (lassú lehet); a tranzakcióban újraellenőrizzük az állapotot.
+  const current = await q1<DraftRow>(`SELECT * FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
+  if (last.direction === 'in' && lastIn && current && current.reply_to_message_id === lastIn.id) return { draftCreated: false, invalidated: 0 };
+  let triage: Awaited<ReturnType<ReturnType<typeof aiProvider>['triage']>> | null = null;
+  if (last.direction === 'in' && lastIn) {
+    const projects = await q<{ id: string; name: string; partner: string | null; keywords: string[]; partner_domains: string[] }>(
+      'SELECT id, name, partner, keywords, partner_domains FROM projects WHERE deleted_at IS NULL');
+    triage = await aiProvider().triage({
+      subject: thread.subject, ourAddress: cfg.fromAddress, today: budapestDay(new Date()),
+      messages: messages.slice(-8).map((m) => ({
+        direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: new Date(m.sent_at),
+        bodyText: m.body_text.slice(0, 6000), isAutomated: m.is_automated, attachments: m.attachments,
+      })),
+      projects: projects.map((p) => ({ id: p.id, name: p.name, partner: p.partner, keywords: p.keywords, partnerDomains: p.partner_domains })),
+    });
+  }
+
+  return tx(async (c) => {
+    let invalidated = 0;
+    const active = (await c.query<DraftRow>(`SELECT * FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
+
+    // Saját válasz a végén → megválaszolva, a tervezet elavult
+    if (last.direction === 'out') {
+      if (active) { await c.query(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1`, [active.id]); invalidated++; }
+      await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, updated_at = now() WHERE id = $1`, [threadId]);
+      if (active) await audit({ action: 'draft_invalidated', entityType: 'draft', entityId: active.id, details: { reason: 'saját válasz érkezett a szálba' } }, c);
+      return { draftCreated: false, invalidated };
+    }
+    if (!lastIn || !triage) return { draftCreated: false, invalidated };
+    if (active && active.reply_to_message_id === lastIn.id) return { draftCreated: false, invalidated }; // közben elkészült
+
+    if (active) {
+      await c.query(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1`, [active.id]);
+      await audit({ action: 'draft_invalidated', entityType: 'draft', entityId: active.id, details: { reason: 'új levél érkezett a szálba' } }, c);
+      invalidated++;
+    }
+
+    // Kézi felülbírálat elsőbbséget élvez
+    const priority = thread.priority_overridden ? thread.priority : triage.priority;
+    const reason = thread.priority_overridden ? thread.priority_reason : triage.priorityReason;
+    const autoProject = triage.projectMatch?.confidence === 'biztos' ? triage.projectMatch.projectId : null;
+    const suggestion = triage.projectMatch?.confidence === 'valoszinu' ? triage.projectMatch.projectId : null;
+    const state = triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
+    await c.query(
+      `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = false, snooze_until = NULL,
+         project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END, updated_at = now()
+       WHERE id = $1`,
+      [threadId, triage.category, priority, reason, state, autoProject, suggestion],
+    );
+    if (autoProject && !thread.project_id) await audit({ action: 'thread_linked_auto', entityType: 'thread', entityId: threadId, details: { projectId: autoProject } }, c);
+
+    if (!triage.needsReply) return { draftCreated: false, invalidated };
+
+    const rcpt = defaultRecipients(lastIn, false, cfg.fromAddress);
+    const subject = /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`;
+    const d = await c.query<{ id: string }>(
+      `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, decision_deadline, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10,$11,'ai') RETURNING id`,
+      [threadId, lastIn.id, triage.lang, triage.summary, subject, triage.draftBody, rcpt.to, rcpt.cc, triage.riskFlags, triage.riskNote, triage.decisionDeadline],
+    );
+    await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`,
+      [d.rows[0].id, triage.draftBody, rcpt.to, rcpt.cc]);
+    await audit({ action: 'draft_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId, source: 'ai', ai: aiProvider().name } }, c);
+    return { draftCreated: true, invalidated };
+  });
+}
+
+/** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
+export async function wakeSnoozed(): Promise<number> {
+  const r = await q<{ id: string }>(
+    `UPDATE mail_threads SET state = 'valaszra_var', updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
+  return r.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lekérdezések a felülethez
+// ---------------------------------------------------------------------------------------------
+export type Card = ThreadRow & {
+  from_addr: string | null; from_name: string | null; last_inbound_at: string | null;
+  draft_id: string | null; draft_version: number | null; draft_summary: string | null; draft_to: string[] | null; draft_cc: string[] | null;
+  draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
+  draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
+  snooze_overdue: boolean;
+};
+
+const CARD_SQL = `
+  SELECT t.*, m.from_addr, m.from_name, m.sent_at AS last_inbound_at,
+         d.id AS draft_id, d.version AS draft_version, d.summary AS draft_summary, d.to_addrs AS draft_to, d.cc_addrs AS draft_cc,
+         d.risk_flags AS draft_risk_flags, d.reply_to_message_id AS draft_reply_to_message_id, d.body AS draft_body, d.lang AS draft_lang,
+         d.decision_deadline AS draft_decision_deadline, d.risk_note AS draft_risk_note,
+         p.name AS project_name, ps.name AS suggestion_name,
+         (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue
+  FROM mail_threads t
+  LEFT JOIN mail_messages m ON m.id = t.last_inbound_id
+  LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
+  LEFT JOIN projects p ON p.id = t.project_id
+  LEFT JOIN projects ps ON ps.id = t.project_suggestion`;
+
+const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END`;
+
+export async function listCards(filter: 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart'): Promise<Card[]> {
+  const where = {
+    dontes: `t.state = 'valaszra_var' AND t.category = 'normal'`,
+    osszes: `t.category = 'normal' AND t.state <> 'nem_igenyel'`,
+    tajekoztato: `t.category = 'tajekoztato' OR t.state = 'nem_igenyel'`,
+    kesobbre: `t.state = 'kesobbre'`,
+    lezart: `t.state IN ('megvalaszolva', 'nem_igenyel')`,
+  }[filter];
+  return q<Card>(`${CARD_SQL} WHERE ${where} ORDER BY ${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
+}
+
+export async function counts() {
+  const r = await q1<{ dontes: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string }>(`
+    SELECT
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal') AS dontes,
+      count(*) FILTER (WHERE category = 'normal' AND state <> 'nem_igenyel') AS osszes,
+      count(*) FILTER (WHERE category = 'tajekoztato' OR state = 'nem_igenyel') AS tajekoztato,
+      count(*) FILTER (WHERE state = 'kesobbre') AS kesobbre,
+      count(*) FILTER (WHERE state = 'kesobbre' AND snooze_until <= now()) AS lejart,
+      (SELECT count(*) FROM send_jobs WHERE status IN ('ellenorzes_alatt', 'sikertelen')) AS ellenorzes
+    FROM mail_threads`);
+  return Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, Number(v)])) as Record<string, number>;
+}
+
+export async function getThread(id: string) {
+  const card = await q1<Card>(`${CARD_SQL} WHERE t.id = $1`, [id]);
+  if (!card) return null;
+  const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [id]);
+  const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
+    `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.bcc_addrs, a.draft_version
+     FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 ORDER BY a.approved_at DESC`, [id]);
+  const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL ORDER BY name`);
+  return { card, messages, jobs, projects };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Felhasználói műveletek
+// ---------------------------------------------------------------------------------------------
+export class ConflictError extends Error { constructor(public code: string, msg: string) { super(msg); this.name = 'ConflictError'; } }
+
+/** Tervezet szerkesztése: optimista zárolás a verzión, minden mentés új verzió. */
+export async function updateDraft(draftId: string, expectedVersion: number, patch: { body: string; to: string[]; cc: string[]; replyAll: boolean }, userId: string) {
+  return tx(async (c: Tx) => {
+    const d = (await c.query<DraftRow>('SELECT * FROM drafts WHERE id = $1 FOR UPDATE', [draftId])).rows[0];
+    if (!d) throw new ConflictError('NOT_FOUND', 'A tervezet nem található.');
+    if (d.status !== 'aktiv') throw new ConflictError('DRAFT_INACTIVE', 'A tervezet már nem aktuális (közben új levél érkezett vagy elküldték).');
+    if (d.version !== expectedVersion) throw new ConflictError('VERSION_CONFLICT', 'A tervezetet közben módosították. Frissítsd az oldalt.');
+    const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
+                                   WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
+    if (pending.rowCount) throw new ConflictError('PENDING_SEND', 'A levél küldése folyamatban vagy ellenőrzés alatt van – most nem szerkeszthető.');
+    const v = d.version + 1;
+    await c.query(`UPDATE drafts SET body = $2, to_addrs = $3, cc_addrs = $4, reply_all = $5, version = $6, edited = true, source = CASE WHEN source = 'ai' THEN 'ai' ELSE source END, updated_at = now() WHERE id = $1`,
+      [draftId, patch.body, patch.to, patch.cc, patch.replyAll, v]);
+    await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all, edited_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [draftId, v, patch.body, patch.to, patch.cc, patch.replyAll, userId]);
+    await audit({ userId, action: 'draft_edited', entityType: 'draft', entityId: draftId, details: { version: v } }, c);
+    return { version: v };
+  });
+}
+
+export type ThreadAction =
+  | { type: 'kesobbre'; until: string }
+  | { type: 'nem_igenyel' }
+  | { type: 'visszasorol' }
+  | { type: 'priority'; value: ThreadRow['priority']; reason?: string }
+  | { type: 'category'; value: ThreadRow['category'] }
+  | { type: 'link'; projectId: string | null };
+
+export async function threadAction(threadId: string, a: ThreadAction, userId: string) {
+  await tx(async (c) => {
+    const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId])).rows[0];
+    if (!t) throw new ConflictError('NOT_FOUND', 'A szál nem található.');
+    switch (a.type) {
+      case 'kesobbre':
+        if (isNaN(Date.parse(a.until)) || Date.parse(a.until) <= Date.now()) throw new ConflictError('BAD_DATE', 'A „Későbbre” időpontja a jövőben legyen.');
+        await c.query(`UPDATE mail_threads SET state = 'kesobbre', snooze_until = $2, state_overridden = true, updated_at = now() WHERE id = $1`, [threadId, a.until]);
+        break;
+      case 'nem_igenyel':
+        await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, updated_at = now() WHERE id = $1`, [threadId]);
+        await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
+        break;
+      case 'visszasorol': {
+        // Tájékoztatóból / Nem igényel választ állapotból vissza a normál levelek közé
+        await c.query(`UPDATE mail_threads SET category = 'normal', state = 'valaszra_var', state_overridden = true, snooze_until = NULL, updated_at = now() WHERE id = $1`, [threadId]);
+        const hasActive = (await c.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId])).rowCount;
+        if (!hasActive && t.last_inbound_id) {
+          // elvetett tervezet visszaállítása, ha a szál azóta nem változott; különben kézi tervezet
+          const prev = (await c.query<{ id: string }>(`SELECT id FROM drafts WHERE thread_id = $1 AND status = 'elvetve' AND reply_to_message_id = $2 ORDER BY updated_at DESC LIMIT 1`, [threadId, t.last_inbound_id])).rows[0];
+          if (prev) await c.query(`UPDATE drafts SET status = 'aktiv', ready_at = now(), updated_at = now() WHERE id = $1`, [prev.id]);
+          else {
+            const m = (await c.query<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [t.last_inbound_id])).rows[0];
+            const cfg = await getSendConfig();
+            const r = defaultRecipients(m, false, cfg.fromAddress);
+            const subj = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
+            const d = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, summary, subject, body, to_addrs, cc_addrs, source) VALUES ($1,$2,'Kézi válasz – írd meg a szöveget.',$3,'',$4,$5,'kezi') RETURNING id`, [threadId, m.id, subj, r.to, r.cc]);
+            await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,1,'',$2,$3,false)`, [d.rows[0].id, r.to, r.cc]);
+          }
+        }
+        break;
+      }
+      case 'priority':
+        await c.query(`UPDATE mail_threads SET priority = $2, priority_reason = $3, priority_overridden = true, updated_at = now() WHERE id = $1`,
+          [threadId, a.value, a.reason?.trim() || 'Kézi felülbírálat']);
+        break;
+      case 'category':
+        await c.query(`UPDATE mail_threads SET category = $2, state = CASE WHEN $2 = 'tajekoztato' THEN 'nem_igenyel' ELSE state END, updated_at = now() WHERE id = $1`, [threadId, a.value]);
+        break;
+      case 'link':
+        await c.query(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, updated_at = now() WHERE id = $1`, [threadId, a.projectId]);
+        break;
+    }
+    await audit({ userId, action: 'thread_' + a.type, entityType: 'thread', entityId: threadId, details: a as unknown as Record<string, unknown> }, c);
+  });
+}

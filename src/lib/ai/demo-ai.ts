@@ -1,0 +1,154 @@
+import { type AIProvider, type Triage, type TriageInput, TriageSchema } from './types';
+
+/**
+ * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
+ * Szabály: határidőt, árat, feltételt vagy vállalást SOHA nem talál ki – ahol emberi döntés kell,
+ * [szögletes zárójeles] kitöltendő részt hagy, ami blokkolja a küldést, amíg ki nem töltik.
+ */
+
+const HU_HINT = /[őűŐŰ]|\b(köszön|üdv|kérem|szeretn|tisztelt|projekt|játék)/i;
+const AUTOMATED = /(no-?reply|newsletter|hirlevel|notifications?@|mailer-daemon|digest)/i;
+const UNSUB = /(unsubscribe|leiratkoz)/i;
+const URGENT = /(\basap\b|\burgent|sürgős|\bimmediately\b|azonnal|\btoday\b|\btomorrow\b|holnap|end of (the )?week|by (monday|tuesday|wednesday|thursday|friday)|a hét végéig)/iu;
+const DEADLINE_WORDS = /\b(deadline|határidő|hatarido|by (monday|tuesday|wednesday|thursday|friday|end of (the )?week)|until|-ig)\b/i;
+const ISO_DATE = /\b(20\d{2})[-.\/](\d{1,2})[-.\/](\d{1,2})\b/;
+// Kockázati témák. A pénzügyi/vállalási jelzés csak akkor él, ha a mondat kérdés vagy kérés felénk
+// (egy pitch-ben a „budget” említése önmagában nem vállalás).
+const W = (x: string) => new RegExp(`(?<![\\p{L}])(${x})(?![\\p{L}])`, 'iu');
+const RISK: [Triage['riskFlags'][number], RegExp, boolean][] = [
+  ['szerzodes', W('contract|agreement|term sheet|szerződés\\p{L}*|terms and conditions|signature|aláír\\p{L}*'), false],
+  ['jogi', W('legal|lawyer|attorney|nda|copyright|trademark|jogi|ügyvéd\\p{L}*|lawsuit'), false],
+  ['penzugyi', W('invoice|payment|price|pricing|fee|fees|royalt\\p{L}*|revenue share|advance|minimum guarantee|eur|usd|huf|számla\\p{L}*|díj\\p{L}*|ár|árat|ára|fizet\\p{L}*|előleg'), true],
+  ['vallalas', W('exclusive|exclusivity|exkluzív\\p{L}*|guarantee|commit\\p{L}*|confirm( that)? (you|we) (can|will)|can you confirm|can you promise|vállal\\p{L}*'), true],
+];
+const ASKING = /(\?|\b(confirm|agree|accept|can you|could you|would you|please|let us know)\b|kérjük|kérem|tudná|tudnátok|elfogad)/iu;
+const PITCH = /(pitch|publishing|publisher|kiadó\p{L}*|would love to work with|looking for (a )?(publisher|partner|funding)|our (new )?game|i am a (solo )?developer|we are a [\w\s-]{0,30}team|játékunk|fejlesztünk)/iu;
+const LOW = /(free (steam )?keys?|giveaway|curator|complimentary|sponsor\p{L}*|marketing services?|\bseo\b|clipping|localization services?|influencer|press release distribution|nyereményjáték)/iu;
+
+function detectLang(text: string): string { return HU_HINT.test(text) ? 'hu' : 'en'; }
+
+function firstName(name: string, email: string): string {
+  const n = name.trim().split(/\s+/)[0];
+  if (n && /^[\p{L}'-]{2,}$/u.test(n)) return n;
+  return email.split('@')[0];
+}
+
+function parseIsoDate(text: string): string | null {
+  const m = text.match(ISO_DATE);
+  if (!m) return null;
+  const d = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) ? d : null;
+}
+
+function daysBetween(a: string, b: string): number { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
+
+function missingMaterials(text: string, lang: string): string[] {
+  const t = text.toLowerCase();
+  const need: [boolean, string, string][] = [
+    [/(build|steam key|download link|\.zip|itch\.io|testflight|alpha channel|beta key|playable)/.test(t), 'a playable build (download link or key)', 'egy játszható build (letöltési link vagy kulcs)'],
+    [/(youtube|youtu\.be|vimeo|gameplay video|trailer|video)/.test(t), 'a gameplay video', 'egy játékmenet-videó'],
+    [/(controls?|irányítás|input scheme|keybind)/.test(t), 'a short description of the controls', 'az irányítás rövid leírása'],
+    [/(wishlist|budget|revenue|sales|units|költségvetés|eladás|team size|csapat)/.test(t), 'key business data (team size, budget needs, wishlists or sales so far)', 'a legfontosabb üzleti adatok (csapatméret, finanszírozási igény, wishlist vagy eddigi eladások)'],
+  ];
+  return need.filter(([has]) => !has).map(([, en, hu]) => (lang === 'hu' ? hu : en));
+}
+
+export class DemoAI implements AIProvider {
+  readonly name = 'demo';
+
+  async triage(input: TriageInput): Promise<Triage> {
+    const inbound = [...input.messages].filter((m) => m.direction === 'in').sort((a, b) => +a.sentAt - +b.sentAt);
+    const last = inbound[inbound.length - 1];
+    const allText = input.subject + '\n' + (last?.bodyText ?? '');
+    const lang = detectLang(allText);
+    const hu = lang === 'hu';
+    const weReplied = input.messages.some((m) => m.direction === 'out');
+
+    // Projekt-társítás: partner domain = biztos; kulcsszó a tárgyban/szövegben = valószínű
+    const senderDomain = (last?.from ?? '').split('@')[1] ?? '';
+    let projectMatch: Triage['projectMatch'] = null;
+    for (const p of input.projects) {
+      if (p.partnerDomains.some((d) => d && senderDomain.endsWith(d.toLowerCase()))) { projectMatch = { projectId: p.id, confidence: 'biztos' }; break; }
+    }
+    if (!projectMatch) {
+      for (const p of input.projects) {
+        if (p.keywords.some((k) => k && allText.toLowerCase().includes(k.toLowerCase()))) { projectMatch = { projectId: p.id, confidence: 'valoszinu' }; break; }
+      }
+    }
+
+    // Tájékoztató (hírlevél, automatikus értesítés)
+    if (!last || last.isAutomated || AUTOMATED.test(last.from) || UNSUB.test(last.bodyText)) {
+      return TriageSchema.parse({
+        category: 'tajekoztato', priority: 'alacsony', priorityReason: 'Hírlevél vagy automatikus értesítés.', needsReply: false, lang,
+        summary: 'Tájékoztató levél, nem igényel választ.', draftBody: '', riskFlags: [], riskNote: '', decisionDeadline: null,
+        projectMatch, extracted: { request: '', deadline: '', nextDecision: '' },
+      });
+    }
+
+    const sentences = allText.split(/(?<=[.?!])\s+|\n+/);
+    const riskFlags = RISK.filter(([, re, needsAsk]) => sentences.some((x) => re.test(x) && (!needsAsk || ASKING.test(x)))).map(([f]) => f);
+    const date = parseIsoDate(allText);
+    const deadlineSoon = date ? daysBetween(input.today, date) <= 5 && daysBetween(input.today, date) >= -1 : false;
+    const urgent = URGENT.test(allText) || deadlineSoon;
+    const hasDeadline = !!date || DEADLINE_WORDS.test(allText);
+
+    const isLow = LOW.test(allText);
+    const isPitch = PITCH.test(allText) && !isLow;
+    let priority: Triage['priority'] = 'fontos';
+    let reason = '';
+    if (urgent) { priority = 'surgos'; reason = date ? `Konkrét határidő: ${date}.` : 'Rövid határidős vagy sürgős kérés.'; }
+    else if (riskFlags.length) { priority = 'fontos'; reason = 'Szerződéses, pénzügyi vagy vállalást igénylő kérdés – döntés kell.'; }
+    else if (projectMatch || weReplied) { priority = 'fontos'; reason = projectMatch ? 'Futó projekthez kapcsolódik.' : 'Folyamatban lévő beszélgetés, a partner választ vár.'; }
+    else if (isLow) { priority = 'alacsony'; reason = 'Általános ajánlat, kulcs- vagy szponzorációs kérés.'; }
+    else if (isPitch) { priority = 'fontos'; reason = 'Új játék- vagy kiadói megkeresés.'; }
+    else { priority = 'alacsony'; reason = 'Nincs konkrét üzleti kérés vagy határidő.'; }
+    if (urgent && projectMatch) reason += ' Futó projekthez kapcsolódik.';
+
+    const name = firstName(last.fromName, last.from);
+    const sig = hu ? 'Üdvözlettel,\nAz Arctavia csapat' : 'Best regards,\nThe Arctavia Team';
+    const greet = hu ? `Kedves ${name}!` : `Hi ${name},`;
+    let body: string;
+    let summary: string;
+    let riskNote = '';
+
+    if (riskFlags.length) {
+      // Bizonytalan / vállalást igénylő téma: tisztázó válasz, nem ígérünk semmit
+      riskNote = 'A levél ' + riskFlags.map((f) => ({ jogi: 'jogi', penzugyi: 'pénzügyi', szerzodes: 'szerződéses', vallalas: 'vállalást igénylő', tisztazatlan: 'tisztázatlan' }[f])).join(', ') + ' kérdést tartalmaz – csak egyedi jóváhagyással küldhető.';
+      body = hu
+        ? `${greet}\n\nKöszönjük a levelét. A felvetett ${riskFlags.includes('szerzodes') ? 'szerződéses ' : ''}${riskFlags.includes('penzugyi') ? 'pénzügyi ' : ''}kérdéseket belsőleg átnézzük, mielőtt érdemben válaszolnánk.\n\n[ide írd a konkrét választ vagy a tisztázó kérdést]\n\nVisszajelzést [dátum]-ig küldünk.\n\n${sig}`
+        : `${greet}\n\nThank you for your message. We will review the ${riskFlags.includes('szerzodes') ? 'contractual ' : ''}${riskFlags.includes('penzugyi') ? 'financial ' : ''}points internally before we respond in detail.\n\n[add the concrete answer or a clarifying question here]\n\nWe will get back to you by [date].\n\n${sig}`;
+      summary = 'Tisztázó válasz: jelezzük, hogy belsőleg átnézzük, és megadjuk, mikorra válaszolunk (a dátumot neked kell beírni).';
+    } else if (isPitch && !weReplied) {
+      // a hiányzó anyagokat a teljes szál bejövő leveleiből nézzük, nem csak az utolsóból
+      const missing = missingMaterials(input.subject + '\n' + inbound.map((m) => m.bodyText).join('\n'), lang);
+      if (missing.length) {
+        body = hu
+          ? `${greet}\n\nKöszönjük, hogy megkeresett minket a projekttel. Ahhoz, hogy érdemben értékelni tudjuk, kérnénk még:\n${missing.map((m) => '- ' + m).join('\n')}\n\nHa ezek megvannak, átnézzük és jelentkezünk.\n\n${sig}`
+          : `${greet}\n\nThank you for reaching out about your project. To evaluate it properly, could you please also send:\n${missing.map((m) => '- ' + m).join('\n')}\n\nOnce we have these, we will review the project and get back to you.\n\n${sig}`;
+        summary = `Megköszönjük és csak a hiányzó anyagokat kérjük be (${missing.length} tétel).`;
+      } else {
+        body = hu
+          ? `${greet}\n\nKöszönjük az anyagokat. Átnézzük a projektet, és az értékelés után jelentkezünk.\n\n${sig}`
+          : `${greet}\n\nThank you for sending the materials. We will review the project and get back to you after our evaluation.\n\n${sig}`;
+        summary = 'Visszaigazoljuk az anyagok beérkezését, és jelezzük, hogy értékelés után jelentkezünk.';
+      }
+    } else if (isLow) {
+      body = hu
+        ? `${greet}\n\nKöszönjük a megkeresést. Jelenleg nem tudunk ebben részt venni, de ha a jövőben aktuális lesz, jelentkezünk.\n\n${sig}`
+        : `${greet}\n\nThank you for reaching out. We are not able to take part in this at the moment, but we will get in touch if it becomes relevant.\n\n${sig}`;
+      summary = 'Udvarias, rövid elutasítás.';
+    } else {
+      body = hu
+        ? `${greet}\n\nKöszönjük a levelét. [ide írd a választ a kérdésére]\n\n${sig}`
+        : `${greet}\n\nThank you for your message. [add your answer to their question here]\n\n${sig}`;
+      summary = 'Rövid válasz a feltett kérdésre – a tartalmi részt neked kell kiegészíteni.';
+    }
+
+    const request = (last.bodyText.split(/(?<=[.?!])\s+/).find((s) => /\?|please|could you|kérj|kérem|szeretn/i.test(s)) ?? '').slice(0, 280);
+    return TriageSchema.parse({
+      category: 'normal', priority, priorityReason: reason.trim(), needsReply: true, lang, summary, draftBody: body,
+      riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
+      extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
+    });
+  }
+}

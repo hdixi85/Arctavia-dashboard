@@ -1,0 +1,158 @@
+import { normEmail, parseAddrList } from '../email';
+import {
+  type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
+  ProviderSendError, ProviderTimeoutError,
+} from './types';
+
+/**
+ * Gmail / Google Workspace adapter (REST API, OAuth 2.0 refresh token).
+ * Szükséges scope-ok: gmail.readonly, gmail.send (a visszaellenőrzéshez az olvasás kell).
+ * Beállítás: docs/ELES-BEALLITAS.md. Céges hozzáférés nélkül ezt az adaptert nem lehetett élesben tesztelni.
+ */
+const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const TIMEOUT_MS = 30_000;
+
+type GHeader = { name: string; value: string };
+type GPart = { mimeType?: string; filename?: string; body?: { data?: string; size?: number; attachmentId?: string }; parts?: GPart[]; headers?: GHeader[] };
+type GMessage = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: GPart };
+
+function b64urlDecode(s: string): string {
+  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+}
+function b64urlEncode(s: string): string {
+  return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function header(p: GPart | undefined, name: string): string {
+  return p?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
+}
+function extractText(p: GPart | undefined): string {
+  if (!p) return '';
+  if (p.mimeType === 'text/plain' && p.body?.data) return b64urlDecode(p.body.data);
+  for (const c of p.parts ?? []) { const t = extractText(c); if (t) return t; }
+  if (p.mimeType === 'text/html' && p.body?.data) return b64urlDecode(p.body.data).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return '';
+}
+function attachments(p: GPart | undefined, out: ProviderMessage['attachments'] = []) {
+  if (!p) return out;
+  if (p.filename && p.body?.attachmentId) out.push({ name: p.filename, size: p.body.size ?? 0, mimeType: p.mimeType ?? 'application/octet-stream' });
+  for (const c of p.parts ?? []) attachments(c, out);
+  return out;
+}
+/** RFC 2047 fejléc-kódolás nem-ASCII tárgyhoz */
+function encodeHeader(s: string): string {
+  return /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`;
+}
+
+export class GmailProvider implements MailProvider {
+  readonly name = 'gmail';
+  private token: { value: string; exp: number } | null = null;
+
+  constructor(private cfg = {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+    refreshToken: process.env.GOOGLE_REFRESH_TOKEN ?? '',
+  }) {}
+
+  private configured() { return !!(this.cfg.clientId && this.cfg.clientSecret && this.cfg.refreshToken); }
+
+  private async accessToken(): Promise<string> {
+    if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
+    if (!this.configured()) throw new ProviderSendError('A Gmail-kapcsolat nincs beállítva (GOOGLE_CLIENT_ID / SECRET / REFRESH_TOKEN).');
+    const r = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret, refresh_token: this.cfg.refreshToken, grant_type: 'refresh_token' }),
+    });
+    if (!r.ok) throw new ProviderSendError(`OAuth tokenfrissítés sikertelen (${r.status}).`);
+    const j = (await r.json()) as { access_token: string; expires_in: number };
+    this.token = { value: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+    return j.access_token;
+  }
+
+  private async api<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const r = await fetch(API + path, { ...init, signal: ctl.signal, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' } });
+      if (!r.ok) throw new ProviderSendError(`Gmail API hiba ${r.status}: ${(await r.text()).slice(0, 300)}`);
+      return (await r.json()) as T;
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new ProviderTimeoutError();
+      throw e;
+    } finally { clearTimeout(t); }
+  }
+
+  async status() {
+    if (!this.configured()) return { provider: 'gmail', connected: false, account: null, detail: 'Nincs beállítva: hiányzó OAuth adatok.' };
+    try {
+      const p = await this.api<{ emailAddress: string }>('/profile');
+      return { provider: 'gmail', connected: true, account: p.emailAddress, detail: 'Gmail / Google Workspace kapcsolat él.' };
+    } catch (e) {
+      return { provider: 'gmail', connected: false, account: null, detail: (e as Error).message };
+    }
+  }
+
+  async canSendAs(from: string) {
+    try {
+      const r = await this.api<{ sendAs: { sendAsEmail: string; isPrimary?: boolean; verificationStatus?: string }[] }>('/settings/sendAs');
+      return r.sendAs.some((s) => normEmail(s.sendAsEmail) === normEmail(from) && (s.isPrimary || s.verificationStatus === 'accepted'));
+    } catch { return false; }
+  }
+
+  async fetchThreads({ sinceDays }: { sinceDays: number }): Promise<ProviderThread[]> {
+    const me = (await this.status()).account ?? '';
+    const list = await this.api<{ threads?: { id: string }[] }>(`/threads?maxResults=100&q=${encodeURIComponent(`in:inbox newer_than:${sinceDays}d`)}`);
+    const out: ProviderThread[] = [];
+    for (const { id } of list.threads ?? []) {
+      const t = await this.api<{ id: string; messages: GMessage[] }>(`/threads/${id}?format=full`);
+      const messages: ProviderMessage[] = t.messages.filter((m) => !(m.labelIds ?? []).includes('DRAFT')).map((m) => {
+        const p = m.payload;
+        const fromRaw = header(p, 'From');
+        const fromName = fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim();
+        const isOut = (m.labelIds ?? []).includes('SENT') || normEmail(fromRaw) === normEmail(me);
+        return {
+          providerMessageId: m.id, providerThreadId: m.threadId, rfc822MessageId: header(p, 'Message-ID') || null,
+          direction: isOut ? 'out' : 'in', from: normEmail(fromRaw), fromName,
+          replyTo: header(p, 'Reply-To') ? normEmail(header(p, 'Reply-To')) : null,
+          to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), bcc: parseAddrList(header(p, 'Bcc').split(',')),
+          subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
+          isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
+          sentAt: new Date(Number(m.internalDate ?? Date.now())),
+        };
+      });
+      out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages });
+    }
+    return out;
+  }
+
+  async send(m: OutgoingMessage) {
+    const lines = [
+      `From: ${m.from}`,
+      `To: ${m.to.join(', ')}`,
+      m.cc.length ? `Cc: ${m.cc.join(', ')}` : '',
+      m.bcc.length ? `Bcc: ${m.bcc.join(', ')}` : '',
+      `Subject: ${encodeHeader(m.subject)}`,
+      `Message-ID: <${m.marker}@arctavia-desk>`,
+      `X-Arctavia-Send-Id: ${m.marker}`,
+      m.inReplyTo.rfc822MessageId ? `In-Reply-To: ${m.inReplyTo.rfc822MessageId}` : '',
+      m.inReplyTo.rfc822MessageId ? `References: ${m.inReplyTo.rfc822MessageId}` : '',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: 8bit',
+    ].filter(Boolean);
+    const raw = b64urlEncode(lines.join('\r\n') + '\r\n\r\n' + m.body);
+    const r = await this.api<{ id: string; threadId: string }>('/messages/send', { method: 'POST', body: JSON.stringify({ raw, threadId: m.providerThreadId }) });
+    return { providerMessageId: r.id, providerThreadId: r.threadId };
+  }
+
+  async findSentByMarker(marker: string, hint: { to: string[]; subject: string }) {
+    // 1) saját Message-ID alapján; 2) tartalék: elküldött levelek a címzettnek, ellenőrizve a fejlécet
+    const byId = await this.api<{ messages?: { id: string }[] }>(`/messages?q=${encodeURIComponent(`rfc822msgid:${marker}@arctavia-desk`)}`);
+    if (byId.messages?.[0]) return { providerMessageId: byId.messages[0].id };
+    const cand = await this.api<{ messages?: { id: string }[] }>(`/messages?maxResults=10&q=${encodeURIComponent(`in:sent newer_than:2d to:${hint.to[0] ?? ''}`)}`);
+    for (const { id } of cand.messages ?? []) {
+      const m = await this.api<GMessage>(`/messages/${id}?format=metadata&metadataHeaders=X-Arctavia-Send-Id`);
+      if (header(m.payload, 'X-Arctavia-Send-Id') === marker) return { providerMessageId: id };
+    }
+    return null;
+  }
+}

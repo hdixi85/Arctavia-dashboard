@@ -1,0 +1,75 @@
+import { q } from '../db';
+import { normEmail } from '../email';
+import {
+  type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
+  ProviderSendError, ProviderTimeoutError,
+} from './types';
+
+/**
+ * Demó levelezőszolgáltató: a „postafiók” a demo_mailbox táblában van, a küldés oda kerül
+ * elküldött elemként. Hibák szimulálása a címzett alapján (csak demóban):
+ *   - ha bármely címzett local-része „timeout”: a levél „elmegy”, de időtúllépést jelzünk
+ *   - ha „fail”: a szolgáltató elutasítja a küldést
+ */
+export class DemoMailProvider implements MailProvider {
+  readonly name = 'demo';
+  constructor(private account = 'info@arctavia.games') {}
+
+  async status() {
+    return { provider: 'demo', connected: true, account: this.account, detail: 'Demó postafiók – mesterséges adatok, a küldés szimulált.' };
+  }
+
+  async canSendAs(from: string) {
+    return normEmail(from) === this.account;
+  }
+
+  async fetchThreads({ sinceDays }: { sinceDays: number }): Promise<ProviderThread[]> {
+    const rows = await q<{
+      provider_message_id: string; provider_thread_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string;
+      reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
+      attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date;
+    }>(
+      `SELECT * FROM demo_mailbox WHERE provider_thread_id IN (
+         SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id
+         HAVING max(sent_at) >= now() - ($1 || ' days')::interval)
+       ORDER BY provider_thread_id, sent_at`,
+      [String(sinceDays)],
+    );
+    const byThread = new Map<string, ProviderThread>();
+    for (const r of rows) {
+      const t = byThread.get(r.provider_thread_id) ?? { providerThreadId: r.provider_thread_id, subject: r.subject, messages: [] };
+      t.messages.push({
+        providerMessageId: r.provider_message_id, providerThreadId: r.provider_thread_id,
+        rfc822MessageId: r.headers['Message-ID'] ?? `<${r.provider_message_id}@demo.arctavia>`,
+        direction: r.direction, from: r.from_addr, fromName: r.from_name, replyTo: r.reply_to,
+        to: r.to_addrs, cc: r.cc_addrs, bcc: r.bcc_addrs, subject: r.subject, bodyText: r.body_text,
+        attachments: r.attachments ?? [],
+        isAutomated: !!(r.headers['List-Unsubscribe'] || r.headers['Auto-Submitted'] || /no-?reply/i.test(r.from_addr)),
+        sentAt: new Date(r.sent_at),
+      });
+      byThread.set(r.provider_thread_id, t);
+    }
+    return [...byThread.values()];
+  }
+
+  async send(m: OutgoingMessage) {
+    const all = [...m.to, ...m.cc, ...m.bcc].map(normEmail);
+    if (all.some((a) => a.split('@')[0] === 'fail')) throw new ProviderSendError('A szolgáltató elutasította a küldést (demó: „fail” címzett).');
+    const id = 'demo-out-' + m.marker;
+    await q(
+      `INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, subject, body_text, headers, sent_at)
+       VALUES ($1,$2,'out',$3,'Arctavia',$4,$5,$6,$7,$8,$9, now())
+       ON CONFLICT (provider_message_id) DO NOTHING`,
+      [id, m.providerThreadId, m.from, m.to, m.cc, m.bcc, m.subject, m.body,
+        JSON.stringify({ 'X-Arctavia-Send-Id': m.marker, 'In-Reply-To': m.inReplyTo.rfc822MessageId ?? '', 'Message-ID': `<${m.marker}@arctavia-desk>` })],
+    );
+    if (all.some((a) => a.split('@')[0] === 'timeout')) throw new ProviderTimeoutError('Időtúllépés (demó: „timeout” címzett) – a levél valójában elment.');
+    return { providerMessageId: id, providerThreadId: m.providerThreadId };
+  }
+
+  async findSentByMarker(marker: string) {
+    const rows = await q<{ provider_message_id: string }>(
+      `SELECT provider_message_id FROM demo_mailbox WHERE direction = 'out' AND headers->>'X-Arctavia-Send-Id' = $1`, [marker]);
+    return rows[0] ? { providerMessageId: rows[0].provider_message_id } : null;
+  }
+}
