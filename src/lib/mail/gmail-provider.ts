@@ -102,6 +102,12 @@ export class GmailProvider implements MailProvider {
   }
 
   async canSendAs(from: string) {
+    // A fiók elsődleges címéről mindig lehet küldeni (ehhez elég a gmail.readonly profil-lekérése);
+    // más feladói címnél (alias) a „Send mail as” listát nézzük.
+    try {
+      const p = await this.api<{ emailAddress: string }>('/profile');
+      if (normEmail(p.emailAddress) === normEmail(from)) return true;
+    } catch { return false; }
     try {
       const r = await this.api<{ sendAs: { sendAsEmail: string; isPrimary?: boolean; verificationStatus?: string }[] }>('/settings/sendAs');
       return r.sendAs.some((s) => normEmail(s.sendAsEmail) === normEmail(from) && (s.isPrimary || s.verificationStatus === 'accepted'));
