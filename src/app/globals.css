@@ -73,3 +73,21 @@ table.log { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.log td, table.log th { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: top; }
 .empty { color: var(--muted); padding: 16px 0; text-align: center; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* 2. fázis */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pcard { display: grid; gap: 6px; text-decoration: none; }
+.pcard .title { font-weight: 600; font-size: 16px; }
+.ball { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 6px; background: var(--bg); }
+.ball.nalunk { color: var(--bad); } .ball.naluk { color: var(--info); } .ball.kulso { color: var(--warn); }
+.late { color: var(--bad); font-weight: 600; }
+.timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.timeline li { border-left: 2px solid var(--line); padding: 0 0 0 10px; font-size: 14px; }
+.timeline li.sub { border-left-color: var(--info); }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+table.fin { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.fin td, table.fin th { border-bottom: 1px solid var(--line); padding: 6px 4px; }
+table.fin th { text-align: right; color: var(--muted); font-weight: 600; } table.fin th:first-child, table.fin td:first-child { text-align: left; }
+input[type=number], input[type=date] { width: 100%; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+.checkline { display: flex; gap: 10px; align-items: flex-start; }
+.checkline input[type=checkbox] { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+details.box > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }

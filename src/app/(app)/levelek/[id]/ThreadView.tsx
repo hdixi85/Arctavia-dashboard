@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
+import { ProjectForm, emptyProject } from '@/components/ProjectForm';
 import type { Card, MessageRow } from '@/lib/inbox';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 
@@ -25,6 +26,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
+  const [newProj, setNewProj] = useState<'futo' | 'asztalon' | null>(null);
   const [body, setBody] = useState(c.draft_body ?? '');
   const [to, setTo] = useState((c.draft_to ?? []).join(', '));
   const [cc, setCc] = useState((c.draft_cc ?? []).join(', '));
@@ -100,6 +102,20 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
             </button>
           )}
         </div>
+        {!c.project_id && (
+          <div className="row small"><span className="muted">Új projekt ebből a levélből:</span>
+            <button className="btn small" disabled={busy} onClick={() => setNewProj('futo')} data-testid="new-project-from-thread">Futó projekt</button>
+            <button className="btn small" disabled={busy} onClick={() => setNewProj('asztalon')}>Asztalra</button>
+          </div>
+        )}
+        {newProj && (() => {
+          const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+          const dom = lastIn?.from_addr.split('@')[1]?.toLowerCase() ?? '';
+          const free = /^(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(dom);
+          return <ProjectForm kind={newProj} fromThreadId={c.id} onClose={() => setNewProj(null)}
+            initial={{ ...emptyProject, name: c.subject.replace(/^((re|fw|fwd|vá|tov)\s*:\s*)+/i, '').slice(0, 200), external_decider: lastIn?.from_name ?? '',
+              partner_domains: dom && !free ? dom : '', ball: 'nalunk' }} />;
+        })()}
       </div>
 
       {msg && <div className={`alert ${msg.k}`} role="status">{msg.t}</div>}

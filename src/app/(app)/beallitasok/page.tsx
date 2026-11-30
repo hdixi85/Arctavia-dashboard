@@ -4,7 +4,9 @@ import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { mailProvider } from '@/lib/mail';
 import { metrics, sendConfigProblems } from '@/lib/send';
-import { getSendConfig } from '@/lib/settings';
+import { getFinanceSettings, getSendConfig } from '@/lib/settings';
+import { FinanceSettingsForm } from './FinanceSettingsForm';
+import { PushToggle } from './PushToggle';
 import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
 import { SettingsForm } from './SettingsForm';
@@ -17,11 +19,12 @@ const ACTION: Record<string, string> = {
   draft_created: 'Tervezet készült', draft_invalidated: 'Tervezet érvénytelenítve', settings_changed: 'Beállítás módosítva', login: 'Belépés',
   login_failed: 'Sikertelen belépés', thread_kesobbre: 'Későbbre', thread_nem_igenyel: 'Nem igényel választ', thread_visszasorol: 'Visszasorolás',
   thread_priority: 'Prioritás felülbírálat', thread_link: 'Projekthez kapcsolás', thread_linked_auto: 'Automatikus projektkapcsolás', thread_category: 'Kategória', sync_manual: 'Kézi frissítés',
+  project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
 export default async function Page() {
   const user = await requirePageUser();
-  const [status, cfg, problems, m] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30)]);
+  const [status, cfg, problems, m, fin] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings()]);
   const ai = aiStatus();
   const log = await q<{ at: string; action: string; entity_type: string; details: Record<string, unknown>; name: string | null }>(
     `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 40`);
@@ -49,6 +52,12 @@ export default async function Page() {
             : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}, BCC {cfg.bccAddress}.</div>}
           <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} isAdmin={user.role === 'admin'} />
         </div>
+
+        <div className="section-title">Értesítések</div>
+        <div className="card"><PushToggle /></div>
+
+        <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
+        <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
 
         <div className="section-title">Mérőszámok (utolsó 30 nap)</div>
         <div className="card">

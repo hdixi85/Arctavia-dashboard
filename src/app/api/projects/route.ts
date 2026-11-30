@@ -1,0 +1,20 @@
+import { z } from 'zod';
+import { createProject, deskList, listProjects, type ProjectFilter } from '@/lib/projects';
+import { ProjectInputSchema } from '@/lib/schemas';
+import { body, route } from '@/lib/http';
+
+const FILTERS: ProjectFilter[] = ['aktiv', 'nalunk', 'naluk', 'kulso', 'lejart', 'lezart', 'archivalt', 'kuka'];
+export const GET = route(async (req) => {
+  const u = new URL(req.url);
+  const kind = u.searchParams.get('kind') === 'asztalon' ? 'asztalon' : 'futo';
+  const f = (FILTERS as string[]).includes(u.searchParams.get('filter') ?? '') ? (u.searchParams.get('filter') as ProjectFilter) : 'aktiv';
+  return Response.json({ items: kind === 'asztalon' ? await deskList(f) : await listProjects('futo', f) });
+});
+
+const Create = z.object({ kind: z.enum(['futo', 'asztalon']), input: ProjectInputSchema, fromThreadId: z.string().uuid().optional() });
+export const POST = route(async (req, u) => {
+  const b = Create.safeParse(await body(req));
+  if (!b.success) return Response.json({ error: 'Érvénytelen adatok: ' + b.error.issues.map((i) => i.path.join('.')).join(', ') }, { status: 400 });
+  const id = await createProject(b.data.kind, b.data.input, u.id, { fromThreadId: b.data.fromThreadId });
+  return Response.json({ id });
+});

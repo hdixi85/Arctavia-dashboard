@@ -1,6 +1,6 @@
 import type { User } from './auth';
 import { requireApiUser } from './auth';
-import { ConflictError } from './inbox';
+import { ConflictError } from './errors';
 
 /** Közös API-burkoló: hozzáférés-ellenőrzés + egységes hibakezelés. */
 export function route<C = unknown>(handler: (req: Request, user: User, ctx: C) => Promise<Response>, opts: { admin?: boolean } = {}) {

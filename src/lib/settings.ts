@@ -46,3 +46,41 @@ export function checkSendConfig(cfg: SendConfig, canSendAs: boolean): ConfigProb
 export async function settingRow(key: string) {
   return q1<{ value: unknown; updated_at: string }>('SELECT value, updated_at FROM app_settings WHERE key = $1', [key]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Pénzügyi alapértékek (admin szerkeszti a Beállításokban)
+// ---------------------------------------------------------------------------------------------
+export type FinanceSettings = {
+  teamMonthlyCostHuf: number | null;   // pl. marketing divízió havi díja
+  teamSize: number | null;
+  hoursPerPersonMonth: number | null;  // feltételezés, szerkeszthető
+  platformFeePct: number | null;
+  targetMarginPct: number | null;
+  companyMinFeeHuf: number | null;
+  weights: { fedezet: number; kockazat: number; illeszkedes: number; kapacitas: number; esely: number };
+};
+export const FINANCE_KEYS = ['teamMonthlyCostHuf', 'teamSize', 'hoursPerPersonMonth', 'platformFeePct', 'targetMarginPct', 'companyMinFeeHuf'] as const;
+
+export async function getFinanceSettings(): Promise<FinanceSettings> {
+  const r = await q<{ key: string; value: unknown }>(`SELECT key, value FROM app_settings WHERE key LIKE 'finance.%'`);
+  const m = new Map(r.map((x) => [x.key.slice(8), x.value]));
+  const n = (k: string, d: number | null) => (typeof m.get(k) === 'number' ? (m.get(k) as number) : m.has(k) ? null : d);
+  const w = m.get('weights') as FinanceSettings['weights'] | undefined;
+  return {
+    teamMonthlyCostHuf: n('teamMonthlyCostHuf', null), teamSize: n('teamSize', null), hoursPerPersonMonth: n('hoursPerPersonMonth', 168),
+    platformFeePct: n('platformFeePct', 30), targetMarginPct: n('targetMarginPct', null), companyMinFeeHuf: n('companyMinFeeHuf', null),
+    weights: w ?? { fedezet: 35, kockazat: 25, illeszkedes: 15, kapacitas: 10, esely: 15 },
+  };
+}
+
+export async function setFinanceSetting(key: string, value: unknown, userId: string | null) {
+  await q(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    ['finance.' + key, JSON.stringify(value), userId]);
+}
+
+/** Óraköltség = csapat havi költsége / (létszám × havi óra/fő). Hiányzó adatnál null. */
+export function hourlyCost(s: FinanceSettings): number | null {
+  if (!s.teamMonthlyCostHuf || !s.teamSize || !s.hoursPerPersonMonth) return null;
+  return s.teamMonthlyCostHuf / (s.teamSize * s.hoursPerPersonMonth);
+}

@@ -59,6 +59,7 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
   for (const t of threads) {
     const r = await upsertThread(provider.name, t);
     res.newMessages += r.newMessages;
+    if (r.newMessages > 0) await touchLinkedProject(r.threadId);
     if (r.changed) {
       const p = await processThread(r.threadId);
       res.draftsCreated += p.draftCreated ? 1 : 0;
@@ -174,7 +175,12 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
        WHERE id = $1`,
       [threadId, triage.category, priority, reason, state, autoProject, suggestion],
     );
-    if (autoProject && !thread.project_id) await audit({ action: 'thread_linked_auto', entityType: 'thread', entityId: threadId, details: { projectId: autoProject } }, c);
+    if (autoProject && !thread.project_id) {
+      await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
+      await c.query(`INSERT INTO project_events (project_id, kind, text, data) VALUES ($1, 'level', $2, $3)`,
+        [autoProject, `Levélszál automatikusan kapcsolva (biztos egyezés): „${thread.subject}”`, JSON.stringify({ threadId })]);
+      await audit({ action: 'thread_linked_auto', entityType: 'thread', entityId: threadId, details: { projectId: autoProject } }, c);
+    }
 
     if (!triage.needsReply) return { draftCreated: false, invalidated };
 
@@ -190,6 +196,16 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     await audit({ action: 'draft_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId, source: 'ai', ai: aiProvider().name } }, c);
     return { draftCreated: true, invalidated };
   });
+}
+
+/** Kapcsolt projekt idővonala: új levél a szálban = érdemi aktivitás. */
+async function touchLinkedProject(threadId: string) {
+  const t = await q1<{ project_id: string | null; subject: string; from_addr: string | null }>(
+    `SELECT t.project_id, t.subject, m.from_addr FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_message_id WHERE t.id = $1`, [threadId]);
+  if (!t?.project_id) return;
+  await q(`INSERT INTO project_events (project_id, kind, text, data) VALUES ($1, 'level', $2, $3)`,
+    [t.project_id, `Új levél a szálban: „${t.subject}”${t.from_addr ? ` (${t.from_addr})` : ''}`, JSON.stringify({ threadId })]);
+  await q(`UPDATE projects SET last_activity_at = now() WHERE id = $1`, [t.project_id]);
 }
 
 /** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
@@ -263,7 +279,8 @@ export async function getThread(id: string) {
 // ---------------------------------------------------------------------------------------------
 // Felhasználói műveletek
 // ---------------------------------------------------------------------------------------------
-export class ConflictError extends Error { constructor(public code: string, msg: string) { super(msg); this.name = 'ConflictError'; } }
+import { ConflictError } from './errors';
+export { ConflictError };
 
 /** Tervezet szerkesztése: optimista zárolás a verzión, minden mentés új verzió. */
 export async function updateDraft(draftId: string, expectedVersion: number, patch: { body: string; to: string[]; cc: string[]; replyAll: boolean }, userId: string) {
@@ -333,7 +350,12 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         await c.query(`UPDATE mail_threads SET category = $2, state = CASE WHEN $2 = 'tajekoztato' THEN 'nem_igenyel' ELSE state END, updated_at = now() WHERE id = $1`, [threadId, a.value]);
         break;
       case 'link':
-        await c.query(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, updated_at = now() WHERE id = $1`, [threadId, a.projectId]);
+        await c.query(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, linked_at = CASE WHEN $2::uuid IS NULL THEN NULL ELSE now() END, updated_at = now() WHERE id = $1`, [threadId, a.projectId]);
+        if (a.projectId) {
+          await c.query(`INSERT INTO project_events (project_id, user_id, kind, text, data) VALUES ($1, $2, 'level', $3, $4)`,
+            [a.projectId, userId, `Levélszál kapcsolva: „${t.subject}”`, JSON.stringify({ threadId })]);
+          await c.query(`UPDATE projects SET last_activity_at = now() WHERE id = $1`, [a.projectId]);
+        }
         break;
     }
     await audit({ userId, action: 'thread_' + a.type, entityType: 'thread', entityId: threadId, details: a as unknown as Record<string, unknown> }, c);

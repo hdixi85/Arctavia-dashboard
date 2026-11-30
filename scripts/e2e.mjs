@@ -1,11 +1,12 @@
 // Végponttól végpontig teszt keskeny mobilkijelzőn (iPhone 13 méret), a futó szerver ellen.
 // Futtatás: npm run db:reset && npm run build && npm start   (másik terminálban)  →  npm run e2e
-// Lefedi az 1. fázis elfogadási feltételeit (Levelek, küldés, köteg, hibák).
+// Lefedi az 1. fázis (Levelek, küldés, köteg, hibák) és a 2. fázis (projektek, emlékeztetők, kuka, Asztalon, pénzügy) elfogadási feltételeit.
 import { createRequire } from 'node:module';
 // playwright: helyben `npm i -D playwright && npx playwright install chromium`
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 import { mkdirSync } from 'node:fs';
 import pg from 'pg';
+import { execSync } from 'node:child_process';
 
 const BASE = process.env.E2E_BASE ?? 'http://localhost:3000';
 const DB = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/arctavia_desk';
@@ -150,6 +151,95 @@ try {
   await page.click('button:has-text("Holnap 9:00")');
   await page.waitForTimeout(500);
   check('Későbbre beállítható', (await one(`SELECT state FROM mail_threads WHERE subject ILIKE '%Free Steam key%'`)).state === 'kesobbre');
+
+  // ================= 2. FÁZIS =================
+  page.on('dialog', (d) => d.accept());
+  await page.goto(BASE + '/levelek');
+  check('Levelek: lejárt projektdöntés a Döntésre vár blokkban', (await page.textContent('[data-testid=due-decisions]'))?.includes('Megjelenési dátum jóváhagyása'));
+  await page.goto(BASE + '/projektek');
+  await page.waitForSelector('[data-testid=project-card]');
+  const hk = await page.textContent('[data-testid=project-card]:has-text("Hollow Keep VR")');
+  check('Futó projektek: döntéshozó és lejárt határidő látszik a kártyán', hk.includes('dönt: Sam Ortiz') && hk.includes('Lejárt tétel'));
+  check('mobilon nincs vízszintes túlcsordulás (Futó projektek)', await noOverflow());
+  await shot('p2-projektek');
+  await page.click('[data-testid=project-card]:has-text("Nordlight Racers")');
+  await page.waitForSelector('[data-testid=decider]');
+  check('projekt: külső döntéshozó és határidő látszik', (await page.textContent('[data-testid=decider]')).includes('Lena Varga') && (await page.textContent('[data-testid=due]')).trim() !== '—');
+  const projUrl = page.url();
+  const nordId = projUrl.split('/').pop();
+  // új döntés
+  await page.click('summary:has-text("+ Új döntés")');
+  await page.fill('input[aria-label="Miről kell dönteni?"]', 'E2E: szerződéstervezet elfogadása');
+  await page.fill('input[aria-label="Ki dönt?"]', 'Lena Varga');
+  await page.fill('details:has-text("+ Új döntés") input[type=date]', new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10));
+  await page.click('button:has-text("Döntés felvétele")');
+  await page.waitForSelector('[data-testid=decision]:has-text("E2E: szerződéstervezet")');
+  check('döntés felvehető döntéshozóval és határidővel', !!(await one(`SELECT 1 AS x FROM project_decisions WHERE title LIKE 'E2E:%' AND decider = 'Lena Varga' AND due IS NOT NULL`)));
+  // emlékeztető: már esedékes időpontra
+  await page.click('summary:has-text("+ Új emlékeztető")');
+  await page.fill('input[aria-label="Szöveg"]', 'E2E emlékeztető');
+  const past = new Date(Date.now() - 2 * 60000); const pad = (n) => String(n).padStart(2, '0');
+  await page.evaluate((v) => { const el = document.querySelector('input[aria-label="Időpont"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); },
+    `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}T${pad(past.getHours())}:${pad(past.getMinutes())}`);
+  await page.click('[data-testid=reminder-save]');
+  await page.waitForSelector('[data-testid=reminder]:has-text("E2E emlékeztető")');
+  execSync('npx tsx scripts/fire-reminders.ts', { stdio: 'pipe' });         // a worker egy ütemének megfelelője
+  await page.reload();
+  await page.waitForSelector('[data-testid=bell-count]', { timeout: 5000 }).catch(() => null);
+  check('esedékes emlékeztető értesítést ad (🔔 számláló)', await page.isVisible('[data-testid=bell-count]'));
+  await page.click('[data-testid=bell]');
+  check('értesítés szövege látszik', await page.isVisible('[role=dialog] >> text=E2E emlékeztető'));
+  await page.click('[role=dialog] button:has-text("Bezárás")');
+  // kuka és visszaállítás
+  const linkedBefore = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE project_id = $1`, [nordId])).n;
+  await page.click('[data-testid=trash]');
+  await page.waitForURL('**/projektek?f=kuka');
+  await page.click('[data-testid=project-card]:has-text("Nordlight Racers")');
+  await page.click('[data-testid=restore]');
+  await page.waitForSelector('[data-testid=trash]');
+  const after = await one(`SELECT deleted_at, (SELECT count(*)::int FROM mail_threads WHERE project_id = $1) AS n FROM projects WHERE id = $1`, [nordId]);
+  check('törölt projekt visszaállítható, levélkapcsolatai megmaradnak', after.deleted_at === null && after.n === linkedBefore, `${linkedBefore} → ${after.n}`);
+
+  // Asztalon
+  await page.goto(BASE + '/asztalon');
+  await page.waitForSelector('[data-testid=desk-card]');
+  const firstDesk = await page.textContent('[data-testid=desk-card]');
+  check('Asztalon: rangsor, pontszám, döntés és fő ok látszik', firstDesk.includes('Skyline Couriers') && firstDesk.includes('pont') && firstDesk.includes('Tárgyaljuk') && firstDesk.includes('Legerősebb'));
+  check('Asztalon: elavult elemzés dátummal jelölve', await page.isVisible('[data-testid=stale]'));
+  check('mobilon nincs vízszintes túlcsordulás (Asztalon)', await noOverflow());
+  await shot('p2-asztalon');
+  await page.click('[data-testid=desk-card] >> a:has-text("Skyline Couriers")');
+  await page.waitForSelector('[data-testid=finance-result]');
+  check('pénzügy: alap állapot rendben', (await page.textContent('[data-testid=risk-badge]')).includes('Rendben'));
+  const ver0 = (await one(`SELECT max(version) AS v FROM finance_versions f JOIN projects p ON p.id = f.project_id WHERE p.name = 'Skyline Couriers'`)).v;
+  await page.click('summary:has-text("Bemenetek szerkesztése")');
+  await page.fill('#fin-guaranteedFeeHuf', '1000000');
+  await page.waitForTimeout(200);
+  const reasons = await page.textContent('[data-testid=risk-reasons]').catch(() => '');
+  check('díj módosítása után azonnal újraszámol, a kockázat oka olvasható', (await page.textContent('[data-testid=risk-badge]')).includes('Kockázatos') && reasons.includes('minimum ügynöki díj'));
+  await page.fill('#fin-plannedHours', '600');
+  const minfee = await page.textContent('[data-testid=fin-minfee]');
+  const expected = (600 * 2500000 / (4 * 168) + 500000 + 300000) / 0.7;
+  check('minimum díj a képlet szerint számolódik újra', minfee.replace(/\D/g, '') === String(Math.round(expected)), `${minfee} vs ${Math.round(expected)}`);
+  await page.click('[data-testid=finance-save]');
+  await page.waitForSelector('text=Elemzés mentve');
+  const ver1 = (await one(`SELECT max(version) AS v FROM finance_versions f JOIN projects p ON p.id = f.project_id WHERE p.name = 'Skyline Couriers'`)).v;
+  check('pénzügyi elemzés új verzióként mentve', ver1 === ver0 + 1);
+  check('mobilon nincs vízszintes túlcsordulás (pénzügy)', await noOverflow());
+  await shot('p2-penzugy');
+
+  // új projekt levélből
+  await page.goto(BASE + '/levelek?f=osszes');
+  await page.click('[data-testid=mail-card] >> text=Lantern Drift');
+  await page.click('[data-testid=new-project-from-thread]');
+  await page.click('[data-testid=project-save]');
+  await page.waitForURL('**/projektek/*');
+  const np = await one(`SELECT p.name, t.project_id FROM mail_threads t JOIN projects p ON p.id = t.project_id WHERE t.subject ILIKE '%Lantern Drift%'`);
+  check('új futó projekt levélből, a szál hozzákapcsolva', !!np && np.name.includes('Lantern Drift'));
+
+  // beállítások: óraköltség levezetése
+  await page.goto(BASE + '/beallitasok');
+  check('Beállítások: óraköltség levezetése (3 720 Ft/óra)', (await page.textContent('[data-testid=hourly]')).replace(/\s/g, '').includes('3720Ft/óra'));
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

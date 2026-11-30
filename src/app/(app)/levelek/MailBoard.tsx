@@ -6,7 +6,7 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { SendSheet } from '@/components/SendSheet';
 import type { Card } from '@/lib/inbox';
-import { fmtDate, fmtShort } from '@/lib/time';
+import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 
 const PRIO: Record<string, string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
@@ -16,8 +16,9 @@ const CHIPS: [string, string, string][] = [
   ['tajekoztato', 'Tájékoztató', 'tajekoztato'], ['lezart', 'Lezárt', 'lezart'],
 ];
 
-export function MailBoard({ filter, cards, counts, configProblems }: {
-  filter: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[];
+type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
+export function MailBoard({ filter, cards, counts, configProblems, due }: {
+  filter: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
 }) {
   const router = useRouter();
   const [sendFor, setSendFor] = useState<string | null>(null);
@@ -44,7 +45,18 @@ export function MailBoard({ filter, cards, counts, configProblems }: {
           <Link className="kpi" href="/levelek?f=kesobbre"><div className="n" style={{ color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }} data-testid="kpi-lejart">{counts.lejart ?? 0}</div><div className="l">lejárt teendő</div></Link>
           <Link className="kpi" href="/beallitasok#kuldesek"><div className="n" style={{ color: (counts.ellenorzes ?? 0) > 0 ? 'var(--warn)' : undefined }}>{counts.ellenorzes ?? 0}</div><div className="l">ellenőrizendő küldés</div></Link>
         </div>
-        <p className="tiny muted" style={{ margin: '8px 0 0' }}>A projektdöntések és a döntésre kész játékértékelések a 2. és 4. fázisban kerülnek ide.</p>
+        {due.decisions.length > 0 && (
+          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }} data-testid="due-decisions">
+            {due.decisions.map((d) => (
+              <li key={d.id}><Link href={`/projektek/${d.project_id}`} className="small" style={{ textDecoration: 'none' }}>
+                <b>{d.project_name}:</b> {d.title} — dönt: {d.decider || 'nincs megadva'} · <span className={d.due < budapestDay(new Date()) ? 'late' : ''}>{fmtDate(d.due)}</span></Link></li>
+            ))}
+          </ul>
+        )}
+        {(due.overdueTodos > 0 || due.overdueDecisions > 0) && (
+          <Link href="/projektek?f=lejart" className="small late" style={{ display: 'block', marginTop: 6 }} data-testid="overdue-link">
+            {due.overdueDecisions} lejárt projektdöntés · {due.overdueTodos} lejárt projektteendő →</Link>
+        )}
       </section>
 
       <nav className="chips" aria-label="Szűrők">

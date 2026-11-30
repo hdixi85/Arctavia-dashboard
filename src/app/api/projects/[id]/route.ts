@@ -1,0 +1,18 @@
+import { getProject, updateProject } from '@/lib/projects';
+import { ProjectInputSchema } from '@/lib/schemas';
+import { badId, body, route } from '@/lib/http';
+
+type Ctx = { params: Promise<{ id: string }> };
+export const GET = route<Ctx>(async (_r, _u, { params }) => {
+  const { id } = await params;
+  const p = badId(id) ? null : await getProject(id);
+  return p ? Response.json(p) : Response.json({ error: 'Nincs ilyen projekt.' }, { status: 404 });
+});
+export const PUT = route<Ctx>(async (req, u, { params }) => {
+  const { id } = await params;
+  if (badId(id)) return Response.json({ error: 'Nincs ilyen projekt.' }, { status: 404 });
+  const b = ProjectInputSchema.safeParse(await body(req));
+  if (!b.success) return Response.json({ error: 'Érvénytelen adatok: ' + b.error.issues.map((i) => i.path.join('.')).join(', ') }, { status: 400 });
+  await updateProject(id, b.data, u.id);
+  return Response.json({ ok: true });
+});

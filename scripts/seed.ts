@@ -2,6 +2,10 @@ import './env';
 import bcrypt from 'bcryptjs';
 import { closePool, pool } from '../src/lib/db';
 import { syncInbox } from '../src/lib/inbox';
+import { addDecision, addNote, addTodo, saveFinance } from '../src/lib/projects';
+import { createReminder } from '../src/lib/reminders';
+import { setFinanceSetting } from '../src/lib/settings';
+import type { FinanceInputs } from '../src/lib/finance';
 
 /**
  * Demóadat: KIZÁRÓLAG mesterséges cégek, nevek és címek (.example domainek).
@@ -69,10 +73,70 @@ export async function seed(log = true) {
     );
   }
   const r = await syncInbox();
+  await seedPhase2(p);
   if (log) {
     console.log('✔ Demóadat betöltve:', JSON.stringify(r));
     console.log(`  Belépés: dani@arctavia.games / ${pw}  (admin)   ·   mark.ablonczy@arctavia.games / ${pw}`);
   }
+}
+
+/**
+ * 2. fázis demóadat. A pénzügyi BEÁLLÍTÁSOK a felhasználótól kapott értékek (2 500 000 Ft/hó, 4 fő, 30% platformdíj);
+ * a 168 óra/fő/hó FELTÉTELEZÉS. Célfedezet és céges minimumdíj szándékosan üres (még nincs megadva).
+ * A projektek, döntések és számok KITALÁLT demóadatok – éles használat előtt törlendők.
+ */
+async function seedPhase2(p: ReturnType<typeof pool>) {
+  if ((await p.query("SELECT 1 FROM app_settings WHERE key LIKE 'finance.%' LIMIT 1")).rowCount) return;
+  await setFinanceSetting('teamMonthlyCostHuf', 2_500_000, null);
+  await setFinanceSetting('teamSize', 4, null);
+  await setFinanceSetting('hoursPerPersonMonth', 168, null);
+  await setFinanceSetting('platformFeePct', 30, null);
+  const admin = (await p.query<{ id: string }>("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1")).rows[0].id;
+  const id = async (name: string) => (await p.query<{ id: string }>('SELECT id FROM projects WHERE name = $1', [name])).rows[0].id;
+  const day = (d: number) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+  const at = (d: number, h = 9) => { const x = new Date(Date.now() + d * 864e5); x.setUTCHours(h - 1, 0, 0, 0); return x.toISOString(); };
+
+  await p.query(`UPDATE projects SET phase='Milestone 3 review', priority='surgos', internal_owner='Dani', external_decider='Lena Varga (Polar Pixel)',
+    ball='nalunk', next_step='M3 build átnézése és visszajelzés', next_step_owner='Márk', next_step_due=$1,
+    description='Demó: kitalált versenyjáték-kiadási projekt.' WHERE name='Nordlight Racers'`, [day(2)]);
+  await p.query(`UPDATE projects SET phase='Quest optimalizálás', priority='fontos', internal_owner='Márk', external_decider='Sam Ortiz (Ember Forge)',
+    ball='naluk', next_step='Teljes patch tesztelése után döntés a megjelenési dátumról', next_step_owner='Sam Ortiz', next_step_due=$1,
+    description='Demó: kitalált VR-projekt.' WHERE name='Hollow Keep VR'`, [day(-3)]);
+  const nord = await id('Nordlight Racers'), hollow = await id('Hollow Keep VR'), sky = await id('Skyline Couriers');
+  await addDecision(nord, { title: 'Vállaljuk-e a review-t a befektetői hívás előtt?', side: 'nalunk', decider: 'Dani', owner: 'Márk', due: day(1) }, admin);
+  await addDecision(hollow, { title: 'Megjelenési dátum jóváhagyása', side: 'naluk', decider: 'Sam Ortiz', owner: 'Márk', due: day(-2) }, admin);
+  await addTodo({ projectId: nord, title: 'M3 changelog átolvasása', owner: 'Márk', dueAt: at(1, 12) }, admin);
+  await addTodo({ projectId: hollow, title: 'Quest build telepítése és teszt', owner: 'Dani', dueAt: at(-1, 15) }, admin);
+  await addNote(hollow, 'Demó jegyzet: a kéz-követés hibáját a partner javította.', admin);
+  await createReminder({ targetType: 'project', targetId: hollow, title: 'Rákérdezni a megjelenési dátumra', nextAt: at(0, 23), recurrence: 'munkanaponta' }, admin);
+
+  // Asztalon – kitalált lehetőségek, eltérő kockázati képpel
+  await p.query(`UPDATE projects SET phase='Első egyeztetés', internal_owner='Dani', external_decider='Tinyroof Games alapító', ball='naluk',
+    next_step='Wishlist-adatok bekérése', next_step_owner='Dani', next_step_due=$1, genre='Kooperatív szállítós', platforms='{PC,Quest}',
+    business_model='premium', arctavia_role='Marketing ügynök', strategic_fit=4, deal_probability=50, market_evidence='kozepes',
+    description='Demó: kitalált lehetőség.' WHERE id=$2`, [day(5), sky]);
+  const mk = async (name: string, partner: string, extra: string, vals: unknown[]) => {
+    const r = await p.query<{ id: string }>(`INSERT INTO projects (name, partner, kind, created_by, internal_owner, ball, ${extra}) VALUES ($1,$2,'asztalon',$3,'Dani','nalunk',${vals.map((_, i) => '$' + (i + 4)).join(',')}) RETURNING id`, [name, partner, admin, ...vals]);
+    return r.rows[0].id;
+  };
+  const lantern = await mk('Lantern Drift', 'Brightmoth Studio', 'genre, platforms, business_model, arctavia_role, strategic_fit, deal_probability, market_evidence, description, last_activity_at',
+    ['Co-op kaland', '{PC,Quest}', 'premium', 'Kiadói marketing', 3, 30, 'gyenge', 'Demó: kitalált pitch.', new Date(Date.now() - 40 * 864e5)]);
+  const frost = await mk('Frostbyte Arena', 'Glacier Nine', 'genre, platforms, business_model, arctavia_role, strategic_fit, deal_probability, market_evidence, description',
+    ['Aréna PvP', '{PC}', 'f2p', 'UA kampány', 2, 20, 'nincs', 'Demó: kitalált F2P-lehetőség.']);
+
+  const S = (units: number, avgPrice: number) => ({ units, avgPrice });
+  const base = { vatPct: 0, refundPct: 5, otherDeductionPct: 0, fxDate: day(0), revenueBaseUncertain: false } as const;
+  const fin: [string, FinanceInputs][] = [
+    [sky, { ...base, model: 'premium', currency: 'EUR', fxRateToHuf: 400, scenarios: { pesszimista: S(8000, 12), alap: S(20000, 14), optimista: S(45000, 15) },
+      dealStructure: 'fix_plus_pct', guaranteedFeeHuf: 6_000_000, commissionPct: 10, plannedHours: 480, externalCostHuf: 500_000, reserveHuf: 300_000, targetMarginPct: 30 }],
+    [lantern, { ...base, model: 'premium', currency: 'EUR', fxRateToHuf: 400, scenarios: { pesszimista: S(3000, 10), alap: S(9000, 12), optimista: S(30000, 14) },
+      dealStructure: 'min_guarantee_recoup', guaranteedFeeHuf: 2_000_000, commissionPct: 15, plannedHours: 400, externalCostHuf: 0, reserveHuf: 200_000, targetMarginPct: 30, revenueBaseUncertain: true }],
+    [frost, { ...base, model: 'f2p', currency: 'EUR', fxRateToHuf: 400, scenarios: { pesszimista: { mau: 5000, payerPct: 1, spendPerPayerMonthly: 8 }, alap: { mau: 20000, payerPct: 2, spendPerPayerMonthly: 10 }, optimista: { mau: 60000, payerPct: 3, spendPerPayerMonthly: 12 } },
+      dealStructure: 'fix_plus_pct', guaranteedFeeHuf: null, commissionPct: 12, plannedHours: 300, targetMarginPct: null }],
+  ];
+  for (const [pid, inp] of fin) await saveFinance(pid, inp, admin, null);
+  // elavult elemzés bemutatása: 40 napos pénzügyi verzió
+  await p.query("UPDATE finance_versions SET created_at = now() - interval '40 days' WHERE project_id = $1", [lantern]);
 }
 
 if (require.main === module) seed().then(closePool).catch((e) => { console.error(e); process.exit(1); });
