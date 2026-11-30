@@ -38,6 +38,11 @@ export function resetSendAsCache() { cachedCanSend = null; }
 
 export async function sendConfigProblems(): Promise<ConfigProblem[]> {
   const cfg = await getSendConfig();
+  const st = await mailProvider().status();
+  if (!st.connected) {
+    // nincs kapcsolat → ezt mondjuk, ne félrevezető jogosultsági hibát
+    return [...checkSendConfig(cfg, true), { code: 'MAIL_NOT_CONNECTED', message: `A levelezés nincs csatlakoztatva: ${st.detail}` }];
+  }
   return checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false);
 }
 

@@ -31,7 +31,7 @@ export async function setSetting(key: 'mail_from_address' | 'mail_bcc_address', 
   );
 }
 
-export type ConfigProblem = { code: 'FROM_INVALID' | 'BCC_MISSING' | 'BCC_INVALID' | 'FROM_NOT_AUTHORIZED'; message: string };
+export type ConfigProblem = { code: 'FROM_INVALID' | 'BCC_MISSING' | 'BCC_INVALID' | 'FROM_NOT_AUTHORIZED' | 'MAIL_NOT_CONNECTED'; message: string };
 
 /** Küldés előtti beállítás-ellenőrzés. Bármely probléma blokkolja a küldést. */
 export function checkSendConfig(cfg: SendConfig, canSendAs: boolean): ConfigProblem[] {

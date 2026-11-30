@@ -93,6 +93,8 @@ describe('Gmail-csatlakoztatás', () => {
     const s = await g.status();
     expect(s.connected).toBe(true);
     expect(seen.some((x) => x.includes('refresh_token=rt-2'))).toBe(true);
+    expect(await g.canSendAs('info@arctavia.games')).toBe(true);           // elsődleges cím: a profil alapján
+    expect(await g.canSendAs('masik@arctavia.games')).toBe(false);         // alias-lista itt nem ad vissza semmit
   });
   it('csatlakoztatás nélkül érthető állapotüzenet', async () => {
     const s = await new GmailProvider({ clientId: 'cid', clientSecret: 'csec', refreshToken: '' }).status();
