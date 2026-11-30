@@ -1,6 +1,6 @@
 // Arctavia Desk service worker: telepíthetőség + offline jelzés.
 // Adatot NEM gyorsítótáraz (levelek, tervezetek mindig a szerverről jönnek).
-const SHELL = 'desk-shell-v2';
+const SHELL = 'desk-shell-v3';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/offline.html', '/icons/icon-192.png'])));
   self.skipWaiting();

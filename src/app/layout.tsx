@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'Arctavia belső levelező- és projektkezelő',
   applicationName: 'Arctavia Desk',
   appleWebApp: { capable: true, title: 'Arctavia Desk', statusBarStyle: 'default' },
-  icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
+  icons: { icon: [{ url: '/icons/favicon-32.png', sizes: '32x32', type: 'image/png' }, { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], apple: '/icons/apple-touch-icon.png' },
   robots: { index: false, follow: false },
 };
 
