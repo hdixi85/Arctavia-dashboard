@@ -1,0 +1,136 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import { api } from './api';
+import { SCENARIOS, SCENARIO_LABEL, computeFinance, fmtHuf, type FinanceDefaults, type FinanceInputs, type ScenarioName } from '@/lib/finance';
+import { RISK_COLOR, RISK_LABEL } from '@/lib/labels';
+import { fmtDateTime } from '@/lib/time';
+
+export type FinanceProps = {
+  projectId: string; inputs: FinanceInputs | null; version: number | null; savedAt: string | null; defaults: FinanceDefaults;
+  basis: { teamMonthlyCostHuf: number | null; teamSize: number | null; hoursPerPersonMonth: number | null };
+  marketEvidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros'; model: 'premium' | 'f2p'; readOnly?: boolean;
+};
+
+const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'otherDeductionPct', 'guaranteedFeeHuf', 'commissionPct', 'plannedHours',
+  'hourlyCostHuf', 'externalCostHuf', 'reserveHuf', 'targetMarginPct', 'companyMinFeeHuf'] as const;
+type NumField = (typeof NUM_FIELDS)[number];
+const SC_FIELDS = { premium: [['units', 'Eladott példány (12 hó)'], ['avgPrice', 'Realizált átlagár']], f2p: [['mau', 'Havi aktív felhasználó (MAU)'], ['payerPct', 'Fizetői arány (%)'], ['spendPerPayerMonthly', 'Havi költés / fizető']] } as const;
+
+type Form = { model: 'premium' | 'f2p'; currency: string; fxDate: string; dealStructure: FinanceInputs['dealStructure']; revenueBaseUncertain: boolean;
+  n: Record<NumField, string>; sc: Record<ScenarioName, Record<string, string>> };
+const s = (x: number | null | undefined) => (x === null || x === undefined ? '' : String(x));
+const toNum = (x: string) => { const t = x.replace(/\s/g, '').replace(',', '.'); return t === '' ? null : Number(t); };
+
+function toForm(inp: FinanceInputs | null, model: 'premium' | 'f2p'): Form {
+  const n = Object.fromEntries(NUM_FIELDS.map((k) => [k, s(inp?.[k] as number | null | undefined)])) as Record<NumField, string>;
+  const sc = Object.fromEntries(SCENARIOS.map((name) => [name, Object.fromEntries(Object.entries(inp?.scenarios?.[name] ?? {}).map(([k, v]) => [k, s(v as number)]))])) as Form['sc'];
+  return { model: inp?.model ?? model, currency: inp?.currency ?? 'EUR', fxDate: inp?.fxDate ?? '', dealStructure: inp?.dealStructure ?? 'fix_plus_pct', revenueBaseUncertain: !!inp?.revenueBaseUncertain, n, sc };
+}
+function toInputs(f: Form): FinanceInputs {
+  const scenarios = Object.fromEntries(SCENARIOS.map((name) => [name, Object.fromEntries(SC_FIELDS[f.model].map(([k]) => [k, toNum(f.sc[name]?.[k] ?? '')]))])) as FinanceInputs['scenarios'];
+  const out: FinanceInputs = { model: f.model, currency: f.currency.toUpperCase(), fxDate: f.fxDate || null, dealStructure: f.dealStructure, revenueBaseUncertain: f.revenueBaseUncertain, scenarios };
+  for (const k of NUM_FIELDS) (out as Record<string, unknown>)[k] = toNum(f.n[k]);
+  return out;
+}
+
+export function FinanceEditor(props: FinanceProps) {
+  const router = useRouter();
+  const [f, setF] = useState(() => toForm(props.inputs, props.model));
+  const [msg, setMsg] = useState<{ t: 'ok' | 'bad' | 'warn'; m: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inputs = useMemo(() => toInputs(f), [f]);
+  const badNumber = NUM_FIELDS.some((k) => f.n[k] !== '' && !Number.isFinite(toNum(f.n[k])));
+  const res = useMemo(() => computeFinance(inputs, props.defaults, props.marketEvidence), [inputs, props.defaults, props.marketEvidence]);
+  const dirty = JSON.stringify(inputs) !== JSON.stringify(props.inputs ? toInputs(toForm(props.inputs, props.model)) : null);
+  const setN = (k: NumField, v: string) => setF({ ...f, n: { ...f.n, [k]: v } });
+  const field = (k: NumField, label: string, hint?: string) => (
+    <div className="field"><label htmlFor={'fin-' + k}>{label}</label>
+      <input id={'fin-' + k} type="text" inputMode="decimal" value={f.n[k]} disabled={props.readOnly} placeholder={hint} onChange={(e) => setN(k, e.target.value)} /></div>
+  );
+  const b = props.basis;
+  const hourlyBasis = props.defaults.hourlyCostHuf !== null && b.teamMonthlyCostHuf && b.teamSize && b.hoursPerPersonMonth
+    ? `${fmtHuf(props.defaults.hourlyCostHuf)}/óra = ${fmtHuf(b.teamMonthlyCostHuf)} / (${b.teamSize} fő × ${b.hoursPerPersonMonth} óra)` : 'nincs beállítva';
+
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    const r = await api<{ error?: string; version?: number }>(`/api/projects/${props.projectId}/finance`, 'PUT', { inputs, expectedVersion: props.version });
+    setBusy(false);
+    if (r.status === 409) return setMsg({ t: 'warn', m: (r.data?.error ?? 'Közben valaki más is mentett.') + ' Frissítsd az oldalt, és nézd át újra.' });
+    if (!r.ok) return setMsg({ t: 'bad', m: r.data?.error ?? 'Mentés sikertelen.' });
+    setMsg({ t: 'ok', m: `Elemzés mentve (${r.data.version}. verzió).` });
+    router.refresh();
+  };
+
+  const alap = res.scenarios.alap;
+  return (
+    <section className="stack" data-testid="finance">
+      <h2 className="section-title">Pénzügyi elemzés</h2>
+      <div className="card stack" data-testid="finance-result">
+        <div className="row"><span className="badge" style={{ color: RISK_COLOR[res.risk.level] }} data-testid="risk-badge">{RISK_LABEL[res.risk.level]}</span>
+          <span className="spacer" /><span className="tiny muted">{props.version ? `${props.version}. verzió · ${fmtDateTime(props.savedAt)}` : 'Még nincs mentett elemzés'}{dirty ? ' · nem mentett módosítás' : ''}</span></div>
+        <dl className="kv">
+          <dt>Várható Arctavia-bevétel (alap)</dt><dd data-testid="fin-revenue">{alap ? fmtHuf(alap.arctaviaTotalHuf) : 'Adat hiányzik'}</dd>
+          <dt>Fedezet (alap)</dt><dd data-testid="fin-margin" style={{ color: alap && alap.marginHuf < 0 ? 'var(--bad)' : undefined }}>{alap ? `${fmtHuf(alap.marginHuf)}${alap.marginPct !== null ? ` (${Math.round(alap.marginPct * 100)}%)` : ''}` : 'Adat hiányzik'}</dd>
+          <dt>Minimum ügynöki díj</dt><dd data-testid="fin-minfee">{res.minFee.minFeeHuf !== null ? fmtHuf(res.minFee.minFeeHuf) : 'Adat hiányzik'}</dd>
+          <dt>Javasolt minimum</dt><dd>{res.minFee.recommendedHuf !== null ? `${fmtHuf(res.minFee.recommendedHuf)}${res.minFee.recommendedBasis === 'ceges_minimum' ? ' (céges minimum)' : ''}` : 'Adat hiányzik'}</dd>
+          {res.breakEvenUnits !== null && <><dt>Nullszalda (alap ár)</dt><dd>{res.breakEvenUnits.toLocaleString('hu-HU')} példány</dd></>}
+        </dl>
+        {res.minFee.baseCostHuf !== null && (
+          <p className="tiny muted" style={{ margin: 0 }}>Képlet: (órák × óraköltség + külső költség + tartalék) / (1 − célfedezet) = ({fmtHuf(res.minFee.hoursCostHuf)} + {fmtHuf(res.minFee.externalCostHuf)} + {fmtHuf(res.minFee.reserveHuf)}){res.minFee.targetMarginPct !== null ? ` / (1 − ${res.minFee.targetMarginPct}%)` : ' / (1 − célfedezet: nincs megadva)'}</p>
+        )}
+        {res.risk.reasons.length > 0 && <div><div className="small bold">Miért kockázatos?</div><ul className="small" data-testid="risk-reasons" style={{ margin: '4px 0', paddingLeft: 18 }}>{res.risk.reasons.map((r) => <li key={r}>{r}</li>)}</ul></div>}
+        {res.risk.conditions.length > 0 && <div><div className="small bold">Feltételek a továbblépéshez</div><ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{res.risk.conditions.map((r) => <li key={r}>{r}</li>)}</ul></div>}
+        {res.missing.length > 0 && <div className="alert warn small">Hiányzó adat: {res.missing.join(', ')}.</div>}
+        {res.errors.length > 0 && <div className="alert bad small" role="alert">{res.errors.join(' ')}</div>}
+        {res.assumptions.length > 0 && <details className="box"><summary className="small">Feltételezések ({res.assumptions.length})</summary><ul className="tiny muted" style={{ paddingLeft: 18 }}>{res.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
+        <div style={{ overflowX: 'auto' }}>
+          <table className="fin"><thead><tr><th>Forgatókönyv</th>{SCENARIOS.map((n) => <th key={n}>{SCENARIO_LABEL[n]}</th>)}</tr></thead>
+            <tbody>
+              {([['Bruttó fogyasztói bevétel', 'grossConsumerHuf'], ['Nettó bevételi alap', 'netBaseHuf'], ['Garantált díj', 'guaranteedHuf'], ['Változó rész', 'variableHuf'], ['Arctavia összesen', 'arctaviaTotalHuf'], ['Közvetlen költség', 'directCostHuf'], ['Fedezet', 'marginHuf']] as const).map(([l, k]) => (
+                <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
+              ))}
+            </tbody></table>
+        </div>
+      </div>
+
+      {!props.readOnly && (
+        <details className="box card" open={!props.version}><summary>Bemenetek szerkesztése</summary>
+          <div className="stack" style={{ marginTop: 8 }}>
+            <div className="grid2">
+              <div className="field"><label htmlFor="fin-model">Üzleti modell</label>
+                <select id="fin-model" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value as Form['model'] })}><option value="premium">Prémium</option><option value="f2p">F2P</option></select></div>
+              <div className="field"><label htmlFor="fin-cur">Játék pénzneme</label><input id="fin-cur" type="text" maxLength={3} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })} /></div>
+            </div>
+            {f.currency.toUpperCase() !== 'HUF' && <div className="grid2">{field('fxRateToHuf', `Árfolyam (1 ${f.currency} = ? Ft)`)}
+              <div className="field"><label htmlFor="fin-fxd">Árfolyam dátuma</label><input id="fin-fxd" type="date" value={f.fxDate} onChange={(e) => setF({ ...f, fxDate: e.target.value })} /></div></div>}
+            <div className="lbl">Forgatókönyvek (12 hónap)</div>
+            {SCENARIOS.map((n) => (
+              <div key={n} className="card" style={{ padding: 8 }}><div className="small bold">{SCENARIO_LABEL[n]}</div>
+                <div className="grid2">{SC_FIELDS[f.model].map(([k, l]) => (
+                  <div key={k} className="field"><label htmlFor={`sc-${n}-${k}`}>{l}</label>
+                    <input id={`sc-${n}-${k}`} type="text" inputMode="decimal" value={f.sc[n]?.[k] ?? ''} onChange={(e) => setF({ ...f, sc: { ...f.sc, [n]: { ...f.sc[n], [k]: e.target.value } } })} /></div>))}</div>
+              </div>
+            ))}
+            <div className="grid2">{field('vatPct', 'ÁFA az árban (%)', '0')}{field('platformFeePct', 'Platformdíj (%)', `${props.defaults.platformFeePct ?? '—'} (beállítás)`)}</div>
+            <div className="grid2">{field('refundPct', 'Visszatérítés (%)', '0')}{field('otherDeductionPct', 'Egyéb levonás (%)', '0')}</div>
+            <div className="field"><label htmlFor="fin-deal">Díjstruktúra</label>
+              <select id="fin-deal" value={f.dealStructure} onChange={(e) => setF({ ...f, dealStructure: e.target.value as Form['dealStructure'] })}>
+                <option value="fix_plus_pct">Fix díj + százalék (összeadódik)</option><option value="min_guarantee_recoup">Garantált minimum, a jutalékba beszámít</option></select></div>
+            <div className="grid2">{field('guaranteedFeeHuf', 'Garantált díj (Ft)')}{field('commissionPct', 'Jutalék a nettó alapból (%)')}</div>
+            <label className="checkline small"><input type="checkbox" checked={f.revenueBaseUncertain} onChange={(e) => setF({ ...f, revenueBaseUncertain: e.target.checked })} />A szerződéses bevételi alap bizonytalan</label>
+            <div className="grid2">{field('plannedHours', 'Tervezett órák')}{field('hourlyCostHuf', 'Óraköltség (Ft)', props.defaults.hourlyCostHuf ? `${Math.round(props.defaults.hourlyCostHuf)} (beállítás)` : '')}</div>
+            <p className="tiny muted" style={{ margin: 0 }}>Beállított óraköltség: {hourlyBasis}.</p>
+            <div className="grid2">{field('externalCostHuf', 'Külső költség (Ft)', '0')}{field('reserveHuf', 'Tartalék (Ft)', '0')}</div>
+            <div className="grid2">{field('targetMarginPct', 'Célfedezet (%)', props.defaults.targetMarginPct !== null ? `${props.defaults.targetMarginPct} (beállítás)` : 'nincs beállítva')}
+              {field('companyMinFeeHuf', 'Céges minimumdíj (Ft)', props.defaults.companyMinFeeHuf !== null ? `${props.defaults.companyMinFeeHuf} (beállítás)` : 'nincs beállítva')}</div>
+            {badNumber && <div className="alert bad small">Valamelyik mezőben nem szám szerepel.</div>}
+            {msg && <div className={`alert ${msg.t} small`} role="status">{msg.m}</div>}
+            <button className="btn primary" disabled={busy || badNumber || res.errors.length > 0 || !dirty} onClick={save} data-testid="finance-save">{busy ? 'Mentés…' : 'Elemzés mentése új verzióként'}</button>
+            <p className="tiny muted" style={{ margin: 0 }}>Az eredmény a bevitel közben azonnal újraszámolódik; mentéskor a szerver is újraszámolja. Az AI nem számol pénzügyi értéket.</p>
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}

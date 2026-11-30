@@ -29,8 +29,10 @@ Telefonról a helyi hálózaton: `http://<gép-IP>:3000` – ehhez HTTPS hiány�
 
 ```bash
 npm run typecheck      # TypeScript
-npm test               # 16 szerveroldali teszt (küldés, BCC, idempotencia, köteg, időtúllépés) – TEST_DATABASE_URL kell
-npm run e2e            # 34 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
+npm test               # 38 teszt: küldés/BCC/idempotencia (16), pénzügyi képletek és rangsor (14), projektek/emlékeztetők/kuka (8)
+npm run e2e            # 52 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
+npm run reminders      # esedékes emlékeztetők egyszeri kiküldése (a worker ezt percenként magától futtatja)
+npm run vapid          # push-kulcspár generálása (a kimenet a szerver titkai közé kerül, nem a repóba)
 ```
 
 ## Mit tud az 1. fázis
@@ -52,6 +54,29 @@ npm run e2e            # 34 ellenőrzés keskeny mobilkijelzőn (iPhone 13), fut
 - **Mérőszámok** (Beállítások): idő a jóváhagyási sorban, kézi szerkesztés nélkül jóváhagyott arány, elakadt ügyek.
 - **Tevékenységnapló**: ki mit hagyott jóvá, mikor, mi lett az eredmény.
 
+## Mit tud a 2. fázis
+
+- **Futó projektek**: kártyán partner, fázis, **kinél van a labda** (Nálunk / Partnernél / Külső félnél), a következő döntés
+  döntéshozóval és határidővel, következő lépés felelőssel, lejárt tételek pirosan, utolsó érdemi mozgás.
+  Szűrők: Aktív, Nálunk a labda, Partnernél, Külső félnél, Lejárt, Lezárt, Archivált, Kuka.
+- **Projekt részletei**: több nyitott döntés (ki dönt, belső felelős, határidő, eredmény), teendők pipálással,
+  emlékeztetők (egyszeri / naponta / munkanaponta / hetente / havonta, +1 nap halasztás, törlés), jegyzetek, idővonal,
+  kapcsolt levelek. Lezárás, archiválás, újranyitás; **kuka visszaállítással** (a levélkapcsolatok megmaradnak).
+- **Új projekt levélből**: a levél nézetből egy koppintással futó projekt vagy Asztalon-lehetőség lesz, a szál hozzákapcsolva.
+- **Emlékeztetők szerveroldalon**: a worker percenként futtatja (`FOR UPDATE SKIP LOCKED`, nem lő kétszer), budapesti idő
+  szerint, téli/nyári időszámítás-váltáskor is pontosan. Értesítés a 🔔 alatt; web push, ha be van kapcsolva (VAPID kulcs kell).
+- **Asztalon**: rangsor pontszámmal (0–100), döntési javaslattal (Tárgyaljuk / Kérjünk adatot / Csak feltételekkel / Tegyük félre),
+  fő okkal, várható Arctavia-bevétellel, minimum díjjal, fő kockázattal; 30 napnál régebbi elemzés dátummal „elavult” jelzést kap.
+  Kézi sorrend ↑/↓ (a látott sorrendből indul). Jóváhagyással futó projektté alakítható, az elemzés megmarad.
+- **Pénzügyi elemzés** (determinisztikus, AI nem számol pénzt): pesszimista / alap / optimista forgatókönyv,
+  prémium (példány × átlagár) vagy F2P (MAU × fizetői arány × havi költés × 12), ÁFA, platformdíj, visszatérítés, egyéb levonás,
+  „fix + %” vagy „garantált minimum beszámítással” díjstruktúra, deviza árfolyammal és dátummal.
+  **Minimum ügynöki díj = (órák × óraköltség + külső költség + tartalék) / (1 − célfedezet)**; céges minimum felülírhatja.
+  Kockázati jelzés okokkal és továbblépési feltételekkel; hiányzó adatnál „Adat hiányzik”, nem kitalált szám.
+  Minden mentés új verzió; párhuzamos mentésnél ütközésjelzés.
+- **Beállítások**: csapatköltség → óraköltség levezetése (most: 2 500 000 Ft / (4 fő × 168 óra) = 3 720 Ft/óra),
+  alap platformdíj 30%, célfedezet és céges minimum (még nincs megadva), rangsorsúlyok csúszkával, push be/ki eszközönként.
+
 ## Felépítés
 
 ```
@@ -61,8 +86,11 @@ src/lib/mail/         cserélhető leveladapter: demo-provider, gmail-provider (
 src/lib/ai/           AI-adapter: demo-ai (szabályalapú); Anthropic a 3. fázisban
 src/lib/inbox.ts      szinkron, háttérfeldolgozás, lekérdezések, szálműveletek
 src/lib/send.ts       előnézet, jóváhagyás, küldés, köteg, visszaellenőrzés, mérőszámok
+src/lib/projects.ts   projektek, döntések, teendők, idővonal, kuka, Asztalon-lista
+src/lib/finance.ts    bevétel-, díj-, fedezet- és kockázatszámítás, rangsor (tiszta függvények)
+src/lib/reminders.ts  emlékeztetők, értesítések; tz.ts: budapesti ismétlődés; push.ts: web push
 src/app/              Next.js oldalak és API-útvonalak (minden API szerveroldali jogosultság-ellenőrzéssel)
 docs/                 éles beállítás, adatkezelés, fázisterv
 ```
 
-Éles beállítás: [docs/ELES-BEALLITAS.md](docs/ELES-BEALLITAS.md) · Fázisok és költségbecslés: [docs/FAZISOK.md](docs/FAZISOK.md)
+Éles beállítás: [docs/ELES-BEALLITAS.md](docs/ELES-BEALLITAS.md) · Tárhely: [docs/HOSZTING.md](docs/HOSZTING.md) · Fázisok és költségbecslés: [docs/FAZISOK.md](docs/FAZISOK.md)

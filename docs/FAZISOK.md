@@ -3,7 +3,7 @@
 | Fázis | Tartalom | Állapot |
 |---|---|---|
 | 1 | Alap (Next.js, PostgreSQL, PWA, belépés, 3 fül), Levelek teljes jóváhagyási és küldési folyamata, Márk BCC, OK mindegyik, idempotencia, visszaellenőrzés, napló, mérőszámok | **kész** |
-| 2 | Futó projektek (fázis, Nálunk/Náluk/Külső félnél, több nyitott döntés, idővonal, kuka), emlékeztetők szerveroldali ütemezéssel + push, Asztalon lista, bevétel-forgatókönyvek, minimum ügynöki díj, fedezet, kockázati jelzés, rangsor | következik |
+| 2 | Futó projektek (fázis, Nálunk/Náluk/Külső félnél, több nyitott döntés, idővonal, kuka), emlékeztetők szerveroldali ütemezéssel + push, Asztalon lista, bevétel-forgatókönyvek, minimum ügynöki díj, fedezet, kockázati jelzés, rangsor | **kész** (jóváhagyásra vár) |
 | 3 | Anthropic-adapter (strukturált, validált javaslatok), projekt-állapotfrissítési javaslatok, sablonok, utánkövetés (Náluk + dátum), napi összefoglaló, Tájékoztató szűrő finomítás | |
 | 4 | Játékértékelés (videó/leírás, automatikus buildpróba helyi mintajátékkal, Windows tesztfuttató, döntési kártya), piaci elemzés forrásokkal | |
 

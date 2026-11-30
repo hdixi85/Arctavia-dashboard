@@ -1,21 +1,49 @@
+import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
-import { q } from '@/lib/db';
+import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
+import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
+import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
+import { NewProjectButton } from './NewProjectButton';
 
 export const dynamic = 'force-dynamic';
+const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálunk a labda'], ['naluk', 'Partnernél'], ['kulso', 'Külső félnél'], ['lejart', 'Lejárt'], ['lezart', 'Lezárt'], ['archivalt', 'Archivált'], ['kuka', 'Kuka']];
 
-export default async function Page() {
-  const projects = await q<{ id: string; name: string; partner: string | null; threads: string }>(
-    `SELECT p.id, p.name, p.partner, (SELECT count(*) FROM mail_threads t WHERE t.project_id = p.id) AS threads
-     FROM projects p WHERE p.deleted_at IS NULL AND p.kind = 'futo' ORDER BY p.name`);
+export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+  const sp = await searchParams;
+  const filter = (CHIPS.map((c) => c[0]) as string[]).includes(sp.f ?? '') ? (sp.f as ProjectFilter) : 'aktiv';
+  const [items, counts] = await Promise.all([listProjects('futo', filter), projectCounts()]);
+  const today = budapestDay(new Date());
   return (
     <>
-      <TopBar title="Futó projektek" />
-      <div className="alert info small">A Futó projektek teljes nézete (állapot, kinél van a labda, döntések, határidők, emlékeztetők, kuka) a 2. fázisban készül el. Most a levelekhez kapcsolt projektek látszanak.</div>
-      <ul className="stack" style={{ listStyle: 'none', padding: 0, marginTop: 12 }}>
-        {projects.map((p) => (
-          <li key={p.id} className="card"><div className="bold">{p.name}</div><div className="small muted">{p.partner ?? '—'} · {p.threads} kapcsolt levélszál</div></li>
-        ))}
-      </ul>
+      <TopBar title="Futó projektek"><NewProjectButton kind="futo" /></TopBar>
+      <nav className="chips" aria-label="Szűrők">
+        {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}
+      </nav>
+      {filter === 'kuka' && <div className="alert info small" style={{ marginBottom: 8 }}>A kukába tett projekt bármikor visszaállítható; a levélkapcsolatai megmaradnak.</div>}
+      <div className="stack">
+        {!items.length && <div className="empty">Nincs ilyen projekt.</div>}
+        {items.map((p) => {
+          const late = (p.next_step_due && p.next_step_due < today) || p.overdue_decisions > 0 || p.overdue_todos > 0;
+          return (
+            <Link key={p.id} href={`/projektek/${p.id}`} className="card pcard" data-testid="project-card">
+              <div className="row"><span className="title">{p.name}</span><span className="spacer" />
+                <span className={`ball ${p.ball}`}>{BALL_LABEL[p.ball]}</span>
+                {p.priority === 'surgos' && <span className="badge" style={{ color: 'var(--bad)' }}>{PRIORITY_LABEL.surgos}</span>}</div>
+              <div className="small muted">{p.partner || '—'}{p.phase ? ` · ${p.phase}` : ''}</div>
+              {p.next_decision_title && (
+                <div className="small"><b>Döntés:</b> {p.next_decision_title} — <span className="muted">dönt: {p.next_decision_decider || 'nincs megadva'}</span>
+                  {p.next_decision_due && <> · <span className={p.next_decision_due < today ? 'late' : ''}>{fmtDate(p.next_decision_due)}</span></>}</div>
+              )}
+              {p.next_step && <div className="small"><b>Következő lépés:</b> {p.next_step}{p.next_step_owner ? ` (${p.next_step_owner})` : ''}
+                {p.next_step_due && <> · <span className={p.next_step_due < today ? 'late' : ''}>{fmtDate(p.next_step_due)}</span></>}</div>}
+              <div className="tiny muted row">
+                {late && <span className="late">Lejárt tétel</span>}
+                <span>{p.open_todos} nyitott teendő</span><span>· {p.thread_count} levélszál</span><span>· utolsó érdemi mozgás: {fmtShort(p.activity_at)}</span>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
     </>
   );
 }
