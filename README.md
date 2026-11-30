@@ -97,7 +97,7 @@ npm run vapid          # push-kulcspár generálása (a kimenet a szerver titkai
 
 ```
 db/migrations/        verziózott SQL-migrációk (npm run db:migrate)
-scripts/              migrate, seed (demóadat), reset, worker, e2e, make-icons
+scripts/              migrate, seed (demóadat), reset, worker, e2e; design/arctavia-ikon.py: app-ikonok a logóból
 src/lib/mail/         cserélhető leveladapter: demo-provider, gmail-provider (+ Outlook helye)
 src/lib/ai/           AI: anthropic.ts (Claude, strukturált kimenet), demo-ai.ts (tartalék), guard.ts (kitalált számok ellen)
 src/lib/inbox.ts      szinkron, háttérfeldolgozás, lekérdezések, szálműveletek
