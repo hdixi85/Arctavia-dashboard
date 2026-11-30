@@ -16,7 +16,10 @@
     "e2e": "node scripts/e2e.mjs",
     "icons": "node scripts/make-icons.mjs",
     "vapid": "node scripts/vapid.mjs",
-    "reminders": "tsx scripts/fire-reminders.ts"
+    "reminders": "tsx scripts/fire-reminders.ts",
+    "user:create": "tsx scripts/create-user.ts",
+    "setup:prod": "tsx scripts/migrate.ts && tsx scripts/init-settings.ts",
+    "followups": "tsx scripts/followups.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

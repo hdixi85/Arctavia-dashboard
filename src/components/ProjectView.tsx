@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api } from './api';
 import { ProjectForm, type ProjectFormValues } from './ProjectForm';
 import { FinanceEditor, type FinanceProps } from './FinanceEditor';
@@ -13,7 +13,9 @@ type Reminder = { id: string; target_type: string; target_id: string; title: str
 export type ProjectData = {
   project: ProjectCard; decisions: DecisionRow[]; todos: TodoRow[]; events: EventRow[]; reminders: Reminder[];
   threads: { id: string; subject: string; state: string; last_message_at: string | null }[];
+  suggestions?: { id: string; thread_id: string | null; subject: string | null; changes: Record<string, string>; reason: string; created_at: string }[];
 };
+const FIELD_LABEL: Record<string, string> = { ball: 'Labda', next_step: 'Következő lépés', next_step_owner: 'Ki lépi meg', next_step_due: 'Határidő', external_decider: 'Külső döntéshozó' };
 
 export function ProjectView({ data, finance }: { data: ProjectData; finance?: FinanceProps }) {
   const router = useRouter();
@@ -58,6 +60,24 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         <div className="alert warn row" data-testid="trash-banner">A projekt a kukában van ({fmtDateTime(p.deleted_at)}). <span className="spacer" />
           <button className="btn small" disabled={busy} onClick={() => action({ type: 'restore' }, 'Visszaállítva.')} data-testid="restore">Visszaállítás</button></div>
       )}
+
+      {!deleted && (data.suggestions ?? []).map((sg) => {
+        const cur: Record<string, string> = { ball: BALL_LABEL[p.ball], next_step: p.next_step || '—', next_step_owner: p.next_step_owner || '—', next_step_due: p.next_step_due ? fmtDate(p.next_step_due) : '—', external_decider: p.external_decider || '—' };
+        const show = (k: string, v: string) => (k === 'ball' ? BALL_LABEL[v as keyof typeof BALL_LABEL] ?? v : k === 'next_step_due' ? fmtDate(v) : v);
+        return (
+          <section key={sg.id} className="dontes stack" data-testid="suggestion">
+            <div className="bold">Javaslat a levél alapján</div>
+            <div className="tiny muted">{sg.subject ? <>Levél: {sg.thread_id ? <Link href={`/levelek/${sg.thread_id}`}>{sg.subject}</Link> : sg.subject} · </> : ''}{fmtDateTime(sg.created_at)}</div>
+            <dl className="kv small">{Object.entries(sg.changes).map(([k, v]) => <Fragment key={k}><dt>{FIELD_LABEL[k] ?? k}</dt><dd><s className="muted">{cur[k]}</s> → <b>{show(k, v)}</b></dd></Fragment>)}</dl>
+            {sg.reason && <div className="small">{sg.reason}</div>}
+            <div className="row">
+              <button className="btn small primary" disabled={busy} onClick={() => call(`/api/suggestions/${sg.id}`, 'POST', { accept: true }, 'Módosítás elfogadva.')} data-testid="suggestion-accept">Elfogadom</button>
+              <button className="btn small" disabled={busy} onClick={() => call(`/api/suggestions/${sg.id}`, 'POST', { accept: false }, 'Javaslat elvetve.')}>Elvetem</button>
+            </div>
+            <p className="tiny muted" style={{ margin: 0 }}>Az AI javasolta; elfogadásig semmi nem változik.</p>
+          </section>
+        );
+      })}
 
       <section className="card stack">
         <div className="row"><span className={`ball ${p.ball}`} data-testid="ball">Labda: {BALL_LABEL[p.ball]}</span>

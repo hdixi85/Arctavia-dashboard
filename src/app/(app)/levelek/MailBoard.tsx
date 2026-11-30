@@ -17,8 +17,9 @@ const CHIPS: [string, string, string][] = [
 ];
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due }: {
+export function MailBoard({ filter, cards, counts, configProblems, due, suggestions }: {
   filter: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+  suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
   const [sendFor, setSendFor] = useState<string | null>(null);
@@ -50,6 +51,14 @@ export function MailBoard({ filter, cards, counts, configProblems, due }: {
             {due.decisions.map((d) => (
               <li key={d.id}><Link href={`/projektek/${d.project_id}`} className="small" style={{ textDecoration: 'none' }}>
                 <b>{d.project_name}:</b> {d.title} — dönt: {d.decider || 'nincs megadva'} · <span className={d.due < budapestDay(new Date()) ? 'late' : ''}>{fmtDate(d.due)}</span></Link></li>
+            ))}
+          </ul>
+        )}
+        {suggestions.length > 0 && (
+          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }} data-testid="due-suggestions">
+            {suggestions.map((s) => (
+              <li key={s.id}><Link href={`/projektek/${s.project_id}`} className="small" style={{ textDecoration: 'none' }}>
+                <b>{s.project_name}:</b> levél alapján javasolt módosítás – jóváhagyásra vár →</Link></li>
             ))}
           </ul>
         )}
@@ -87,6 +96,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due }: {
             {c.draft_summary && <div className="sugg"><span className="tiny muted">Válaszjavaslat:</span> {c.draft_summary}</div>}
             {!c.draft_summary && c.priority_reason && <div className="tiny muted">{c.priority_reason}</div>}
             <div className="row tiny">
+              {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
               {(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
               {c.project_name && <span className="muted">Projekt: {c.project_name}</span>}
               {!c.project_name && c.suggestion_name && <span className="muted">Javasolt projekt: {c.suggestion_name}</span>}

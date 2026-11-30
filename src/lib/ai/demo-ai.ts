@@ -1,4 +1,4 @@
-import { type AIProvider, type Triage, type TriageInput, TriageSchema } from './types';
+import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
@@ -149,6 +149,23 @@ export class DemoAI implements AIProvider {
       category: 'normal', priority, priorityReason: reason.trim(), needsReply: true, lang, summary, draftBody: body,
       riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
+      // Kapcsolt projektnél: a partner írt → nálunk a labda; a kérés lehet a következő lépés. Csak javaslat.
+      projectUpdate: input.linkedProject && (input.linkedProject.ball !== 'nalunk' || (request && request !== input.linkedProject.nextStep))
+        ? { ball: input.linkedProject.ball !== 'nalunk' ? 'nalunk' : null, nextStep: request ? ('Válaszolni: ' + request).slice(0, 300) : null, nextStepOwner: null,
+            nextStepDue: date && hasDeadline ? date : null, externalDecider: null, reason: 'A partner új levelet küldött; tőlünk vár választ.' }
+        : null,
     });
+  }
+
+  async followUp(input: FollowUpInput): Promise<FollowUp> {
+    const lastOut = [...input.messages].reverse().find((m) => m.direction === 'out');
+    const lastIn = [...input.messages].reverse().find((m) => m.direction === 'in');
+    const hu = detectLang(input.subject + '\n' + (lastOut?.bodyText ?? '') + '\n' + (lastIn?.bodyText ?? '')) === 'hu';
+    const name = lastIn ? firstName(lastIn.fromName, lastIn.from) : '';
+    const subj = input.subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, '');
+    const body = hu
+      ? `${name ? `Kedves ${name}!` : 'Kedves Partnerünk!'}\n\nSzeretnék visszatérni a(z) „${subj}” ügyben küldött legutóbbi levelünkre. Ha van már visszajelzésük, nagyon örülnénk neki; ha bármi kérdés felmerült, szívesen segítünk.\n\nÜdvözlettel,\nAz Arctavia csapat`
+      : `${name ? `Hi ${name},` : 'Hello,'}\n\nI wanted to follow up on our last email about "${subj}". Any update on your side would be much appreciated, and if any questions came up, we are happy to help.\n\nBest regards,\nThe Arctavia Team`;
+    return FollowUpSchema.parse({ lang: hu ? 'hu' : 'en', body, summary: `Udvarias utánkövetés: ${input.workdaysWaiting} munkanapja nem jött válasz.` });
   }
 }

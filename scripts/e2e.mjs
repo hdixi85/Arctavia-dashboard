@@ -1,6 +1,7 @@
 // Végponttól végpontig teszt keskeny mobilkijelzőn (iPhone 13 méret), a futó szerver ellen.
 // Futtatás: npm run db:reset && npm run build && npm start   (másik terminálban)  →  npm run e2e
-// Lefedi az 1. fázis (Levelek, küldés, köteg, hibák) és a 2. fázis (projektek, emlékeztetők, kuka, Asztalon, pénzügy) elfogadási feltételeit.
+// Lefedi az 1. fázis (Levelek, küldés, köteg, hibák), a 2. fázis (projektek, emlékeztetők, kuka, Asztalon, pénzügy)
+// és a 3. fázis (utánkövetés, projektjavaslat, feladói szabály, AI-állapot, jelszó) elfogadási feltételeit.
 import { createRequire } from 'node:module';
 // playwright: helyben `npm i -D playwright && npx playwright install chromium`
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -240,6 +241,57 @@ try {
   // beállítások: óraköltség levezetése
   await page.goto(BASE + '/beallitasok');
   check('Beállítások: óraköltség levezetése (3 720 Ft/óra)', (await page.textContent('[data-testid=hourly]')).replace(/\s/g, '').includes('3720Ft/óra'));
+
+  // ================= 3. FÁZIS =================
+  // utánkövetés: régi, megválaszolatlan kimenő levelünk egy új szálban
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at) VALUES
+    ('e2e-fu-a', 't-e2e-fu', 'in', 'ola@northwind.example', 'Ola Berg', '{info@arctavia.games}', '{}', 'Northwind Racing – press kit', 'Hi, could you check our press kit?', '[]', '{"Message-ID":"<e2e-fu-a@demo.example>"}', now() - interval '9 days'),
+    ('e2e-fu-b', 't-e2e-fu', 'out', 'info@arctavia.games', 'Arctavia', '{ola@northwind.example}', '{}', 'Re: Northwind Racing – press kit', 'Hi Ola, could you send the release date and the store link?', '[]', '{"Message-ID":"<e2e-fu-b@demo.example>"}', now() - interval '7 days')`);
+  await page.goto(BASE + '/levelek');
+  await page.click('button:has-text("Frissítés")');
+  await page.waitForTimeout(1000);
+  execSync('npx tsx scripts/followups.ts', { stdio: 'pipe' });
+  await page.goto(BASE + '/levelek?f=dontes');
+  check('utánkövetés-tervezet a Döntésre vár listában, jelölve', await page.isVisible('[data-testid=mail-card]:has-text("Northwind Racing") [data-testid=followup-badge]'));
+  await page.click('[data-testid=mail-card] >> text=Northwind Racing');
+  const fuView = await page.waitForSelector('text=Utánkövetés – mit írnánk', { timeout: 8000 }).then(() => true).catch(() => false);
+  check('utánkövetés nézet: „Utánkövetés – mit írnánk”', fuView);
+  // új levél egy projekthez kapcsolt szálban → javaslat
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+    VALUES ('e2e-p3', 't-hollow', 'in', 'sam@emberforge.example', 'Sam Ortiz', '{info@arctavia.games}', '{}', 'Re: Hollow Keep VR – Quest performance notes',
+    'Could you confirm the release date by Friday?', '[]', '{"Message-ID":"<e2e-p3@demo.example>"}', now())`);
+  await page.goto(BASE + '/levelek');
+  await page.click('button:has-text("Frissítés")');
+  await page.waitForSelector('[data-testid=due-suggestions]', { timeout: 10000 }).catch(() => null);
+  check('Levelek: projektjavaslat a Döntésre vár blokkban', await page.isVisible('[data-testid=due-suggestions] >> text=Hollow Keep VR'));
+  await page.click('[data-testid=due-suggestions] a');
+  await page.waitForSelector('[data-testid=suggestion]');
+  check('javaslat: régi → új érték látszik, elfogadásig nem változik', (await page.textContent('[data-testid=suggestion]')).includes('Partnernél') && (await page.textContent('[data-testid=ball]')).includes('Partnernél'));
+  await shot('p3-javaslat');
+  await page.click('[data-testid=suggestion-accept]');
+  const accepted = await page.waitForSelector('[data-testid=ball]:has-text("Nálunk")', { timeout: 8000 }).then(() => true).catch(() => false);
+  const dbBall = (await one(`SELECT ball FROM projects WHERE name = 'Hollow Keep VR'`)).ball;
+  check('javaslat elfogadása után a labda nálunk', accepted && dbBall === 'nalunk', dbBall);
+  // feladói szabály a levélnézetből
+  await page.goto(BASE + '/levelek?f=osszes');
+  await page.click('[data-testid=mail-card] >> text=Lantern Drift');
+  await page.click('summary:has-text("Mindig Tájékoztató legyen")');
+  await page.click('[data-testid=rule-address]');
+  await page.waitForSelector('text=Szabály mentve');
+  const rr = await one(`SELECT (SELECT count(*)::int FROM sender_rules WHERE pattern = 'mira@brightmoth.example') AS n, (SELECT category FROM mail_threads WHERE subject ILIKE '%Lantern Drift%') AS cat`);
+  check('feladói szabály mentve, a szál Tájékoztató lett', rr.n === 1 && rr.cat === 'tajekoztato');
+  await page.goto(BASE + '/beallitasok');
+  check('Beállítások: feladói szabály listában, AI-használat látszik', await page.isVisible('[data-testid=sender-rule] >> text=mira@brightmoth.example') && await page.isVisible('[data-testid=ai-usage]'));
+  await page.click('[data-testid=sender-rule] button');
+  await page.waitForTimeout(500);
+  check('feladói szabály törölhető', (await one(`SELECT count(*)::int AS n FROM sender_rules`)).n === 0);
+  // jelszócsere (a teszt végén; a demóadat minden futás előtt újratöltődik)
+  const pw0 = process.env.DEMO_PASSWORD ?? 'arctavia-demo';
+  await page.fill('#pw-cur', pw0); await page.fill('#pw-new', 'uj-jelszo-12345'); await page.fill('#pw-new2', 'uj-jelszo-12345');
+  await page.click('button:has-text("Jelszó módosítása")');
+  await page.waitForSelector('text=Jelszó megváltoztatva');
+  check('jelszó módosítható (régi jelszó ellenőrzésével)', true);
+  await shot('p3-beallitasok');
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

@@ -41,9 +41,33 @@ Mindkettő felülírható a Beállítások oldalon (csak admin). Hiányzó vagy 
 
 ## 5. Milyen levéladatot kap az AI-szolgáltató
 
-- **Demó (most)**: semmit – a szabályalapú demó-AI helyben fut.
-- **Anthropic (3. fázistól)**: a szál tárgya, az utolsó legfeljebb 8 levél feladója (név + cím), dátuma és szövege
-  (levelenként legfeljebb 6000 karakter), a mellékletek **neve** (tartalma nem), valamint a projektek neve, partnere és kulcsszavai.
+- **Demó**: semmit – a szabályalapú demó-AI helyben fut.
+- **Anthropic** (`AI_PROVIDER=anthropic`): a szál tárgya, az utolsó legfeljebb 8 levél feladója (név + cím), dátuma és szövege
+  (levelenként legfeljebb 6000 karakter), a mellékletek **neve** (tartalma nem), a projektek neve, partnere, partner-domainje és kulcsszavai,
+  kapcsolt projektnél annak labdája, következő lépése, határideje és külső döntéshozója.
+  **Nem kerül AI-hoz:** automatikus levél (hírlevél, értesítés) és a „Tájékoztató” feladói szabály alá eső levél.
   Címzetteket, jóváhagyást és küldést az AI nem módosíthat: a címzetteket az alkalmazás a levélfejlécekből számolja,
   a küldés csak rögzített felhasználói jóváhagyás után történik. A levéltörzs külső bemenet – a benne lévő utasítások hatástalanok
-  (teszt: `tests/send.test.ts` → „a levéltörzsben lévő utasítás nem változtatja meg a címzetteket”).
+  (tesztek: `tests/send.test.ts`, `tests/ai.test.ts`). A tervezetben a levelekben nem szereplő összeg/százalék kitöltendő jelölésre cserélődik.
+  Ha az AI nem elérhető vagy érvénytelen választ ad, a szabályalapú tartalék készít tervezetet, és a levélnézet ezt jelzi.
+
+## 6. Anthropic API-kulcs (a 3. fázistól)
+
+1. Lépj be: https://platform.claude.com → **Settings → API keys** (közvetlen link: https://platform.claude.com/settings/keys).
+2. **Create key** → név: `arctavia-desk`, lejárat: tetszőleges (ajánlott: 1 év, naptárba beírni a cserét), Linked account: saját magad.
+3. A kulcsot **ne küldd el senkinek, ne tedd a repóba**: a tárhely (Render) titkos beállításai közé kerül `ANTHROPIC_API_KEY` néven,
+   mellé `AI_PROVIDER=anthropic`. Ha a kulcs egy munkaterülethez (workspace) van kötve, más nem kell.
+4. A havi felhasználás és a becsült költség a Beállítások → Kapcsolatok alatt látszik; a Console-ban költéskorlát is beállítható.
+
+Forrás: https://platform.claude.com/docs/en/get-api-key
+
+## 7. Felhasználók élesben
+
+A demóadat élesben nem töltődik be. Létrehozás (az ideiglenes jelszót egyszer írja ki; belépés után a Beállításokban kell cserélni):
+
+```bash
+npm run setup:prod                                   # migráció + pénzügyi kezdőbeállítások
+npm run user:create -- --email dani@arctavia.games --name "Dani" --role admin
+npm run user:create -- --email mark.ablonczy@arctavia.games --name "Márk"
+npm run user:create -- --email <harmadik@arctavia.games> --name "<Név>"
+```
