@@ -2,7 +2,7 @@ import { normEmail, parseAddrList } from '../email';
 import { storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError,
+  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult,
 } from './types';
 
 /**
@@ -47,6 +47,14 @@ function encodeHeader(s: string): string {
 export class GmailProvider implements MailProvider {
   readonly name = 'gmail';
   private token: { value: string; exp: number } | null = null;
+  private profileCache: { email: string; at: number } | null = null;
+  /** A fiók címe – 10 percig gyorsítótárazva, hogy az oldalbetöltések ne fogyasszák a kvótát. */
+  private async profileEmail(): Promise<string> {
+    if (this.profileCache && Date.now() - this.profileCache.at < 600_000) return this.profileCache.email;
+    const p = await this.api<{ emailAddress: string }>('/profile');
+    this.profileCache = { email: normEmail(p.emailAddress), at: Date.now() };
+    return this.profileCache.email;
+  }
 
   constructor(private cfg = {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',
@@ -61,7 +69,7 @@ export class GmailProvider implements MailProvider {
   }
   private async configured() { const c = await this.creds(); return !!(c.clientId && c.clientSecret && c.refreshToken); }
   /** Új csatlakoztatás után a gyorsítótárazott hozzáférési tokent el kell dobni. */
-  resetToken() { this.token = null; }
+  resetToken() { this.token = null; this.profileCache = null; }
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
@@ -82,7 +90,12 @@ export class GmailProvider implements MailProvider {
     const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
     try {
       const r = await fetch(API + path, { ...init, signal: ctl.signal, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' } });
-      if (!r.ok) throw new ProviderSendError(`Gmail API hiba ${r.status}: ${(await r.text()).slice(0, 300)}`);
+      if (!r.ok) {
+        const txt = (await r.text()).slice(0, 600);
+        // kvótatúllépés: ne „kapcsolati hibaként” kezeljük, hanem lassítsunk
+        if (r.status === 429 || (r.status === 403 && /rateLimitExceeded|userRateLimitExceeded|Quota exceeded|RESOURCE_EXHAUSTED/i.test(txt))) throw new ProviderRateLimitError();
+        throw new ProviderSendError(`Gmail API hiba ${r.status}: ${txt.slice(0, 300)}`);
+      }
       return (await r.json()) as T;
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw new ProviderTimeoutError();
@@ -94,9 +107,13 @@ export class GmailProvider implements MailProvider {
     if (!(await this.configured())) return { provider: 'gmail', connected: false, account: null,
       detail: !this.cfg.clientId || !this.cfg.clientSecret ? 'Hiányzik a GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET a szerver beállításaiból.' : 'A Gmail még nincs csatlakoztatva – Beállítások → „Gmail csatlakoztatása”.' };
     try {
-      const p = await this.api<{ emailAddress: string }>('/profile');
-      return { provider: 'gmail', connected: true, account: p.emailAddress, detail: 'Gmail / Google Workspace kapcsolat él.' };
+      const email = await this.profileEmail();
+      return { provider: 'gmail', connected: true, account: email, detail: 'Gmail / Google Workspace kapcsolat él.' };
     } catch (e) {
+      if ((e as Error).name === 'ProviderRateLimitError') {
+        const s = await storedGmail();
+        return { provider: 'gmail', connected: true, account: s?.email ?? this.profileCache?.email ?? null, detail: 'Csatlakoztatva; a Google kvótája átmenetileg kimerült, a szinkron pár perc múlva folytatódik.' };
+      }
       return { provider: 'gmail', connected: false, account: null, detail: (e as Error).message };
     }
   }
@@ -105,21 +122,30 @@ export class GmailProvider implements MailProvider {
     // A fiók elsődleges címéről mindig lehet küldeni (ehhez elég a gmail.readonly profil-lekérése);
     // más feladói címnél (alias) a „Send mail as” listát nézzük.
     try {
-      const p = await this.api<{ emailAddress: string }>('/profile');
-      if (normEmail(p.emailAddress) === normEmail(from)) return true;
-    } catch { return false; }
+      if ((await this.profileEmail()) === normEmail(from)) return true;
+    } catch (e) {
+      // kvótahiba esetén a tárolt (a csatlakoztatáskor ellenőrzött) fiókcím dönt
+      if ((e as Error).name === 'ProviderRateLimitError') { const st = await storedGmail(); return !!st && normEmail(st.email) === normEmail(from); }
+      return false;
+    }
     try {
       const r = await this.api<{ sendAs: { sendAsEmail: string; isPrimary?: boolean; verificationStatus?: string }[] }>('/settings/sendAs');
       return r.sendAs.some((s) => normEmail(s.sendAsEmail) === normEmail(from) && (s.isPrimary || s.verificationStatus === 'accepted'));
     } catch { return false; }
   }
 
-  async fetchThreads({ sinceDays }: { sinceDays: number }): Promise<ProviderThread[]> {
-    const me = (await this.status()).account ?? '';
-    const list = await this.api<{ threads?: { id: string }[] }>(`/threads?maxResults=100&q=${encodeURIComponent(`in:inbox newer_than:${sinceDays}d`)}`);
+  async fetchThreads({ sinceDays, known }: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult> {
+    const me = await this.profileEmail();
+    // threads.list: 10 egység; threads.get: 10 egység – csak a megváltozott szálakat töltjük le, lassítva
+    const list = await this.api<{ threads?: { id: string; historyId?: string }[] }>(`/threads?maxResults=100&q=${encodeURIComponent(`in:inbox newer_than:${sinceDays}d`)}`);
     const out: ProviderThread[] = [];
-    for (const { id } of list.threads ?? []) {
-      const t = await this.api<{ id: string; messages: GMessage[] }>(`/threads/${id}?format=full`);
+    let skipped = 0, limited = false;
+    for (const { id, historyId } of list.threads ?? []) {
+      if (known && historyId && known.get(id) === historyId) { skipped++; continue; }
+      let t: { id: string; historyId?: string; messages: GMessage[] };
+      try { t = await this.api(`/threads/${id}?format=full`); }
+      catch (e) { if ((e as Error).name === 'ProviderRateLimitError') { limited = true; break; } throw e; }
+      await new Promise((r) => setTimeout(r, 200));
       const messages: ProviderMessage[] = t.messages.filter((m) => !(m.labelIds ?? []).includes('DRAFT')).map((m) => {
         const p = m.payload;
         const fromRaw = header(p, 'From');
@@ -135,9 +161,9 @@ export class GmailProvider implements MailProvider {
           sentAt: new Date(Number(m.internalDate ?? Date.now())),
         };
       });
-      out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages });
+      out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages, historyId: t.historyId ?? historyId ?? null });
     }
-    return out;
+    return { threads: out, limited, skipped };
   }
 
   async send(m: OutgoingMessage) {
