@@ -1,4 +1,5 @@
 import { normEmail, parseAddrList } from '../email';
+import { storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
   ProviderSendError, ProviderTimeoutError,
@@ -53,14 +54,22 @@ export class GmailProvider implements MailProvider {
     refreshToken: process.env.GOOGLE_REFRESH_TOKEN ?? '',
   }) {}
 
-  private configured() { return !!(this.cfg.clientId && this.cfg.clientSecret && this.cfg.refreshToken); }
+  /** Refresh token: környezeti változóból, vagy az alkalmazásban csatlakoztatott fiókból (titkosítva az adatbázisban). */
+  private async creds() {
+    if (!this.cfg.refreshToken) { const s = await storedGmail(); if (s) return { ...this.cfg, refreshToken: s.refreshToken }; }
+    return this.cfg;
+  }
+  private async configured() { const c = await this.creds(); return !!(c.clientId && c.clientSecret && c.refreshToken); }
+  /** Új csatlakoztatás után a gyorsítótárazott hozzáférési tokent el kell dobni. */
+  resetToken() { this.token = null; }
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.exp > Date.now() + 60_000) return this.token.value;
-    if (!this.configured()) throw new ProviderSendError('A Gmail-kapcsolat nincs beállítva (GOOGLE_CLIENT_ID / SECRET / REFRESH_TOKEN).');
+    if (!(await this.configured())) throw new ProviderSendError('A Gmail nincs csatlakoztatva (Beállítások → Gmail csatlakoztatása).');
+    const c = await this.creds();
     const r = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret, refresh_token: this.cfg.refreshToken, grant_type: 'refresh_token' }),
+      body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, refresh_token: c.refreshToken, grant_type: 'refresh_token' }),
     });
     if (!r.ok) throw new ProviderSendError(`OAuth tokenfrissítés sikertelen (${r.status}).`);
     const j = (await r.json()) as { access_token: string; expires_in: number };
@@ -82,7 +91,8 @@ export class GmailProvider implements MailProvider {
   }
 
   async status() {
-    if (!this.configured()) return { provider: 'gmail', connected: false, account: null, detail: 'Nincs beállítva: hiányzó OAuth adatok.' };
+    if (!(await this.configured())) return { provider: 'gmail', connected: false, account: null,
+      detail: !this.cfg.clientId || !this.cfg.clientSecret ? 'Hiányzik a GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET a szerver beállításaiból.' : 'A Gmail még nincs csatlakoztatva – Beállítások → „Gmail csatlakoztatása”.' };
     try {
       const p = await this.api<{ emailAddress: string }>('/profile');
       return { provider: 'gmail', connected: true, account: p.emailAddress, detail: 'Gmail / Google Workspace kapcsolat él.' };

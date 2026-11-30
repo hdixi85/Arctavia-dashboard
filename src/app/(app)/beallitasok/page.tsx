@@ -9,6 +9,11 @@ import { FinanceSettingsForm } from './FinanceSettingsForm';
 import { PushToggle } from './PushToggle';
 import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
+import { GmailConnect } from './GmailConnect';
+import { UsersAdmin } from './UsersAdmin';
+import { listUsers } from '@/lib/users';
+import { baseUrl } from '@/lib/mail/gmail-oauth';
+import { headers } from 'next/headers';
 import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
 import { SettingsForm } from './SettingsForm';
@@ -21,14 +26,18 @@ const ACTION: Record<string, string> = {
   draft_created: 'Tervezet készült', draft_invalidated: 'Tervezet érvénytelenítve', settings_changed: 'Beállítás módosítva', login: 'Belépés',
   login_failed: 'Sikertelen belépés', thread_kesobbre: 'Későbbre', thread_nem_igenyel: 'Nem igényel választ', thread_visszasorol: 'Visszasorolás',
   thread_priority: 'Prioritás felülbírálat', thread_link: 'Projekthez kapcsolás', thread_linked_auto: 'Automatikus projektkapcsolás', thread_category: 'Kategória', sync_manual: 'Kézi frissítés',
-  ai_fallback: 'AI nem volt elérhető – tartalék szabályok', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
+  ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
+  const sp = await searchParams;
   const user = await requirePageUser();
   const [status, cfg, problems, m, fin] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings()]);
   const ai = await aiStatus();
+  const users = user.role === 'admin' ? await listUsers() : [];
+  const h = await headers();
+  const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
   const rules = await q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern');
   const log = await q<{ at: string; action: string; entity_type: string; details: Record<string, unknown>; name: string | null }>(
     `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 40`);
@@ -51,6 +60,13 @@ export default async function Page() {
           <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
+
+        <div className="section-title" id="gmail">Gmail-kapcsolat</div>
+        <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
+          isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} /></div>
+
+        {user.role === 'admin' && <><div className="section-title">Felhasználók</div>
+        <div className="card"><UsersAdmin users={users} me={user.id} /></div></>}
 
         <div className="section-title">Küldési beállítások</div>
         <div className="card stack">

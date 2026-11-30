@@ -2,19 +2,12 @@
 
 ## 1. Gmail / Google Workspace kapcsolat (info@arctavia.games)
 
-Az adapter kész (`src/lib/mail/gmail-provider.ts`), de céges hozzáférés nélkül **nem lehetett élesben kipróbálni**.
-Beállítás lépésenként (Google Workspace admin vagy az info@ fiók tulajdonosa végzi):
-
-1. Google Cloud Console → új projekt (pl. „Arctavia Desk”).
-2. APIs & Services → Library → **Gmail API** → Enable.
-3. OAuth consent screen → **Internal** (csak a céges domain), alkalmazásnév: Arctavia Desk.
-4. Credentials → Create credentials → **OAuth client ID** → Web application. Redirect URI: a refresh token
-   beszerzéséhez használt eszköz címe (pl. OAuth Playground: `https://developers.google.com/oauthplayground`).
-5. Scope-ok: `https://www.googleapis.com/auth/gmail.readonly` és `https://www.googleapis.com/auth/gmail.send`.
-6. Jelentkezz be **az info@arctavia.games fiókkal**, engedélyezd, és másold ki a refresh tokent.
-7. `.env`: `MAIL_PROVIDER=gmail`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.
-8. A Beállítások oldalon ellenőrizd: „Levelezés: Gmail – Él”, és nincs piros küldési hiba.
-   Ha a csatlakoztatott fiók nem küldhet az info@ címről (nincs „Send mail as” jogosultság), a küldés blokkolva marad.
+Az alkalmazásból csatlakoztatható (Beállítások → Gmail-kapcsolat → „Gmail csatlakoztatása”), lépésenként: [ELESITES.md](ELESITES.md) 2. és 4. pont.
+Szerveroldalon csak a `GOOGLE_CLIENT_ID` és `GOOGLE_CLIENT_SECRET` kell; a refresh token titkosítva (AES-256-GCM, kulcs a `SESSION_SECRET`-ből)
+az adatbázisba kerül, kézen nem megy át. Scope-ok: `gmail.readonly`, `gmail.send`. Csak a `MAIL_FROM_ADDRESS` fiókja fogadható el.
+Alternatíva: `GOOGLE_REFRESH_TOKEN` környezeti változó (ha van, az élvez elsőbbséget).
+Ha a csatlakoztatott fiók nem küldhet az info@ címről (nincs „Send mail as” jogosultság), a küldés blokkolva marad.
+**Élő Gmail-fiókkal még nem volt tesztelve** – az első éles csatlakoztatáskor ellenőrizzük.
 
 Visszaellenőrzés: a küldött levél saját `Message-ID`-t és `X-Arctavia-Send-Id` fejlécet kap; időtúllépés után ezzel
 keressük meg az elküldött levelek között, mielőtt újrapróbálnánk.
@@ -63,11 +56,6 @@ Forrás: https://platform.claude.com/docs/en/get-api-key
 
 ## 7. Felhasználók élesben
 
-A demóadat élesben nem töltődik be. Létrehozás (az ideiglenes jelszót egyszer írja ki; belépés után a Beállításokban kell cserélni):
-
-```bash
-npm run setup:prod                                   # migráció + pénzügyi kezdőbeállítások
-npm run user:create -- --email dani@arctavia.games --name "Dani" --role admin
-npm run user:create -- --email mark.ablonczy@arctavia.games --name "Márk"
-npm run user:create -- --email <harmadik@arctavia.games> --name "<Név>"
-```
+A demóadat élesben nem töltődik be. Az első admin az **első indítás** oldalon jön létre (a `SETUP_CODE` kóddal, amelyet a Render generál);
+a többi felhasználót az admin a Beállítások → Felhasználók részen adja hozzá (ideiglenes jelszóval), tiltja le, vagy ad nekik új jelszót.
+Parancssori alternatíva: `npm run user:create -- --email ... --name "..." [--role admin]`.
