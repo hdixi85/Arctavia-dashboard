@@ -1,4 +1,6 @@
-import { aiProvider } from './ai';
+import { runTriage } from './ai';
+import { guardInventedFigures } from './ai/guard';
+import type { Triage } from './ai/types';
 import { audit } from './audit';
 import { q, q1, tx, type Tx } from './db';
 import { normEmail, uniq } from './email';
@@ -129,18 +131,33 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
   // Az AI-hívás a tranzakción kívül fut (lassú lehet); a tranzakcióban újraellenőrizzük az állapotot.
   const current = await q1<DraftRow>(`SELECT * FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
   if (last.direction === 'in' && lastIn && current && current.reply_to_message_id === lastIn.id) return { draftCreated: false, invalidated: 0 };
-  let triage: Awaited<ReturnType<ReturnType<typeof aiProvider>['triage']>> | null = null;
+  let triage: Triage | null = null;
+  let aiMeta: { provider: string; fallback: boolean; error?: string } = { provider: 'demo', fallback: false };
+  let rule: 'tajekoztato' | 'normal' | null = null;
   if (last.direction === 'in' && lastIn) {
+    rule = await senderRule(lastIn.from_addr);
     const projects = await q<{ id: string; name: string; partner: string | null; keywords: string[]; partner_domains: string[] }>(
       'SELECT id, name, partner, keywords, partner_domains FROM projects WHERE deleted_at IS NULL');
-    triage = await aiProvider().triage({
+    const lp = thread.project_id ? await q1<{ id: string; name: string; ball: 'nalunk' | 'naluk' | 'kulso'; next_step: string; next_step_owner: string; next_step_due: string | null; external_decider: string }>(
+      `SELECT id, name, ball, next_step, next_step_owner, next_step_due, external_decider FROM projects WHERE id = $1 AND deleted_at IS NULL AND status = 'aktiv'`, [thread.project_id]) : null;
+    const r = await runTriage({
       subject: thread.subject, ourAddress: cfg.fromAddress, today: budapestDay(new Date()),
       messages: messages.slice(-8).map((m) => ({
         direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: new Date(m.sent_at),
-        bodyText: m.body_text.slice(0, 6000), isAutomated: m.is_automated, attachments: m.attachments,
+        bodyText: m.body_text.slice(0, 6000), isAutomated: rule === 'normal' ? false : m.is_automated, attachments: m.attachments,
       })),
       projects: projects.map((p) => ({ id: p.id, name: p.name, partner: p.partner, keywords: p.keywords, partnerDomains: p.partner_domains })),
-    });
+      linkedProject: lp ? { id: lp.id, name: lp.name, ball: lp.ball, nextStep: lp.next_step, nextStepOwner: lp.next_step_owner, nextStepDue: lp.next_step_due, externalDecider: lp.external_decider } : null,
+    }, { threadId, skipExternal: rule === 'tajekoztato' || (rule !== 'normal' && lastIn.is_automated) });
+    triage = r.value;
+    aiMeta = { provider: r.provider, fallback: r.fallback, error: r.error };
+    if (rule === 'tajekoztato') triage = { ...triage, category: 'tajekoztato', needsReply: false, priority: 'alacsony', priorityReason: 'Feladói szabály: mindig Tájékoztató.', draftBody: '', projectUpdate: null };
+    if (rule === 'normal' && triage.category === 'tajekoztato') triage = { ...triage, category: 'normal' };
+    if (triage.needsReply && triage.draftBody) {
+      const g = guardInventedFigures(triage.draftBody, [thread.subject, ...messages.map((m) => m.body_text)], triage.lang);
+      if (g.replaced.length) triage = { ...triage, draftBody: g.body };
+      (triage as Triage & { _guarded?: string[] })._guarded = g.replaced;
+    }
   }
 
   return tx(async (c) => {
@@ -171,7 +188,8 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const state = triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = false, snooze_until = NULL,
-         project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END, updated_at = now()
+         project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
+         followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
       [threadId, triage.category, priority, reason, state, autoProject, suggestion],
     );
@@ -182,20 +200,56 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
       await audit({ action: 'thread_linked_auto', entityType: 'thread', entityId: threadId, details: { projectId: autoProject } }, c);
     }
 
+    if (aiMeta.fallback) await audit({ action: 'ai_fallback', entityType: 'thread', entityId: threadId, details: { error: aiMeta.error ?? '' } }, c);
+
+    // Projektfrissítési javaslat (csak kapcsolt, aktív projekthez; csak tényleges változásnál; elfogadásig nem módosít semmit)
+    const linked = thread.project_id ?? autoProject;
+    if (linked && triage.projectUpdate) await suggestProjectUpdate(c, linked, threadId, lastIn.id, triage.projectUpdate);
+
     if (!triage.needsReply) return { draftCreated: false, invalidated };
 
     const rcpt = defaultRecipients(lastIn, false, cfg.fromAddress);
     const subject = /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`;
     const d = await c.query<{ id: string }>(
-      `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, decision_deadline, source)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10,$11,'ai') RETURNING id`,
-      [threadId, lastIn.id, triage.lang, triage.summary, subject, triage.draftBody, rcpt.to, rcpt.cc, triage.riskFlags, triage.riskNote, triage.decisionDeadline],
+      `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, decision_deadline, source, ai_fallback, guarded)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10,$11,'ai',$12,$13) RETURNING id`,
+      [threadId, lastIn.id, triage.lang, triage.summary, subject, triage.draftBody, rcpt.to, rcpt.cc, triage.riskFlags, triage.riskNote, triage.decisionDeadline,
+        aiMeta.fallback, JSON.stringify((triage as Triage & { _guarded?: string[] })._guarded ?? [])],
     );
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`,
       [d.rows[0].id, triage.draftBody, rcpt.to, rcpt.cc]);
-    await audit({ action: 'draft_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId, source: 'ai', ai: aiProvider().name } }, c);
+    await audit({ action: 'draft_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId, source: 'ai', ai: aiMeta.provider, fallback: aiMeta.fallback } }, c);
     return { draftCreated: true, invalidated };
   });
+}
+
+/** Feladói szabály: pontos cím, vagy @domain (aldomain is). */
+export async function senderRule(addr: string): Promise<'tajekoztato' | 'normal' | null> {
+  const a = normEmail(addr);
+  const dom = a.split('@')[1] ?? '';
+  const parts = dom.split('.');
+  const doms = parts.map((_, i) => '@' + parts.slice(i).join('.')).filter((d) => d.split('.').length >= 2);
+  const r = await q1<{ category: 'tajekoztato' | 'normal' }>(
+    `SELECT category FROM sender_rules WHERE pattern = ANY($1) ORDER BY length(pattern) DESC LIMIT 1`, [[a, ...doms]]);
+  return r?.category ?? null;
+}
+
+type Upd = NonNullable<Triage['projectUpdate']>;
+async function suggestProjectUpdate(c: import('pg').PoolClient, projectId: string, threadId: string, messageId: string, u: Upd) {
+  const p = (await c.query<{ ball: string; next_step: string; next_step_owner: string; next_step_due: string | null; external_decider: string; status: string; deleted_at: string | null }>(
+    'SELECT ball, next_step, next_step_owner, next_step_due, external_decider, status, deleted_at FROM projects WHERE id = $1', [projectId])).rows[0];
+  if (!p || p.deleted_at || p.status !== 'aktiv') return;
+  const changes: Record<string, string> = {};
+  if (u.ball && u.ball !== p.ball) changes.ball = u.ball;
+  if (u.nextStep?.trim() && u.nextStep.trim() !== p.next_step) changes.next_step = u.nextStep.trim();
+  if (u.nextStepOwner?.trim() && u.nextStepOwner.trim() !== p.next_step_owner) changes.next_step_owner = u.nextStepOwner.trim();
+  if (u.nextStepDue && u.nextStepDue !== p.next_step_due) changes.next_step_due = u.nextStepDue;
+  if (u.externalDecider?.trim() && u.externalDecider.trim() !== p.external_decider) changes.external_decider = u.externalDecider.trim();
+  if (!Object.keys(changes).length) return;
+  // a korábbi, még nyitott javaslatok elavulnak – mindig a legfrissebb levél alapján döntsön a felhasználó
+  await c.query(`UPDATE project_suggestions SET status = 'elavult' WHERE project_id = $1 AND status = 'nyitott'`, [projectId]);
+  await c.query(`INSERT INTO project_suggestions (project_id, thread_id, message_id, changes, reason) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (project_id, message_id) DO NOTHING`,
+    [projectId, threadId, messageId, JSON.stringify(changes), u.reason.slice(0, 300)]);
 }
 
 /** Kapcsolt projekt idővonala: új levél a szálban = érdemi aktivitás. */
@@ -223,7 +277,7 @@ export type Card = ThreadRow & {
   draft_id: string | null; draft_version: number | null; draft_summary: string | null; draft_to: string[] | null; draft_cc: string[] | null;
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
-  snooze_overdue: boolean;
+  snooze_overdue: boolean; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
 };
 
 const CARD_SQL = `
@@ -231,6 +285,7 @@ const CARD_SQL = `
          d.id AS draft_id, d.version AS draft_version, d.summary AS draft_summary, d.to_addrs AS draft_to, d.cc_addrs AS draft_cc,
          d.risk_flags AS draft_risk_flags, d.reply_to_message_id AS draft_reply_to_message_id, d.body AS draft_body, d.lang AS draft_lang,
          d.decision_deadline AS draft_decision_deadline, d.risk_note AS draft_risk_note,
+         d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded,
          p.name AS project_name, ps.name AS suggestion_name,
          (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue
   FROM mail_threads t

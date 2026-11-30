@@ -1,0 +1,87 @@
+# Arctavia Desk – Render Blueprint (Frankfurt). Forrás: https://render.com/docs/blueprint-spec
+# Titkos értékek (sync: false) a Render felületén kerülnek megadásra, a repóba SOHA.
+services:
+  - type: web
+    name: arctavia-desk
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: npm ci --include=dev && npm run build
+    preDeployCommand: npm run db:migrate && npx tsx scripts/init-settings.ts
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: arctavia-desk-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SETUP_CODE
+        generateValue: true
+      - key: MAIL_PROVIDER
+        value: gmail
+      - key: MAIL_FROM_ADDRESS
+        value: info@arctavia.games
+      - key: MAIL_BCC_ADDRESS
+        value: mark.ablonczy@arctavia.games
+      - key: AI_PROVIDER
+        value: anthropic
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+
+  - type: worker
+    name: arctavia-desk-worker
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: npm ci --include=dev
+    startCommand: npm run worker
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: arctavia-desk-db
+          property: connectionString
+      - key: SESSION_SECRET
+        fromService:
+          name: arctavia-desk
+          type: web
+          envVarKey: SESSION_SECRET
+      - key: ANTHROPIC_API_KEY
+        fromService:
+          name: arctavia-desk
+          type: web
+          envVarKey: ANTHROPIC_API_KEY
+      - key: GOOGLE_CLIENT_ID
+        fromService:
+          name: arctavia-desk
+          type: web
+          envVarKey: GOOGLE_CLIENT_ID
+      - key: GOOGLE_CLIENT_SECRET
+        fromService:
+          name: arctavia-desk
+          type: web
+          envVarKey: GOOGLE_CLIENT_SECRET
+      - key: MAIL_PROVIDER
+        value: gmail
+      - key: MAIL_FROM_ADDRESS
+        value: info@arctavia.games
+      - key: MAIL_BCC_ADDRESS
+        value: mark.ablonczy@arctavia.games
+      - key: AI_PROVIDER
+        value: anthropic
+      - key: SYNC_INTERVAL_MINUTES
+        value: "5"
+
+databases:
+  - name: arctavia-desk-db
+    databaseName: arctavia_desk
+    user: arctavia
+    plan: 0.1c-256mb
+    region: frankfurt

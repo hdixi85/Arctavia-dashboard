@@ -326,3 +326,37 @@ export async function dueToday() {
             WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND d.due < (now() AT TIME ZONE 'Europe/Budapest')::date) AS decisions`);
   return { decisions, overdueTodos: c?.todos ?? 0, overdueDecisions: c?.decisions ?? 0 };
 }
+
+// ---------------------------------------------------------------------------------------------
+// AI-javaslatok a projekt állapotára (3. fázis) – csak elfogadással módosítanak
+// ---------------------------------------------------------------------------------------------
+export type SuggestionRow = { id: string; project_id: string; thread_id: string | null; changes: Record<string, string>; reason: string; status: string; created_at: string; subject: string | null };
+const SUGG_FIELDS = ['ball', 'next_step', 'next_step_owner', 'next_step_due', 'external_decider'] as const;
+
+export async function openSuggestions(projectId?: string) {
+  return q<SuggestionRow & { project_name: string }>(`
+    SELECT s.*, t.subject, p.name AS project_name FROM project_suggestions s
+    JOIN projects p ON p.id = s.project_id LEFT JOIN mail_threads t ON t.id = s.thread_id
+    WHERE s.status = 'nyitott' AND p.deleted_at IS NULL ${projectId ? 'AND s.project_id = $1' : ''} ORDER BY s.created_at DESC`, projectId ? [projectId] : []);
+}
+
+export async function decideSuggestion(id: string, accept: boolean, userId: string) {
+  const s = await q1<SuggestionRow>(`SELECT * FROM project_suggestions WHERE id = $1`, [id]);
+  if (!s || s.status !== 'nyitott') throw new ConflictError('NOT_OPEN', 'Ez a javaslat már nem nyitott (elfogadták, elvetették, vagy újabb levél érkezett).');
+  // előbb lefoglaljuk (párhuzamos koppintásnál csak egyszer fut le), utána alkalmazzuk
+  const r = await q(`UPDATE project_suggestions SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1 AND status = 'nyitott' RETURNING id`, [id, accept ? 'elfogadva' : 'elvetve', userId]);
+  if (!r.length) throw new ConflictError('NOT_OPEN', 'Ez a javaslat közben lezárult.');
+  if (accept) {
+    const input: ProjectInput = {};
+    for (const k of SUGG_FIELDS) {
+      const v = s.changes[k];
+      if (typeof v !== 'string') continue;
+      if (k === 'ball' && !['nalunk', 'naluk', 'kulso'].includes(v)) continue;
+      if (k === 'next_step_due' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
+      (input as Record<string, unknown>)[k] = v.slice(0, 1000);
+    }
+    try { await updateProject(s.project_id, input, userId); }
+    catch (e) { await q(`UPDATE project_suggestions SET status = 'nyitott', decided_by = NULL, decided_at = NULL WHERE id = $1`, [id]); throw e; }
+  }
+  await addEvent(null, { projectId: s.project_id, userId, kind: 'allapot', text: accept ? 'Levél alapján javasolt módosítás elfogadva.' : 'Levél alapján javasolt módosítás elvetve.', substantive: false });
+}

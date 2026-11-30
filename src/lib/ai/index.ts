@@ -1,16 +1,61 @@
+import { q1 } from '../db';
+import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
-import type { AIProvider } from './types';
+import type { AIProvider, FollowUp, FollowUpInput, Triage, TriageInput } from './types';
 
-const g = globalThis as unknown as { __ai?: AIProvider };
+const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
+const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
 
-/** AI_PROVIDER = demo | anthropic. Az Anthropic-adapter a 3. fázisban kerül bekötésre; addig a demó fut. */
+/** AI_PROVIDER = demo | anthropic. Anthropicnál az ANTHROPIC_API_KEY kell; AI_MODEL felülírhatja a modellt. */
 export function aiProvider(): AIProvider {
-  if (!g.__ai) g.__ai = new DemoAI();
+  if (!g.__ai) g.__ai = wanted() === 'anthropic' ? new AnthropicAI() : demo();
   return g.__ai;
 }
+function demo() { return (g.__demo ??= new DemoAI()); }
+export function setAIProviderForTests(p: AIProvider | null) { g.__ai = p ?? undefined; }
 
-export function aiStatus(): { provider: string; detail: string } {
-  const wanted = (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
-  if (wanted === 'anthropic') return { provider: 'demo', detail: 'Az Anthropic-adapter a 3. fázisban kerül bekötésre; most a szabályalapú demó-AI fut.' };
-  return { provider: 'demo', detail: 'Szabályalapú demó-AI (nem hív külső szolgáltatást).' };
+export type AIResult<T> = { value: T; provider: string; fallback: boolean; error?: string };
+
+/**
+ * Triázs: automatikus levélnél / Tájékoztató-szabálynál nem hív külső AI-t (költség, adatvédelem);
+ * ha az AI hibázik vagy érvénytelen választ ad, a szabályalapú demó-AI dolgozik, és ezt jelöljük.
+ */
+export async function runTriage(input: TriageInput, opts: { threadId?: string; skipExternal?: boolean } = {}): Promise<AIResult<Triage>> {
+  const p = aiProvider();
+  if (p.name === 'demo' || opts.skipExternal) return { value: await demo().triage(input), provider: 'demo', fallback: false };
+  try {
+    return { value: await (p as AnthropicAI).triage(input, opts.threadId), provider: p.name, fallback: false };
+  } catch (e) {
+    return { value: await demo().triage(input), provider: 'demo', fallback: true, error: e instanceof AIError ? e.message : (e as Error).message };
+  }
+}
+
+export async function runFollowUp(input: FollowUpInput, threadId?: string): Promise<AIResult<FollowUp>> {
+  const p = aiProvider();
+  if (p.name === 'demo') return { value: await demo().followUp(input), provider: 'demo', fallback: false };
+  try {
+    return { value: await (p as AnthropicAI).followUp(input, threadId), provider: p.name, fallback: false };
+  } catch (e) {
+    return { value: await demo().followUp(input), provider: 'demo', fallback: true, error: (e as Error).message };
+  }
+}
+
+/** Becsült ár (USD / millió token) – forrás: platform.claude.com/docs/en/about-claude/pricing (2026-11-30). Env felülírhatja. */
+export const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
+  'claude-sonnet-5-5': { in: 2, out: 10 },
+  'claude-haiku-5-5': { in: 0.1, out: 0.5 },   // 100 000 token alatti promptokra
+};
+
+export async function aiStatus(): Promise<{ provider: string; model: string | null; detail: string; month: { calls: number; failed: number; inTok: number; outTok: number; usd: number | null }; lastError: string | null }> {
+  const model = wanted() === 'anthropic' ? (process.env.AI_MODEL || DEFAULT_MODEL) : null;
+  const m = await q1<{ calls: number; failed: number; i: string; o: string }>(`SELECT count(*)::int AS calls, count(*) FILTER (WHERE NOT ok)::int AS failed,
+      coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o FROM ai_calls WHERE at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest'`).catch(() => null);
+  const last = await q1<{ error: string; at: string }>(`SELECT error, at FROM ai_calls WHERE NOT ok ORDER BY at DESC LIMIT 1`).catch(() => null);
+  const inTok = Number(m?.i ?? 0), outTok = Number(m?.o ?? 0);
+  const price = model ? PRICE_PER_MTOK[model] : undefined;
+  const usd = price ? (inTok * price.in + outTok * price.out) / 1e6 : null;
+  const month = { calls: m?.calls ?? 0, failed: m?.failed ?? 0, inTok, outTok, usd };
+  if (wanted() !== 'anthropic') return { provider: 'demo', model: null, detail: 'Szabályalapú demó-AI (nem hív külső szolgáltatást).', month, lastError: null };
+  if (!process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model, detail: 'Hiányzik az ANTHROPIC_API_KEY – a demó-szabályok dolgoznak helyette.', month, lastError: last?.error ?? null };
+  return { provider: 'anthropic', model, detail: `Anthropic Claude (${model}). Automatikus leveleket és Tájékoztató-szabály szerinti feladókat nem küld el az AI-nak.`, month, lastError: last?.error ?? null };
 }

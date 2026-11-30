@@ -1,0 +1,78 @@
+import { runFollowUp } from './ai';
+import { guardInventedFigures } from './ai/guard';
+import { audit } from './audit';
+import { q, tx } from './db';
+import { normEmail, uniq } from './email';
+import type { MessageRow, ThreadRow } from './inbox';
+import { getSendConfig } from './settings';
+import { budapestDay } from './time';
+import { addBudapest, budapestParts } from './tz';
+
+/** Budapesti munkanapok (H–P) száma a `from` napja UTÁN, a `to` napjáig bezárólag. Ünnepnapokat nem ismer. */
+export function workdaysBetween(from: Date, to: Date): number {
+  let n = 0;
+  let d = from;
+  const end = budapestDay(to);
+  for (let i = 0; i < 400; i++) {
+    d = addBudapest(d, { days: 1 });
+    if (budapestDay(d) > end) break;
+    const wd = budapestParts(d).wd;
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
+}
+
+export const FOLLOWUP_WORKDAYS = () => Number(process.env.FOLLOWUP_WORKDAYS ?? 3);
+export const FOLLOWUP_MAX_IN_ROW = 2;
+
+/**
+ * Utánkövetés: ha a szál utolsó levele a miénk, és N munkanapja nem jött rá válasz, utánkövető TERVEZET készül
+ * (soha nem küldi el magától). Egy kimenő levélhez legfeljebb egy; egymás után legfeljebb kettő, új bejövő levél nullázza.
+ */
+export async function createFollowUps(now = new Date()): Promise<{ created: number }> {
+  const min = FOLLOWUP_WORKDAYS();
+  const cands = await q<{ id: string; sent_at: string }>(`
+    SELECT t.id, m.sent_at FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+    WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva'
+      AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
+      AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '30 days'
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
+    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW]);
+  const cfg = await getSendConfig();
+  let created = 0;
+  for (const c of cands) {
+    const wd = workdaysBetween(new Date(c.sent_at), now);
+    if (wd < min) continue;
+    const msgs = await q<MessageRow & { thread_subject: string }>(`SELECT m.*, t.subject AS thread_subject FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.thread_id = $1 ORDER BY m.sent_at, m.created_at`, [c.id]);
+    const lastOut = msgs[msgs.length - 1];
+    const subjectT = msgs[0]?.thread_subject ?? lastOut.subject;
+    const f = await runFollowUp({
+      subject: subjectT, ourAddress: cfg.fromAddress, today: budapestDay(now), workdaysWaiting: wd,
+      messages: msgs.slice(-6).map((m) => ({ direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: new Date(m.sent_at), bodyText: m.body_text.slice(0, 4000), isAutomated: m.is_automated, attachments: m.attachments })),
+    }, c.id);
+    const g = guardInventedFigures(f.value.body, [subjectT, ...msgs.map((m) => m.body_text)], f.value.lang);
+    const ok = await tx(async (cx) => {
+      const t = (await cx.query<ThreadRow & { followup_for_message_id: string | null; followup_count: number; category: string }>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [c.id])).rows[0];
+      // újraellenőrzés a zár alatt (közben jöhetett levél, vagy valaki lezárta)
+      if (!t || t.last_message_id !== lastOut.id || t.state !== 'megvalaszolva' || t.followup_for_message_id === lastOut.id || t.followup_count >= FOLLOWUP_MAX_IN_ROW) return false;
+      if ((await cx.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [c.id])).rowCount) return false;
+      const ours = new Set([normEmail(cfg.fromAddress), normEmail(cfg.bccAddress)]);
+      const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x));
+      const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x));   // a BCC-t soha nem másoljuk át
+      if (!to.length) return false;
+      const subject = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
+      const d = await cx.query<{ id: string }>(
+        `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, source, ai_fallback, guarded)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'{}','', 'utankovetes', $9, $10) RETURNING id`,
+        [c.id, lastOut.id, f.value.lang, f.value.summary, subject, g.body, to, cc, f.fallback, JSON.stringify(g.replaced)]);
+      await cx.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`, [d.rows[0].id, g.body, to, cc]);
+      await cx.query(`UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, priority_reason = $2, followup_for_message_id = $3,
+                        followup_count = followup_count + 1, updated_at = now() WHERE id = $1`,
+        [c.id, `Utánkövetés: ${wd} munkanapja nem jött válasz a levelünkre.`, lastOut.id]);
+      await audit({ action: 'followup_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId: c.id, workdays: wd, ai: f.provider, fallback: f.fallback } }, cx);
+      return true;
+    });
+    if (ok) created++;
+  }
+  return { created };
+}

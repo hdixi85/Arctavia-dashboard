@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000",
+    "start": "next start -p ${PORT:-3000}",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/reset.ts",
@@ -16,7 +16,10 @@
     "e2e": "node scripts/e2e.mjs",
     "icons": "node scripts/make-icons.mjs",
     "vapid": "node scripts/vapid.mjs",
-    "reminders": "tsx scripts/fire-reminders.ts"
+    "reminders": "tsx scripts/fire-reminders.ts",
+    "user:create": "tsx scripts/create-user.ts",
+    "setup:prod": "tsx scripts/migrate.ts && tsx scripts/init-settings.ts",
+    "followups": "tsx scripts/followups.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -36,5 +39,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

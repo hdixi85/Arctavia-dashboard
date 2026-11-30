@@ -5,6 +5,7 @@ import { syncInbox } from '../src/lib/inbox';
 import { addDecision, addNote, addTodo, saveFinance } from '../src/lib/projects';
 import { createReminder } from '../src/lib/reminders';
 import { setFinanceSetting } from '../src/lib/settings';
+import { createFollowUps } from '../src/lib/followup';
 import type { FinanceInputs } from '../src/lib/finance';
 
 /**
@@ -61,6 +62,11 @@ export async function seed(log = true) {
       body: 'Hi,\n\nHow long does your review process usually take after we send a build?\n\nNora', at: ago(28) },
     { id: 'd11a', th: 't-timeout', from: 'timeout@slowmail.example', name: '[Demó-teszt] Időtúllépés', subject: '[Demó-teszt] Küldés időtúllépéssel',
       body: 'Hello,\n\nI am a solo developer looking for a publisher for my game Tidebound (PC). Playable build: https://slowmail.example/tidebound.zip\nGameplay video: https://youtu.be/tide1\nControls: WASD + mouse.\nWishlists: 900.\n\n(Demo: replying to this thread simulates a provider timeout.)', at: ago(6) },
+    // 3. fázis: utánkövetés bemutatása – a mi levelünk az utolsó, napok óta nincs rá válasz
+    { id: 'd13a', th: 't-followup', from: 'nora@starfall.example', name: 'Nora Lindqvist', subject: 'Starfall Tactics – trailer feedback',
+      body: 'Hi Arctavia,\n\nWe uploaded the new trailer cut. Could you share your feedback on the first 10 seconds?\n\nThanks,\nNora', at: ago(8 * 24) },
+    { id: 'd13b', th: 't-followup', dir: 'out', from: ME, name: 'Arctavia', to: ['nora@starfall.example'], subject: 'Re: Starfall Tactics – trailer feedback',
+      body: 'Hi Nora,\n\nThanks for the new cut. Before we finalise our notes, could you send the current wishlist count and the planned release window?\n\nBest regards,\nThe Arctavia Team', at: ago(6 * 24) },
     { id: 'd12a', th: 't-fail', from: 'fail@bounce.example', name: '[Demó-teszt] Elutasított küldés', subject: '[Demó-teszt] Sikertelen küldés',
       body: 'Hi,\n\nThis demo thread simulates a provider rejecting the send. Free steam key for a giveaway please?\n\nThanks', at: ago(7) },
   ];
@@ -74,6 +80,7 @@ export async function seed(log = true) {
   }
   const r = await syncInbox();
   await seedPhase2(p);
+  await createFollowUps();
   if (log) {
     console.log('✔ Demóadat betöltve:', JSON.stringify(r));
     console.log(`  Belépés: dani@arctavia.games / ${pw}  (admin)   ·   mark.ablonczy@arctavia.games / ${pw}`);

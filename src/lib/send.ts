@@ -41,6 +41,12 @@ export async function sendConfigProblems(): Promise<ConfigProblem[]> {
   return checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false);
 }
 
+/** A tervezet a szál legutolsó állapotára épül-e. Válasznál: az utolsó levél a megválaszolt bejövő; utánkövetésnél: a saját utolsó levelünk. */
+function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: Pick<ThreadRow, 'last_message_id' | 'last_inbound_id'>): boolean {
+  if (d.source === 'utankovetes') return !!t.last_message_id && d.reply_to_message_id === t.last_message_id;
+  return d.reply_to_message_id === t.last_inbound_id && (!t.last_message_id || t.last_message_id === t.last_inbound_id);
+}
+
 export async function preview(draftId: string): Promise<Preview | null> {
   const d = await q1<DraftRow>('SELECT * FROM drafts WHERE id = $1', [draftId]);
   if (!d) return null;
@@ -63,7 +69,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));
   if ([...to, ...cc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');
-  if (d.reply_to_message_id !== t.last_inbound_id || (t.last_message_id && t.last_message_id !== t.last_inbound_id)) reasons.push('frissult_szal');
+  if (!isFresh(d, t)) reasons.push('frissult_szal');
   if (d.risk_flags.length) reasons.push('kockazat');
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
 
@@ -122,7 +128,7 @@ export async function approveAndSend(args: {
       const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [d.thread_id])).rows[0];
       if (d.status !== 'aktiv') throw new SendRejected('DRAFT_INACTIVE', 'A tervezet már nem aktuális.');
       if (d.version !== args.version) throw new SendRejected('VERSION_CONFLICT', 'A tervezet közben módosult. Nézd át az új változatot, és hagyd jóvá újra.');
-      if (t.last_message_id !== args.expectedLastMessageId || d.reply_to_message_id !== t.last_inbound_id)
+      if (t.last_message_id !== args.expectedLastMessageId || !isFresh(d, t))
         throw new SendRejected('THREAD_UPDATED', 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.');
       const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
                                      WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);

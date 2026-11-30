@@ -14,6 +14,15 @@ export const TriageSchema = z.object({
   decisionDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   projectMatch: z.object({ projectId: z.string().uuid(), confidence: z.enum(['biztos', 'valoszinu']) }).nullable(),
   extracted: z.object({ request: z.string().max(300), deadline: z.string().max(120), nextDecision: z.string().max(200) }),
+  // Csak javaslat egy MÁR kapcsolt projekthez; a felhasználó fogadja el vagy veti el. Más mezőt nem érinthet.
+  projectUpdate: z.object({
+    ball: z.enum(['nalunk', 'naluk', 'kulso']).nullable(),
+    nextStep: z.string().max(300).nullable(),
+    nextStepOwner: z.string().max(120).nullable(),
+    nextStepDue: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    externalDecider: z.string().max(120).nullable(),
+    reason: z.string().max(300),
+  }).nullable().default(null),
 });
 export type Triage = z.infer<typeof TriageSchema>;
 
@@ -23,9 +32,15 @@ export type TriageInput = {
   messages: { direction: 'in' | 'out'; from: string; fromName: string; sentAt: Date; bodyText: string; isAutomated: boolean; attachments: { name: string }[] }[];
   projects: { id: string; name: string; partner: string | null; keywords: string[]; partnerDomains: string[] }[];
   today: string; // YYYY-MM-DD (Budapest)
+  linkedProject?: { id: string; name: string; ball: 'nalunk' | 'naluk' | 'kulso'; nextStep: string; nextStepOwner: string; nextStepDue: string | null; externalDecider: string } | null;
 };
+
+export const FollowUpSchema = z.object({ lang: z.string().min(2).max(5), body: z.string().min(1).max(4000), summary: z.string().max(300) });
+export type FollowUp = z.infer<typeof FollowUpSchema>;
+export type FollowUpInput = Omit<TriageInput, 'projects' | 'linkedProject'> & { workdaysWaiting: number };
 
 export interface AIProvider {
   readonly name: string;
   triage(input: TriageInput): Promise<Triage>;
+  followUp(input: FollowUpInput): Promise<FollowUp>;
 }

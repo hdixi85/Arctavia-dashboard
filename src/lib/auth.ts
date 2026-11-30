@@ -13,7 +13,8 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 // Egyszerű, folyamaton belüli belépési korlát (5 próbálkozás / 10 perc / cím)
 const attempts = new Map<string, { n: number; until: number }>();
 
-export async function login(email: string, password: string): Promise<User | null> {
+/** Jelszó-ellenőrzés (zárolással), süti nélkül. */
+export async function verifyCredentials(email: string, password: string): Promise<(User & { password_hash: string; active: boolean }) | null> {
   const key = email.trim().toLowerCase();
   const a = attempts.get(key);
   if (a && a.n >= 5 && a.until > Date.now()) return null;
@@ -25,6 +26,12 @@ export async function login(email: string, password: string): Promise<User | nul
     return null;
   }
   attempts.delete(key);
+  return u!;
+}
+
+export async function login(email: string, password: string): Promise<User | null> {
+  const u = await verifyCredentials(email, password);
+  if (!u) return null;
   const token = randomBytes(32).toString('base64url');
   await q(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '${TTL_DAYS} days')`, [hash(token), u!.id]);
   (await cookies()).set(COOKIE, token, {
@@ -61,7 +68,8 @@ export async function requirePageUser(): Promise<User> {
 export async function requireApiUser(req: Request, opts: { admin?: boolean } = {}): Promise<User | Response> {
   if (req.method !== 'GET') {
     const origin = req.headers.get('origin');
-    const host = (await headers()).get('host');
+    const h = await headers();
+    const host = h.get('x-forwarded-host') ?? h.get('host');   // tárhely-proxy mögött a nyilvános host
     if (origin && host && new URL(origin).host !== host) return Response.json({ error: 'Tiltott kérés (origin).' }, { status: 403 });
     if (!(req.headers.get('content-type') ?? '').includes('application/json')) return Response.json({ error: 'JSON kérés szükséges.' }, { status: 415 });
   }

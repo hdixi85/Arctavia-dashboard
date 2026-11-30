@@ -108,6 +108,27 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
             <button className="btn small" disabled={busy} onClick={() => setNewProj('asztalon')}>Asztalra</button>
           </div>
         )}
+        {(() => {
+          const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+          if (!lastIn) return null;
+          const addr = lastIn.from_addr.toLowerCase(); const dom = '@' + (addr.split('@')[1] ?? '');
+          const rule = async (pattern: string) => {
+            if (!confirm(`Mostantól minden levél innen: ${pattern} → Tájékoztató (nem kerül a Döntésre vár közé, és nem megy AI-hoz). Folytatod?`)) return;
+            setBusy(true);
+            const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato', threadId: c.id });
+            setBusy(false);
+            setMsg(r.ok ? { k: 'ok', t: 'Szabály mentve, a szál Tájékoztató lett. A Beállításokban visszavonható.' } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
+            router.refresh();
+          };
+          return (
+            <details className="small"><summary className="muted">Mindig Tájékoztató legyen…</summary>
+              <div className="row" style={{ marginTop: 6 }}>
+                <button className="btn small" disabled={busy} onClick={() => rule(addr)} data-testid="rule-address">Ettől a feladótól</button>
+                {!/@(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(dom) && <button className="btn small" disabled={busy} onClick={() => rule(dom)}>Ettől a domaintől ({dom})</button>}
+              </div>
+            </details>
+          );
+        })()}
         {newProj && (() => {
           const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
           const dom = lastIn?.from_addr.split('@')[1]?.toLowerCase() ?? '';
@@ -120,7 +141,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
 
       {msg && <div className={`alert ${msg.k}`} role="status">{msg.t}</div>}
 
-      {c.draft_summary && <div className="card"><div className="lbl">Mit válaszolnánk</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
+      {c.draft_ai_fallback && <div className="alert warn small" data-testid="ai-fallback">Az AI most nem volt elérhető, ezt a tervezetet a szabályalapú tartalék készítette – nézd át alaposabban.</div>}
+      {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}
+      {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
         {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
         <div className="row" style={{ marginTop: 6 }}>{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
           {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>

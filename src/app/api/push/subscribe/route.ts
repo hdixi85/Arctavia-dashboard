@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { q } from '@/lib/db';
-import { pushConfigured } from '@/lib/push';
+import { vapidKeys } from '@/lib/push';
 import { body, route } from '@/lib/http';
-export const GET = route(async () => Response.json({ configured: pushConfigured(), publicKey: process.env.VAPID_PUBLIC_KEY ?? null }));
+export const GET = route(async () => { const k = await vapidKeys(); return Response.json({ configured: !!k, publicKey: k?.publicKey ?? null }); });
 const B = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }), remove: z.boolean().optional() });
 export const POST = route(async (req, u) => {
   const b = B.safeParse(await body(req));

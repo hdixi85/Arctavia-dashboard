@@ -29,8 +29,9 @@ Telefonról a helyi hálózaton: `http://<gép-IP>:3000` – ehhez HTTPS hiány�
 
 ```bash
 npm run typecheck      # TypeScript
-npm test               # 38 teszt: küldés/BCC/idempotencia (16), pénzügyi képletek és rangsor (14), projektek/emlékeztetők/kuka (8)
-npm run e2e            # 52 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
+npm test               # 55 teszt (+ élesítés: első admin, felhasználók, titkosítás, Gmail-csatlakoztatás): küldés/BCC/idempotencia (16), pénzügy és rangsor (14), projektek/emlékeztetők/kuka (8), AI/utánkövetés/összefoglaló (10)
+npm run e2e            # 61 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
+npm run followups      # utánkövetés-tervezetek egyszeri készítése (a worker magától is futtatja)
 npm run reminders      # esedékes emlékeztetők egyszeri kiküldése (a worker ezt percenként magától futtatja)
 npm run vapid          # push-kulcspár generálása (a kimenet a szerver titkai közé kerül, nem a repóba)
 ```
@@ -77,20 +78,36 @@ npm run vapid          # push-kulcspár generálása (a kimenet a szerver titkai
 - **Beállítások**: csapatköltség → óraköltség levezetése (most: 2 500 000 Ft / (4 fő × 168 óra) = 3 720 Ft/óra),
   alap platformdíj 30%, célfedezet és céges minimum (még nincs megadva), rangsorsúlyok csúszkával, push be/ki eszközönként.
 
+## Mit tud a 3. fázis
+
+- **Élő AI (Anthropic Claude)**: `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`. Strukturált, sémával ellenőrzött válasz; a levelek
+  szövege megbízhatatlan adatként, címkék közé zárva megy át; a benne lévő utasításokat a modell nem követi, a címzetteket a rendszer adja.
+  Kitalált összeg/százalék automatikusan kitöltendő jelölésre cserélődik (a küldés addig tilos). Hiba vagy érvénytelen válasz esetén
+  a szabályalapú tartalék dolgozik, és a levélnézet jelzi. Hívásnapló, havi token- és költségbecslés a Beállításokban.
+- **Projektfrissítési javaslat**: kapcsolt projekt új leveléből javaslat (labda, következő lépés, határidő, döntéshozó) régi → új
+  értékkel; „Elfogadom” / „Elvetem”; elfogadásig nem változik semmi, egy javaslat csak egyszer fogadható el.
+- **Utánkövetés**: ha a mi levelünk az utolsó, és 3 munkanapja nincs válasz, utánkövető **tervezet** készül (Utánkövetés jelöléssel
+  a Döntésre vár között); soha nem megy ki magától, egymás után legfeljebb kettő, új bejövő levél nullázza.
+- **Napi összefoglaló** munkanapokon 8:30-kor (🔔 + push): várakozó és sürgős levelek, utánkövetések, esedékes és lejárt döntések, teendők.
+- **Tájékoztató feladói szabályok**: a levélnézetből egy koppintással („ettől a feladótól / domaintől”), a Beállításokban listázható és törölhető;
+  az ilyen levelek nem mennek AI-hoz.
+- **Éles felhasználók**: `npm run user:create`, jelszócsere a Beállításokban; `npm run setup:prod` demóadat nélkül.
+
 ## Felépítés
 
 ```
 db/migrations/        verziózott SQL-migrációk (npm run db:migrate)
 scripts/              migrate, seed (demóadat), reset, worker, e2e, make-icons
 src/lib/mail/         cserélhető leveladapter: demo-provider, gmail-provider (+ Outlook helye)
-src/lib/ai/           AI-adapter: demo-ai (szabályalapú); Anthropic a 3. fázisban
+src/lib/ai/           AI: anthropic.ts (Claude, strukturált kimenet), demo-ai.ts (tartalék), guard.ts (kitalált számok ellen)
 src/lib/inbox.ts      szinkron, háttérfeldolgozás, lekérdezések, szálműveletek
 src/lib/send.ts       előnézet, jóváhagyás, küldés, köteg, visszaellenőrzés, mérőszámok
 src/lib/projects.ts   projektek, döntések, teendők, idővonal, kuka, Asztalon-lista
 src/lib/finance.ts    bevétel-, díj-, fedezet- és kockázatszámítás, rangsor (tiszta függvények)
+src/lib/followup.ts   utánkövetés; summary.ts: napi összefoglaló
 src/lib/reminders.ts  emlékeztetők, értesítések; tz.ts: budapesti ismétlődés; push.ts: web push
 src/app/              Next.js oldalak és API-útvonalak (minden API szerveroldali jogosultság-ellenőrzéssel)
 docs/                 éles beállítás, adatkezelés, fázisterv
 ```
 
-Éles beállítás: [docs/ELES-BEALLITAS.md](docs/ELES-BEALLITAS.md) · Tárhely: [docs/HOSZTING.md](docs/HOSZTING.md) · Fázisok és költségbecslés: [docs/FAZISOK.md](docs/FAZISOK.md)
+**Élesítés lépésről lépésre: [docs/ELESITES.md](docs/ELESITES.md)** · Éles beállítás részletei: [docs/ELES-BEALLITAS.md](docs/ELES-BEALLITAS.md) · Tárhely: [docs/HOSZTING.md](docs/HOSZTING.md) · Fázisok és költségbecslés: [docs/FAZISOK.md](docs/FAZISOK.md)
