@@ -25,6 +25,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
   const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var');
 
   return (
@@ -37,10 +38,18 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
 
       <section className="dontes" aria-labelledby="dontes-h">
         <div className="row"><h2 id="dontes-h" style={{ margin: 0, fontSize: 16 }}>Döntésre vár</h2><span className="spacer" />
-          <button className="btn small ghost" disabled={syncing} onClick={async () => { setSyncing(true); await api('/api/sync', 'POST', {}); setSyncing(false); router.refresh(); }}>
+          <button className="btn small ghost" disabled={syncing} onClick={async () => {
+              setSyncing(true); setSyncMsg('');
+              const r = await api<{ error?: string; busy?: boolean; limited?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
+              setSyncing(false);
+              setSyncMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés a háttérben – pár másodperc múlva nézd újra.'
+                : r.data.limited ? 'A Google átmenetileg lassításra kért; a többi levél pár percen belül magától bejön.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
+              router.refresh();
+            }}>
             {syncing ? 'Frissítés…' : '↻ Frissítés'}
           </button>
         </div>
+        {syncMsg && <div className="tiny muted" role="status" style={{ marginTop: 4 }}>{syncMsg}</div>}
         <div className="kpis">
           <Link className="kpi" href="/levelek?f=dontes"><div className="n" data-testid="kpi-valasz">{counts.dontes ?? 0}</div><div className="l">jóváhagyható / megválaszolandó levél</div></Link>
           <Link className="kpi" href="/levelek?f=kesobbre"><div className="n" style={{ color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }} data-testid="kpi-lejart">{counts.lejart ?? 0}</div><div className="l">lejárt teendő</div></Link>

@@ -2,8 +2,7 @@ import { q } from '../db';
 import { normEmail } from '../email';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError,
-} from './types';
+  ProviderSendError, ProviderTimeoutError, type FetchResult } from './types';
 
 /**
  * Demó levelezőszolgáltató: a „postafiók” a demo_mailbox táblában van, a küldés oda kerül
@@ -23,7 +22,7 @@ export class DemoMailProvider implements MailProvider {
     return normEmail(from) === this.account;
   }
 
-  async fetchThreads({ sinceDays }: { sinceDays: number }): Promise<ProviderThread[]> {
+  async fetchThreads({ sinceDays, known }: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult> {
     const rows = await q<{
       provider_message_id: string; provider_thread_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string;
       reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
@@ -49,7 +48,10 @@ export class DemoMailProvider implements MailProvider {
       });
       byThread.set(r.provider_thread_id, t);
     }
-    return [...byThread.values()];
+    // a Gmail historyId-jának megfelelője: üzenetszám + utolsó üzenet azonosítója
+    const all = [...byThread.values()].map((t) => ({ ...t, historyId: `${t.messages.length}:${t.messages[t.messages.length - 1]?.providerMessageId}` }));
+    const changed = all.filter((t) => !known || known.get(t.providerThreadId) !== t.historyId);
+    return { threads: changed, limited: false, skipped: all.length - changed.length };
   }
 
   async send(m: OutgoingMessage) {

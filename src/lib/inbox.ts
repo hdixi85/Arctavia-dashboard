@@ -2,7 +2,7 @@ import { runTriage } from './ai';
 import { guardInventedFigures } from './ai/guard';
 import type { Triage } from './ai/types';
 import { audit } from './audit';
-import { q, q1, tx, type Tx } from './db';
+import { pool, q, q1, tx, type Tx } from './db';
 import { normEmail, uniq } from './email';
 import { mailProvider } from './mail';
 import type { ProviderThread } from './mail/types';
@@ -52,24 +52,47 @@ export function placeholders(body: string): string[] { return body.match(PLACEHO
 // ---------------------------------------------------------------------------------------------
 // Szinkronizálás: szolgáltató → adatbázis, majd háttérfeldolgozás (rangsor, tervezet, társítás)
 // ---------------------------------------------------------------------------------------------
-export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number };
+export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number; skipped?: number; limited?: boolean; busy?: boolean };
 
 export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<SyncResult> {
   const provider = mailProvider();
-  const threads = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30 });
-  const res: SyncResult = { threads: threads.length, newMessages: 0, draftsCreated: 0, draftsInvalidated: 0, unsnoozed: 0 };
-  for (const t of threads) {
-    const r = await upsertThread(provider.name, t);
-    res.newMessages += r.newMessages;
-    if (r.newMessages > 0) await touchLinkedProject(r.threadId);
-    if (r.changed) {
-      const p = await processThread(r.threadId);
-      res.draftsCreated += p.draftCreated ? 1 : 0;
-      res.draftsInvalidated += p.invalidated;
+  const res: SyncResult = { threads: 0, newMessages: 0, draftsCreated: 0, draftsInvalidated: 0, unsnoozed: 0 };
+  // egyszerre csak egy szinkron (worker + kézi „Frissítés” ne fusson párhuzamosan és ne fogyassza kétszer a kvótát)
+  return withSyncLock(async () => {
+    const until = await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'mail.rate_limited_until'`);
+    if (until && new Date(String(until.value)) > new Date()) { res.limited = true; res.unsnoozed = await wakeSnoozed(); return res; }
+    const known = new Map((await q<{ provider_thread_id: string; provider_history_id: string | null }>(
+      `SELECT provider_thread_id, provider_history_id FROM mail_threads WHERE provider = $1`, [provider.name])).map((r) => [r.provider_thread_id, r.provider_history_id]));
+    let fetched: Awaited<ReturnType<typeof provider.fetchThreads>>;
+    try { fetched = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30, known }); }
+    catch (e) { if ((e as Error).name === 'ProviderRateLimitError') fetched = { threads: [], limited: true, skipped: 0 }; else throw e; }
+    res.threads = fetched.threads.length; res.skipped = fetched.skipped; res.limited = fetched.limited;
+    for (const t of fetched.threads) {
+      const r = await upsertThread(provider.name, t);
+      res.newMessages += r.newMessages;
+      if (r.newMessages > 0) await touchLinkedProject(r.threadId);
+      if (r.changed) {
+        const p = await processThread(r.threadId);
+        res.draftsCreated += p.draftCreated ? 1 : 0;
+        res.draftsInvalidated += p.invalidated;
+      }
+      // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
+      await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [provider.name, t.providerThreadId, t.historyId ?? null]);
     }
-  }
-  res.unsnoozed = await wakeSnoozed();
-  return res;
+    if (fetched.limited) await q(`INSERT INTO app_settings (key, value) VALUES ('mail.rate_limited_until', $1)
+                                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date(Date.now() + 2 * 60_000).toISOString())]);
+    res.unsnoozed = await wakeSnoozed();
+    return res;
+  }, res);
+}
+
+async function withSyncLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean }): Promise<T> {
+  const c = await pool().connect();
+  try {
+    const got = (await c.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(717171) AS ok')).rows[0].ok;
+    if (!got) return { ...busy, busy: true };
+    try { return await fn(); } finally { await c.query('SELECT pg_advisory_unlock(717171)'); }
+  } finally { c.release(); }
 }
 
 async function upsertThread(provider: string, t: ProviderThread): Promise<{ threadId: string; newMessages: number; changed: boolean }> {

@@ -20,7 +20,10 @@ export type ProviderMessage = {
   sentAt: Date;
 };
 
-export type ProviderThread = { providerThreadId: string; subject: string; messages: ProviderMessage[] };
+export type ProviderThread = { providerThreadId: string; subject: string; messages: ProviderMessage[]; historyId?: string | null };
+/** Szinkron eredménye: a megváltozott szálak; `limited` = a szolgáltató kvótája miatt félbehagyva (a következő körben folytatódik). */
+export type FetchResult = { threads: ProviderThread[]; limited: boolean; skipped: number };
+export class ProviderRateLimitError extends Error { constructor(msg = 'A levelezőszolgáltató kvótája átmenetileg kimerült.') { super(msg); this.name = 'ProviderRateLimitError'; } }
 
 export type OutgoingMessage = {
   providerThreadId: string;
@@ -51,7 +54,8 @@ export interface MailProvider {
   status(): Promise<ProviderStatus>;
   canSendAs(from: string): Promise<boolean>;
   /** Az inbox szálai (bejövő + saját válaszok) a megadott időszakból. */
-  fetchThreads(opts: { sinceDays: number }): Promise<ProviderThread[]>;
+  /** `known`: már letöltött szálak historyId-ja – a változatlanokat nem kell újra letölteni. */
+  fetchThreads(opts: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult>;
   send(msg: OutgoingMessage): Promise<{ providerMessageId: string; providerThreadId: string }>;
   /** Visszaellenőrzés az elküldött levelek között a marker alapján. */
   findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string } | null>;

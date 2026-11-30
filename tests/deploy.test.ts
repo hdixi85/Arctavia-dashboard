@@ -101,4 +101,30 @@ describe('Gmail-csatlakoztatás', () => {
     expect(s.connected).toBe(false);
     expect(s.detail).toContain('Gmail csatlakoztatása');
   });
+  it('kíméletes szinkron: a változatlan szálat nem tölti le; kvótahibánál megáll, nem „szakad le”', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.GOOGLE_CLIENT_SECRET = 'csec';
+    await setSecret('gmail', { refreshToken: 'rt', email: 'info@arctavia.games', connectedAt: 'x' }, null);
+    const gets: string[] = [];
+    const msg = (id: string) => ({ id, threadId: id, labelIds: ['INBOX'], internalDate: String(Date.now()), payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'A <a@x.example>' }, { name: 'Subject', value: 'S' + id }], body: { data: Buffer.from('hi').toString('base64url') } } });
+    let quota = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }));
+      if (url.endsWith('/profile')) return new Response(JSON.stringify({ emailAddress: 'info@arctavia.games' }));
+      if (url.includes('/threads?')) return new Response(JSON.stringify({ threads: [{ id: 't1', historyId: '10' }, { id: 't2', historyId: '20' }, { id: 't3', historyId: '30' }] }));
+      const id = url.split('/threads/')[1].split('?')[0]; gets.push(id);
+      if (quota && id === 't3') return new Response(JSON.stringify({ error: { code: 403, message: "Quota exceeded for quota metric 'Total Query Cost'" } }), { status: 403 });
+      return new Response(JSON.stringify({ id, historyId: id === 't1' ? '10' : '21', messages: [msg(id)] }));
+    }));
+    const g = new GmailProvider({ clientId: 'cid', clientSecret: 'csec', refreshToken: '' });
+    const r1 = await g.fetchThreads({ sinceDays: 30, known: new Map([['t1', '10']]) });
+    expect(gets).toEqual(['t2', 't3']);
+    expect(r1.skipped).toBe(1);
+    expect(r1.limited).toBe(false);
+    quota = true; gets.length = 0;
+    const r2 = await g.fetchThreads({ sinceDays: 30, known: new Map() });
+    expect(r2.limited).toBe(true);
+    expect(r2.threads.map((t) => t.providerThreadId)).toEqual(['t1', 't2']);
+    const st = await g.status();
+    expect(st.connected).toBe(true);                      // kvótahiba ≠ kapcsolat megszakadt
+  }, 20_000);
 });
