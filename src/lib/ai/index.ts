@@ -1,7 +1,7 @@
 import { q1 } from '../db';
 import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
-import type { AIProvider, FollowUp, FollowUpInput, Track, TrackInput, Triage, TriageInput } from './types';
+import type { AIProvider, FollowUp, FollowUpInput, MeetingTime, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
 
 const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
 const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
@@ -49,6 +49,20 @@ export async function runTrack(input: TrackInput, threadId?: string): Promise<AI
   } catch (e) {
     return { value: null as unknown as Track, provider: p.name, fallback: true, error: (e as Error).message };
   }
+}
+
+/** Összefoglaló / meeting-időpont / store-értékelés: hiba esetén null (nem találgatunk). */
+export async function runSummary(subject: string, messages: TriageInput['messages'], threadId?: string): Promise<ThreadSummaryAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().summarize(subject, messages) : await (p as AnthropicAI).summarize(subject, messages, threadId); } catch { return null; }
+}
+export async function runMeetingTime(today: string, messages: TriageInput['messages'], threadId?: string): Promise<MeetingTime | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().meetingTime(today, messages) : await (p as AnthropicAI).meetingTime(today, messages, threadId); } catch { return null; }
+}
+export async function runStoreVerdict(context: string, threadId?: string): Promise<StoreVerdict | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().storeVerdict(context) : await (p as AnthropicAI).storeVerdict(context, threadId); } catch { return null; }
 }
 
 /** Becsült ár (USD / millió token) – forrás: platform.claude.com/docs/en/about-claude/pricing (2026-11-30). Env felülírhatja. */

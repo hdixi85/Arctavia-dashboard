@@ -30,7 +30,7 @@ export async function GET(req: Request) {
       await audit({ userId: u.id, action: 'gmail_wrong_account', entityType: 'settings', details: { email } });
       return back('rossz_fiok');
     }
-    await setSecret('gmail', { refreshToken: t.refreshToken, email, connectedAt: new Date().toISOString() }, u.id);
+    await setSecret('gmail', { refreshToken: t.refreshToken, email, connectedAt: new Date().toISOString(), scope: t.scope }, u.id);
     (mailProvider() as { resetToken?: () => void }).resetToken?.();
     resetSendAsCache();
     await audit({ userId: u.id, action: 'gmail_connected', entityType: 'settings', details: { email } });

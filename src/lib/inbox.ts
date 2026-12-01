@@ -10,6 +10,7 @@ import type { ProviderThread } from './mail/types';
 import { getSendConfig } from './settings';
 import { budapestDay } from './time';
 import { onNoReply, trackPending } from './tracking';
+import { recordDecision } from './learning';
 
 // ---------------------------------------------------------------------------------------------
 // Típusok
@@ -141,7 +142,10 @@ async function upsertThread(provider: string, t: ProviderThread): Promise<{ thre
           m.to.map(normEmail), m.cc.map(normEmail), m.bcc.map(normEmail), m.subject, m.bodyText, JSON.stringify(m.attachments), m.isAutomated, m.sentAt],
       );
       newMessages += r.rowCount ?? 0;
+      // olvasottság a postafiókból (a Gmailben elolvasott levél itt is olvasott)
+      if (m.unread !== undefined) await c.query(`UPDATE mail_messages SET unread = $3 WHERE thread_id = $1 AND provider_message_id = $2 AND unread IS DISTINCT FROM $3`, [threadId, m.providerMessageId, m.unread]);
     }
+    await c.query(`UPDATE mail_threads SET unread = EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = $1 AND unread AND direction = 'in') WHERE id = $1`, [threadId]);
     const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
     const a = await recomputeThread(c, threadId);
     return { threadId, newMessages, changed: before.rows[0].last_message_id !== a.last_id };
@@ -315,6 +319,13 @@ export type Card = ThreadRow & {
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
   snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
+  unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null;
+};
+export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
+export type StoreCheck = {
+  key: string; at: string; verdict: 'erdemes' | 'nem' | 'bizonytalan'; reason: string; similar: { name: string; outcome: string }[];
+  items: { store: string; url: string; steam?: import('./market/sources').SteamData | null; quest?: import('./market/sources').QuestData | null; charts?: import('./market/sources').ChartsData | null }[];
+  feedback?: { up: boolean; by: string; at: string } | null;
 };
 
 const CARD_SQL = `
@@ -336,22 +347,22 @@ const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 EL
 export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart';
 export async function listCards(filter: CardFilter): Promise<Card[]> {
   const where = {
-    // „Új”: válaszra vár, és ebben a szálban még senki nem válaszolt tőlünk
-    uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out')`,
+    // „Új”: a postafiókban olvasatlan, válaszra váró levelek; alattuk (külön, összecsukva) az elolvasott, de még megválaszolatlan új megkeresések
+    uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
     dontes: `t.state = 'valaszra_var' AND t.category = 'normal'`,
     osszes: `t.category = 'normal' AND t.state <> 'nem_igenyel'`,
     tajekoztato: `t.category = 'tajekoztato' OR t.state = 'nem_igenyel'`,
     kesobbre: `t.state = 'kesobbre'`,
     lezart: `t.state IN ('megvalaszolva', 'nem_igenyel')`,
   }[filter];
-  return q<Card>(`${CARD_SQL} WHERE ${where} ORDER BY ${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
+  return q<Card>(`${CARD_SQL} WHERE ${where} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
 }
 
 export async function counts() {
   const r = await q1<{ dontes: string; uj: string; magas: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string }>(`
     SELECT
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal') AS dontes,
-      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = mail_threads.id AND mo.direction = 'out')) AS uj,
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND unread) AS uj,
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND priority = 'surgos') AS magas,
       count(*) FILTER (WHERE category = 'normal' AND state <> 'nem_igenyel') AS osszes,
       count(*) FILTER (WHERE category = 'tajekoztato' OR state = 'nem_igenyel') AS tajekoztato,
@@ -362,6 +373,15 @@ export async function counts() {
   return Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, Number(v)])) as Record<string, number>;
 }
 
+/** A szál megnyitásakor: olvasott itt és a postafiókban is (ha van hozzá jogosultság). */
+export async function markThreadRead(id: string): Promise<void> {
+  const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);
+  if (!t?.unread) return;
+  await q(`UPDATE mail_messages SET unread = false WHERE thread_id = $1 AND unread`, [id]);
+  await q(`UPDATE mail_threads SET unread = false WHERE id = $1`, [id]);
+  await mailProvider().markRead?.(t.provider_thread_id).catch(() => false);
+}
+
 export async function getThread(id: string) {
   const card = await q1<Card>(`${CARD_SQL} WHERE t.id = $1`, [id]);
   if (!card) return null;
@@ -370,7 +390,9 @@ export async function getThread(id: string) {
     `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.bcc_addrs, a.draft_version
      FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 ORDER BY a.approved_at DESC`, [id]);
   const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL ORDER BY name`);
-  return { card, messages, jobs, projects };
+  const meetings = await q<{ id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }>(
+    `SELECT id, title, start_at, time_zone, attendees, html_link, meet_link, brief FROM meetings WHERE thread_id = $1 ORDER BY start_at DESC`, [id]);
+  return { card, messages, jobs, projects, meetings };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -409,6 +431,7 @@ export type ThreadAction =
 
 export async function threadAction(threadId: string, a: ThreadAction, userId: string): Promise<{ closedProject: string | null }> {
   let closedProject: string | null = null;
+  let noReplyLearn = false;
   await tx(async (c) => {
     const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId])).rows[0];
     if (!t) throw new ConflictError('NOT_FOUND', 'A szál nem található.');
@@ -421,6 +444,7 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);
         await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
         closedProject = await onNoReply(c, threadId, userId);
+        noReplyLearn = !!(t.project_id || (t as ThreadRow & { store_check?: unknown }).store_check);
         break;
       case 'visszasorol': {
         // Tájékoztatóból / Nem igényel választ állapotból vissza a normál levelek közé
@@ -459,5 +483,9 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
     }
     await audit({ userId, action: 'thread_' + a.type, entityType: 'thread', entityId: threadId, details: a as unknown as Record<string, unknown> }, c);
   });
+  if (noReplyLearn) {
+    const t = await q1<{ topic: string | null; subject: string; project_id: string | null; pname: string | null }>(`SELECT t.topic, t.subject, t.project_id, p.name AS pname FROM mail_threads t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = $1`, [threadId]);
+    if (t) await recordDecision({ name: t.pname || t.topic || t.subject, outcome: 'elutasit', source: 'nincs_valasz', threadId, projectId: t.project_id }).catch(() => {});
+  }
   return { closedProject };
 }

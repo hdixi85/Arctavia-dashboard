@@ -66,14 +66,14 @@ describe('titkok', () => {
 });
 
 describe('Gmail-csatlakoztatás', () => {
-  it('jóváhagyási cím: offline hozzáférés, consent, csak olvasás + küldés', () => {
+  it('jóváhagyási cím: offline hozzáférés, consent; olvasás, küldés, olvasottnak jelölés, naptáresemény', () => {
     process.env.GOOGLE_CLIENT_ID = 'cid'; process.env.APP_URL = 'https://arctavia-desk.onrender.com';
     const u = new URL(buildAuthUrl('st', redirectUri(), 'info@arctavia.games'));
     expect(u.origin + u.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(u.searchParams.get('access_type')).toBe('offline');
     expect(u.searchParams.get('prompt')).toBe('consent');
     expect(u.searchParams.get('redirect_uri')).toBe('https://arctavia-desk.onrender.com/api/gmail/callback');
-    expect(u.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send');
+    expect(u.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events');
     expect(u.searchParams.get('state')).toBe('st');
   });
   it('tokencsere, majd a Gmail-adapter a tárolt refresh tokent használja', async () => {

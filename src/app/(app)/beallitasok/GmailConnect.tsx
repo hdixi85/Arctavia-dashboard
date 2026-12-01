@@ -10,8 +10,8 @@ const MSG: Record<string, [string, string]> = {
   rossz_fiok: ['bad', 'Nem az info@ fiókkal léptél be. Jelentkezz ki a Google-ből (vagy válaszd a fiókváltást), és az info@arctavia.games fiókkal próbáld újra.'],
   hiba: ['bad', 'A csatlakoztatás nem sikerült – nézd meg, hogy a Google Cloudban jó-e az átirányítási cím.'],
 };
-export function GmailConnect({ provider, connected, account, redirect, result, isAdmin, clientSet }: {
-  provider: string; connected: boolean; account: string | null; redirect: string; result?: string; isAdmin: boolean; clientSet: boolean;
+export function GmailConnect({ provider, connected, account, redirect, result, isAdmin, clientSet, missing = [] }: {
+  provider: string; connected: boolean; account: string | null; redirect: string; result?: string; isAdmin: boolean; clientSet: boolean; missing?: string[];
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -21,6 +21,7 @@ export function GmailConnect({ provider, connected, account, redirect, result, i
     <div className="stack small">
       {m && <div className={`alert ${m[0]}`} role="status">{m[1]}</div>}
       <div>{connected ? <>Csatlakoztatva: <b>{account}</b></> : 'A Gmail még nincs csatlakoztatva.'}</div>
+      {connected && missing.length > 0 && <div className="alert warn" data-testid="gmail-missing-scopes">Új jogosultság kell ehhez: <b>{missing.join(', ')}</b>. Nyomd meg az „Újracsatlakoztatás” gombot, és a Google-ablakban engedélyezd (előtte a Google Cloudban kapcsold be a Google Calendar API-t).</div>}
       {isAdmin && (
         <div className="row">
           <a className={`btn ${connected ? '' : 'primary'}`} href="/api/gmail/connect" aria-disabled={!clientSet} data-testid="gmail-connect">{connected ? 'Újracsatlakoztatás' : 'Gmail csatlakoztatása'}</a>

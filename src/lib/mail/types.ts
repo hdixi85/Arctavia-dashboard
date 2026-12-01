@@ -18,6 +18,8 @@ export type ProviderMessage = {
   attachments: ProviderAttachment[];
   isAutomated: boolean;
   sentAt: Date;
+  /** a postafiókban olvasatlan (Gmail: UNREAD címke) */
+  unread?: boolean;
 };
 
 export type ProviderThread = { providerThreadId: string; subject: string; messages: ProviderMessage[]; historyId?: string | null };
@@ -59,4 +61,13 @@ export interface MailProvider {
   send(msg: OutgoingMessage): Promise<{ providerMessageId: string; providerThreadId: string }>;
   /** Visszaellenőrzés az elküldött levelek között a marker alapján. */
   findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string } | null>;
+  /** Olvasottnak jelölés a postafiókban (Gmail: gmail.modify jogosultság kell). */
+  markRead?(providerThreadId: string): Promise<boolean>;
+  /** Naptáresemény Meet-linkkel, meghívóval (Google Naptár: calendar.events jogosultság kell). */
+  createEvent?(ev: CalendarEventInput): Promise<CalendarEventResult>;
+  /** Megvannak-e a csatlakoztatáskor megadott jogosultságok. */
+  scopes?(): Promise<{ modify: boolean; calendar: boolean }>;
 }
+
+export type CalendarEventInput = { requestId: string; title: string; description: string; start: string; end: string; timeZone: string; attendees: string[] };
+export type CalendarEventResult = { eventId: string; htmlLink: string | null; meetLink: string | null };

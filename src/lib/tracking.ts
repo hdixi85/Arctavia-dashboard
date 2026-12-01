@@ -6,6 +6,7 @@ import { isTeamAddress, normEmail } from './email';
 import { addEvent, createProject } from './projects';
 import { pushToAll } from './push';
 import { requestAnalysis } from './market';
+import { recordDecision } from './learning';
 import { TOPIC_KEY_SQL } from './topics';
 import { topicFromSubject } from './topics-util';
 import { budapestDay } from './time';
@@ -116,7 +117,8 @@ export async function trackThread(threadId: string, opts: { quiet?: boolean; all
 }
 
 async function applyToProject(p: P, t: ThreadRow, messageId: string, v: Track, ok: { decline: boolean; withdrew: boolean; worse: boolean }, quiet: boolean): Promise<TrackOutcome> {
-  return tx(async (c) => {
+  let learn: { name: string; projectId: string } | null = null;
+  const out = await tx(async (c): Promise<TrackOutcome> => {
     const cur = (await c.query<P>(`SELECT * FROM projects WHERE id = $1 FOR UPDATE`, [p.id])).rows[0];
     if (!cur || cur.deleted_at || cur.status !== 'aktiv') return { tracked: true };
     const after: Record<string, unknown> = {};
@@ -173,10 +175,13 @@ async function applyToProject(p: P, t: ThreadRow, messageId: string, v: Track, o
     }
     if (after.deal_health === 'rendben') await addEvent(c, { projectId: cur.id, kind: 'allapot', data, text: 'AI-követés: a korábban jelzett deal-probléma rendeződött.' });
     await audit({ action: 'project_tracked', entityType: 'project', entityId: cur.id, details: { threadId: t.id, messageId, fields: keys } }, c);
+    if (statusTo === 'elvetett') learn = { name: cur.name, projectId: cur.id };
     if (!quiet && statusTo) await notifyAll(`${cur.name}: ${STATUS_LABEL[statusTo]}`, `AI-követés: ${statusQuote.slice(0, 140)}`, projectUrl(cur));
     if (!quiet && flagged) await notifyAll(`⚠ Romló deal: ${cur.name}`, String(v.question || after.deal_issue).slice(0, 160), projectUrl(cur));
     return { tracked: true, projectId: cur.id, statusChanged: statusTo ?? undefined, dealFlagged: flagged, fields: keys };
   });
+  if (learn) await recordDecision({ name: (learn as { name: string }).name, outcome: 'elutasit', source: 'elvetve', projectId: (learn as { projectId: string }).projectId, threadId: t.id }).catch(() => {});
+  return out;
 }
 
 async function createFromThread(t: ThreadRow & { topic?: string; gist?: string }, messages: MessageRow[], v: Track, quiet: boolean): Promise<TrackOutcome> {

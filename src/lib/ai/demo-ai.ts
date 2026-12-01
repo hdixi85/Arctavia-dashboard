@@ -1,5 +1,5 @@
 import { topicFromSubject } from '../topics-util';
-import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type Triage, type TriageInput, TriageSchema } from './types';
+import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
@@ -209,5 +209,31 @@ export class DemoAI implements AIProvider {
       info: { gameName: topicFromSubject(input.subject, ''), partner: '', genre: '', platforms: [], businessModel: null, description: '' },
       summary: last.direction === 'out' ? 'Válaszoltunk, a partneren a sor.' : 'A partner írt, nálunk a labda.',
     });
+  }
+
+  /** Demó-összefoglaló: az utolsó levelek első mondatai; nyitott kérdés = kérdőjeles mondat a legutóbbi bejövőből. */
+  async summarize(_subject: string, messages: TriageInput['messages']): Promise<ThreadSummaryAI> {
+    const first = (t: string) => t.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter((x) => x.length > 12 && !/^(hi|hello|hey|dear|kedves|szia|best|thanks|üdv)/i.test(x))[0] ?? '';
+    const points = messages.slice(-4).map((m) => `${m.direction === 'out' ? 'Mi' : m.fromName || m.from}: ${first(m.bodyText)}`.slice(0, 280)).filter((x) => !x.endsWith(': '));
+    const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+    const open = lastIn ? lastIn.bodyText.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter((x) => x.includes('?')).slice(0, 2) : [];
+    return { points, open, learn: [] };
+  }
+  async meetingTime(_today: string, messages: TriageInput['messages']): Promise<MeetingTime> {
+    for (const m of [...messages].reverse()) {
+      const t = m.bodyText.replace(/\s+/g, ' ');
+      const d = /(\d{4}-\d{2}-\d{2})[^.?!]{0,20}?\b(\d{1,2}):(\d{2})/.exec(t);
+      if (d) {
+        const sentence = t.split(/(?<=[.!?])\s+/).find((x) => x.includes(d[1])) ?? '';
+        return { date: d[1], time: `${d[2].padStart(2, '0')}:${d[3]}`, timeZone: /\bCET|CEST|Budapest\b/.test(t) ? 'Europe/Budapest' : null, durationMin: null, quote: sentence, agreed: false };
+      }
+    }
+    return { date: null, time: null, timeZone: null, durationMin: null, quote: '', agreed: false };
+  }
+  async storeVerdict(context: string): Promise<StoreVerdict> {
+    const pct = Number(/positivePct=(\d+(?:\.\d+)?)/.exec(context)?.[1] ?? NaN), total = Number(/reviews=(\d+)/.exec(context)?.[1] ?? NaN);
+    if (Number.isFinite(pct) && Number.isFinite(total) && total >= 50 && pct >= 80) return { verdict: 'erdemes', reason: `A Steamen ${pct}% pozitív, ${total} értékeléssel.`, similar: [] };
+    if (Number.isFinite(pct) && Number.isFinite(total) && total >= 50 && pct < 60) return { verdict: 'nem', reason: `A Steamen csak ${pct}% pozitív (${total} értékelés).`, similar: [] };
+    return { verdict: 'bizonytalan', reason: 'Kevés az adat a döntéshez.', similar: [] };
   }
 }

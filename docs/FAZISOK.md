@@ -44,3 +44,13 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 - Ha érdeklődve válaszolunk egy kapcsolatlan megkeresésre, a téma automatikusan az Asztalra kerül (adatokkal, linkekkel), és elindul a piacelemzés.
 - A régi levelekre is lefut egyszer (telepítés után, csendben, egy összesítő értesítéssel): minden aktív projekt frissül a legutóbbi levelei alapján; az utóbbi 60 nap kapcsolatlan szálaiból, ahol érdeklődve válaszoltunk, Asztalon-projekt lesz (piacelemzéssel); a nyitott leveleket az új „nem igényel választ” szabályokkal újrasorolja (a kézzel szerkesztett tervezeteket nem bántja).
 - „Nem igényel választ”: tervezet csak akkor nem készül, ha tényleg nincs mire válaszolni (köszönő/visszaigazoló levél, automatikus válasz, kéretlen szolgáltatási ajánlat stb.). Kérdés vagy kérés esetén mindig készül tervezet.
+
+## Meeting, összefoglaló, olvasottság, store-linkek, tanulás (elkészült)
+
+- **Olvasottság a Gmailből:** az „Új” számláló és lista felül csak az olvasatlanokat mutatja (mint a postafiók); az elolvasott, még megválaszolatlan megkeresések alatta, összecsukva. A levél megnyitásakor a Gmailben is olvasott lesz (gmail.modify jogosultság).
+- **Meeting gomb:** a levélnél (alsó sáv „📅 Meeting”). Az időpontot a levelezésből ajánlja fel (csak ha szó szerint szerepel), különben kézzel. Google Naptár-esemény az info@ naptárában, Google Meet-linkkel, meghívó Márknak és a partnernek (calendar.events jogosultság). A meghívó szövege semleges; a belső felkészítő (összefoglaló + nyitott kérdések) csak a csapatnak megy értesítésben, és a meetingnél látszik.
+- **Összefoglaló:** a legalább 3 levelű szálakhoz automatikusan (lényeg, nyitott kérdések, mit jó lenne megtudni), új levélnél frissül; kérésre bármikor.
+- **Store-linkek:** Steam, Meta Quest, PlayStation, Xbox, Nintendo, App Store, Google Play, itch.io, Epic felismerése; Steam- és Quest-adat közvetlenül a boltból; AI-javaslat („Érdemes megnézni / Nem nekünk való / Bizonytalan”) a korábbi döntések alapján; „Érdekel minket / Nem nekünk való” visszajelzés.
+- **Tanulás:** a döntési előzmények (Asztalra tétel, futó projekt, elvetés, „Nincs válasz”, visszajelzés) a játék jellemzőivel tárolódnak, és minden új javaslatnál az AI megkapja őket. Beállítások → „Ajánló – mit tanult”.
+- **Mobil:** alsó műveletsáv a levélnézetben (Válasz / Meeting / Nincs válasz), nagyobb gombok, rövidebb kártyák, iOS-en nem nagyít rá a mezőkre.
+- Egyszeri beállítás kell: Google Cloud → Google Calendar API bekapcsolása, majd Beállítások → Gmail „Újracsatlakoztatás”.

@@ -1,3 +1,4 @@
+import { recordDecision } from './learning';
 import { audit } from './audit';
 import { q, q1, tx, type Tx } from './db';
 import { computeFinance, type FinanceInputs, type FinanceResult, rankProjects, type RankOutput } from './finance';
@@ -118,7 +119,7 @@ const FIELD_LABEL: Record<string, string> = {
 
 export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
   if (!input.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
-  return tx(async (c) => {
+  const id = await tx(async (c) => {
     const cols = ['kind', 'created_by', ...EDITABLE.filter((k) => input[k] !== undefined)];
     const vals = [kind, userId, ...EDITABLE.filter((k) => input[k] !== undefined).map((k) => input[k])];
     const r = await c.query<{ id: string }>(`INSERT INTO projects (${cols.join(',')}) VALUES (${cols.map((_, i) => '$' + (i + 1)).join(',')}) RETURNING id`, vals);
@@ -132,6 +133,9 @@ export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInp
     await audit({ userId, action: 'project_created', entityType: 'project', entityId: id, details: { kind, fromThreadId: opts.fromThreadId ?? null } }, c);
     return id;
   });
+  // tanulás: amit projektnek veszünk fel, az „érdekelt minket”
+  await recordDecision({ name: input.name, outcome: 'erdekel', source: kind === 'asztalon' ? 'asztalra' : 'futo_projekt', projectId: id, threadId: opts.fromThreadId ?? null }).catch(() => {});
+  return id;
 }
 
 export async function updateProject(id: string, input: ProjectInput, userId: string) {
@@ -161,6 +165,10 @@ export async function setStatus(id: string, status: Project['status'], userId: s
     await addEvent(c, { projectId: id, userId, kind: 'allapot', text: `Állapot: ${STATUS_LABEL[status]}` });
     if (status !== 'aktiv') await c.query(`UPDATE reminders SET status = 'torolve', updated_at = now() WHERE status = 'aktiv' AND target_type = 'project' AND target_id = $1`, [id]);
   });
+  if (status === 'elvetett') {
+    const p = await q1<{ name: string }>(`SELECT name FROM projects WHERE id = $1`, [id]);
+    if (p) await recordDecision({ name: p.name, outcome: 'elutasit', source: 'elvetve', projectId: id }).catch(() => {});
+  }
 }
 
 /** Törlés: visszaállítható kukába. A kapcsolt levelezés megmarad (a szálak hivatkozása nem törlődik). */
@@ -193,6 +201,8 @@ export async function convertToRunning(id: string, userId: string) {
     await addEvent(c, { projectId: id, userId, kind: 'atalakitva', text: 'Jóváhagyva: az Asztalonról futó projekt lett.' });
     await audit({ userId, action: 'project_converted', entityType: 'project', entityId: id }, c);
   });
+  const p = await q1<{ name: string }>(`SELECT name FROM projects WHERE id = $1`, [id]);
+  if (p) await recordDecision({ name: p.name, outcome: 'erdekel', source: 'futo_projekt', projectId: id }).catch(() => {});
 }
 
 /** Asztalon kézi rangsor: egy hellyel feljebb/lejjebb. */

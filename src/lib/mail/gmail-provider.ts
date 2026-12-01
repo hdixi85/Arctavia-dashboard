@@ -1,8 +1,8 @@
 import { isTeamAddress, normEmail, parseAddrList } from '../email';
-import { storedGmail } from './gmail-oauth';
+import { SCOPE_CALENDAR, SCOPE_MODIFY, storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult,
+  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult, type CalendarEventInput, type CalendarEventResult,
 } from './types';
 
 /**
@@ -159,11 +159,55 @@ export class GmailProvider implements MailProvider {
           subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
           isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
           sentAt: new Date(Number(m.internalDate ?? Date.now())),
+          unread: (m.labelIds ?? []).includes('UNREAD'),
         };
       });
       out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages, historyId: t.historyId ?? historyId ?? null });
     }
     return { threads: out, limited, skipped };
+  }
+
+  async scopes() {
+    const s = (await storedGmail())?.scope ?? '';
+    return { modify: s.includes(SCOPE_MODIFY), calendar: s.includes(SCOPE_CALENDAR) };
+  }
+
+  /** Olvasottnak jelöli a szálat a postafiókban (UNREAD címke le). Jogosultság nélkül csendben nem csinál semmit. */
+  async markRead(providerThreadId: string): Promise<boolean> {
+    if (!(await this.scopes()).modify) return false;
+    try {
+      await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['UNREAD'] }) });
+      return true;
+    } catch { return false; }
+  }
+
+  /**
+   * Google Naptár-esemény a csatlakoztatott fiók (info@) naptárában, új Google Meet-linkkel; a meghívót a Google küldi ki (sendUpdates=all).
+   * Forrás: developers.google.com/workspace/calendar/api/guides/create-events
+   */
+  async createEvent(ev: CalendarEventInput): Promise<CalendarEventResult> {
+    if (!(await this.scopes()).calendar) throw new ProviderSendError('A naptárhoz nincs jogosultság – Beállítások → Gmail újracsatlakoztatása.');
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+        method: 'POST', signal: ctl.signal,
+        headers: { Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          summary: ev.title, description: ev.description,
+          start: { dateTime: ev.start, timeZone: ev.timeZone }, end: { dateTime: ev.end, timeZone: ev.timeZone },
+          attendees: ev.attendees.map((email) => ({ email })),
+          conferenceData: { createRequest: { requestId: ev.requestId, conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+        }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { id?: string; htmlLink?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] }; error?: { message?: string } };
+      if (!r.ok || !j.id) throw new ProviderSendError(`Google Naptár hiba ${r.status}: ${j.error?.message ?? 'ismeretlen'}`);
+      const meet = j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')?.uri ?? null;
+      return { eventId: j.id, htmlLink: j.htmlLink ?? null, meetLink: meet };
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new ProviderTimeoutError();
+      throw e;
+    } finally { clearTimeout(t); }
   }
 
   async send(m: OutgoingMessage) {

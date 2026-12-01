@@ -62,8 +62,8 @@ textarea { min-height: 220px; line-height: 1.5; resize: vertical; }
 .alert.warn { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .alert.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .alert.info { color: var(--info); border-color: var(--info); background: color-mix(in srgb, var(--info) 8%, transparent); }
-.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: var(--bg); width: 100%; max-width: 760px; max-height: 92dvh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--bg); width: 100%; max-width: 760px; max-height: 92dvh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; }
 .sheet h2 { margin: 0; font-size: 18px; }
 .rcpt { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .rcpt b { font-weight: 600; }
@@ -125,3 +125,19 @@ details.box > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .tbtn.sub { color: var(--fg); font-weight: 500; }
 .tbtn:hover { filter: brightness(0.97); }
 @media (prefers-color-scheme: dark) { .tbtn:not(.sub) { background: #FF8046; border-color: #FF8046; color: #101923; } }
+
+/* --- mobil: alsó műveletsáv a levélnézetben, olvasatlan jelölés, nagyobb érintési felületek --- */
+.actionbar { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); z-index: 9; display: flex; gap: 8px; justify-content: center;
+  padding: 8px 12px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-top: 1px solid var(--line); }
+.actionbar .tbtn { flex: 1; max-width: 240px; min-height: 44px; }
+.shell:has(.actionbar) { padding-bottom: calc(var(--tabbar) + 88px + env(safe-area-inset-bottom)); }
+.unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #FF8046; margin-right: 6px; vertical-align: middle; }
+@media (max-width: 520px) {
+  .tbtn { min-height: 42px; }
+  .mailcard .row .tbtn { flex: 1 1 auto; }
+  .card { padding: 10px 12px; }
+  .kv { grid-template-columns: minmax(84px, max-content) 1fr; font-size: 13px; }
+  .gist { -webkit-line-clamp: 3; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  input, select, textarea { font-size: 16px; }            /* iOS ne nagyítson rá fókuszkor */
+}
+.shell:has(.sheet-bg) .actionbar { display: none; }

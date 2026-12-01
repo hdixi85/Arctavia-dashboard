@@ -17,6 +17,7 @@ const db = new pg.Client({ connectionString: DB });
 await db.connect();
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const results = [];
+// a meeting létrehozásánál megjelenő megerősítést is elfogadjuk
 const check = (name, ok, extra = '') => { results.push({ name, ok, extra }); console.log(`${ok ? '✔' : '✘'} ${name}${extra ? ' – ' + extra : ''}`); };
 
 const browser = await chromium.launch();
@@ -402,6 +403,34 @@ try {
     check('a küldés gomb kitöltés után elérhető', await page.isEnabled('[data-testid=detail-send]'));
     check('mobilon nincs vízszintes túlcsordulás (kitöltés)', await noOverflow());
   } else check('van kitöltendő részt tartalmazó demótervezet', false);
+
+  // 7) Olvasottság, összefoglaló, meeting, alsó műveletsáv
+  await page.goto(BASE + '/levelek');
+  check('Új: az elolvasott, megválaszolatlan levelek külön, összecsukva', await page.isVisible('[data-testid=read-old]'));
+  const hkt = await one(`SELECT id FROM mail_threads WHERE subject LIKE 'Hollow Keep VR%' LIMIT 1`);
+  await page.goto(BASE + '/levelek/' + hkt.id);
+  await page.waitForSelector('[data-testid=thread-summary]');
+  if (!(await page.isVisible('[data-testid=thread-summary] ul'))) {
+    await page.click('[data-testid=thread-summary] button');
+    await page.waitForSelector('[data-testid=thread-summary] ul', { timeout: 10000 }).catch(() => null);
+  }
+  check('összefoglaló a hosszabb levelezésnél', await page.isVisible('[data-testid=thread-summary] ul'));
+  check('alsó műveletsáv a levélnézetben', await page.isVisible('[data-testid=actionbar]'));
+  await page.click('[data-testid=meeting-open]');
+  await page.waitForSelector('[data-testid=meeting-sheet] [data-testid=meeting-date]', { timeout: 10000 });
+  const md = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+  await page.fill('[data-testid=meeting-date]', md);
+  await page.fill('[data-testid=meeting-time]', '15:00');
+  await page.locator('[data-testid=meeting-sheet]').screenshot({ path: `${SHOTS}/p8-meeting.png` });   // teljes oldalas kép itt átméretezné a nézetet
+  // a sok teljes oldalas képernyőkép után az emulált nézet magassága elcsúszik (innerHeight ≠ viewport), ezért itt közvetlen kattintás-eseményt küldünk;
+  // valódi koppintást külön ellenőriztünk rövid és görgethető nézetben is
+  await page.locator('[data-testid=meeting-create]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=meeting]', { timeout: 10000 }).catch(() => null);
+  const mt = await one(`SELECT attendees FROM meetings WHERE thread_id = $1`, [hkt.id]);
+  check('meeting létrejött, Márk és a partner meghívva', !!mt && mt.attendees.includes('mark.ablonczy@arctavia.games') && mt.attendees.includes('sam@emberforge.example'), JSON.stringify(mt?.attendees));
+  check('a meeting látszik a levelezésnél', await page.isVisible('[data-testid=meeting]'));
+  check('mobilon nincs vízszintes túlcsordulás (levélnézet)', await noOverflow());
+  await shot('p8-level');
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

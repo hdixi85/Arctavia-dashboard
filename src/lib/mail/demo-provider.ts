@@ -2,7 +2,7 @@ import { q } from '../db';
 import { isTeamAddress, normEmail } from '../email';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError, type FetchResult } from './types';
+  ProviderSendError, ProviderTimeoutError, type FetchResult, type CalendarEventInput, type CalendarEventResult } from './types';
 
 /**
  * Demó levelezőszolgáltató: a „postafiók” a demo_mailbox táblában van, a küldés oda kerül
@@ -26,7 +26,7 @@ export class DemoMailProvider implements MailProvider {
     const rows = await q<{
       provider_message_id: string; provider_thread_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string;
       reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
-      attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date;
+      attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date; unread: boolean;
     }>(
       `SELECT * FROM demo_mailbox WHERE provider_thread_id IN (
          SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id
@@ -45,11 +45,12 @@ export class DemoMailProvider implements MailProvider {
         attachments: r.attachments ?? [],
         isAutomated: !!(r.headers['List-Unsubscribe'] || r.headers['Auto-Submitted'] || /no-?reply/i.test(r.from_addr)),
         sentAt: new Date(r.sent_at),
+        unread: r.direction === 'in' && r.unread,
       });
       byThread.set(r.provider_thread_id, t);
     }
     // a Gmail historyId-jának megfelelője: üzenetszám + utolsó üzenet azonosítója
-    const all = [...byThread.values()].map((t) => ({ ...t, historyId: `${t.messages.length}:${t.messages[t.messages.length - 1]?.providerMessageId}` }));
+    const all = [...byThread.values()].map((t) => ({ ...t, historyId: `${t.messages.length}:${t.messages[t.messages.length - 1]?.providerMessageId}:${t.messages.filter((m) => m.unread).length}` }));
     const changed = all.filter((t) => !known || known.get(t.providerThreadId) !== t.historyId);
     return { threads: changed, limited: false, skipped: all.length - changed.length };
   }
@@ -73,5 +74,15 @@ export class DemoMailProvider implements MailProvider {
     const rows = await q<{ provider_message_id: string }>(
       `SELECT provider_message_id FROM demo_mailbox WHERE direction = 'out' AND headers->>'X-Arctavia-Send-Id' = $1`, [marker]);
     return rows[0] ? { providerMessageId: rows[0].provider_message_id } : null;
+  }
+
+  async scopes() { return { modify: true, calendar: true }; }
+  async markRead(providerThreadId: string) {
+    await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1`, [providerThreadId]);
+    return true;
+  }
+  /** Demó: nem hív külső szolgáltatást, csak visszaad egy kitalált azonosítót (a felületen „demó” jelöléssel). */
+  async createEvent(ev: CalendarEventInput): Promise<CalendarEventResult> {
+    return { eventId: 'demo-' + ev.requestId, htmlLink: null, meetLink: null };
   }
 }

@@ -18,6 +18,8 @@ export function topicKey(projectId: string | null, topic: string | null, subject
 
 const LABELS: [RegExp, string][] = [
   [/store\.steampowered\.com|steamcommunity\.com/i, 'Steam'], [/(meta|oculus)\.com\/(experiences|quest)/i, 'Quest store'],
+  [/store\.playstation\.com|playstation\.com\/[a-z-]+\/games/i, 'PlayStation'], [/xbox\.com\/[a-z-]+\/games\/store/i, 'Xbox'], [/nintendo\.com\/[a-z-]+\/store/i, 'Nintendo'],
+  [/apps\.apple\.com/i, 'App Store'], [/play\.google\.com\/store/i, 'Google Play'], [/store\.epicgames\.com/i, 'Epic'],
   [/itch\.io/i, 'itch.io'], [/youtube\.com|youtu\.be|vimeo\.com/i, 'Videó'], [/twitch\.tv/i, 'Twitch'],
   [/drive\.google\.com|docs\.google\.com/i, 'Google Drive'], [/dropbox\.com/i, 'Dropbox'], [/wetransfer\.com/i, 'WeTransfer'],
   [/(pitch|deck|presentation|\.pdf)/i, 'Deck'], [/(build|\.apk|\.zip|testflight|download)/i, 'Build'],
