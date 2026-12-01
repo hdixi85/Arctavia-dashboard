@@ -30,7 +30,7 @@ export type DraftRow = {
   risk_flags: string[]; risk_note: string; decision_deadline: string | null; source: string; edited: boolean; ready_at: string; updated_at: string;
 };
 
-export const PRIORITY_LABEL: Record<ThreadRow['priority'], string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+export const PRIORITY_LABEL: Record<ThreadRow['priority'], string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 export const STATE_LABEL: Record<ThreadRow['state'], string> = {
   uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva',
 };
@@ -95,6 +95,28 @@ async function withSyncLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean 
   } finally { c.release(); }
 }
 
+/** A szál összesített mezői (utolsó levél, utolsó bejövő, résztvevők) újraszámolva. */
+export async function recomputeThread(c: Tx, threadId: string) {
+  const agg = await c.query<{ last_id: string; last_at: string; last_in: string | null; participants: string[] }>(
+    `SELECT
+       (SELECT id FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_id,
+       (SELECT max(sent_at) FROM mail_messages WHERE thread_id = $1) AS last_at,
+       (SELECT id FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_in,
+       (SELECT coalesce(array_agg(DISTINCT a), '{}') FROM (
+          SELECT from_addr AS a FROM mail_messages WHERE thread_id = $1
+          UNION SELECT reply_to FROM mail_messages WHERE thread_id = $1 AND reply_to IS NOT NULL
+          UNION SELECT unnest(to_addrs) FROM mail_messages WHERE thread_id = $1
+          UNION SELECT unnest(cc_addrs) FROM mail_messages WHERE thread_id = $1) s) AS participants`,
+    [threadId],
+  );
+  const a = agg.rows[0];
+  await c.query(
+    `UPDATE mail_threads SET last_message_id = $2, last_message_at = $3, last_inbound_id = $4, participants = $5, updated_at = now() WHERE id = $1`,
+    [threadId, a.last_id, a.last_at, a.last_in, a.participants],
+  );
+  return a;
+}
+
 async function upsertThread(provider: string, t: ProviderThread): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
   return tx(async (c) => {
     const ins = await c.query<{ id: string }>(
@@ -117,23 +139,7 @@ async function upsertThread(provider: string, t: ProviderThread): Promise<{ thre
       newMessages += r.rowCount ?? 0;
     }
     const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
-    const agg = await c.query<{ last_id: string; last_at: string; last_in: string | null; participants: string[] }>(
-      `SELECT
-         (SELECT id FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_id,
-         (SELECT max(sent_at) FROM mail_messages WHERE thread_id = $1) AS last_at,
-         (SELECT id FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC, created_at DESC LIMIT 1) AS last_in,
-         (SELECT coalesce(array_agg(DISTINCT a), '{}') FROM (
-            SELECT from_addr AS a FROM mail_messages WHERE thread_id = $1
-            UNION SELECT reply_to FROM mail_messages WHERE thread_id = $1 AND reply_to IS NOT NULL
-            UNION SELECT unnest(to_addrs) FROM mail_messages WHERE thread_id = $1
-            UNION SELECT unnest(cc_addrs) FROM mail_messages WHERE thread_id = $1) s) AS participants`,
-      [threadId],
-    );
-    const a = agg.rows[0];
-    await c.query(
-      `UPDATE mail_threads SET last_message_id = $2, last_message_at = $3, last_inbound_id = $4, participants = $5, updated_at = now() WHERE id = $1`,
-      [threadId, a.last_id, a.last_at, a.last_in, a.participants],
-    );
+    const a = await recomputeThread(c, threadId);
     return { threadId, newMessages, changed: before.rows[0].last_message_id !== a.last_id };
   });
 }

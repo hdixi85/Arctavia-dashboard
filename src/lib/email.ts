@@ -29,3 +29,15 @@ export function uniq(list: string[], exclude: string[] = []): string[] {
   }
   return out;
 }
+
+/** A csapat domainjei (pl. arctavia.games): innen érkező levél = a mi válaszunk. TEAM_DOMAINS felülírhatja (vesszővel). */
+export function teamDomains(): string[] {
+  const env = (process.env.TEAM_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+  if (env.length) return env;
+  const from = (process.env.MAIL_FROM_ADDRESS ?? 'info@arctavia.games').toLowerCase();
+  return [from.split('@')[1] ?? 'arctavia.games'];
+}
+export function isTeamAddress(addr: string): boolean {
+  const d = normEmail(addr).split('@')[1] ?? '';
+  return teamDomains().some((t) => d === t || d.endsWith('.' + t));
+}

@@ -2,7 +2,7 @@ import { runFollowUp } from './ai';
 import { guardInventedFigures } from './ai/guard';
 import { audit } from './audit';
 import { q, tx } from './db';
-import { normEmail, uniq } from './email';
+import { isTeamAddress, normEmail, uniq } from './email';
 import type { MessageRow, ThreadRow } from './inbox';
 import { getSendConfig } from './settings';
 import { budapestDay } from './time';
@@ -35,7 +35,7 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
     SELECT t.id, m.sent_at FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
     WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva'
       AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
-      AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '30 days'
+      AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '14 days'
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
     ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW]);
   const cfg = await getSendConfig();
@@ -57,8 +57,8 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       if (!t || t.last_message_id !== lastOut.id || t.state !== 'megvalaszolva' || t.followup_for_message_id === lastOut.id || t.followup_count >= FOLLOWUP_MAX_IN_ROW) return false;
       if ((await cx.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [c.id])).rowCount) return false;
       const ours = new Set([normEmail(cfg.fromAddress), normEmail(cfg.bccAddress)]);
-      const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x));
-      const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x));   // a BCC-t soha nem másoljuk át
+      const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x) && !isTeamAddress(x));   // belső (csapat) levélre nincs utánkövetés
+      const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x) && !isTeamAddress(x));   // a BCC-t soha nem másoljuk át
       if (!to.length) return false;
       const subject = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
       const d = await cx.query<{ id: string }>(

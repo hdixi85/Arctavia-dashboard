@@ -8,7 +8,7 @@ import { SendSheet } from '@/components/SendSheet';
 import type { Card } from '@/lib/inbox';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 
-const PRIO: Record<string, string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const CHIPS: [string, string, string][] = [

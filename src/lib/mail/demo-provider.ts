@@ -1,5 +1,5 @@
 import { q } from '../db';
-import { normEmail } from '../email';
+import { isTeamAddress, normEmail } from '../email';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
   ProviderSendError, ProviderTimeoutError, type FetchResult } from './types';
@@ -40,7 +40,7 @@ export class DemoMailProvider implements MailProvider {
       t.messages.push({
         providerMessageId: r.provider_message_id, providerThreadId: r.provider_thread_id,
         rfc822MessageId: r.headers['Message-ID'] ?? `<${r.provider_message_id}@demo.arctavia>`,
-        direction: r.direction, from: r.from_addr, fromName: r.from_name, replyTo: r.reply_to,
+        direction: r.direction === 'in' && isTeamAddress(r.from_addr) ? 'out' : r.direction, from: r.from_addr, fromName: r.from_name, replyTo: r.reply_to,
         to: r.to_addrs, cc: r.cc_addrs, bcc: r.bcc_addrs, subject: r.subject, bodyText: r.body_text,
         attachments: r.attachments ?? [],
         isAutomated: !!(r.headers['List-Unsubscribe'] || r.headers['Auto-Submitted'] || /no-?reply/i.test(r.from_addr)),

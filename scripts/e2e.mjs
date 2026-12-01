@@ -40,7 +40,7 @@ try {
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
   check('mobilon nincs vízszintes túlcsordulás (Levelek)', await noOverflow());
   const firstCard = await page.textContent('[data-testid=mail-card]');
-  check('a kártyán prioritás szöveggel + válaszjavaslat', /Sürgős|Fontos|Alacsony/.test(firstCard) && /Válaszjavaslat/.test(firstCard));
+  check('a kártyán prioritás szöveggel + válaszjavaslat', /Magas|Közepes|Alacsony/.test(firstCard) && /Válaszjavaslat/.test(firstCard));
   await shot('01-levelek');
 
   // 2) Teljes levél megnyitása, előzmények, melléklet, szerkesztés
