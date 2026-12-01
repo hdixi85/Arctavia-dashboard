@@ -27,6 +27,8 @@ function presets() {
 }
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
+let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
+
 export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress: string; demo: boolean }) {
   const router = useRouter();
   const { card: c, messages } = data;
@@ -39,7 +41,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   const [bccOn, setBccOn] = useState(c.draft_bcc_on !== false);
   const [version, setVersion] = useState(c.draft_version ?? 1);
   const [dirty, setDirty] = useState(false);
-  const [msg, setMsg] = useState<{ t: string; k: string } | null>(null);
+  // állapotváltás után a nézet újraépül (más kulccsal) – az utolsó üzenet pár másodpercig ezt is túléli
+  const [msg, setMsgState] = useState<{ t: string; k: string } | null>(() => (lastMsg && lastMsg.id === c.id && Date.now() - lastMsg.at < 6000 ? lastMsg.msg : null));
+  const setMsg = (m: { t: string; k: string } | null) => { lastMsg = m ? { id: c.id, msg: m, at: Date.now() } : null; setMsgState(m); };
   const [sending, setSending] = useState(false);
   const [snooze, setSnooze] = useState('');
   useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
@@ -241,6 +245,21 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       <details className="card" data-testid="more-actions" open={c.state === 'nem_igenyel' || c.state === 'kesobbre' || c.category === 'tajekoztato'}>
       <summary className="small muted">További műveletek (Későbbre, Tájékoztató…)</summary>
       <div className="stack" style={{ marginTop: 8 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn small" disabled={busy} data-testid="forward-mark" onClick={async () => {
+            const note = prompt('Megjegyzés Márknak (nem kötelező):', '');
+            if (note === null) return;
+            setBusy(true);
+            const r = await api<{ error?: string; to?: string[] }>(`/api/threads/${c.id}/forward`, 'POST', { note });
+            setBusy(false);
+            setMsg(r.ok ? { k: 'ok', t: `Továbbítva Márknak (${(r.data.to ?? []).join(', ')}).` } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
+          }}>Továbbítás Márknak</button>
+          <button className="btn small danger" disabled={busy} data-testid="delete-thread" onClick={async () => {
+            if (!confirm('Törlöd innen ezt a levelezést? A Gmailben megmarad; ha új levél jön bele, újra megjelenik.')) return;
+            await act({ type: 'torles' }, 'Törölve az appból (a Gmailben megmaradt).');
+            router.push('/levelek');
+          }}>Törlés innen</button>
+        </div>
         {c.state !== 'nem_igenyel' && c.state !== 'megvalaszolva' && (
           <>
             <div className="lbl">Későbbre</div>

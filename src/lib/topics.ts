@@ -23,7 +23,7 @@ export async function activeTopics(): Promise<TopicRow[]> {
   return q<TopicRow>(`
     WITH th AS (
       SELECT t.*, ${TOPIC_KEY_SQL} AS key FROM mail_threads t
-      WHERE t.category = 'normal' AND t.state IN ('valaszra_var', 'megvalaszolva', 'kesobbre') AND ${HAS_OUT}
+      WHERE t.category = 'normal' AND t.hidden_at IS NULL AND t.state IN ('valaszra_var', 'megvalaszolva', 'kesobbre') AND ${HAS_OUT}
         AND t.last_message_at > now() - interval '${ACTIVE_DAYS} days')
     SELECT th.key,
       coalesce(max(p.name), (array_agg(coalesce(nullif(th.topic, ''), th.subject) ORDER BY th.last_message_at DESC))[1]) AS name,
@@ -67,7 +67,7 @@ export async function topicSuggestions(): Promise<SuggestionRow[]> {
   const rows = await q<SuggestionRow & { senders: string[] }>(`
     WITH th AS (
       SELECT t.*, ${TOPIC_KEY_SQL} AS key FROM mail_threads t
-      WHERE t.project_id IS NULL AND t.category = 'normal' AND t.state <> 'nem_igenyel' AND NOT t.no_reply_suggested
+      WHERE t.project_id IS NULL AND t.category = 'normal' AND t.hidden_at IS NULL AND t.state <> 'nem_igenyel' AND NOT t.no_reply_suggested
         AND t.last_message_at > now() - interval '60 days')
     SELECT th.key, (array_agg(coalesce(nullif(th.topic, ''), th.subject) ORDER BY th.last_message_at DESC))[1] AS name,
       count(*)::int AS thread_count, max(th.last_message_at) AS last_at,

@@ -7,6 +7,8 @@ const Action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('nem_igenyel') }),
   z.object({ type: z.literal('visszasorol') }),
   z.object({ type: z.literal('priority'), value: z.enum(['surgos', 'fontos', 'alacsony']), reason: z.string().max(200).optional() }),
+  z.object({ type: z.literal('torles') }),
+  z.object({ type: z.literal('visszaallit') }),
   z.object({ type: z.literal('category'), value: z.enum(['normal', 'tajekoztato']) }),
   z.object({ type: z.literal('link'), projectId: z.string().uuid().nullable() }),
 ]);

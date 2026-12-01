@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const TABS = [
+  { href: '/ma', label: 'Ma', ico: '◉' },
   { href: '/levelek', label: 'Levelek', ico: '✉' },
   { href: '/projektek', label: 'Projektek', ico: '▤' },
   { href: '/asztalon', label: 'Asztalon', ico: '◇' },

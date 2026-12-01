@@ -255,7 +255,7 @@ export class GmailProvider implements MailProvider {
       'Content-Transfer-Encoding: 8bit',
     ].filter(Boolean);
     const raw = b64urlEncode(lines.join('\r\n') + '\r\n\r\n' + m.body);
-    const r = await this.api<{ id: string; threadId: string }>('/messages/send', { method: 'POST', body: JSON.stringify({ raw, threadId: m.providerThreadId }) });
+    const r = await this.api<{ id: string; threadId: string }>('/messages/send', { method: 'POST', body: JSON.stringify(m.providerThreadId ? { raw, threadId: m.providerThreadId } : { raw }) });   // üres szálazonosító = új levél (pl. továbbítás)
     return { providerMessageId: r.id, providerThreadId: r.threadId };
   }
 

@@ -143,6 +143,8 @@ async function upsertThread(provider: string, t: ProviderThread): Promise<{ thre
           m.to.map(normEmail), m.cc.map(normEmail), m.bcc.map(normEmail), m.subject, m.bodyText, JSON.stringify(m.attachments), m.isAutomated, m.sentAt],
       );
       newMessages += r.rowCount ?? 0;
+      // új bejövő levél egy „Törlés innen” szálba → újra megjelenik (új fejlemény)
+      if (r.rowCount && m.direction === 'in') await c.query(`UPDATE mail_threads SET hidden_at = NULL WHERE id = $1 AND hidden_at IS NOT NULL`, [threadId]);
       // olvasottság a postafiókból (a Gmailben elolvasott levél itt is olvasott)
       if (m.unread !== undefined) await c.query(`UPDATE mail_messages SET unread = $3 WHERE thread_id = $1 AND provider_message_id = $2 AND unread IS DISTINCT FROM $3`, [threadId, m.providerMessageId, m.unread]);
     }
@@ -229,13 +231,13 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const state = keepClosed ? 'nem_igenyel' : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
-         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14,
+         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14, is_pitch = is_pitch OR $15,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
       [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? '',
         (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), triage.gist ?? '',
-        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n'))), JSON.stringify(triage.keyPoints ?? [])],
+        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n'))), JSON.stringify(triage.keyPoints ?? []), !!triage.isGamePitch],
     );
     if (autoProject && !thread.project_id) {
       await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
@@ -326,6 +328,7 @@ export type Card = ThreadRow & {
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
   snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
   unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null; draft_bcc_on: boolean | null; key_points: string[];
+  is_pitch: boolean; hidden_at: string | null;
 };
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
@@ -334,7 +337,7 @@ export type StoreCheck = {
   feedback?: { up: boolean; by: string; at: string } | null;
 };
 
-const CARD_SQL = `
+export const CARD_SQL_PUBLIC = `
   SELECT t.*, m.from_addr, m.from_name, m.sent_at AS last_inbound_at,
          d.id AS draft_id, d.version AS draft_version, d.summary AS draft_summary, d.to_addrs AS draft_to, d.cc_addrs AS draft_cc,
          d.risk_flags AS draft_risk_flags, d.reply_to_message_id AS draft_reply_to_message_id, d.body AS draft_body, d.lang AS draft_lang,
@@ -350,7 +353,7 @@ const CARD_SQL = `
 
 const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END`;
 
-export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart';
+export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart' | 'torolt';
 export async function listCards(filter: CardFilter): Promise<Card[]> {
   const where = {
     // „Új”: a postafiókban olvasatlan, válaszra váró levelek; alattuk (külön, összecsukva) az elolvasott, de még megválaszolatlan új megkeresések
@@ -362,8 +365,11 @@ export async function listCards(filter: CardFilter): Promise<Card[]> {
     kesobbre: `t.state = 'kesobbre'`,
     // a hírlevelek / automatikus értesítések nem jelennek meg (csak az „Elrejtett hírlevelek” nézetben)
     lezart: `t.state IN ('megvalaszolva', 'nem_igenyel') AND t.category = 'normal' AND NOT (t.state = 'nem_igenyel' AND t.no_reply_suggested AND NOT t.state_overridden)`,
+    torolt: `true`,
   }[filter];
-  return q<Card>(`${CARD_SQL} WHERE ${where} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
+  // a „Törlés innen” levelek csak a Törölt nézetben látszanak (a postafiókban megmaradnak)
+  const visible = filter === 'torolt' ? 't.hidden_at IS NOT NULL' : 't.hidden_at IS NULL';
+  return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
 }
 
 export async function counts() {
@@ -377,7 +383,7 @@ export async function counts() {
       count(*) FILTER (WHERE state = 'kesobbre') AS kesobbre,
       count(*) FILTER (WHERE state = 'kesobbre' AND snooze_until <= now()) AS lejart,
       (SELECT count(*) FROM send_jobs WHERE status IN ('ellenorzes_alatt', 'sikertelen')) AS ellenorzes
-    FROM mail_threads`);
+    FROM mail_threads WHERE hidden_at IS NULL`);
   return Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, Number(v)])) as Record<string, number>;
 }
 
@@ -391,7 +397,7 @@ export async function markThreadRead(id: string): Promise<void> {
 }
 
 export async function getThread(id: string) {
-  const card = await q1<Card>(`${CARD_SQL} WHERE t.id = $1`, [id]);
+  const card = await q1<Card>(`${CARD_SQL_PUBLIC} WHERE t.id = $1`, [id]);
   if (!card) return null;
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [id]);
   const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
@@ -437,7 +443,9 @@ export type ThreadAction =
   | { type: 'visszasorol' }
   | { type: 'priority'; value: ThreadRow['priority']; reason?: string }
   | { type: 'category'; value: ThreadRow['category'] }
-  | { type: 'link'; projectId: string | null };
+  | { type: 'link'; projectId: string | null }
+  | { type: 'torles' }
+  | { type: 'visszaallit' };
 
 export async function threadAction(threadId: string, a: ThreadAction, userId: string): Promise<{ closedProject: string | null }> {
   let closedProject: string | null = null;
@@ -449,6 +457,14 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
       case 'kesobbre':
         if (isNaN(Date.parse(a.until)) || Date.parse(a.until) <= Date.now()) throw new ConflictError('BAD_DATE', 'A „Későbbre” időpontja a jövőben legyen.');
         await c.query(`UPDATE mail_threads SET state = 'kesobbre', snooze_until = $2, state_overridden = true, updated_at = now() WHERE id = $1`, [threadId, a.until]);
+        break;
+      case 'torles':
+        // csak az appból tűnik el; a Gmailben nem változik semmi
+        await c.query(`UPDATE mail_threads SET hidden_at = now(), updated_at = now() WHERE id = $1`, [threadId]);
+        await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
+        break;
+      case 'visszaallit':
+        await c.query(`UPDATE mail_threads SET hidden_at = NULL, updated_at = now() WHERE id = $1`, [threadId]);
         break;
       case 'nem_igenyel':
         await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);

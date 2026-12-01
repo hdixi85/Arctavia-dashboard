@@ -28,7 +28,7 @@ export class DemoMailProvider implements MailProvider {
       reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
       attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date; unread: boolean;
     }>(
-      `SELECT * FROM demo_mailbox WHERE NOT spam AND provider_thread_id IN (
+      `SELECT * FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%' AND provider_thread_id IN (
          SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id
          HAVING max(sent_at) >= now() - ($1 || ' days')::interval)
        ORDER BY provider_thread_id, sent_at`,
@@ -59,15 +59,16 @@ export class DemoMailProvider implements MailProvider {
     const all = [...m.to, ...m.cc, ...m.bcc].map(normEmail);
     if (all.some((a) => a.split('@')[0] === 'fail')) throw new ProviderSendError('A szolgáltató elutasította a küldést (demó: „fail” címzett).');
     const id = 'demo-out-' + m.marker;
+    const th = m.providerThreadId || 'sent-' + m.marker;      // új levél (pl. továbbítás): csak az Elküldöttekben van, a beérkezőben nem
     await q(
       `INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, subject, body_text, headers, sent_at)
        VALUES ($1,$2,'out',$3,'Arctavia',$4,$5,$6,$7,$8,$9, now())
        ON CONFLICT (provider_message_id) DO NOTHING`,
-      [id, m.providerThreadId, m.from, m.to, m.cc, m.bcc, m.subject, m.body,
+      [id, th, m.from, m.to, m.cc, m.bcc, m.subject, m.body,
         JSON.stringify({ 'X-Arctavia-Send-Id': m.marker, 'In-Reply-To': m.inReplyTo.rfc822MessageId ?? '', 'Message-ID': `<${m.marker}@arctavia-desk>` })],
     );
     if (all.some((a) => a.split('@')[0] === 'timeout')) throw new ProviderTimeoutError('Időtúllépés (demó: „timeout” címzett) – a levél valójában elment.');
-    return { providerMessageId: id, providerThreadId: m.providerThreadId };
+    return { providerMessageId: id, providerThreadId: th };
   }
 
   async findSentByMarker(marker: string) {

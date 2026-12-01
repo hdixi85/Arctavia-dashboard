@@ -59,3 +59,11 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 
 - Hírlevél, automatikus értesítés és az AI által „nem igényel választ”-nak sorolt kéretlen ajánlat nem jelenik meg sehol (Új, Folyamatban, Lezárt); csak a Lezárt → „Elrejtett” nézetben, ha keresni kell valamit. Kézzel lezárt levél továbbra is a Lezártban látszik.
 - A Gmail Spam mappáját a worker félóránként átnézi (utolsó 14 nap, csak az új levelek): tömeges és nem nekünk címzett levél kiesik, a többit az AI megnézi (játék-pitch, futó beszélgetés = valódi; adathalászat-gyanú = nem). A valószínűleg valódiakról értesítés megy, és a Levelek tetején jelzés látszik; „Nem spam” gombbal kerülnek vissza a Beérkezőbe (gmail.modify jogosultság), magától semmit nem helyez át.
+
+## „Ma” áttekintés – A kör (elkészült)
+
+- Új kezdőképernyő („Ma”): 6 szám az utolsó 24 órából (olvasatlan levél, új játékmegkeresés, projektfejlemény, kiemelt lehetőség, negatív fejlemény, döntésre vár), legfeljebb 3 mondatos vezetői összefoglaló (AI, csak az app adataiból, csak ha változott valami), negatív fejlemények, teendők prioritás szerint lenyitható kártyákon (teljes levél, mellékletek neve, értékelés, szerkeszthető válasz, Márk BCC kapcsoló), OK / Szerkesztés / Később / ⋯ (Nem kell válasz, Továbbítás Márknak, Törlés innen), alul „OK mindegyik”.
+- Továbbítás Márknak: e-mailben az info@ címről, megerősítés után, megjegyzéssel és app-linkkel.
+- Törlés innen: csak az appból tűnik el (Lezárt → Törölt nézetben visszaállítható); új bejövő levélre újra megjelenik; a Gmailben nem változik semmi.
+- Sikeres küldés után az eredeti levél olvasott lesz (itt és a Gmailben is).
+- Színek: zöld = magas prioritás, narancs = közepes, szürke = alacsony, piros = kockázat / negatív fejlemény.

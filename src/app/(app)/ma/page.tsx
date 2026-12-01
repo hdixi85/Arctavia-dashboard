@@ -1,0 +1,18 @@
+import { TopBar } from '@/components/TopBar';
+import { overview, refreshSummary } from '@/lib/overview';
+import { OverviewBoard } from './OverviewBoard';
+
+export const dynamic = 'force-dynamic';
+
+/** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők prioritás szerint – 2–5 perc alatt átnézhető. */
+export default async function Page() {
+  const o = await overview();
+  if (o.stale) void refreshSummary().catch(() => {});      // a háttérben frissül, az oldal nem vár rá
+  const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
+  return (
+    <>
+      <TopBar title={`Ma · ${day}`} />
+      <OverviewBoard data={JSON.parse(JSON.stringify(o))} />
+    </>
+  );
+}
