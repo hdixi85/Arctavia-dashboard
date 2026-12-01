@@ -363,6 +363,27 @@ try {
     await page.locator('[data-testid=market]').screenshot({ path: `${SHOTS}/p5-piacelemzes.png` });
   }
 
+  // 6) Kitöltendő részek ([dátum], [díj] …) külön mezőkben
+  const phd = await one(`SELECT d.thread_id FROM drafts d WHERE d.status = 'aktiv' AND d.body LIKE '%[%]%' ORDER BY d.created_at DESC LIMIT 1`);
+  if (phd) {
+    await page.goto(BASE + '/levelek/' + phd.thread_id);
+    await page.waitForSelector('[data-testid=ph-fill]');
+    const nIn = await page.locator('[data-testid=ph-input]').count();
+    check('kitöltendő részek külön mezőkben', nIn > 0, `${nIn} mező`);
+    check('küldés le van tiltva, amíg van kitöltendő', await page.isDisabled('[data-testid=detail-send]'));
+    for (let i = 0; i < nIn; i++) {
+      const inp = page.locator('[data-testid=ph-input]').nth(i);
+      if ((await inp.getAttribute('type')) === 'date') await inp.fill('2026-12-15'); else await inp.fill('E2E kitöltve ' + i);
+    }
+    await shot('p6-kitoltes');
+    await page.click('[data-testid=ph-apply]');
+    const body = await page.inputValue('[data-testid=draft-body]');
+    check('a beírás után nem marad kitöltendő a szövegben', !/\[[^\]\n]{2,}\]/.test(body) && body.includes('E2E kitöltve'), body.slice(0, 60));
+    check('dátum a levél nyelvén íródik be', !body.includes('2026-12-15'));
+    check('a küldés gomb kitöltés után elérhető', await page.isEnabled('[data-testid=detail-send]'));
+    check('mobilon nincs vízszintes túlcsordulás (kitöltés)', await noOverflow());
+  } else check('van kitöltendő részt tartalmazó demótervezet', false);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

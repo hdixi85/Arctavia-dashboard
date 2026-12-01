@@ -99,6 +99,8 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         {p.description && <p className="small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.description}</p>}
       </section>
 
+      <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
+
       <h2 className="section-title">Döntések</h2>
       {data.decisions.length === 0 && <div className="small muted">Nincs rögzített döntés.</div>}
       {data.decisions.map((d) => (
@@ -184,8 +186,6 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
       )}
 
       {finance && <FinanceEditor {...finance} readOnly={deleted} />}
-
-      <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
 
       <h2 className="section-title">Kapcsolt levelek ({data.threads.length})</h2>
       {data.threads.length === 0 && <div className="small muted">Nincs kapcsolt levél. A Levelek fülön egy szálat projekthez lehet kapcsolni.</div>}
