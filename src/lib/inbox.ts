@@ -9,6 +9,7 @@ import { mailProvider } from './mail';
 import type { ProviderThread } from './mail/types';
 import { getSendConfig } from './settings';
 import { budapestDay } from './time';
+import { BLOCKING_FIRST_CONTACT, draftTags } from './draft-tags';
 import { onNoReply, trackPending } from './tracking';
 import { recordDecision } from './learning';
 
@@ -249,13 +250,18 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
 
     if (!triage.needsReply || keepClosed) return { draftCreated: false, invalidated };
 
+    // első megkeresés (még nem írtunk nekik): a pénzügyi/vállalási jelölés nem „döntés”, csak címke; a jogi, szerződéses
+    // és a gyanús (pl. utasítást tartalmazó) levél továbbra is külön jóváhagyást kér
+    const firstContact = !messages.some((m) => m.direction === 'out');
+    const blocking = firstContact ? triage.riskFlags.filter((f) => BLOCKING_FIRST_CONTACT.has(f)) : triage.riskFlags;
+    const tags = [...new Set([...draftTags(triage.draftBody), ...(triage.riskFlags.includes('penzugyi') ? ['penzugy'] : [])])];
     const rcpt = defaultRecipients(lastIn, false, cfg.fromAddress);
     const subject = /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`;
     const d = await c.query<{ id: string }>(
-      `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, decision_deadline, source, ai_fallback, guarded)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10,$11,'ai',$12,$13) RETURNING id`,
-      [threadId, lastIn.id, triage.lang, triage.summary, subject, triage.draftBody, rcpt.to, rcpt.cc, triage.riskFlags, triage.riskNote, triage.decisionDeadline,
-        aiMeta.fallback, JSON.stringify((triage as Triage & { _guarded?: string[] })._guarded ?? [])],
+      `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, decision_deadline, source, ai_fallback, guarded, tags)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10,$11,'ai',$12,$13,$14) RETURNING id`,
+      [threadId, lastIn.id, triage.lang, triage.summary, subject, triage.draftBody, rcpt.to, rcpt.cc, blocking, blocking.length ? triage.riskNote : '', triage.decisionDeadline,
+        aiMeta.fallback, JSON.stringify((triage as Triage & { _guarded?: string[] })._guarded ?? []), tags],
     );
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`,
       [d.rows[0].id, triage.draftBody, rcpt.to, rcpt.cc]);
@@ -319,7 +325,7 @@ export type Card = ThreadRow & {
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
   snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
-  unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null;
+  unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null;
 };
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
@@ -333,7 +339,7 @@ const CARD_SQL = `
          d.id AS draft_id, d.version AS draft_version, d.summary AS draft_summary, d.to_addrs AS draft_to, d.cc_addrs AS draft_cc,
          d.risk_flags AS draft_risk_flags, d.reply_to_message_id AS draft_reply_to_message_id, d.body AS draft_body, d.lang AS draft_lang,
          d.decision_deadline AS draft_decision_deadline, d.risk_note AS draft_risk_note,
-         d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded,
+         d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded, d.tags AS draft_tags,
          p.name AS project_name, ps.name AS suggestion_name,
          (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue
   FROM mail_threads t
@@ -414,8 +420,9 @@ export async function updateDraft(draftId: string, expectedVersion: number, patc
                                    WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
     if (pending.rowCount) throw new ConflictError('PENDING_SEND', 'A levél küldése folyamatban vagy ellenőrzés alatt van – most nem szerkeszthető.');
     const v = d.version + 1;
-    await c.query(`UPDATE drafts SET body = $2, to_addrs = $3, cc_addrs = $4, reply_all = $5, version = $6, edited = true, source = CASE WHEN source = 'ai' THEN 'ai' ELSE source END, updated_at = now() WHERE id = $1`,
-      [draftId, patch.body, patch.to, patch.cc, patch.replyAll, v]);
+    await c.query(`UPDATE drafts SET body = $2, to_addrs = $3, cc_addrs = $4, reply_all = $5, version = $6, edited = true, source = CASE WHEN source = 'ai' THEN 'ai' ELSE source END,
+                     tags = (SELECT ARRAY(SELECT DISTINCT unnest($7::text[] || CASE WHEN 'penzugyi' = ANY(risk_flags) THEN ARRAY['penzugy'] ELSE ARRAY[]::text[] END))), updated_at = now() WHERE id = $1`,
+      [draftId, patch.body, patch.to, patch.cc, patch.replyAll, v, draftTags(patch.body)]);
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all, edited_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
       [draftId, v, patch.body, patch.to, patch.cc, patch.replyAll, userId]);
     await audit({ userId, action: 'draft_edited', entityType: 'draft', entityId: draftId, details: { version: v } }, c);
