@@ -248,22 +248,44 @@ export async function undoTracking(projectId: string, eventId: number, userId: s
   });
 }
 
-/** Egyszeri pótlás a meglévő aktív projekteknél (csendben, egy összesítő értesítéssel): a legutóbbi kapcsolt szál alapján. */
-export async function trackingBackfillV1(): Promise<{ projects: number; changed: number; closed: number; flagged: number } | null> {
+/**
+ * Egyszeri pótlás a régi levelekre (csendben, egy összesítő értesítéssel):
+ *  1) minden aktív projekt legutóbbi kapcsolt szála alapján frissít (adatok, labda, lezárás, romló deal);
+ *  2) a kapcsolatlan szálak közül, ahol az utolsó levél a miénk és érdeklődtünk (az utóbbi 60 napban), Asztalon-projekt lesz.
+ */
+export async function trackingBackfillV1(days = 60): Promise<{ projects: number; changed: number; closed: number; flagged: number; created: number } | null> {
   const done = await q1(`SELECT 1 FROM app_settings WHERE key = 'tracking.backfill_v1'`);
   if (done) return null;
   await q(`INSERT INTO app_settings (key, value) VALUES ('tracking.backfill_v1', '"fut"') ON CONFLICT (key) DO NOTHING`);
+  // a percenkénti követés ne fusson közben ugyanazon a szálon
+  const lc = await pool().connect();
+  await lc.query('SELECT pg_advisory_lock(717172)');
+  try { return await backfillInner(days); } finally { await lc.query('SELECT pg_advisory_unlock(717172)').catch(() => {}); lc.release(); }
+}
+async function backfillInner(days: number) {
+  const res = { projects: 0, changed: 0, closed: 0, flagged: 0, created: 0 };
   const rows = await q<{ thread_id: string }>(`SELECT DISTINCT ON (p.id) t.id AS thread_id FROM projects p JOIN mail_threads t ON t.project_id = p.id
     WHERE p.deleted_at IS NULL AND p.status = 'aktiv' ORDER BY p.id, t.last_message_at DESC NULLS LAST`);
-  const res = { projects: rows.length, changed: 0, closed: 0, flagged: 0 };
+  res.projects = rows.length;
   for (const r of rows) {
     const o = await trackThread(r.thread_id, { quiet: true, allowCreate: false, force: true }).catch(() => ({ tracked: false } as TrackOutcome));
     if (o.fields?.length) res.changed++;
     if (o.statusChanged) res.closed++;
     if (o.dealFlagged) res.flagged++;
   }
+  // régi, kapcsolatlan szálak, amikre érdeklődve válaszoltunk – a régebbiektől az újabbak felé (az azonos témájúak egy projektbe kerülnek)
+  const unlinked = await q<{ id: string }>(`SELECT t.id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+    WHERE t.project_id IS NULL AND m.direction = 'out' AND t.category = 'normal' AND t.last_message_at > now() - make_interval(days => $1)
+    ORDER BY t.last_message_at`, [days]);
+  for (const u of unlinked) {
+    if (await q1(`SELECT 1 FROM mail_threads WHERE id = $1 AND project_id IS NOT NULL`, [u.id])) continue;   // közben egy korábbi témával kapcsolódott
+    const o = await trackThread(u.id, { quiet: true, allowCreate: true, force: true }).catch(() => ({ tracked: false } as TrackOutcome));
+    if (o.created) res.created++;
+  }
   await q(`UPDATE app_settings SET value = $1, updated_at = now() WHERE key = 'tracking.backfill_v1'`, [JSON.stringify(res)]);
-  if (res.changed) await notifyAll('Projektkövetés bekapcsolva', `${res.changed} projekt adatai frissültek a levelekből${res.closed ? `, ${res.closed} lezárva/elvetve` : ''}${res.flagged ? `, ${res.flagged} romló deal` : ''}. Részletek a projektek idővonalán.`, '/projektek');
+  const parts = [res.changed ? `${res.changed} projekt adatai frissültek` : '', res.closed ? `${res.closed} lezárva/elvetve` : '', res.flagged ? `${res.flagged} romló deal` : '',
+    res.created ? `${res.created} új lehetőség került az Asztalra (piacelemzéssel)` : ''].filter(Boolean);
+  if (parts.length) await notifyAll('Projektkövetés a régi levelekre', parts.join(', ') + '. Részletek a projektek idővonalán.', res.created ? '/asztalon' : '/projektek');
   return res;
 }
 

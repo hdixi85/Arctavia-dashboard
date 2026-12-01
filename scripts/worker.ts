@@ -3,7 +3,7 @@ import { syncInbox } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
-import { autoCloseQuiet, retriageV2, retriageV3, retriageV4 } from '../src/lib/maintenance';
+import { autoCloseQuiet, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { fillMissingTopics } from '../src/lib/topics';
 import { failStale, runNextMarketJob } from '../src/lib/market';
 import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
@@ -51,6 +51,8 @@ async function oneTime() {
     if (r3) console.log(new Date().toISOString(), 'egyszeri javítás (v3) kész:', JSON.stringify(r3));
     const r4 = await retriageV4();
     if (r4) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v4: téma, összefoglaló, linkek) kész:', JSON.stringify(r4));
+    const r5 = await retriageV5();
+    if (r5) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v5: nem igényel választ) kész:', JSON.stringify(r5));
     const b = await trackingBackfillV1();
     if (b) console.log(new Date().toISOString(), 'egyszeri projektkövetés a meglévő projektekre:', JSON.stringify(b));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }

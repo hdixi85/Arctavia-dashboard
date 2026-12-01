@@ -149,3 +149,31 @@ describe('AI-projektkövetés', () => {
     expect((await project('Lantern Drift')).status).toBe('elvetett');
   });
 });
+
+describe('régi levelek', () => {
+  it('egyszeri pótlás: régi, érdeklődő válaszunkból Asztalon-projekt lesz; csak egyszer fut', async () => {
+    await mail('t-old', 'in', 'kai@oldstudio.example', 'Kai', 'Pitch: Moss Harbor', 'Hi, our cozy VR fishing game Moss Harbor is on Steam. Interested?');
+    await mail('t-old', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Moss Harbor', 'Hi Kai, thanks! Could you send us the build and a short deck?');
+    // a telepítés előtti állapot szimulálása: a demó-követés már lefutott a szinkronnál → visszaállítjuk „régi” levélre
+    await q(`DELETE FROM market_analyses`); await q(`UPDATE mail_threads SET project_id = NULL`); await q(`DELETE FROM projects WHERE auto_created`);
+    const r = await (await import('@/lib/tracking')).trackingBackfillV1();
+    expect(r!.created).toBe(1);
+    const p = await project('Moss Harbor');
+    expect(p.auto_created).toBe(true);
+    expect(await q1(`SELECT 1 FROM market_analyses WHERE project_id = $1`, [p.id])).toBeTruthy();
+    expect(await (await import('@/lib/tracking')).trackingBackfillV1()).toBeNull();
+  });
+
+  it('egyszeri újrasorolás (v5): a régi, csak köszönő levélhez készült tervezet eltűnik', async () => {
+    await mail('t-thx', 'in', 'zoe@partner.example', 'Zoe', 'Assets received', 'Thanks, got it!');
+    const id = await threadId('Assets received%');
+    // régi állapot: válaszra várt, tervezettel
+    await q(`UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false WHERE id = $1`, [id]);
+    await q(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, source)
+             SELECT $1, last_message_id, 'en', '', 'Re: Assets received', 'Hi Zoe, thanks!', '{zoe@partner.example}', 'ai' FROM mail_threads WHERE id = $1`, [id]);
+    const r = await (await import('@/lib/maintenance')).retriageV5();
+    expect(r!.closed).toBeGreaterThanOrEqual(1);
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE id = $1`, [id]))!.state).toBe('nem_igenyel');
+    expect(await q1(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [id])).toBeNull();
+  });
+});
