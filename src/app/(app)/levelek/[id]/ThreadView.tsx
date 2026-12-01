@@ -8,6 +8,7 @@ import { PlaceholderFill, fillPlaceholders } from '@/components/PlaceholderFill'
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
+import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 
 type Data = {
@@ -176,7 +177,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}
       {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
         {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
-        <div className="row" style={{ marginTop: 6 }}>{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+        <div className="row" style={{ marginTop: 6 }}>{(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
           {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>
       </div>}
 
@@ -194,10 +195,14 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         <>
           <div className="section-title">Válasz</div>
           <div className="card stack">
-            <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
-            <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
-            <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
-            <div className="tiny muted">Titkos másolat: Márk automatikusan megkapja (a szerver teszi rá, nem kapcsolható ki).</div>
+            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · Márk BCC-ben</summary>
+              <div className="stack" style={{ marginTop: 8 }}>
+                <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
+                <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
+                <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
+                <div className="tiny muted">Titkos másolat: Márk automatikusan megkapja (a szerver teszi rá, nem kapcsolható ki).</div>
+              </div>
+            </details>
             <PlaceholderFill placeholders={ph} lang={c.draft_lang ?? 'en'} onApply={(v) => { setBody((b) => fillPlaceholders(b, v)); setDirty(true); }} />
             <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
               <textarea id="body" value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="draft-body" /></div>
@@ -231,8 +236,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         </>
       )}
 
-      <div className="section-title">Műveletek</div>
-      <div className="card stack">
+      <details className="card" data-testid="more-actions" open={c.state === 'nem_igenyel' || c.state === 'kesobbre' || c.category === 'tajekoztato'}>
+      <summary className="small muted">További műveletek (Későbbre, Tájékoztató…)</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
         {c.state !== 'nem_igenyel' && c.state !== 'megvalaszolva' && (
           <>
             <div className="lbl">Későbbre</div>
@@ -256,6 +262,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
           </button>
         )}
       </div>
+      </details>
 
       {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} />}
 

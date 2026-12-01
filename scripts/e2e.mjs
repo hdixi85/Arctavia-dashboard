@@ -145,6 +145,7 @@ try {
   // 8) Későbbre / Nem igényel választ / Tájékoztató
   await page.goto(BASE + '/levelek?f=dontes');
   await page.click('[data-testid=mail-card] a.subj:has-text("Free Steam key")');
+  await page.click('[data-testid=more-actions] > summary');
   await page.click('button:has-text("Nem igényel választ")');
   await page.waitForSelector('text=Nem igényel választ – áthelyezve');
   const st = await one(`SELECT state FROM mail_threads WHERE subject ILIKE '%Free Steam key%'`);
@@ -152,6 +153,7 @@ try {
   await page.click('button:has-text("Visszasorolás")');
   await page.waitForTimeout(500);
   check('visszasorolás működik', (await one(`SELECT state FROM mail_threads WHERE subject ILIKE '%Free Steam key%'`)).state === 'valaszra_var');
+  if (!(await page.isVisible('button:has-text("Holnap 9:00")'))) await page.click('[data-testid=more-actions] > summary');
   await page.click('button:has-text("Holnap 9:00")');
   await page.waitForTimeout(500);
   check('Későbbre beállítható', (await one(`SELECT state FROM mail_threads WHERE subject ILIKE '%Free Steam key%'`)).state === 'kesobbre');

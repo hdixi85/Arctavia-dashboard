@@ -1,3 +1,4 @@
+import { draftTags } from './draft-tags';
 import { runFollowUp } from './ai';
 import { guardInventedFigures } from './ai/guard';
 import { audit } from './audit';
@@ -62,9 +63,9 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       if (!to.length) return false;
       const subject = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
       const d = await cx.query<{ id: string }>(
-        `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, source, ai_fallback, guarded)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'{}','', 'utankovetes', $9, $10) RETURNING id`,
-        [c.id, lastOut.id, f.value.lang, f.value.summary, subject, g.body, to, cc, f.fallback, JSON.stringify(g.replaced)]);
+        `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, source, ai_fallback, guarded, tags)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'{}','', 'utankovetes', $9, $10, $11) RETURNING id`,
+        [c.id, lastOut.id, f.value.lang, f.value.summary, subject, g.body, to, cc, f.fallback, JSON.stringify(g.replaced), draftTags(g.body)]);
       await cx.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`, [d.rows[0].id, g.body, to, cc]);
       await cx.query(`UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, priority_reason = $2, followup_for_message_id = $3,
                         followup_count = followup_count + 1, updated_at = now() WHERE id = $1`,
