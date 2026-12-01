@@ -20,7 +20,17 @@ automatikus és „Tájékoztató” levél nem megy AI-hoz; a napi összefoglal
 |---|---|
 | Levelek besorolása + személyre szabott tervezet (150–250 × ~0,02 USD) | kb. 3–5 USD |
 | Utánkövetések (havi 20–40 × ~0,01 USD) | kb. 0,5 USD alatt |
-| Játékértékelés + piaci elemzés (4. fázis, havi 10–20 projekt) | kb. 2–5 USD + a webes keresés díja |
+| Piacelemzés (csak gombnyomásra; elemzésenként kb. 0,2–0,7 USD becslés: max. 10 webes keresés × 0,01 USD + tokenek) | a futtatások számától függ; a valós költség elemzésenként látszik |
+| Játékértékelés (4. fázis) | még nincs kész |
 | **Összesen** | **kb. 6–11 USD / hó** (Haiku 5.5-tel – `AI_MODEL=claude-haiku-5-5` – ennek töredéke, gyengébb tervezetminőséggel) |
 
 A tényleges költség a levélforgalomtól és a szálak hosszától függ; a Beállítások oldalon a mért havi tokenfelhasználás és a listaár alapján becsült költség látszik.
+
+## Piacelemzés (elkészült)
+
+A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indítása** gombbal indul; a háttérfolyamat futtatja (1–3 perc), kész/hiba esetén értesítés megy.
+- AI-rész (Claude Sonnet 5.5 + webes keresés, max. 10 keresés): 5–10 hasonló játék, trendek, kockázatok, pozicionálás – minden állítás forrással; forrás nélküli állítás kimarad.
+- Számok közvetlenül a forrásból (nem az AI-tól): Steam store- és értékelés-API, SteamCharts (csak Steam), vrdb.app (Quest, másodlagos forrás).
+- Hasonló játékok köre a projekt platformjai szerint: VR / nem VR / vegyes.
+- Verziózva tárolódik (market_analyses), a régi verziók megmaradnak; a költség (token + keresés) elemzésenként és a havi AI-költségben is látszik.
+- Nem mérhető: eladás, bevétel, Quest-játékosszám. A Steam-százalék és a Quest-csillag nem összevethető.

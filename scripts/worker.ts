@@ -5,6 +5,7 @@ import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
 import { autoCloseQuiet, retriageV2, retriageV3, retriageV4 } from '../src/lib/maintenance';
 import { fillMissingTopics } from '../src/lib/topics';
+import { failStale, runNextMarketJob } from '../src/lib/market';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -46,8 +47,20 @@ async function oneTime() {
     if (r4) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v4: téma, összefoglaló, linkek) kész:', JSON.stringify(r4));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
 }
+let marketBusy = false;
+/** Piacelemzés: a felületen indított elemzéseket egyenként futtatja (egy elemzés 1–3 perc). */
+async function market() {
+  if (marketBusy) return;
+  marketBusy = true;
+  try {
+    await failStale();
+    for (let id = await runNextMarketJob(); id; id = await runNextMarketJob()) console.log(new Date().toISOString(), 'piacelemzés lefutott:', id);
+  } catch (e) { console.error(new Date().toISOString(), 'piacelemzés hiba:', (e as Error).message); }
+  finally { marketBusy = false; }
+}
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
 oneTime().then(tick);
 reminders();
 setInterval(tick, minutes * 60_000);
 setInterval(reminders, 60_000);
+setInterval(market, 20_000);

@@ -13,6 +13,7 @@ export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 type Fetch = typeof fetch;
 let fetchImpl: Fetch | null = null;
 export function setAnthropicFetchForTests(f: Fetch | null) { fetchImpl = f; }
+export function anthropicFetch(): Fetch { return fetchImpl ?? fetch; }
 
 export class AIError extends Error {
   constructor(public code: 'NO_KEY' | 'HTTP' | 'TIMEOUT' | 'BAD_OUTPUT' | 'REFUSAL', msg: string) { super(msg); this.name = 'AIError'; }
