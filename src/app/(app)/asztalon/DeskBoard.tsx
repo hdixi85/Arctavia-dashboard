@@ -38,6 +38,8 @@ export function DeskBoard({ items, canReorder }: { items: DeskItem[]; canReorder
               {p.rank && <span className="badge" style={{ color: DECISION_COLOR[p.rank.decision] }} data-testid="decision-badge">{p.rank.decision}</span>}
               {p.finance && <span className="badge" style={{ color: RISK_COLOR[p.finance.risk.level] }}>{RISK_LABEL[p.finance.risk.level]}</span>}
               {!p.finance && <span className="badge" style={{ color: 'var(--warn)' }}>Nincs pénzügyi elemzés</span>}
+              {p.deal_health === 'romlik' && <span className="badge" style={{ color: 'var(--warn)' }} data-testid="deal-badge">⚠ Romló deal</span>}
+              {p.auto_created && <span className="badge" style={{ color: 'var(--muted)' }}>AI hozta</span>}
             </div>
             {p.rank && <div className="small">{p.rank.mainReason}</div>}
             {p.finance && (

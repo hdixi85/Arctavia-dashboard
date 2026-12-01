@@ -1,7 +1,7 @@
 import { q1 } from '../db';
 import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
-import type { AIProvider, FollowUp, FollowUpInput, Triage, TriageInput } from './types';
+import type { AIProvider, FollowUp, FollowUpInput, Track, TrackInput, Triage, TriageInput } from './types';
 
 const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
 const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
@@ -37,6 +37,17 @@ export async function runFollowUp(input: FollowUpInput, threadId?: string): Prom
     return { value: await (p as AnthropicAI).followUp(input, threadId), provider: p.name, fallback: false };
   } catch (e) {
     return { value: await demo().followUp(input), provider: 'demo', fallback: true, error: (e as Error).message };
+  }
+}
+
+/** Projektkövetés: hiba esetén nincs változás (nem állunk vissza találgatásra), a hívó naplózza. */
+export async function runTrack(input: TrackInput, threadId?: string): Promise<AIResult<Track> | null> {
+  const p = aiProvider();
+  try {
+    if (p.name === 'demo') return { value: await demo().track(input), provider: 'demo', fallback: false };
+    return { value: await (p as AnthropicAI).track(input, threadId), provider: p.name, fallback: false };
+  } catch (e) {
+    return { value: null as unknown as Track, provider: p.name, fallback: true, error: (e as Error).message };
   }
 }
 

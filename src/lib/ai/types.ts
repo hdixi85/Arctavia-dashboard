@@ -49,3 +49,34 @@ export interface AIProvider {
   triage(input: TriageInput): Promise<Triage>;
   followUp(input: FollowUpInput): Promise<FollowUp>;
 }
+
+/**
+ * Projektkövetés egy szál legújabb levele alapján (bejövő ÉS a mi válaszunk után is).
+ * Státuszváltás és „romló deal” csak szó szerinti idézettel – az idézetet a szerver ellenőrzi a levelekben.
+ */
+const nul = <T extends z.ZodTypeAny>(t: T) => t.nullable();
+export const TrackSchema = z.object({
+  ourStance: z.enum(['erdeklodunk', 'elutasitjuk', 'semleges']),
+  ourStanceQuote: z.string().max(400),
+  partnerStance: z.enum(['aktiv', 'lemondott', 'semleges']),
+  partnerStanceQuote: z.string().max(400),
+  deal: z.enum(['rendben', 'romlik', 'helyreallt']),
+  dealIssue: z.string().max(300),
+  dealQuote: z.string().max(400),
+  question: z.string().max(300),
+  update: z.object({
+    ball: nul(z.enum(['nalunk', 'naluk', 'kulso'])), nextStep: nul(z.string().max(300)), nextStepOwner: nul(z.string().max(120)),
+    nextStepDue: nul(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), externalDecider: nul(z.string().max(120)),
+  }),
+  info: z.object({
+    gameName: z.string().max(120), partner: z.string().max(120), genre: z.string().max(120), platforms: z.array(z.string().max(40)).max(8),
+    businessModel: nul(z.enum(['premium', 'f2p'])), description: z.string().max(600),
+  }),
+  summary: z.string().max(300),
+});
+export type Track = z.infer<typeof TrackSchema>;
+export type TrackInput = {
+  today: string; subject: string;
+  messages: TriageInput['messages'];
+  project: { name: string; kind: 'futo' | 'asztalon'; ball: string; nextStep: string; nextStepOwner: string; nextStepDue: string | null; externalDecider: string; dealHealth: string; dealIssue: string } | null;
+};

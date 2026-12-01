@@ -1,5 +1,5 @@
 import { topicFromSubject } from '../topics-util';
-import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Triage, type TriageInput, TriageSchema } from './types';
+import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
@@ -150,8 +150,14 @@ export class DemoAI implements AIProvider {
 
     const offer = /\b(locali[sz]ation|translation|voice[- ]?over|localisation|lokaliz|fordítás|marketing (services|agency)|user acquisition|influencer|PR agency|advertis|promotion|bundle|link[- ]?building|outsourc|porting services|QA services|our (services|agency|platform))\b/i.test(allText) && !PITCH.test(allText) && !urgent && !riskFlags.length;
     const request = (last.bodyText.split(/(?<=[.?!])\s+/).find((s) => /\?|please|could you|kérj|kérem|szeretn/i.test(s)) ?? '').slice(0, 280);
+    // csak köszönő / visszaigazoló rövid levél, kérdés nélkül → nem igényel választ
+    const lastText = last.bodyText.replace(/\s+/g, ' ').trim();
+    const ack = lastText.length < 300 && !/\?/.test(lastText) && !riskFlags.length && !urgent
+      && /^(hi|hello|hey|dear|kedves|szia)?[^a-z]*\w*[ ,!]*\s*(thanks|thank you|got it|sounds good|will do|perfect|great, thanks|köszi|köszönjük|köszönöm|rendben|szuper)\b/i.test(lastText);
+    const noReply = offer || ack;
     return TriageSchema.parse({
-      category: 'normal', priority, priorityReason: reason.trim(), needsReply: true, lang, summary, draftBody: body,
+      category: 'normal', priority, priorityReason: reason.trim(), needsReply: !noReply, lang,
+      summary: offer ? 'Kéretlen ajánlat – nem igényel választ.' : ack ? 'Csak visszaigazolás – nem igényel választ.' : summary, draftBody: noReply ? '' : body,
       riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
       topic: input.projects.find((p) => p.id === projectMatch?.projectId)?.name ?? topicFromSubject(input.subject, senderDomain.split('.')[0]),
@@ -176,5 +182,32 @@ export class DemoAI implements AIProvider {
       ? `${name ? `Kedves ${name}!` : 'Kedves Partnerünk!'}\n\nSzeretnék visszatérni a(z) „${subj}” ügyben küldött legutóbbi levelünkre. Ha van már visszajelzésük, nagyon örülnénk neki; ha bármi kérdés felmerült, szívesen segítünk.\n\nÜdvözlettel,\nAz Arctavia csapat`
       : `${name ? `Hi ${name},` : 'Hello,'}\n\nI wanted to follow up on our last email about "${subj}". Any update on your side would be much appreciated, and if any questions came up, we are happy to help.\n\nBest regards,\nThe Arctavia Team`;
     return FollowUpSchema.parse({ lang: hu ? 'hu' : 'en', body, summary: `Udvarias utánkövetés: ${input.workdaysWaiting} munkanapja nem jött válasz.` });
+  }
+
+  /** Egyszerű, szó szerinti mondatkeresésen alapuló projektkövetés (demó): csak egyértelmű kifejezésekre lép. */
+  async track(input: TrackInput): Promise<Track> {
+    const last = input.messages[input.messages.length - 1];
+    const sentence = (text: string, re: RegExp) => text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).find((x) => re.test(x)) ?? '';
+    const outs = input.messages.filter((m) => m.direction === 'out');
+    const ins = input.messages.filter((m) => m.direction === 'in');
+    const lastOut = outs[outs.length - 1]?.bodyText ?? '';
+    const lastIn = ins[ins.length - 1]?.bodyText ?? '';
+    const DECLINE = /(not a (good )?fit|we('| wi)ll pass|not interested|nem tudjuk vállalni|nem érdekel|nem illik)/i;
+    const INTEREST = /(send (us |over )?(the |a )?(build|key|deck)|schedule a call|set up a call|happy to (chat|take a look|discuss)|would love to (see|discuss)|küldjétek|szívesen (megnéz|beszél))/i;
+    const WITHDRAW = /(decided to go with|signed with another|no longer (looking|interested)|cancel(l)?ed the project|mással szerződtünk|nem folytatjuk)/i;
+    const WORSE = /(lower (the )?(fee|rate|share)|reduce (the |your )?(fee|rate|share)|can only (offer|pay)|budget (was )?cut|exclusiv(e|ity)|unpaid)/i;
+    const outQ = last.direction === 'out' ? sentence(lastOut, DECLINE) || sentence(lastOut, INTEREST) : '';
+    const ourStance = last.direction === 'out' && DECLINE.test(outQ) ? 'elutasitjuk' : last.direction === 'out' && INTEREST.test(outQ) ? 'erdeklodunk' : 'semleges';
+    const wq = last.direction === 'in' ? sentence(lastIn, WITHDRAW) : '';
+    const dq = last.direction === 'in' ? sentence(lastIn, WORSE) : '';
+    return TrackSchema.parse({
+      ourStance, ourStanceQuote: ourStance === 'semleges' ? '' : outQ,
+      partnerStance: wq ? 'lemondott' : 'semleges', partnerStanceQuote: wq,
+      deal: dq ? 'romlik' : 'rendben', dealIssue: dq ? 'A partner a korábbinál kedvezőtlenebb feltételt kér.' : '', dealQuote: dq,
+      question: dq ? 'Elfogadjuk az új feltételt, vagy tartjuk a korábbit?' : '',
+      update: { ball: last.direction === 'out' ? 'naluk' : 'nalunk', nextStep: null, nextStepOwner: null, nextStepDue: null, externalDecider: null },
+      info: { gameName: topicFromSubject(input.subject, ''), partner: '', genre: '', platforms: [], businessModel: null, description: '' },
+      summary: last.direction === 'out' ? 'Válaszoltunk, a partneren a sor.' : 'A partner írt, nálunk a labda.',
+    });
   }
 }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
+import { PlaceholderFill, fillPlaceholders } from '@/components/PlaceholderFill';
 import type { Card, MessageRow } from '@/lib/inbox';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 
@@ -60,9 +61,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   }
   async function act(a: Record<string, unknown>, done: string) {
     setBusy(true);
-    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', a);
+    const r = await api<{ error?: string; closedProject?: string | null }>(`/api/threads/${c.id}/action`, 'POST', a);
     setBusy(false);
-    setMsg(r.ok ? { t: done, k: 'ok' } : { t: r.data?.error ?? 'Hiba', k: 'bad' });
+    setMsg(r.ok ? { t: done + (r.data?.closedProject ? ' A kapcsolt projekt is lezárult, mert nincs más nyitott levélszála (a projektnél újranyitható).' : ''), k: 'ok' } : { t: r.data?.error ?? 'Hiba', k: 'bad' });
     router.refresh();
   }
   async function job(id: string, op: 'reconcile' | 'retry') {
@@ -180,9 +181,10 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
             <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
             <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
             <div className="tiny muted">Titkos másolat: Márk automatikusan megkapja (a szerver teszi rá, nem kapcsolható ki).</div>
+            <PlaceholderFill placeholders={ph} lang={c.draft_lang ?? 'en'} onApply={(v) => { setBody((b) => fillPlaceholders(b, v)); setDirty(true); }} />
             <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
               <textarea id="body" value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="draft-body" /></div>
-            {ph.length > 0 && <div className="alert warn small">Töltsd ki küldés előtt: {ph.join(' · ')}</div>}
+            {ph.length > 0 && <div className="alert warn small">Küldés előtt töltsd ki a fenti mezőket ({[...new Set(ph)].length} db).</div>}
             <div className="row">
               <button className="btn" disabled={!dirty || busy} onClick={save}>Mentés</button>
               <span className="spacer" />

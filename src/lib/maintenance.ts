@@ -97,3 +97,22 @@ export async function retriageV4(): Promise<{ retriaged: number } | null> {
   await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v4', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), retriaged })]);
   return { retriaged };
 }
+
+/** Egyszeri (v5): a nyitott szálak újrabesorolása az új „nem igényel választ” szabályokkal (köszönő levél, kéretlen ajánlat → nincs tervezet). */
+export async function retriageV5(): Promise<{ retriaged: number; closed: number } | null> {
+  if (await q1(`SELECT 1 FROM app_settings WHERE key = 'migration.retriage_v5'`)) return null;
+  await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v5', '"fut"') ON CONFLICT (key) DO NOTHING`);
+  const open = await q<{ id: string }>(`SELECT t.id FROM mail_threads t
+    WHERE t.state = 'valaszra_var' AND t.category = 'normal' AND NOT t.state_overridden
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND (d.edited OR d.source <> 'ai'))
+      AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = t.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`);
+  let retriaged = 0;
+  for (const { id } of open) {
+    await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [id]);
+    await processThread(id);
+    retriaged++;
+  }
+  const closed = open.length ? (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads WHERE id = ANY($1) AND state = 'nem_igenyel'`, [open.map((o) => o.id)]))!.n : 0;
+  await q(`UPDATE app_settings SET value = $1, updated_at = now() WHERE key = 'migration.retriage_v5'`, [JSON.stringify({ at: new Date().toISOString(), retriaged, closed })]);
+  return { retriaged, closed };
+}

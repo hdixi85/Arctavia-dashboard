@@ -34,3 +34,13 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 - Hasonló játékok köre a projekt platformjai szerint: VR / nem VR / vegyes.
 - Verziózva tárolódik (market_analyses), a régi verziók megmaradnak; a költség (token + keresés) elemzésenként és a havi AI-költségben is látszik.
 - Nem mérhető: eladás, bevétel, Quest-játékosszám. A Steam-százalék és a Quest-csillag nem összevethető.
+
+## AI-projektkövetés (elkészült)
+
+- Minden új levél után – a mi válaszunk után is – az AI frissíti a kapcsolt projektet: labda, következő lépés, felelős, határidő, külső döntéshozó. Idővonalon látszik, egy gombbal visszavonható.
+- Üres projektadatokat kitölt a levelekből (partner, műfaj, platformok, üzleti modell, leírás); kitöltött mezőt nem ír felül. A projekt oldalán a levelekből kigyűjtött linkek is látszanak.
+- Státusz: Elvetett (Asztalon) / Lezárt (futó), ha mi utasítjuk el vagy a partner visszalép – csak akkor, ha az AI által idézett mondat szó szerint megvan a levelekben. „Nincs válasz” a projekt egyetlen nyitott szálán szintén lezárja. Újranyitással visszaállítható.
+- Romló deal: „⚠ Romló deal” jelzés a projekten és a kártyán, labda nálunk, és az AI kérdése („Hogyan viszonyulunk hozzá…?”) a Döntések közé kerül. Nem zárja le magától; „Kezeltük” gombbal törölhető.
+- Ha érdeklődve válaszolunk egy kapcsolatlan megkeresésre, a téma automatikusan az Asztalra kerül (adatokkal, linkekkel), és elindul a piacelemzés.
+- A régi levelekre is lefut egyszer (telepítés után, csendben, egy összesítő értesítéssel): minden aktív projekt frissül a legutóbbi levelei alapján; az utóbbi 60 nap kapcsolatlan szálaiból, ahol érdeklődve válaszoltunk, Asztalon-projekt lesz (piacelemzéssel); a nyitott leveleket az új „nem igényel választ” szabályokkal újrasorolja (a kézzel szerkesztett tervezeteket nem bántja).
+- „Nem igényel választ”: tervezet csak akkor nem készül, ha tényleg nincs mire válaszolni (köszönő/visszaigazoló levél, automatikus válasz, kéretlen szolgáltatási ajánlat stb.). Kérdés vagy kérés esetén mindig készül tervezet.

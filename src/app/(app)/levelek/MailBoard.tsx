@@ -30,13 +30,13 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const [syncMsg, setSyncMsg] = useState('');
   // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
   const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested);
-  const [closed, setClosed] = useState<{ id: string; from: string; subject: string } | null>(null);
+  const [closed, setClosed] = useState<{ id: string; from: string; subject: string; project: string | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const noReply = async (c: Card) => {
     setBusyId(c.id);
-    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', { type: 'nem_igenyel' });
+    const r = await api<{ error?: string; closedProject?: string | null }>(`/api/threads/${c.id}/action`, 'POST', { type: 'nem_igenyel' });
     setBusyId(null);
-    if (r.ok) { setClosed({ id: c.id, from: (c.from_addr ?? '').toLowerCase(), subject: c.subject }); router.refresh(); }
+    if (r.ok) { setClosed({ id: c.id, from: (c.from_addr ?? '').toLowerCase(), subject: c.subject, project: r.data?.closedProject ?? null }); router.refresh(); }
   };
   const alwaysFrom = async (pattern: string) => {
     const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato' });
@@ -169,6 +169,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
           <div className="sheet" role="dialog" aria-label="Nincs válasz" onClick={(e) => e.stopPropagation()}>
             <h2>Lezárva – nem válaszolunk</h2>
             <p className="small" style={{ margin: 0 }}>„{closed.subject}” átkerült a Lezártba. Ha ez a feladó újra ír ebbe a szálba, nem kerül vissza a Döntésre vár közé (csak ha Magas prioritású).</p>
+            {closed.project && <p className="small" style={{ margin: 0 }} data-testid="project-closed">A kapcsolt projekt is lezárult (Elvetett / Lezárt), mert nincs más nyitott levélszála. A projektnél az <b>Újranyitás</b> gombbal visszaállítható.</p>}
             {closed.from && <>
               <p className="small muted" style={{ margin: 0 }}>Szeretnéd, hogy ettől a feladótól minden levél automatikusan Tájékoztató legyen (nem kerül a teendők közé, és nem megy AI-hoz)?</p>
               <div className="row">

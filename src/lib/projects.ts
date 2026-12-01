@@ -15,6 +15,7 @@ export type Project = {
   manual_rank: number | null; genre: string; platforms: string[]; business_model: 'premium' | 'f2p'; arctavia_role: string;
   strategic_fit: number | null; deal_probability: number | null; market_evidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros';
   keywords: string[]; partner_domains: string[]; deleted_at: string | null; converted_at: string | null; created_at: string; updated_at: string;
+  deal_health: 'rendben' | 'romlik'; deal_issue: string; deal_quote: string; deal_flagged_at: string | null; auto_created: boolean;
 };
 export type DecisionRow = { id: string; project_id: string; title: string; side: Ball; decider: string; owner: string; due: string | null; status: string; outcome: string; created_at: string; closed_at: string | null };
 export type TodoRow = { id: string; project_id: string | null; title: string; owner: string; due_at: string | null; done_at: string | null; created_at: string };
@@ -78,7 +79,7 @@ export async function getProject(id: string) {
     q<DecisionRow>(`SELECT * FROM project_decisions WHERE project_id = $1 ORDER BY status = 'nyitott' DESC, due NULLS LAST, created_at`, [id]),
     q<TodoRow>(`SELECT * FROM todos WHERE project_id = $1 AND deleted_at IS NULL ORDER BY done_at IS NOT NULL, due_at NULLS LAST, created_at`, [id]),
     q<EventRow>(`SELECT e.id, e.at, e.kind, e.text, e.data, e.substantive, u.name AS user_name FROM project_events e LEFT JOIN users u ON u.id = e.user_id WHERE e.project_id = $1 ORDER BY e.at DESC, e.id DESC LIMIT 200`, [id]),
-    q<{ id: string; subject: string; state: string; last_message_at: string | null; linked_at: string | null }>(`SELECT id, subject, state, last_message_at, linked_at FROM mail_threads WHERE project_id = $1 ORDER BY last_message_at DESC NULLS LAST`, [id]),
+    q<{ id: string; subject: string; state: string; last_message_at: string | null; linked_at: string | null; links: { label: string; url: string }[] }>(`SELECT id, subject, state, last_message_at, linked_at, links FROM mail_threads WHERE project_id = $1 ORDER BY last_message_at DESC NULLS LAST`, [id]),
     q<{ id: string; target_type: string; target_id: string; title: string; next_at: string; recurrence: string; status: string; last_fired_at: string | null }>(
       `SELECT r.* FROM reminders r WHERE r.status <> 'torolve' AND ((r.target_type = 'project' AND r.target_id = $1) OR (r.target_type = 'todo' AND r.target_id IN (SELECT id FROM todos WHERE project_id = $1)))
        ORDER BY r.status = 'aktiv' DESC, r.next_at`, [id]),
@@ -115,7 +116,7 @@ const FIELD_LABEL: Record<string, string> = {
   market_evidence: 'piaci bizonyíték', keywords: 'kulcsszavak', partner_domains: 'partner domainek',
 };
 
-export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInput, userId: string, opts: { fromThreadId?: string } = {}) {
+export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
   if (!input.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
   return tx(async (c) => {
     const cols = ['kind', 'created_by', ...EDITABLE.filter((k) => input[k] !== undefined)];

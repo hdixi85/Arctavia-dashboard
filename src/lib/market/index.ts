@@ -29,7 +29,7 @@ export function scopeFor(platforms: string[], genre = ''): Scope {
   return vr === ps.length ? 'vr' : vr === 0 ? 'nem_vr' : 'vegyes';
 }
 
-export async function requestAnalysis(projectId: string, userId: string): Promise<{ id: string; version: number }> {
+export async function requestAnalysis(projectId: string, userId: string | null): Promise<{ id: string; version: number }> {
   const p = await q1<{ deleted_at: string | null }>(`SELECT deleted_at FROM projects WHERE id = $1`, [projectId]);
   if (!p) throw new ConflictError('NOT_FOUND', 'Nincs ilyen projekt.');
   if (p.deleted_at) throw new ConflictError('DELETED', 'Kukában lévő projekthez nem indítható elemzés.');
