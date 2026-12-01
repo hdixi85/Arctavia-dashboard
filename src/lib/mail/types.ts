@@ -65,9 +65,15 @@ export interface MailProvider {
   markRead?(providerThreadId: string): Promise<boolean>;
   /** Naptáresemény Meet-linkkel, meghívóval (Google Naptár: calendar.events jogosultság kell). */
   createEvent?(ev: CalendarEventInput): Promise<CalendarEventResult>;
+  /** A Spam mappa friss levelei (csak olvasás, ellenőrzéshez). */
+  fetchSpam?(sinceDays: number): Promise<SpamItem[]>;
+  /** „Nem spam”: vissza a Beérkező levelek közé (Gmail: gmail.modify kell). */
+  rescueSpam?(providerThreadId: string): Promise<boolean>;
   /** Megvannak-e a csatlakoztatáskor megadott jogosultságok. */
   scopes?(): Promise<{ modify: boolean; calendar: boolean }>;
 }
 
 export type CalendarEventInput = { requestId: string; title: string; description: string; start: string; end: string; timeZone: string; attendees: string[] };
 export type CalendarEventResult = { eventId: string; htmlLink: string | null; meetLink: string | null };
+
+export type SpamItem = { providerThreadId: string; from: string; fromName: string; to: string[]; cc: string[]; subject: string; bodyText: string; sentAt: Date; bulk: boolean; attachments: string[] };

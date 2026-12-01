@@ -1,7 +1,7 @@
 import { q1 } from '../db';
 import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
-import type { AIProvider, FollowUp, FollowUpInput, MeetingTime, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
+import type { AIProvider, FollowUp, FollowUpInput, MeetingTime, SpamCheck, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
 
 const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
 const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
@@ -63,6 +63,11 @@ export async function runMeetingTime(today: string, messages: TriageInput['messa
 export async function runStoreVerdict(context: string, threadId?: string): Promise<StoreVerdict | null> {
   const p = aiProvider();
   try { return p.name === 'demo' ? await demo().storeVerdict(context) : await (p as AnthropicAI).storeVerdict(context, threadId); } catch { return null; }
+}
+
+export async function runSpamCheck(items: { id: string; from: string; subject: string; body: string; attachments: string[] }[]): Promise<SpamCheck | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().spamCheck(items) : await (p as AnthropicAI).spamCheck(items); } catch { return null; }
 }
 
 /** Becsült ár (USD / millió token) – forrás: platform.claude.com/docs/en/about-claude/pricing (2026-11-30). Env felülírhatja. */

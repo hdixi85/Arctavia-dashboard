@@ -2,7 +2,7 @@ import { isTeamAddress, normEmail, parseAddrList } from '../email';
 import { SCOPE_CALENDAR, SCOPE_MODIFY, storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult, type CalendarEventInput, type CalendarEventResult,
+  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult, type CalendarEventInput, type CalendarEventResult, type SpamItem,
 } from './types';
 
 /**
@@ -208,6 +208,35 @@ export class GmailProvider implements MailProvider {
       if ((e as Error).name === 'AbortError') throw new ProviderTimeoutError();
       throw e;
     } finally { clearTimeout(t); }
+  }
+
+  /** Spam mappa (legfeljebb 40 szál, csak a legutolsó levél kell az ellenőrzéshez). */
+  async fetchSpam(sinceDays: number): Promise<SpamItem[]> {
+    const list = await this.api<{ threads?: { id: string }[] }>(`/threads?maxResults=40&includeSpamTrash=true&q=${encodeURIComponent(`in:spam newer_than:${sinceDays}d`)}`);
+    const out: SpamItem[] = [];
+    for (const { id } of list.threads ?? []) {
+      const t = await this.api<{ id: string; messages: GMessage[] }>(`/threads/${id}?format=full`);
+      await new Promise((r) => setTimeout(r, 150));
+      const m = t.messages[t.messages.length - 1];
+      if (!m) continue;
+      const p = m.payload;
+      const fromRaw = header(p, 'From');
+      out.push({
+        providerThreadId: t.id, from: normEmail(fromRaw), fromName: fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim(),
+        to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), subject: header(p, 'Subject'),
+        bodyText: extractText(p).slice(0, 6000), sentAt: new Date(Number(m.internalDate ?? Date.now())),
+        bulk: !!(header(p, 'List-Unsubscribe') || /bulk|list|junk/i.test(header(p, 'Precedence')) || /auto-/i.test(header(p, 'Auto-Submitted'))),
+        attachments: attachments(p).map((a) => a.name),
+      });
+    }
+    return out;
+  }
+
+  /** „Nem spam”: SPAM címke le, INBOX fel – utána a szokásos szinkron behozza. */
+  async rescueSpam(providerThreadId: string): Promise<boolean> {
+    if (!(await this.scopes()).modify) throw new ProviderSendError('Ehhez új jogosultság kell – Beállítások → Gmail újracsatlakoztatása.');
+    await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['SPAM'], addLabelIds: ['INBOX', 'UNREAD'] }) });
+    return true;
   }
 
   async send(m: OutgoingMessage) {

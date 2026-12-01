@@ -11,7 +11,7 @@ import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
-const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['tajekoztato', 'Tájékoztató'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes']];
+const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)']];
 const dayLabel = (iso: string | null) => {
   if (!iso) return 'Korábban';
   const d = budapestDay(new Date(iso)), t = budapestDay(new Date()), y = budapestDay(new Date(Date.now() - 864e5));
@@ -19,8 +19,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due, suggestions }: {
-  filter: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0 }: {
+  filter: string; spamCount?: number; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -113,6 +113,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         </div>
       )}
 
+      {!closedView && spamCount > 0 && (
+        <Link href="/levelek?f=spam" className="alert warn small" style={{ textDecoration: 'none', display: 'block' }} data-testid="spam-alert">
+          ⚠ {spamCount} levél a spamben valószínűleg nem spam – nézd át ›</Link>
+      )}
       {!closedView && (
         <section aria-labelledby="dontes-h">
           <div className="row" style={{ gap: 6 }}>
@@ -152,7 +156,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       {closedView && (
         <nav className="chips" aria-label="Lezárt nézetek">
           {CLOSED_CHIPS.map(([k, label]) => (
-            <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{label}{k === 'tajekoztato' && counts.tajekoztato ? ` · ${counts.tajekoztato}` : ''}</Link>
+            <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{label}{k === 'tajekoztato' && counts.tajekoztato ? ` · ${counts.tajekoztato}` : ''}{k === 'spam' && spamCount ? ` · ${spamCount}` : ''}</Link>
           ))}
         </nav>
       )}

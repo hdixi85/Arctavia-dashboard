@@ -2,7 +2,7 @@ import { q } from '../db';
 import { isTeamAddress, normEmail } from '../email';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError, type FetchResult, type CalendarEventInput, type CalendarEventResult } from './types';
+  ProviderSendError, ProviderTimeoutError, type FetchResult, type CalendarEventInput, type CalendarEventResult, type SpamItem } from './types';
 
 /**
  * Demó levelezőszolgáltató: a „postafiók” a demo_mailbox táblában van, a küldés oda kerül
@@ -28,7 +28,7 @@ export class DemoMailProvider implements MailProvider {
       reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
       attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date; unread: boolean;
     }>(
-      `SELECT * FROM demo_mailbox WHERE provider_thread_id IN (
+      `SELECT * FROM demo_mailbox WHERE NOT spam AND provider_thread_id IN (
          SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id
          HAVING max(sent_at) >= now() - ($1 || ' days')::interval)
        ORDER BY provider_thread_id, sent_at`,
@@ -84,5 +84,15 @@ export class DemoMailProvider implements MailProvider {
   /** Demó: nem hív külső szolgáltatást, csak visszaad egy kitalált azonosítót (a felületen „demó” jelöléssel). */
   async createEvent(ev: CalendarEventInput): Promise<CalendarEventResult> {
     return { eventId: 'demo-' + ev.requestId, htmlLink: null, meetLink: null };
+  }
+  async fetchSpam(sinceDays: number): Promise<SpamItem[]> {
+    const rows = await q<{ provider_thread_id: string; from_addr: string; from_name: string; to_addrs: string[]; cc_addrs: string[]; subject: string; body_text: string; sent_at: Date; headers: Record<string, string>; attachments: { name: string }[] }>(
+      `SELECT DISTINCT ON (provider_thread_id) * FROM demo_mailbox WHERE spam AND sent_at >= now() - ($1 || ' days')::interval ORDER BY provider_thread_id, sent_at DESC`, [String(sinceDays)]);
+    return rows.map((r) => ({ providerThreadId: r.provider_thread_id, from: r.from_addr, fromName: r.from_name, to: r.to_addrs, cc: r.cc_addrs, subject: r.subject, bodyText: r.body_text,
+      sentAt: new Date(r.sent_at), bulk: !!r.headers['List-Unsubscribe'], attachments: (r.attachments ?? []).map((a) => a.name) }));
+  }
+  async rescueSpam(providerThreadId: string) {
+    await q(`UPDATE demo_mailbox SET spam = false, unread = true WHERE provider_thread_id = $1`, [providerThreadId]);
+    return true;
   }
 }

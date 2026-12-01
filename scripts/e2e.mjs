@@ -432,6 +432,23 @@ try {
   check('mobilon nincs vízszintes túlcsordulás (levélnézet)', await noOverflow());
   await shot('p8-level');
 
+  // 8) Hírlevelek elrejtve, spam-ellenőrzés
+  await page.goto(BASE + '/levelek?f=lezart');
+  const hiddenN = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE category = 'tajekoztato'`)).n;
+  const nlSubj = (await one(`SELECT subject FROM mail_threads WHERE category = 'tajekoztato' ORDER BY last_message_at DESC LIMIT 1`))?.subject ?? '___';
+  check('hírlevél nem jelenik meg a Lezártban', hiddenN > 0 && !(await page.isVisible(`[data-testid=mail-card]:has-text("${nlSubj.replace(/"/g, '')}")`)));
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at, spam)
+    VALUES ('e2e-spam', 't-e2e-spam', 'in', 'ana@frostbyte.example', 'Ana', '{info@arctavia.games}', '{}', 'Pitch: Glacier Run VR demo', 'Hi, our Quest game demo build is ready.', '[]', '{"Message-ID":"<e2e-spam@demo.example>"}', now(), true)`);
+  await page.goto(BASE + '/levelek?f=spam');
+  await page.click('[data-testid=spam-scan]');
+  await page.waitForSelector('[data-testid=spam-item]', { timeout: 10000 }).catch(() => null);
+  check('spam-ellenőrzés: a valódinak tűnő levél megjelenik', await page.isVisible('[data-testid=spam-item]:has-text("Glacier Run")'));
+  check('mobilon nincs vízszintes túlcsordulás (spam)', await noOverflow());
+  await shot('p9-spam');
+  await page.click('[data-testid=spam-item]:has-text("Glacier Run") [data-testid=spam-rescue]');
+  await page.waitForTimeout(800);
+  check('„Nem spam”: vissza a Beérkezőbe', (await one(`SELECT spam FROM demo_mailbox WHERE provider_message_id = 'e2e-spam'`)).spam === false);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

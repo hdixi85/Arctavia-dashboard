@@ -1,5 +1,5 @@
 import { topicFromSubject } from '../topics-util';
-import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type Triage, type TriageInput, TriageSchema } from './types';
+import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type SpamCheck, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
@@ -235,5 +235,16 @@ export class DemoAI implements AIProvider {
     if (Number.isFinite(pct) && Number.isFinite(total) && total >= 50 && pct >= 80) return { verdict: 'erdemes', reason: `A Steamen ${pct}% pozitív, ${total} értékeléssel.`, similar: [] };
     if (Number.isFinite(pct) && Number.isFinite(total) && total >= 50 && pct < 60) return { verdict: 'nem', reason: `A Steamen csak ${pct}% pozitív (${total} értékelés).`, similar: [] };
     return { verdict: 'bizonytalan', reason: 'Kevés az adat a döntéshez.', similar: [] };
+  }
+  /** Demó spam-ellenőrzés: játék-/üzleti kulcsszó és nincs adathalász-jel. */
+  async spamCheck(items: { id: string; from: string; subject: string; body: string; attachments: string[] }[]): Promise<SpamCheck> {
+    const PHISH = /(verify your (account|email)|password|log ?in to|suspended|unusual activity|wire transfer|gift card|crypto|bitcoin|\.(html?|zip|exe|js)\b)/i;
+    const GAME = /\b(game|steam|quest|vr|publish|publisher|pitch|demo|build|trailer|wishlist|indie|studio)\b/i;
+    return { items: items.map((i) => {
+      const t = i.subject + ' ' + i.body + ' ' + i.attachments.join(' ');
+      if (PHISH.test(t)) return { id: i.id, legit: false, reason: 'Adathalászatra utaló jelek.' };
+      if (GAME.test(t)) return { id: i.id, legit: true, reason: 'Játékkal kapcsolatos, személyes megkeresésnek tűnik.' };
+      return { id: i.id, legit: false, reason: 'Nem tűnik nekünk szóló üzleti levélnek.' };
+    }) };
   }
 }

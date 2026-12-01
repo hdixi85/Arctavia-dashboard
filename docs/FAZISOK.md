@@ -54,3 +54,8 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 - **Tanulás:** a döntési előzmények (Asztalra tétel, futó projekt, elvetés, „Nincs válasz”, visszajelzés) a játék jellemzőivel tárolódnak, és minden új javaslatnál az AI megkapja őket. Beállítások → „Ajánló – mit tanult”.
 - **Mobil:** alsó műveletsáv a levélnézetben (Válasz / Meeting / Nincs válasz), nagyobb gombok, rövidebb kártyák, iOS-en nem nagyít rá a mezőkre.
 - Egyszeri beállítás kell: Google Cloud → Google Calendar API bekapcsolása, majd Beállítások → Gmail „Újracsatlakoztatás”.
+
+## Hírlevelek elrejtése, spam-ellenőrzés (elkészült)
+
+- Hírlevél, automatikus értesítés és az AI által „nem igényel választ”-nak sorolt kéretlen ajánlat nem jelenik meg sehol (Új, Folyamatban, Lezárt); csak a Lezárt → „Elrejtett” nézetben, ha keresni kell valamit. Kézzel lezárt levél továbbra is a Lezártban látszik.
+- A Gmail Spam mappáját a worker félóránként átnézi (utolsó 14 nap, csak az új levelek): tömeges és nem nekünk címzett levél kiesik, a többit az AI megnézi (játék-pitch, futó beszélgetés = valódi; adathalászat-gyanú = nem). A valószínűleg valódiakról értesítés megy, és a Levelek tetején jelzés látszik; „Nem spam” gombbal kerülnek vissza a Beérkezőbe (gmail.modify jogosultság), magától semmit nem helyez át.

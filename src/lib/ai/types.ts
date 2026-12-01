@@ -99,3 +99,7 @@ export const StoreVerdictSchema = z.object({
   verdict: z.enum(['erdemes', 'nem', 'bizonytalan']), reason: z.string().max(400), similar: z.array(z.object({ name: z.string().max(120), outcome: z.string().max(40) })).max(3),
 });
 export type StoreVerdict = z.infer<typeof StoreVerdictSchema>;
+
+/** Spam-ellenőrzés: valószínűleg valódi, nekünk szóló üzleti levél-e (nem spam, nem adathalászat). */
+export const SpamCheckSchema = z.object({ items: z.array(z.object({ id: z.string(), legit: z.boolean(), reason: z.string().max(300) })) });
+export type SpamCheck = z.infer<typeof SpamCheckSchema>;

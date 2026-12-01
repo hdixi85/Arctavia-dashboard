@@ -9,6 +9,7 @@ import { failStale, runNextMarketJob } from '../src/lib/market';
 import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
 import { summarizePending } from '../src/lib/thread-summary';
 import { storeCheckPending } from '../src/lib/storecheck';
+import { scanSpam } from '../src/lib/spam';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -17,6 +18,10 @@ async function tick() {
     const r = await syncInbox();
     console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  try {
+    const sp = await scanSpam();
+    if (sp?.flagged) console.log(new Date().toISOString(), 'spam-ellenőrzés: lehet fontos', sp.flagged);
+  } catch (e) { console.error(new Date().toISOString(), 'spam-ellenőrzés hiba:', (e as Error).message); }
   try {
     const n = await fillMissingTopics();
     if (n) console.log(new Date().toISOString(), 'témanév pótolva:', n);

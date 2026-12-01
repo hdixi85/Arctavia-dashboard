@@ -351,9 +351,11 @@ export async function listCards(filter: CardFilter): Promise<Card[]> {
     uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
     dontes: `t.state = 'valaszra_var' AND t.category = 'normal'`,
     osszes: `t.category = 'normal' AND t.state <> 'nem_igenyel'`,
-    tajekoztato: `t.category = 'tajekoztato' OR t.state = 'nem_igenyel'`,
+    // elrejtett: hírlevél, automatikus értesítés, és a kéretlen ajánlat, amit az AI „nem igényel választ”-nak sorolt
+    tajekoztato: `t.category = 'tajekoztato' OR (t.state = 'nem_igenyel' AND t.no_reply_suggested AND NOT t.state_overridden)`,
     kesobbre: `t.state = 'kesobbre'`,
-    lezart: `t.state IN ('megvalaszolva', 'nem_igenyel')`,
+    // a hírlevelek / automatikus értesítések nem jelennek meg (csak az „Elrejtett hírlevelek” nézetben)
+    lezart: `t.state IN ('megvalaszolva', 'nem_igenyel') AND t.category = 'normal' AND NOT (t.state = 'nem_igenyel' AND t.no_reply_suggested AND NOT t.state_overridden)`,
   }[filter];
   return q<Card>(`${CARD_SQL} WHERE ${where} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
 }
@@ -365,7 +367,7 @@ export async function counts() {
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND unread) AS uj,
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND priority = 'surgos') AS magas,
       count(*) FILTER (WHERE category = 'normal' AND state <> 'nem_igenyel') AS osszes,
-      count(*) FILTER (WHERE category = 'tajekoztato' OR state = 'nem_igenyel') AS tajekoztato,
+      count(*) FILTER (WHERE category = 'tajekoztato' OR (state = 'nem_igenyel' AND no_reply_suggested AND NOT state_overridden)) AS tajekoztato,
       count(*) FILTER (WHERE state = 'kesobbre') AS kesobbre,
       count(*) FILTER (WHERE state = 'kesobbre' AND snooze_until <= now()) AS lejart,
       (SELECT count(*) FROM send_jobs WHERE status IN ('ellenorzes_alatt', 'sikertelen')) AS ellenorzes
