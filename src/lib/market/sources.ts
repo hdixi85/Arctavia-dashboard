@@ -81,11 +81,11 @@ export async function steamFindAppId(title: string): Promise<number | null> {
   return hit ? hit.id : null;
 }
 
-export async function steamData(appId: number, expectTitle: string): Promise<{ data: SteamData | null; note?: string }> {
+export async function steamData(appId: number, expectTitle: string | null): Promise<{ data: SteamData | null; note?: string }> {
   const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
   const e = d?.[String(appId)];
   if (!e?.success || !e.data) return { data: null, note: 'A Steam nem adott adatot ehhez az azonosítóhoz.' };
-  if (!sameTitle(e.data.name, expectTitle)) return { data: null, note: `A Steam-oldal címe („${e.data.name}”) nem egyezik, ezért kihagytam.` };
+  if (expectTitle !== null && !sameTitle(e.data.name, expectTitle)) return { data: null, note: `A Steam-oldal címe („${e.data.name}”) nem egyezik, ezért kihagytam.` };
   const p = e.data.price_overview;
   const price = e.data.is_free ? 'Ingyenes' : p?.final_formatted ? (p.discount_percent ? `${p.final_formatted} (akcióban, alapár ${p.initial_formatted ?? '?'})` : p.final_formatted) : null;
   const r = await getJson<{ success?: number; query_summary?: { total_reviews?: number; total_positive?: number; review_score_desc?: string } }>(

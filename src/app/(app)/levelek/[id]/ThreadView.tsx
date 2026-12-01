@@ -5,11 +5,13 @@ import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
 import { PlaceholderFill, fillPlaceholders } from '@/components/PlaceholderFill';
-import type { Card, MessageRow } from '@/lib/inbox';
+import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
+import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
+  meetings: { id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }[];
   jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
 };
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
@@ -39,7 +41,10 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   const [snooze, setSnooze] = useState('');
   useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
   const [busy, setBusy] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
   const ph = useMemo(() => body.match(PH) ?? [], [body]);
+  // megnyitáskor olvasott – itt és a Gmailben is
+  useEffect(() => { if (c.unread) api(`/api/threads/${c.id}/read`, 'POST', {}).then(() => router.refresh()); }, [c.id, c.unread, router]);
 
   function toggleReplyAll(on: boolean) {
     setReplyAll(on); setDirty(true);
@@ -149,7 +154,11 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
           {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
         </div>
       )}
-      {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A lenti „Nem igényel választ” gombbal lezárhatod; a tervezet egy udvarias elutasítás, ha mégis válaszolnál.</div>}
+      <SummaryCard c={c} messageCount={messages.length} />
+      <StoreCard c={c} />
+      <MeetingPanel c={c} meetings={data.meetings ?? []} open={meetingOpen} setOpen={setMeetingOpen} />
+      {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A „Nincs válasz” gombbal lezárhatod.</div>}
+      {c.no_reply_suggested && c.state === 'nem_igenyel' && !c.state_overridden && <div className="alert info small">Az AI nem igénylőnek sorolta: {c.no_reply_reason || 'nincs mire válaszolni'}. Ha mégis válaszolnál, a „Visszasorolás” gombbal tervezet készül.</div>}
       {c.draft_ai_fallback && <div className="alert warn small" data-testid="ai-fallback">Az AI most nem volt elérhető, ezt a tervezetet a szabályalapú tartalék készítette – nézd át alaposabban.</div>}
       {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}
       {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
@@ -241,6 +250,13 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       </div>
 
       {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} />}
+
+      {/* mobilon mindig kéznél: a fő műveletek alul, a menüsor fölött */}
+      <nav className="actionbar" aria-label="Műveletek" data-testid="actionbar">
+        {canReply && <button className="tbtn" onClick={() => document.getElementById('body')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Válasz</button>}
+        <button className="tbtn sub" onClick={() => setMeetingOpen(true)} data-testid="meeting-open">📅 Meeting</button>
+        {c.state !== 'nem_igenyel' && c.state !== 'megvalaszolva' && <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'nem_igenyel' }, 'Nem igényel választ – áthelyezve.')} data-testid="bar-no-reply">Nincs válasz</button>}
+      </nav>
     </div>
   );
 }

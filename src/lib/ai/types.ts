@@ -80,3 +80,26 @@ export type TrackInput = {
   messages: TriageInput['messages'];
   project: { name: string; kind: 'futo' | 'asztalon'; ball: string; nextStep: string; nextStepOwner: string; nextStepDue: string | null; externalDecider: string; dealHealth: string; dealIssue: string } | null;
 };
+
+/** Szál-összefoglaló (magyarul): lényeg, nyitott kérdések, mit jó lenne megtudni. */
+export const ThreadSummarySchema = z.object({
+  points: z.array(z.string().max(300)).max(6), open: z.array(z.string().max(300)).max(3), learn: z.array(z.string().max(300)).max(3),
+});
+export type ThreadSummaryAI = z.infer<typeof ThreadSummarySchema>;
+
+/** Meeting-időpont a levelezésből – csak ha szó szerint szerepel (idézettel). */
+export const MeetingTimeSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), time: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+  timeZone: z.string().max(60).nullable(), durationMin: z.number().int().min(10).max(240).nullable(), quote: z.string().max(400), agreed: z.boolean(),
+});
+export type MeetingTime = z.infer<typeof MeetingTimeSchema>;
+
+/** Store-link alapján: érdemes-e megnéznünk (csak javaslat). */
+export const StoreVerdictSchema = z.object({
+  verdict: z.enum(['erdemes', 'nem', 'bizonytalan']), reason: z.string().max(400), similar: z.array(z.object({ name: z.string().max(120), outcome: z.string().max(40) })).max(3),
+});
+export type StoreVerdict = z.infer<typeof StoreVerdictSchema>;
+
+/** Spam-ellenőrzés: valószínűleg valódi, nekünk szóló üzleti levél-e (nem spam, nem adathalászat). */
+export const SpamCheckSchema = z.object({ items: z.array(z.object({ id: z.string(), legit: z.boolean(), reason: z.string().max(300) })) });
+export type SpamCheck = z.infer<typeof SpamCheckSchema>;

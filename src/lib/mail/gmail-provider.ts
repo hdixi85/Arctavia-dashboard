@@ -1,8 +1,8 @@
 import { isTeamAddress, normEmail, parseAddrList } from '../email';
-import { storedGmail } from './gmail-oauth';
+import { SCOPE_CALENDAR, SCOPE_MODIFY, storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
-  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult,
+  ProviderSendError, ProviderTimeoutError, ProviderRateLimitError, type FetchResult, type CalendarEventInput, type CalendarEventResult, type SpamItem,
 } from './types';
 
 /**
@@ -159,11 +159,84 @@ export class GmailProvider implements MailProvider {
           subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
           isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
           sentAt: new Date(Number(m.internalDate ?? Date.now())),
+          unread: (m.labelIds ?? []).includes('UNREAD'),
         };
       });
       out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages, historyId: t.historyId ?? historyId ?? null });
     }
     return { threads: out, limited, skipped };
+  }
+
+  async scopes() {
+    const s = (await storedGmail())?.scope ?? '';
+    return { modify: s.includes(SCOPE_MODIFY), calendar: s.includes(SCOPE_CALENDAR) };
+  }
+
+  /** Olvasottnak jelöli a szálat a postafiókban (UNREAD címke le). Jogosultság nélkül csendben nem csinál semmit. */
+  async markRead(providerThreadId: string): Promise<boolean> {
+    if (!(await this.scopes()).modify) return false;
+    try {
+      await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['UNREAD'] }) });
+      return true;
+    } catch { return false; }
+  }
+
+  /**
+   * Google Naptár-esemény a csatlakoztatott fiók (info@) naptárában, új Google Meet-linkkel; a meghívót a Google küldi ki (sendUpdates=all).
+   * Forrás: developers.google.com/workspace/calendar/api/guides/create-events
+   */
+  async createEvent(ev: CalendarEventInput): Promise<CalendarEventResult> {
+    if (!(await this.scopes()).calendar) throw new ProviderSendError('A naptárhoz nincs jogosultság – Beállítások → Gmail újracsatlakoztatása.');
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+        method: 'POST', signal: ctl.signal,
+        headers: { Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          summary: ev.title, description: ev.description,
+          start: { dateTime: ev.start, timeZone: ev.timeZone }, end: { dateTime: ev.end, timeZone: ev.timeZone },
+          attendees: ev.attendees.map((email) => ({ email })),
+          conferenceData: { createRequest: { requestId: ev.requestId, conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+        }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { id?: string; htmlLink?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] }; error?: { message?: string } };
+      if (!r.ok || !j.id) throw new ProviderSendError(`Google Naptár hiba ${r.status}: ${j.error?.message ?? 'ismeretlen'}`);
+      const meet = j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')?.uri ?? null;
+      return { eventId: j.id, htmlLink: j.htmlLink ?? null, meetLink: meet };
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new ProviderTimeoutError();
+      throw e;
+    } finally { clearTimeout(t); }
+  }
+
+  /** Spam mappa (legfeljebb 40 szál, csak a legutolsó levél kell az ellenőrzéshez). */
+  async fetchSpam(sinceDays: number): Promise<SpamItem[]> {
+    const list = await this.api<{ threads?: { id: string }[] }>(`/threads?maxResults=40&includeSpamTrash=true&q=${encodeURIComponent(`in:spam newer_than:${sinceDays}d`)}`);
+    const out: SpamItem[] = [];
+    for (const { id } of list.threads ?? []) {
+      const t = await this.api<{ id: string; messages: GMessage[] }>(`/threads/${id}?format=full`);
+      await new Promise((r) => setTimeout(r, 150));
+      const m = t.messages[t.messages.length - 1];
+      if (!m) continue;
+      const p = m.payload;
+      const fromRaw = header(p, 'From');
+      out.push({
+        providerThreadId: t.id, from: normEmail(fromRaw), fromName: fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim(),
+        to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), subject: header(p, 'Subject'),
+        bodyText: extractText(p).slice(0, 6000), sentAt: new Date(Number(m.internalDate ?? Date.now())),
+        bulk: !!(header(p, 'List-Unsubscribe') || /bulk|list|junk/i.test(header(p, 'Precedence')) || /auto-/i.test(header(p, 'Auto-Submitted'))),
+        attachments: attachments(p).map((a) => a.name),
+      });
+    }
+    return out;
+  }
+
+  /** „Nem spam”: SPAM címke le, INBOX fel – utána a szokásos szinkron behozza. */
+  async rescueSpam(providerThreadId: string): Promise<boolean> {
+    if (!(await this.scopes()).modify) throw new ProviderSendError('Ehhez új jogosultság kell – Beállítások → Gmail újracsatlakoztatása.');
+    await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['SPAM'], addLabelIds: ['INBOX', 'UNREAD'] }) });
+    return true;
   }
 
   async send(m: OutgoingMessage) {

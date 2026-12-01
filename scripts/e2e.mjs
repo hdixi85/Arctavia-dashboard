@@ -17,6 +17,7 @@ const db = new pg.Client({ connectionString: DB });
 await db.connect();
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const results = [];
+// a meeting létrehozásánál megjelenő megerősítést is elfogadjuk
 const check = (name, ok, extra = '') => { results.push({ name, ok, extra }); console.log(`${ok ? '✔' : '✘'} ${name}${extra ? ' – ' + extra : ''}`); };
 
 const browser = await chromium.launch();
@@ -402,6 +403,51 @@ try {
     check('a küldés gomb kitöltés után elérhető', await page.isEnabled('[data-testid=detail-send]'));
     check('mobilon nincs vízszintes túlcsordulás (kitöltés)', await noOverflow());
   } else check('van kitöltendő részt tartalmazó demótervezet', false);
+
+  // 7) Olvasottság, összefoglaló, meeting, alsó műveletsáv
+  await page.goto(BASE + '/levelek');
+  check('Új: az elolvasott, megválaszolatlan levelek külön, összecsukva', await page.isVisible('[data-testid=read-old]'));
+  const hkt = await one(`SELECT id FROM mail_threads WHERE subject LIKE 'Hollow Keep VR%' LIMIT 1`);
+  await page.goto(BASE + '/levelek/' + hkt.id);
+  await page.waitForSelector('[data-testid=thread-summary]');
+  if (!(await page.isVisible('[data-testid=thread-summary] ul'))) {
+    await page.click('[data-testid=thread-summary] button');
+    await page.waitForSelector('[data-testid=thread-summary] ul', { timeout: 10000 }).catch(() => null);
+  }
+  check('összefoglaló a hosszabb levelezésnél', await page.isVisible('[data-testid=thread-summary] ul'));
+  check('alsó műveletsáv a levélnézetben', await page.isVisible('[data-testid=actionbar]'));
+  await page.click('[data-testid=meeting-open]');
+  await page.waitForSelector('[data-testid=meeting-sheet] [data-testid=meeting-date]', { timeout: 10000 });
+  const md = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+  await page.fill('[data-testid=meeting-date]', md);
+  await page.fill('[data-testid=meeting-time]', '15:00');
+  await page.locator('[data-testid=meeting-sheet]').screenshot({ path: `${SHOTS}/p8-meeting.png` });   // teljes oldalas kép itt átméretezné a nézetet
+  // a sok teljes oldalas képernyőkép után az emulált nézet magassága elcsúszik (innerHeight ≠ viewport), ezért itt közvetlen kattintás-eseményt küldünk;
+  // valódi koppintást külön ellenőriztünk rövid és görgethető nézetben is
+  await page.locator('[data-testid=meeting-create]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=meeting]', { timeout: 10000 }).catch(() => null);
+  const mt = await one(`SELECT attendees FROM meetings WHERE thread_id = $1`, [hkt.id]);
+  check('meeting létrejött, Márk és a partner meghívva', !!mt && mt.attendees.includes('mark.ablonczy@arctavia.games') && mt.attendees.includes('sam@emberforge.example'), JSON.stringify(mt?.attendees));
+  check('a meeting látszik a levelezésnél', await page.isVisible('[data-testid=meeting]'));
+  check('mobilon nincs vízszintes túlcsordulás (levélnézet)', await noOverflow());
+  await shot('p8-level');
+
+  // 8) Hírlevelek elrejtve, spam-ellenőrzés
+  await page.goto(BASE + '/levelek?f=lezart');
+  const hiddenN = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE category = 'tajekoztato'`)).n;
+  const nlSubj = (await one(`SELECT subject FROM mail_threads WHERE category = 'tajekoztato' ORDER BY last_message_at DESC LIMIT 1`))?.subject ?? '___';
+  check('hírlevél nem jelenik meg a Lezártban', hiddenN > 0 && !(await page.isVisible(`[data-testid=mail-card]:has-text("${nlSubj.replace(/"/g, '')}")`)));
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at, spam)
+    VALUES ('e2e-spam', 't-e2e-spam', 'in', 'ana@frostbyte.example', 'Ana', '{info@arctavia.games}', '{}', 'Pitch: Glacier Run VR demo', 'Hi, our Quest game demo build is ready.', '[]', '{"Message-ID":"<e2e-spam@demo.example>"}', now(), true)`);
+  await page.goto(BASE + '/levelek?f=spam');
+  await page.click('[data-testid=spam-scan]');
+  await page.waitForSelector('[data-testid=spam-item]', { timeout: 10000 }).catch(() => null);
+  check('spam-ellenőrzés: a valódinak tűnő levél megjelenik', await page.isVisible('[data-testid=spam-item]:has-text("Glacier Run")'));
+  check('mobilon nincs vízszintes túlcsordulás (spam)', await noOverflow());
+  await shot('p9-spam');
+  await page.click('[data-testid=spam-item]:has-text("Glacier Run") [data-testid=spam-rescue]');
+  await page.waitForTimeout(800);
+  check('„Nem spam”: vissza a Beérkezőbe', (await one(`SELECT spam FROM demo_mailbox WHERE provider_message_id = 'e2e-spam'`)).spam === false);
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

@@ -16,6 +16,7 @@ import { baseUrl } from '@/lib/mail/gmail-oauth';
 import { headers } from 'next/headers';
 import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
+import { recentDecisions } from '@/lib/learning';
 import { SettingsForm } from './SettingsForm';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,9 @@ const ACTION: Record<string, string> = {
 export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
   const sp = await searchParams;
   const user = await requirePageUser();
-  const [status, cfg, problems, m, fin] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings()]);
+  const SOURCE: Record<string, string> = { asztalra: 'Asztalra került', futo_projekt: 'futó projekt lett', elvetve: 'elvetve', nincs_valasz: '„Nincs válasz”', visszajelzes: 'visszajelzés' };
+  const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
+  const decisions = await recentDecisions(20).catch(() => []);
   const ai = await aiStatus();
   const users = user.role === 'admin' ? await listUsers() : [];
   const h = await headers();
@@ -63,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
-          isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} /></div>
+          isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
 
         {user.role === 'admin' && <><div className="section-title">Felhasználók</div>
         <div className="card"><UsersAdmin users={users} me={user.id} /></div></>}
@@ -86,6 +89,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
         <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
+
+        <div className="section-title" id="ajanlo">Ajánló – mit tanult a döntéseitekből</div>
+        <div className="card small stack" data-testid="decisions">
+          <div className="muted">Az ajánló nem a modellt tanítja át: minden új store-linknél megkapja a legutóbbi döntéseiteket (mit tettetek az Asztalra, mit utasítottatok el), és ezekhez hasonlít. Kb. 10–20 döntés után kezd igazán hasznos lenni.</div>
+          {decisions.length === 0 ? <div className="muted">Még nincs rögzített döntés.</div> : (
+            <ul style={{ margin: 0, paddingLeft: 18 }}>{decisions.map((d) => <li key={d.name}><b>{d.name}</b> – {d.outcome === 'erdekel' ? 'érdekelt' : 'elutasítottuk'} <span className="muted">({SOURCE[d.source] ?? d.source}, {fmtDateTime(d.at)})</span></li>)}</ul>
+          )}
+        </div>
 
         <div className="section-title">Mérőszámok (utolsó 30 nap)</div>
         <div className="card">

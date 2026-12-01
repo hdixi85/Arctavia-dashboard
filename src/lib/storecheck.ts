@@ -1,0 +1,117 @@
+import { createHash } from 'node:crypto';
+import { q, q1 } from './db';
+import { runStoreVerdict } from './ai/index';
+import { audit } from './audit';
+import type { StoreCheck } from './inbox';
+import { decisionLine, recentDecisions, recordDecision } from './learning';
+import { metaIdFromUrl, questData, steamAppIdFromUrl, steamCharts, steamData } from './market/sources';
+
+/**
+ * Store-linkek a levelekben: felismerés, adatlekérés közvetlenül a boltból (Steam, vrdb/Quest), és AI-javaslat
+ * („Érdemes megnézni / Nem nekünk való / Bizonytalan”) a csapat korábbi döntései alapján. Csak javaslat.
+ */
+const STORES: [string, RegExp][] = [
+  ['Steam', /^https?:\/\/store\.steampowered\.com\/app\/\d+/i],
+  ['Meta Quest', /^https?:\/\/(www\.)?(meta\.com|oculus\.com)\/([a-z-]+\/)*experiences\//i],
+  ['PlayStation', /^https?:\/\/(store\.playstation\.com|www\.playstation\.com\/[a-z-]+\/games)\//i],
+  ['Xbox', /^https?:\/\/(www\.)?xbox\.com\/[a-z-]+\/games\/store\//i],
+  ['Nintendo', /^https?:\/\/(www\.)?nintendo\.com\/[a-z-]+\/store\/products\//i],
+  ['App Store', /^https?:\/\/apps\.apple\.com\//i],
+  ['Google Play', /^https?:\/\/play\.google\.com\/store\/apps\//i],
+  ['itch.io', /^https?:\/\/[a-z0-9-]+\.itch\.io\/[a-z0-9-]+/i],
+  ['Epic', /^https?:\/\/store\.epicgames\.com\//i],
+];
+
+export function storeOf(url: string): string | null {
+  for (const [name, re] of STORES) if (re.test(url)) return name;
+  return null;
+}
+
+/** A szövegben lévő store-linkek (ismétlés nélkül, legfeljebb 4). */
+export function storeLinks(text: string): { store: string; url: string }[] {
+  const seen = new Set<string>();
+  const out: { store: string; url: string }[] = [];
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)) {
+    const url = m[0].replace(/[.,;:!?]+$/, '');
+    const store = storeOf(url);
+    if (!store) continue;
+    const key = store === 'Steam' ? `steam:${steamAppIdFromUrl(url)}` : store === 'Meta Quest' ? `quest:${metaIdFromUrl(url) ?? url}` : url.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ store, url });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+const keyOf = (links: { url: string }[]) => createHash('sha1').update(links.map((l) => l.url).sort().join('|')).digest('hex').slice(0, 16);
+
+/** Ellenőrzésre váró szálak: bejövő levélben store-link, és még nincs (vagy elavult) ellenőrzés. A worker hívja. */
+export async function storeCheckPending(limit = 5): Promise<number> {
+  const rows = await q<{ id: string; text: string; store_check: StoreCheck | null }>(`SELECT t.id, string_agg(m.body_text, E'\\n') AS text, t.store_check
+    FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id AND m.direction = 'in'
+    WHERE t.category = 'normal' AND t.last_message_at > now() - interval '30 days' AND m.body_text ~* '(steampowered|meta\\.com|oculus\\.com|playstation|xbox\\.com|nintendo\\.com|apps\\.apple|play\\.google|itch\\.io|epicgames)'
+    GROUP BY t.id ORDER BY max(m.sent_at) DESC LIMIT 50`);
+  let done = 0;
+  for (const r of rows) {
+    if (done >= limit) break;
+    const links = storeLinks(r.text);
+    if (!links.length) continue;
+    if (r.store_check?.key === keyOf(links)) continue;
+    await checkThread(r.id, links);
+    done++;
+  }
+  return done;
+}
+
+export async function checkThread(threadId: string, links?: { store: string; url: string }[]): Promise<StoreCheck | null> {
+  const t = await q1<{ subject: string; topic: string | null; gist: string; store_check: StoreCheck | null }>(`SELECT subject, topic, gist, store_check FROM mail_threads WHERE id = $1`, [threadId]);
+  if (!t) return null;
+  if (!links) {
+    const text = (await q<{ body_text: string }>(`SELECT body_text FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [threadId])).map((m) => m.body_text).join('\n');
+    links = storeLinks(text);
+  }
+  if (!links.length) return null;
+  const items: StoreCheck['items'] = [];
+  for (const l of links) {
+    const it: StoreCheck['items'][number] = { store: l.store, url: l.url };
+    if (l.store === 'Steam') {
+      const id = steamAppIdFromUrl(l.url);
+      // a link a levélből jön, ezért az azonosító a mérvadó (nem kell címegyezés)
+      if (id) { const s = await steamData(id, null); it.steam = s.data; if (s.data) (it as { charts?: unknown }).charts = await steamCharts(id); }
+    } else if (l.store === 'Meta Quest' && t.topic) {
+      it.quest = (await questData(t.topic, metaIdFromUrl(l.url))).data;
+    }
+    items.push(it);
+  }
+  const past = await recentDecisions(40);
+  const data = items.map((i) => {
+    const s = i.steam;
+    const parts = [`store=${i.store}`, `url=${i.url}`];
+    if (s) parts.push(`name=${s.name}`, `price=${s.price ?? 'n/a'}`, `release=${s.comingSoon ? 'coming soon' : s.releaseDate ?? 'n/a'}`, `genres=${s.genres.join('/')}`, `vr=${s.vr}`,
+      s.reviews ? `reviews=${s.reviews.total}` : 'reviews=n/a', s.reviews?.pct != null ? `positivePct=${s.reviews.pct}` : '');
+    if (i.quest) parts.push(`questRating=${i.quest.rating ?? 'n/a'}`, `questRatings=${i.quest.ratingCount ?? 'n/a'}`);
+    return parts.filter(Boolean).join('; ');
+  }).join('\n');
+  const ctx = `<data>\n${data}\n</data>\n<email>Subject: ${t.subject.replace(/<\/?(email|data)[^>]*>/gi, '')}\nGist: ${t.gist.replace(/<\/?(email|data)[^>]*>/gi, '')}</email>\n\nPast decisions of the team (most recent first):\n${past.map(decisionLine).join('\n') || '(none yet)'}`;
+  const v = await runStoreVerdict(ctx, threadId);
+  const names = new Set(past.map((p) => p.name.toLowerCase()));
+  const check: StoreCheck = {
+    key: keyOf(links), at: new Date().toISOString(), items,
+    verdict: v?.verdict ?? 'bizonytalan', reason: v?.reason ?? 'Az AI-értékelés most nem volt elérhető; a store-adatok lent láthatók.',
+    similar: (v?.similar ?? []).filter((x) => names.has(x.name.toLowerCase())),       // csak létező korábbi döntésre hivatkozhat
+    feedback: t.store_check?.key === keyOf(links) ? t.store_check.feedback ?? null : null,
+  };
+  await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [threadId, JSON.stringify(check)]);
+  return check;
+}
+
+/** Visszajelzés: „Érdekel minket” / „Nem nekünk való” – ebből tanul a következő ajánlás. */
+export async function storeFeedback(threadId: string, interested: boolean, userId: string): Promise<void> {
+  const t = await q1<{ topic: string | null; subject: string; store_check: StoreCheck | null; project_id: string | null }>(`SELECT topic, subject, store_check, project_id FROM mail_threads WHERE id = $1`, [threadId]);
+  if (!t?.store_check) return;
+  const name = t.store_check.items.find((i) => i.steam)?.steam?.name || t.topic || t.subject;
+  await q(`UPDATE mail_threads SET store_check = jsonb_set(store_check, '{feedback}', $2::jsonb) WHERE id = $1`, [threadId, JSON.stringify({ up: interested, by: userId, at: new Date().toISOString() })]);
+  await recordDecision({ name, outcome: interested ? 'erdekel' : 'elutasit', source: 'visszajelzes', threadId, projectId: t.project_id });
+  await audit({ userId, action: 'store_feedback', entityType: 'thread', entityId: threadId, details: { interested } });
+}
