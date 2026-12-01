@@ -11,7 +11,7 @@ type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
   jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
 };
-const PRIO: Record<string, string> = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' };
+const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const PH = /\[[^\]\n]{2,}\]/g;
@@ -86,7 +86,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
           <label className="small muted" htmlFor="prio">Felülbírálat:</label>
           <select id="prio" value={c.priority} style={{ width: 'auto', minHeight: 36 }} disabled={busy}
             onChange={(e) => act({ type: 'priority', value: e.target.value }, 'Prioritás módosítva.')}>
-            <option value="surgos">Sürgős</option><option value="fontos">Fontos</option><option value="alacsony">Alacsony</option>
+            <option value="surgos">Magas</option><option value="fontos">Közepes</option><option value="alacsony">Alacsony</option>
           </select>
         </div>
         <div className="row small">

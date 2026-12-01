@@ -1,7 +1,7 @@
 // Kliens- és szerveroldalon is használható címkék (nincs I/O).
 export const BALL_LABEL = { nalunk: 'Nálunk', naluk: 'Partnernél', kulso: 'Külső félnél' } as const;
 export const STATUS_LABEL = { aktiv: 'Aktív', lezart: 'Lezárt', archivalt: 'Archivált', elvetett: 'Elvetett' } as const;
-export const PRIORITY_LABEL = { surgos: 'Sürgős', fontos: 'Fontos', alacsony: 'Alacsony' } as const;
+export const PRIORITY_LABEL = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' } as const;
 export const EVIDENCE_LABEL = { nincs: 'Nincs', gyenge: 'Gyenge', kozepes: 'Közepes', eros: 'Erős' } as const;
 export const RISK_LABEL = { rendben: 'Rendben', kockazatos: 'Kockázatos', adat_hianyzik: 'Adat hiányzik' } as const;
 export const RISK_COLOR = { rendben: 'var(--ok)', kockazatos: 'var(--bad)', adat_hianyzik: 'var(--warn)' } as const;

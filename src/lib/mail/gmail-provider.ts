@@ -1,4 +1,4 @@
-import { normEmail, parseAddrList } from '../email';
+import { isTeamAddress, normEmail, parseAddrList } from '../email';
 import { storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
@@ -150,7 +150,7 @@ export class GmailProvider implements MailProvider {
         const p = m.payload;
         const fromRaw = header(p, 'From');
         const fromName = fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim();
-        const isOut = (m.labelIds ?? []).includes('SENT') || normEmail(fromRaw) === normEmail(me);
+        const isOut = (m.labelIds ?? []).includes('SENT') || normEmail(fromRaw) === normEmail(me) || isTeamAddress(fromRaw);   // csapattag (pl. Márk) válasza is „miénk”
         return {
           providerMessageId: m.id, providerThreadId: m.threadId, rfc822MessageId: header(p, 'Message-ID') || null,
           direction: isOut ? 'out' : 'in', from: normEmail(fromRaw), fromName,

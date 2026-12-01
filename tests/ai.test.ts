@@ -10,6 +10,7 @@ import { syncInbox } from '@/lib/inbox';
 import { decideSuggestion, getProject, openSuggestions } from '@/lib/projects';
 import { approveAndSend, preview, resetSendAsCache } from '@/lib/send';
 import { dailySummary } from '@/lib/summary';
+import { autoCloseQuiet, retriageV2 } from '@/lib/maintenance';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -179,5 +180,36 @@ describe('napi összefoglaló', () => {
     expect((a.body ?? b.body)!).toContain('levél vár válaszra');
     expect((a.body ?? b.body)!).toContain('utánkövetés');
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM notifications WHERE title = 'Napi összefoglaló'`))!.n).toBe(2);
+  });
+});
+
+describe('csapat válaszai és csendes szálak', () => {
+  it('ha Márk a saját címéről válaszol (info@ másolatban), a szál megválaszolt, a tervezet elavul', async () => {
+    await inbound('t-team', 'ola@studio.example', 'Ola', 'Co-marketing idea', 'Could you share your rates?');
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE subject = 'Co-marketing idea'`))!.state).toBe('valaszra_var');
+    await inbound('t-team', 'mark.ablonczy@arctavia.games', 'Márk', 'Re: Co-marketing idea', 'Hi Ola, sending our deck tomorrow.');
+    const t = await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE subject = 'Co-marketing idea'`);
+    expect(t!.state).toBe('megvalaszolva');
+    expect(await q1(`SELECT 1 FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.subject = 'Co-marketing idea' AND d.status = 'aktiv'`)).toBeNull();
+    expect((await q1<{ direction: string }>(`SELECT direction FROM mail_messages WHERE from_addr = 'mark.ablonczy@arctavia.games'`))!.direction).toBe('out');
+  });
+  it('7 napja csendes szál lezárul; kézzel visszasorolt nem', async () => {
+    await q(`UPDATE mail_threads SET last_message_at = now() - interval '10 days' WHERE state = 'valaszra_var'`);
+    const keep = (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE state = 'valaszra_var' LIMIT 1`))!.id;
+    await q(`UPDATE mail_threads SET state_overridden = true WHERE id = $1`, [keep]);
+    const n = await autoCloseQuiet();
+    expect(n).toBeGreaterThan(0);
+    expect((await q1<{ state: string }>('SELECT state FROM mail_threads WHERE id = $1', [keep]))!.state).toBe('valaszra_var');
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads t WHERE state = 'valaszra_var' AND NOT state_overridden AND last_message_at < now() - interval '7 days'
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND d.source = 'utankovetes')`))!.n).toBe(0);   // aktív utánkövetés kivétel
+  });
+  it('egyszeri újrasorolás: a korábban „bejövőnek” vett csapatlevél javul, és csak egyszer fut', async () => {
+    await inbound('t-old', 'nina@pub.example', 'Nina', 'Publishing offer', 'Interested in our offer?');
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+             SELECT id, 'legacy-mark', 'in', 'mark.ablonczy@arctavia.games', 'Márk', '{nina@pub.example}', 'Re: Publishing offer', 'Thanks Nina, we will review.', now() FROM mail_threads WHERE subject = 'Publishing offer'`);
+    const r = await retriageV2();
+    expect(r!.fixed).toBeGreaterThanOrEqual(1);
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE subject = 'Publishing offer'`))!.state).toBe('megvalaszolva');
+    expect(await retriageV2()).toBeNull();
   });
 });

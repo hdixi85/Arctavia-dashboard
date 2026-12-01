@@ -96,7 +96,10 @@ export class DemoAI implements AIProvider {
     const isPitch = PITCH.test(allText) && !isLow;
     let priority: Triage['priority'] = 'fontos';
     let reason = '';
+    const storeOrPlayable = isPitch && (/store\.steampowered\.com|meta\.com\/experiences|oculus\.com\/experiences|apps\.apple\.com|play\.google\.com|itch\.io|playstation\.com|xbox\.com|nintendo\.com/i.test(allText)
+      || /playable (build|demo)|demo build|download (the )?build|build link|játszható/i.test(allText));
     if (urgent) { priority = 'surgos'; reason = date ? `Konkrét határidő: ${date}.` : 'Rövid határidős vagy sürgős kérés.'; }
+    else if (storeOrPlayable) { priority = 'surgos'; reason = 'Pitch, amely már kint van storeban vagy játszható demóval jön.'; }
     else if (riskFlags.length) { priority = 'fontos'; reason = 'Szerződéses, pénzügyi vagy vállalást igénylő kérdés – döntés kell.'; }
     else if (projectMatch || weReplied) { priority = 'fontos'; reason = projectMatch ? 'Futó projekthez kapcsolódik.' : 'Folyamatban lévő beszélgetés, a partner választ vár.'; }
     else if (isLow) { priority = 'alacsony'; reason = 'Általános ajánlat, kulcs- vagy szponzorációs kérés.'; }
