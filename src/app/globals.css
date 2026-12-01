@@ -141,3 +141,10 @@ details.box > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
   input, select, textarea { font-size: 16px; }            /* iOS ne nagyítson rá fókuszkor */
 }
 .shell:has(.sheet-bg) .actionbar { display: none; }
+
+/* --- tömör „játék-adatok” sor a levélkártyán és a levélnézet tetején --- */
+.facts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; line-height: 1.4; }
+.facts .fact { white-space: nowrap; }
+.facts .prio { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; border: 1px solid currentColor; }
+.facts .prio.surgos { color: var(--bad); } .facts .prio.fontos { color: var(--warn); } .facts .prio.alacsony { color: var(--muted); }
+.mailcard { display: grid; gap: 6px; }

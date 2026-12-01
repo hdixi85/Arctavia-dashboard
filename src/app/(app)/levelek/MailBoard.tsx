@@ -6,6 +6,7 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { SendSheet } from '@/components/SendSheet';
 import type { Card } from '@/lib/inbox';
+import { GameFacts } from '@/components/GameFacts';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
@@ -64,7 +65,6 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     router.refresh();
   };
 
-  const VERDICT: Record<string, string> = { erdemes: 'Érdemes megnézni', nem: 'Nem nekünk való', bizonytalan: 'Bizonytalan' };
   const cardItem = (c: Card) => (
     <li key={c.id} className="lrow mailcard" data-testid="mail-card">
       <div className="row small" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
@@ -73,22 +73,17 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         <span className="spacer" /><span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
       </div>
       <Link href={`/levelek/${c.id}`} className="subj" style={{ textDecoration: 'none', fontSize: 15, fontWeight: c.unread ? 700 : 500 }}>{c.unread && <span className="unread-dot" aria-label="olvasatlan" />}{c.subject}</Link>
-      {(c.gist || c.draft_summary || c.priority_reason) && <div className="gist">{c.gist || c.draft_summary || c.priority_reason}</div>}
-      <div className="row tiny" style={{ gap: 12 }}>
-        <span className="muted" title={c.priority_reason}><span className={`dot ${c.priority}`} />{PRIO[c.priority]}{c.priority_reason && c.priority !== 'alacsony' ? ` – ${c.priority_reason.replace(/\.$/, '')}` : ''}</span>
-        {(c.links ?? []).slice(0, 4).map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
-      </div>
-      <div className="row tiny" style={{ gap: 10 }}>
-        {c.state !== 'valaszra_var' && <span className="muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}{c.category === 'tajekoztato' ? ' · Tájékoztató' : ''}</span>}
-        {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
-        {(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
-        {c.store_check && <span className={`badge ${c.store_check.verdict === 'erdemes' ? 'b-ok' : c.store_check.verdict === 'nem' ? 'b-bad' : 'b-info'}`} data-testid="store-verdict">{VERDICT[c.store_check.verdict]}</span>}
-      {c.project_name && <span className="muted">Projekt: {c.project_name}</span>}
-        {!c.project_name && c.suggestion_name && <span className="muted">Javasolt projekt: {c.suggestion_name}</span>}
-        {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
-      </div>
+      <GameFacts c={c} compact />
+      {(c.state !== 'valaszra_var' || c.draft_source === 'utankovetes' || (c.draft_risk_flags ?? []).length > 0 || c.draft_decision_deadline) && (
+        <div className="row tiny" style={{ gap: 8 }}>
+          {c.state !== 'valaszra_var' && <span className="muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>}
+          {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
+          {(c.draft_risk_flags ?? []).slice(0, 2).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+          {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
+        </div>
+      )}
       {c.no_reply_suggested && c.state === 'valaszra_var' && (
-        <div className="small muted" style={{ fontStyle: 'italic' }} data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
+        <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
       )}
       <div className="row" style={{ gap: 8 }}>
         {c.state === 'valaszra_var' && c.no_reply_suggested && (

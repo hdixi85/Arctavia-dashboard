@@ -41,7 +41,9 @@ try {
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
   check('mobilon nincs vízszintes túlcsordulás (Levelek)', await noOverflow());
   const firstCard = await page.textContent('[data-testid=mail-card]');
-  check('a kártyán prioritás szöveggel + rövid összefoglaló', /Magas|Közepes|Alacsony/.test(firstCard) && (await page.locator('[data-testid=mail-card] .gist').count()) > 0);
+  check('a kártyán csak a lényeg: prioritás, játék, letöltés (hosszú összefoglaló nélkül)', /Magas|Közepes|Alacsony/.test(firstCard) && /Letölthető|Nincs letöltés/.test(firstCard) && (await page.locator('[data-testid=mail-card] .gist').count()) === 0);
+  const ldCard = (await page.textContent('[data-testid=mail-card]:has-text("Lantern Drift")')) ?? '';
+  check('pitch-kártya: játék neve és letöltés látszik', ldCard.includes('Lantern Drift') && /Letölthető|Nincs letöltés/.test(ldCard), ldCard.slice(0, 120));
   await shot('01-levelek');
 
   // 2) Teljes levél megnyitása, előzmények, melléklet, szerkesztés
@@ -233,6 +235,7 @@ try {
   // új projekt levélből
   await page.goto(BASE + '/levelek?f=osszes');
   await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
+  await page.click('[data-testid=thread-manage] > summary');
   await page.click('[data-testid=new-project-from-thread]');
   await page.click('[data-testid=project-save]');
   await page.waitForURL('**/projektek/*');
@@ -288,6 +291,7 @@ try {
   // feladói szabály a levélnézetből
   await page.goto(BASE + '/levelek?f=osszes');
   await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
+  await page.click('[data-testid=thread-manage] > summary');
   await page.click('summary:has-text("Mindig Tájékoztató legyen")');
   await page.click('[data-testid=rule-address]');
   await page.waitForSelector('text=Szabály mentve');
