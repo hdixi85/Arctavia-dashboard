@@ -11,10 +11,12 @@ import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
-const CHIPS: [string, string, string][] = [
-  ['dontes', 'Döntésre vár', 'dontes'], ['osszes', 'Összes', 'osszes'], ['kesobbre', 'Későbbre', 'kesobbre'],
-  ['tajekoztato', 'Tájékoztató', 'tajekoztato'], ['lezart', 'Lezárt', 'lezart'],
-];
+const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['tajekoztato', 'Tájékoztató'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes']];
+const dayLabel = (iso: string | null) => {
+  if (!iso) return 'Korábban';
+  const d = budapestDay(new Date(iso)), t = budapestDay(new Date()), y = budapestDay(new Date(Date.now() - 864e5));
+  return d === t ? 'Ma' : d === y ? 'Tegnap' : 'Korábban';
+};
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
 export function MailBoard({ filter, cards, counts, configProblems, due, suggestions }: {
@@ -43,6 +45,22 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     router.refresh();
   };
 
+  const groups: [string, Card[]][] = [];
+  for (const c of cards) {
+    const k = dayLabel(c.last_inbound_at ?? c.last_message_at);
+    const g = groups.find((x) => x[0] === k);
+    if (g) g[1].push(c); else groups.push([k, [c]]);
+  }
+  const closedView = ['lezart', 'tajekoztato', 'kesobbre', 'osszes'].includes(filter);
+  const sync = async () => {
+    setSyncing(true); setSyncMsg('');
+    const r = await api<{ error?: string; busy?: boolean; limited?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
+    setSyncing(false);
+    setSyncMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés a háttérben – pár másodperc múlva nézd újra.'
+      : r.data.limited ? 'A Google átmenetileg lassításra kért; a többi levél pár percen belül magától bejön.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
+    router.refresh();
+  };
+
   return (
     <div className="stack">
       {configProblems.length > 0 && (
@@ -51,99 +69,100 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         </div>
       )}
 
-      <section className="dontes" aria-labelledby="dontes-h">
-        <div className="row"><h2 id="dontes-h" style={{ margin: 0, fontSize: 16 }}>Döntésre vár</h2><span className="spacer" />
-          <button className="btn small ghost" disabled={syncing} onClick={async () => {
-              setSyncing(true); setSyncMsg('');
-              const r = await api<{ error?: string; busy?: boolean; limited?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
-              setSyncing(false);
-              setSyncMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés a háttérben – pár másodperc múlva nézd újra.'
-                : r.data.limited ? 'A Google átmenetileg lassításra kért; a többi levél pár percen belül magától bejön.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
-              router.refresh();
-            }}>
-            {syncing ? 'Frissítés…' : '↻ Frissítés'}
-          </button>
-        </div>
-        {syncMsg && <div className="tiny muted" role="status" style={{ marginTop: 4 }}>{syncMsg}</div>}
-        <div className="kpis">
-          <Link className="kpi" href="/levelek?f=dontes"><div className="n" data-testid="kpi-valasz">{counts.dontes ?? 0}</div><div className="l">jóváhagyható / megválaszolandó levél</div></Link>
-          <Link className="kpi" href="/levelek?f=kesobbre"><div className="n" style={{ color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }} data-testid="kpi-lejart">{counts.lejart ?? 0}</div><div className="l">lejárt teendő</div></Link>
-          <Link className="kpi" href="/beallitasok#kuldesek"><div className="n" style={{ color: (counts.ellenorzes ?? 0) > 0 ? 'var(--warn)' : undefined }}>{counts.ellenorzes ?? 0}</div><div className="l">ellenőrizendő küldés</div></Link>
-        </div>
-        {due.decisions.length > 0 && (
-          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }} data-testid="due-decisions">
-            {due.decisions.map((d) => (
-              <li key={d.id}><Link href={`/projektek/${d.project_id}`} className="small" style={{ textDecoration: 'none' }}>
-                <b>{d.project_name}:</b> {d.title} — dönt: {d.decider || 'nincs megadva'} · <span className={d.due < budapestDay(new Date()) ? 'late' : ''}>{fmtDate(d.due)}</span></Link></li>
-            ))}
-          </ul>
-        )}
-        {suggestions.length > 0 && (
-          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }} data-testid="due-suggestions">
-            {suggestions.map((s) => (
-              <li key={s.id}><Link href={`/projektek/${s.project_id}`} className="small" style={{ textDecoration: 'none' }}>
-                <b>{s.project_name}:</b> levél alapján javasolt módosítás – jóváhagyásra vár →</Link></li>
-            ))}
-          </ul>
-        )}
-        {(due.overdueTodos > 0 || due.overdueDecisions > 0) && (
-          <Link href="/projektek?f=lejart" className="small late" style={{ display: 'block', marginTop: 6 }} data-testid="overdue-link">
-            {due.overdueDecisions} lejárt projektdöntés · {due.overdueTodos} lejárt projektteendő →</Link>
-        )}
-      </section>
+      {!closedView && (
+        <section aria-labelledby="dontes-h">
+          <div className="row" style={{ gap: 6 }}>
+            <h2 id="dontes-h" className="sec" style={{ margin: 0 }}>Döntésre vár</h2><span className="spacer" />
+            <button className="tbtn sub" disabled={syncing} onClick={sync}>{syncing ? 'Frissítés…' : '↻ Frissítés'}</button>
+          </div>
+          {syncMsg && <div className="tiny muted" role="status">{syncMsg}</div>}
+          <div className="small" style={{ lineHeight: 1.6 }}>
+            <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra</Link>
+            {(counts.magas ?? 0) > 0 && <> · <span className="ball-n">{counts.magas} magas</span></>}
+            {' · '}<Link href="/levelek?f=kesobbre" style={{ textDecoration: 'none', color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }}><span data-testid="kpi-lejart">{counts.lejart ?? 0}</span> lejárt „Későbbre”</Link>
+            {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
+          </div>
+          {due.decisions.length > 0 && (
+            <ul className="small" style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'grid', gap: 4 }} data-testid="due-decisions">
+              {due.decisions.map((d) => (
+                <li key={d.id}><Link href={`/projektek/${d.project_id}`} style={{ textDecoration: 'none' }}>
+                  <b>{d.project_name}:</b> {d.title} – dönt: {d.decider || 'nincs megadva'} · <span className={d.due < budapestDay(new Date()) ? 'late' : ''}>{fmtDate(d.due)}</span></Link></li>
+              ))}
+            </ul>
+          )}
+          {suggestions.length > 0 && (
+            <ul className="small" style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'grid', gap: 4 }} data-testid="due-suggestions">
+              {suggestions.map((s) => (
+                <li key={s.id}><Link href={`/projektek/${s.project_id}`} style={{ textDecoration: 'none' }}>
+                  <b>{s.project_name}:</b> levél alapján javasolt módosítás – jóváhagyásra vár ›</Link></li>
+              ))}
+            </ul>
+          )}
+          {(due.overdueTodos > 0 || due.overdueDecisions > 0) && (
+            <Link href="/projektek?f=lejart" className="small late" style={{ display: 'block', marginTop: 4 }} data-testid="overdue-link">
+              {due.overdueDecisions} lejárt projektdöntés · {due.overdueTodos} lejárt projektteendő ›</Link>
+          )}
+        </section>
+      )}
 
-      <nav className="chips" aria-label="Szűrők">
-        {CHIPS.map(([k, label, countKey]) => (
-          <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>
-            {label}{counts[countKey] !== undefined ? ` (${counts[countKey]})` : ''}
-          </Link>
-        ))}
-      </nav>
+      {closedView && (
+        <nav className="chips" aria-label="Lezárt nézetek">
+          {CLOSED_CHIPS.map(([k, label]) => (
+            <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{label}{k === 'tajekoztato' && counts.tajekoztato ? ` · ${counts.tajekoztato}` : ''}</Link>
+          ))}
+        </nav>
+      )}
 
       {withDraft.length > 1 && (
         <button className="btn" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} látható tervezet)</button>
       )}
 
-      {cards.length === 0 && <p className="empty">Nincs levél ebben a nézetben.</p>}
-      <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="mail-list">
-        {cards.map((c) => (
-          <li key={c.id} className="card mailcard" data-testid="mail-card">
-            <div className="row">
-              <span className={`badge b-${c.priority}`} title={c.priority_reason}>{PRIO[c.priority]}</span>
-              <span className="tiny muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>
-              {c.category === 'tajekoztato' && <span className="tiny muted">· Tájékoztató</span>}
-              <span className="spacer" />
-              <span className="tiny muted">{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
-            </div>
-            <div className="small ellipsis"><b>{c.from_name || c.from_addr}</b> <span className="muted">{c.from_name ? `<${c.from_addr}>` : ''}</span></div>
-            <Link href={`/levelek/${c.id}`} className="subj" style={{ textDecoration: 'none' }}>{c.subject}</Link>
-            {c.no_reply_suggested && c.state === 'valaszra_var' && (
-              <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason}</div>
-            )}
-            {c.draft_summary && <div className="sugg"><span className="tiny muted">{c.no_reply_suggested ? 'Ha mégis válaszolnánk:' : 'Válaszjavaslat:'}</span> {c.draft_summary}</div>}
-            {!c.draft_summary && c.priority_reason && <div className="tiny muted">{c.priority_reason}</div>}
-            <div className="row tiny">
-              {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
-              {(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
-              {c.project_name && <span className="muted">Projekt: {c.project_name}</span>}
-              {!c.project_name && c.suggestion_name && <span className="muted">Javasolt projekt: {c.suggestion_name}</span>}
-              {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
-            </div>
-            <div className="row">
-              {c.state === 'valaszra_var' && c.no_reply_suggested && (
-                <button className="btn primary small" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
-              )}
-              {c.draft_id && c.state === 'valaszra_var' && (
-                <button className={`btn small ${c.no_reply_suggested ? '' : 'primary'}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">{c.no_reply_suggested ? 'Udvarias elutasítás küldése' : 'OK és küldés'}</button>
-              )}
-              {c.state === 'valaszra_var' && !c.no_reply_suggested && (
-                <button className="btn small ghost" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
-              )}
-              <Link className="btn small" href={`/levelek/${c.id}`}>Részletek</Link>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {cards.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs új levél, amire még senki nem válaszolt.' : 'Nincs levél ebben a nézetben.'}</p>}
+      {groups.map(([label, list]) => (
+        <div key={label} className="stack" style={{ gap: 6 }}>
+          <div className="sec">{label}</div>
+          <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="mail-list">
+            {list.map((c) => (
+              <li key={c.id} className="lrow mailcard" data-testid="mail-card">
+                <div className="row small" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
+                  <b className="ellipsis">{c.from_name || c.from_addr}</b>
+                  <span className="muted ellipsis tiny">{c.from_addr ? c.from_addr.split('@')[1] : ''}</span>
+                  <span className="spacer" /><span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
+                </div>
+                <Link href={`/levelek/${c.id}`} className="subj" style={{ textDecoration: 'none', fontSize: 15 }}>{c.subject}</Link>
+                {(c.gist || c.draft_summary || c.priority_reason) && <div className="gist">{c.gist || c.draft_summary || c.priority_reason}</div>}
+                <div className="row tiny" style={{ gap: 12 }}>
+                  <span className="muted" title={c.priority_reason}><span className={`dot ${c.priority}`} />{PRIO[c.priority]}{c.priority_reason && c.priority !== 'alacsony' ? ` – ${c.priority_reason.replace(/\.$/, '')}` : ''}</span>
+                  {(c.links ?? []).slice(0, 4).map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
+                </div>
+                <div className="row tiny" style={{ gap: 10 }}>
+                  {c.state !== 'valaszra_var' && <span className="muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}{c.category === 'tajekoztato' ? ' · Tájékoztató' : ''}</span>}
+                  {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
+                  {(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+                  {c.project_name && <span className="muted">Projekt: {c.project_name}</span>}
+                  {!c.project_name && c.suggestion_name && <span className="muted">Javasolt projekt: {c.suggestion_name}</span>}
+                  {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
+                </div>
+                {c.no_reply_suggested && c.state === 'valaszra_var' && (
+                  <div className="small muted" style={{ fontStyle: 'italic' }} data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
+                )}
+                <div className="row" style={{ gap: 18 }}>
+                  {c.state === 'valaszra_var' && c.no_reply_suggested && (
+                    <button className="tbtn" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
+                  )}
+                  {c.draft_id && c.state === 'valaszra_var' && (
+                    <button className={`tbtn ${c.no_reply_suggested ? 'sub' : ''}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">{c.no_reply_suggested ? 'Udvarias elutasítás' : 'OK és küldés'}</button>
+                  )}
+                  <Link className="tbtn sub" href={`/levelek/${c.id}`}>Megnyitás</Link>
+                  {c.state === 'valaszra_var' && !c.no_reply_suggested && (
+                    <button className="tbtn sub" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
 
       {closed && (
         <div className="sheet-bg" onClick={() => setClosed(null)}>

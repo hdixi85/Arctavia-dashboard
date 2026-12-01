@@ -141,6 +141,13 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
 
       {msg && <div className={`alert ${msg.k}`} role="status">{msg.t}</div>}
 
+      {(c.gist || (c.links ?? []).length > 0) && (
+        <div className="card stack" style={{ gap: 6 }}>
+          {c.gist && <div style={{ fontSize: 14, lineHeight: 1.5 }}>{c.gist}</div>}
+          {(c.links ?? []).length > 0 && <div className="row" style={{ gap: 14 }}>{(c.links ?? []).map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
+          {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
+        </div>
+      )}
       {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A lenti „Nem igényel választ” gombbal lezárhatod; a tervezet egy udvarias elutasítás, ha mégis válaszolnál.</div>}
       {c.draft_ai_fallback && <div className="alert warn small" data-testid="ai-fallback">Az AI most nem volt elérhető, ezt a tervezetet a szabályalapú tartalék készítette – nézd át alaposabban.</div>}
       {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}

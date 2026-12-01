@@ -1,3 +1,4 @@
+import { topicFromSubject } from '../topics-util';
 import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
@@ -153,6 +154,8 @@ export class DemoAI implements AIProvider {
       category: 'normal', priority, priorityReason: reason.trim(), needsReply: true, lang, summary, draftBody: body,
       riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
+      topic: input.projects.find((p) => p.id === projectMatch?.projectId)?.name ?? topicFromSubject(input.subject, senderDomain.split('.')[0]),
+      gist: (last.bodyText.replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/).filter((x) => !/^(hi|hello|hey|dear|kedves|szia)\b/i.test(x)).slice(0, 2).join(' ')).slice(0, 300),
       noReplySuggested: offer, noReplyReason: offer ? 'Kéretlen szolgáltatási / promóciós ajánlat.' : '',
       ...(offer ? { priority: 'alacsony' as const, priorityReason: 'Kéretlen ajánlat (marketing, lokalizáció, promóció).' } : {}),
       // Kapcsolt projektnél: a partner írt → nálunk a labda; a kérés lehet a következő lépés. Csak javaslat.

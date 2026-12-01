@@ -1,5 +1,6 @@
 import { runTriage } from './ai';
 import { guardInventedFigures } from './ai/guard';
+import { extractLinks, topicFromSubject } from './topics-util';
 import type { Triage } from './ai/types';
 import { audit } from './audit';
 import { pool, q, q1, tx, type Tx } from './db';
@@ -220,11 +221,13 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const state = keepClosed ? 'nem_igenyel' : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
-         no_reply_suggested = $9, no_reply_reason = $10,
+         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
-      [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? ''],
+      [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? '',
+        (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), triage.gist ?? '',
+        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n')))],
     );
     if (autoProject && !thread.project_id) {
       await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
@@ -310,7 +313,7 @@ export type Card = ThreadRow & {
   draft_id: string | null; draft_version: number | null; draft_summary: string | null; draft_to: string[] | null; draft_cc: string[] | null;
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
-  snooze_overdue: boolean; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
+  snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
 };
 
 const CARD_SQL = `
@@ -329,8 +332,11 @@ const CARD_SQL = `
 
 const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END`;
 
-export async function listCards(filter: 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart'): Promise<Card[]> {
+export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart';
+export async function listCards(filter: CardFilter): Promise<Card[]> {
   const where = {
+    // „Új”: válaszra vár, és ebben a szálban még senki nem válaszolt tőlünk
+    uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out')`,
     dontes: `t.state = 'valaszra_var' AND t.category = 'normal'`,
     osszes: `t.category = 'normal' AND t.state <> 'nem_igenyel'`,
     tajekoztato: `t.category = 'tajekoztato' OR t.state = 'nem_igenyel'`,
@@ -341,9 +347,11 @@ export async function listCards(filter: 'dontes' | 'osszes' | 'tajekoztato' | 'k
 }
 
 export async function counts() {
-  const r = await q1<{ dontes: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string }>(`
+  const r = await q1<{ dontes: string; uj: string; magas: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string }>(`
     SELECT
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal') AS dontes,
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = mail_threads.id AND mo.direction = 'out')) AS uj,
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND priority = 'surgos') AS magas,
       count(*) FILTER (WHERE category = 'normal' AND state <> 'nem_igenyel') AS osszes,
       count(*) FILTER (WHERE category = 'tajekoztato' OR state = 'nem_igenyel') AS tajekoztato,
       count(*) FILTER (WHERE state = 'kesobbre') AS kesobbre,
