@@ -119,3 +119,9 @@ details.box > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .av { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--line); color: var(--fg); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .av.team { background: #101923; color: #fff; }
 .topbar + * { margin-top: 10px; }
+/* nyomható gombok kerettel (felhasználói kérés) */
+.tbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 0 12px; min-height: 38px; font-size: 14px; gap: 6px; }
+.tbtn:not(.sub) { background: #101923; border-color: #101923; color: #fff; }
+.tbtn.sub { color: var(--fg); font-weight: 500; }
+.tbtn:hover { filter: brightness(0.97); }
+@media (prefers-color-scheme: dark) { .tbtn:not(.sub) { background: #FF8046; border-color: #FF8046; color: #101923; } }

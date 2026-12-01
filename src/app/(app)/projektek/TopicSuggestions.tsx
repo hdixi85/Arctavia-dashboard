@@ -34,7 +34,7 @@ export function TopicSuggestions({ items }: { items: SuggestionRow[] }) {
                 <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{s.thread_count} szál</span>
               </div>
               {s.gist && <div className="gist">{s.gist}</div>}
-              <div className="row" style={{ gap: 18 }}>
+              <div className="row" style={{ gap: 8 }}>
                 <button className="tbtn" disabled={busy === s.key} onClick={() => create(s.key, primary)} data-testid="topic-create">{label(primary)}</button>
                 <button className="tbtn sub" disabled={busy === s.key} onClick={() => create(s.key, primary === 'futo' ? 'asztalon' : 'futo')}>{label(primary === 'futo' ? 'asztalon' : 'futo')}</button>
                 <button className="tbtn sub" disabled={busy === s.key} onClick={() => dismiss(s.key)}>Nem kell</button>

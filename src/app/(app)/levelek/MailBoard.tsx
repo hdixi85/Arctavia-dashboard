@@ -146,7 +146,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
                 {c.no_reply_suggested && c.state === 'valaszra_var' && (
                   <div className="small muted" style={{ fontStyle: 'italic' }} data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
                 )}
-                <div className="row" style={{ gap: 18 }}>
+                <div className="row" style={{ gap: 8 }}>
                   {c.state === 'valaszra_var' && c.no_reply_suggested && (
                     <button className="tbtn" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
                   )}

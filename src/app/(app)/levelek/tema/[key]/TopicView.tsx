@@ -39,8 +39,8 @@ export function TopicView({ data }: { data: Data }) {
           <span className="spacer" />
           {data.project
             ? <Link className="lnk" style={{ fontSize: 12 }} href={`/${data.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${data.project.id}`}>Projekt: {data.project.name}</Link>
-            : <><button className="tbtn" style={{ minHeight: 32, padding: 0, fontSize: 13 }} disabled={busy} onClick={() => create('asztalon')} data-testid="topic-to-desk">+ Asztalra</button>
-               <button className="tbtn sub" style={{ minHeight: 32, padding: 0, fontSize: 13 }} disabled={busy} onClick={() => create('futo')}>+ Futó projekt</button></>}
+            : <><button className="tbtn" style={{ minHeight: 32, fontSize: 13 }} disabled={busy} onClick={() => create('asztalon')} data-testid="topic-to-desk">+ Asztalra</button>
+               <button className="tbtn sub" style={{ minHeight: 32, fontSize: 13 }} disabled={busy} onClick={() => create('futo')}>+ Futó projekt</button></>}
         </div>
         {data.gist && <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{data.gist}</p>}
         {data.links.length > 0 && <div className="row" style={{ gap: 14 }}>{data.links.map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
@@ -61,7 +61,7 @@ export function TopicView({ data }: { data: Data }) {
                 </div>
                 <div className="gist" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{long && !open[m.id] ? txt.slice(0, 420) + '…' : txt}</div>
                 <div className="row tiny" style={{ gap: 14 }}>
-                  {long && <button className="tbtn sub" style={{ minHeight: 28, padding: 0, fontSize: 12 }} onClick={() => setOpen({ ...open, [m.id]: !open[m.id] })}>{open[m.id] ? 'Kevesebb' : 'Tovább'}</button>}
+                  {long && <button className="tbtn sub" style={{ minHeight: 28, fontSize: 12 }} onClick={() => setOpen({ ...open, [m.id]: !open[m.id] })}>{open[m.id] ? 'Kevesebb' : 'Tovább'}</button>}
                   <Link className="muted" href={`/levelek/${m.thread_id}`}>Teljes szál</Link>
                 </div>
               </div>
@@ -75,7 +75,7 @@ export function TopicView({ data }: { data: Data }) {
           <div className="tiny muted">Válasz erre: {t.subject}</div>
           {t.no_reply_suggested && <div className="small muted" style={{ fontStyle: 'italic' }}>Kéretlen ajánlat – általában nem válaszolunk rá.</div>}
           {t.draft_summary && <div className="gist">{t.draft_summary}</div>}
-          <div className="row" style={{ gap: 18 }}>
+          <div className="row" style={{ gap: 8 }}>
             {t.draft_id && <button className="tbtn" onClick={() => setSendFor(t.draft_id)}>OK és küldés</button>}
             <Link className="tbtn sub" href={`/levelek/${t.id}`}>Szerkesztés</Link>
             <button className="tbtn sub" disabled={busy} onClick={() => noReply(t.id)}>Nincs válasz</button>
