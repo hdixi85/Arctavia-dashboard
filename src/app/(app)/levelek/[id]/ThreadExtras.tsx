@@ -5,6 +5,7 @@ import { api } from '@/components/api';
 import type { Card, StoreCheck, ThreadSummary } from '@/lib/inbox';
 import type { MeetingDefaults } from '@/lib/meetings';
 import { fmtDateTime } from '@/lib/time';
+import { reviewStrength } from '@/lib/review-strength';
 
 const VERDICT: Record<string, [string, string]> = { erdemes: ['Érdemes megnézni', 'b-ok'], nem: ['Nem nekünk való', 'b-bad'], bizonytalan: ['Bizonytalan', 'b-info'] };
 const n = (x: number) => x.toLocaleString('hu-HU');
@@ -56,9 +57,9 @@ export function StoreCard({ c }: { c: Card }) {
         <div key={i.url} className="small">
           <a className="lnk" href={i.url} target="_blank" rel="noreferrer noopener">{i.steam?.name ?? i.store}</a>
           {i.steam && <span className="muted"> · {i.steam.price ?? 'ár: –'} · {i.steam.comingSoon ? 'még nem jelent meg' : i.steam.releaseDate ?? '–'}
-            {i.steam.reviews && i.steam.reviews.total > 0 ? ` · ${i.steam.reviews.pct}% pozitív (${n(i.steam.reviews.total)} értékelés)` : ' · még nincs értékelés'}
+            {i.steam.reviews && i.steam.reviews.total > 0 ? ` · ${i.steam.reviews.pct}% pozitív (${n(i.steam.reviews.total)} értékelés – ${reviewStrength(i.steam.reviews.total).label})` : ' · még nincs értékelés'}
             {i.charts?.last30?.avg != null ? ` · 30 napos átlag: ${n(i.charts.last30.avg)} játékos` : ''}</span>}
-          {i.quest && <span className="muted"> · Quest: {i.quest.rating ?? '–'} ★ ({i.quest.ratingCount != null ? n(i.quest.ratingCount) : '–'} értékelés, vrdb.app)</span>}
+          {i.quest && <span className="muted"> · Quest: {i.quest.rating ?? '–'} ★ ({i.quest.ratingCount != null ? `${n(i.quest.ratingCount)} értékelés – ${reviewStrength(i.quest.ratingCount).label}` : '– értékelés'}, vrdb.app)</span>}
           {!i.steam && !i.quest && <span className="muted"> · adat nem lekérhető ebből a boltból</span>}
         </div>
       ))}

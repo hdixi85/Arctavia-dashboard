@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import { fmtDateTime } from '@/lib/time';
 import type { AnalysisRow, Measurement } from '@/lib/market';
+import { reviewStrength } from '@/lib/review-strength';
 
 const n = (x: number) => x.toLocaleString('hu-HU');
 const NA = <span className="muted">Adat hiányzik</span>;
+const reviewsOf = (m: Measurement | undefined) => (m?.steam?.reviews?.total ?? 0) + (m?.quest?.ratingCount ?? 0);
 const SCOPE: Record<string, string> = { vr: 'VR játékok', nem_vr: 'nem VR-es játékok', vegyes: 'VR és nem VR-es játékok', ismeretlen: 'a leírás alapján' };
 
 function Refs({ ids, byId }: { ids: string[]; byId: Map<string, { n: number; url: string; title: string }> }) {
@@ -25,7 +27,7 @@ function Numbers({ m }: { m: Measurement | undefined }) {
         <a className="lnk" href={s.url} target="_blank" rel="noreferrer noopener">{s.name}</a>
         {' · '}{s.price ?? 'ár: adat hiányzik'}{' · '}{s.comingSoon ? 'még nem jelent meg' : s.releaseDate ? `megjelent: ${s.releaseDate}` : 'megjelenés: adat hiányzik'}
         {s.vr ? ' · VR' : ''}
-        <br />{s.reviews && s.reviews.total > 0 ? <>{s.reviews.pct}% pozitív ({n(s.reviews.total)} értékelés{s.reviews.desc ? `, „${s.reviews.desc}”` : ''})</> : s.reviews ? 'még nincs értékelés' : NA}
+        <br />{s.reviews && s.reviews.total > 0 ? <>{s.reviews.pct}% pozitív ({n(s.reviews.total)} értékelés{s.reviews.desc ? `, „${s.reviews.desc}”` : ''}) <span className={reviewStrength(s.reviews.total).level <= 1 ? 'late' : 'muted'}>– {reviewStrength(s.reviews.total).label}</span></> : s.reviews ? 'még nincs értékelés' : NA}
         <div className="tiny muted">{s.reviews?.scope ?? ''} · lekérve: {fmtDateTime(s.fetchedAt)}</div>
       </> : <>{NA}{m.steamNote ? <span className="tiny muted"> – {m.steamNote}</span> : ''}</>}</dd>
       {s && <>
@@ -40,7 +42,7 @@ function Numbers({ m }: { m: Measurement | undefined }) {
         <dt>Quest</dt>
         <dd>{qd ? <>
           <a className="lnk" href={qd.metaUrl} target="_blank" rel="noreferrer noopener">Meta Quest oldal</a>
-          {' · '}{qd.rating != null ? `${qd.rating.toLocaleString('hu-HU')} ★` : 'csillag: –'}{qd.ratingCount != null ? ` (${n(qd.ratingCount)} értékelés)` : ''}
+          {' · '}{qd.rating != null ? `${qd.rating.toLocaleString('hu-HU')} ★` : 'csillag: –'}{qd.ratingCount != null ? ` (${n(qd.ratingCount)} értékelés – ${reviewStrength(qd.ratingCount).label})` : ''}
           {qd.releaseDate ? ` · megjelent: ${qd.releaseDate}` : ''}
           <div className="tiny muted">Forrás: <a className="lnk" href={qd.vrdbUrl} target="_blank" rel="noreferrer noopener">vrdb.app</a> (másodlagos, közepes megbízhatóság) · lekérve: {fmtDateTime(qd.fetchedAt)}</div>
         </> : <>{NA}{m.questNote ? <span className="tiny muted"> – {m.questNote}</span> : ''}</>}</dd>
@@ -109,7 +111,8 @@ export function MarketAnalysis({ projectId, analyses, readOnly }: { projectId: s
 
           <div className="bold">Hasonló játékok ({a.result.comparables.length})</div>
           {a.result.comparables.length === 0 && <div className="small muted">Nincs forrással alátámasztott hasonló játék.</div>}
-          {a.result.comparables.map((c, i) => (
+          <div className="tiny muted">Sorrend: értékelésszám szerint (több értékelés = megbízhatóbb adat).</div>
+          {[...a.result.comparables].sort((x, y) => reviewsOf(meas.get(y.title)) - reviewsOf(meas.get(x.title))).map((c, i) => (
             <div key={i} className="card small" data-testid="market-comp">
               <div className="bold">{c.title}<Refs ids={c.sourceIds} byId={byId} /></div>
               <div className="tiny muted">{c.platforms.join(', ')}</div>
