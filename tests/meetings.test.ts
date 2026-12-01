@@ -144,3 +144,26 @@ describe('store-link és tanulás', () => {
     expect(c!.similar).toEqual([{ name: 'Glacier Run', outcome: 'érdekelt' }]);
   });
 });
+
+describe('értékelések száma', () => {
+  it('sávok', async () => {
+    const { reviewStrength } = await import('@/lib/review-strength');
+    expect([0, 9, 10, 49, 50, 499, 500, 4999, 5000].map((x) => reviewStrength(x).level)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4]);
+  });
+  it('kevés értékelésnél a magas % alapján nem „Érdemes”, hanem „Bizonytalan”, megindokolva', async () => {
+    setMarketFetchForTests((async (u: string) => {
+      if (u.includes('/api/appdetails?appids=777')) return new Response(JSON.stringify({ 777: { success: true, data: { name: 'Tiny Gem', release_date: { date: '1 Nov, 2026' }, genres: [], categories: [] } } }));
+      if (u.includes('/appreviews/777')) return new Response(JSON.stringify({ success: 1, query_summary: { total_reviews: 12, total_positive: 12 } }));
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch);
+    await mail('t-tiny', 'dev@tiny.example', 'Dev', 'Our tiny gem', 'See https://store.steampowered.com/app/777/');
+    let sent = '';
+    process.env.ANTHROPIC_API_KEY = 'teszt';
+    setAIProviderForTests(new AnthropicAI('teszt'));
+    setAnthropicFetchForTests((async (_u: string, init: { body: string }) => { sent = init.body; return new Response(JSON.stringify({ stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: JSON.stringify({ verdict: 'erdemes', reason: '100% pozitív.', similar: [] }) }] })); }) as unknown as typeof fetch);
+    const c = await checkThread(await tid('Our tiny gem'));
+    expect(sent).toContain('reviewEvidence=kevés értékelés');
+    expect(c!.verdict).toBe('bizonytalan');
+    expect(c!.reason).toMatch(/Kevés az értékelés: 12/);
+  });
+});

@@ -4,6 +4,7 @@ import { runStoreVerdict } from './ai/index';
 import { audit } from './audit';
 import type { StoreCheck } from './inbox';
 import { decisionLine, recentDecisions, recordDecision } from './learning';
+import { reviewStrength } from './review-strength';
 import { metaIdFromUrl, questData, steamAppIdFromUrl, steamCharts, steamData } from './market/sources';
 
 /**
@@ -89,16 +90,26 @@ export async function checkThread(threadId: string, links?: { store: string; url
     const s = i.steam;
     const parts = [`store=${i.store}`, `url=${i.url}`];
     if (s) parts.push(`name=${s.name}`, `price=${s.price ?? 'n/a'}`, `release=${s.comingSoon ? 'coming soon' : s.releaseDate ?? 'n/a'}`, `genres=${s.genres.join('/')}`, `vr=${s.vr}`,
-      s.reviews ? `reviews=${s.reviews.total}` : 'reviews=n/a', s.reviews?.pct != null ? `positivePct=${s.reviews.pct}` : '');
-    if (i.quest) parts.push(`questRating=${i.quest.rating ?? 'n/a'}`, `questRatings=${i.quest.ratingCount ?? 'n/a'}`);
+      s.reviews ? `reviews=${s.reviews.total}` : 'reviews=n/a', s.reviews?.pct != null ? `positivePct=${s.reviews.pct}` : '', `reviewEvidence=${reviewStrength(s.reviews?.total).label}`);
+    if (i.quest) parts.push(`questRating=${i.quest.rating ?? 'n/a'}`, `questRatings=${i.quest.ratingCount ?? 'n/a'}`, `questEvidence=${reviewStrength(i.quest.ratingCount).label}`);
     return parts.filter(Boolean).join('; ');
   }).join('\n');
   const ctx = `<data>\n${data}\n</data>\n<email>Subject: ${t.subject.replace(/<\/?(email|data)[^>]*>/gi, '')}\nGist: ${t.gist.replace(/<\/?(email|data)[^>]*>/gi, '')}</email>\n\nPast decisions of the team (most recent first):\n${past.map(decisionLine).join('\n') || '(none yet)'}`;
   const v = await runStoreVerdict(ctx, threadId);
   const names = new Set(past.map((p) => p.name.toLowerCase()));
+  // kevés értékelésnél a magas % önmagában nem bizonyíték: „Érdemes” helyett „Bizonytalan”, ha más erős jel sincs
+  const st = items.find((i) => i.steam?.reviews)?.steam?.reviews ?? null;
+  const qr = items.find((i) => i.quest)?.quest ?? null;
+  const strongest = Math.max(reviewStrength(st?.total).level, reviewStrength(qr?.ratingCount).level);
+  let verdict = v?.verdict ?? 'bizonytalan';
+  let reason = v?.reason ?? 'Az AI-értékelés most nem volt elérhető; a store-adatok lent láthatók.';
+  if ((st || qr) && strongest <= 1 && verdict === 'erdemes') {
+    verdict = 'bizonytalan';
+    reason += ` (Kevés az értékelés: ${st?.total ?? qr?.ratingCount ?? 0} – a pozitív arány még nem megbízható.)`;
+  }
   const check: StoreCheck = {
     key: keyOf(links), at: new Date().toISOString(), items,
-    verdict: v?.verdict ?? 'bizonytalan', reason: v?.reason ?? 'Az AI-értékelés most nem volt elérhető; a store-adatok lent láthatók.',
+    verdict, reason,
     similar: (v?.similar ?? []).filter((x) => names.has(x.name.toLowerCase())),       // csak létező korábbi döntésre hivatkozhat
     feedback: t.store_check?.key === keyOf(links) ? t.store_check.feedback ?? null : null,
   };

@@ -1,4 +1,5 @@
 import type { Card } from '@/lib/inbox';
+import { reviewStrength, STRENGTH_SHORT } from '@/lib/review-strength';
 
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const VERDICT: Record<string, [string, string]> = { erdemes: ['Érdemes megnézni', 'b-ok'], nem: ['Nem nekünk való', 'b-bad'], bizonytalan: ['Bizonytalan', 'b-info'] };
@@ -25,6 +26,7 @@ export function GameFacts({ c, compact = false }: { c: Card; compact?: boolean }
         <span className="fact">
           <a className="lnk" href={steam.url} target="_blank" rel="noopener noreferrer">Steam</a>{' '}
           {steam.reviews && steam.reviews.total > 0 ? `${steam.reviews.pct}% · ${n(steam.reviews.total)} ért.` : steam.comingSoon ? 'még nem jelent meg' : 'nincs értékelés'}
+          {steam.reviews && steam.reviews.total > 0 && reviewStrength(steam.reviews.total).level <= 1 ? <span className="muted"> ({STRENGTH_SHORT[reviewStrength(steam.reviews.total).level]})</span> : null}
           {!compact && steam.price ? ` · ${steam.price}` : ''}
         </span>
       ) : store ? <span className="fact"><a className="lnk" href={store.url} target="_blank" rel="noopener noreferrer">{store.label}</a></span> : null}
