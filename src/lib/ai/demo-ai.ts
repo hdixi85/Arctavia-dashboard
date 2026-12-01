@@ -22,7 +22,7 @@ const RISK: [Triage['riskFlags'][number], RegExp, boolean][] = [
   ['vallalas', W('exclusive|exclusivity|exkluzív\\p{L}*|guarantee|commit\\p{L}*|confirm( that)? (you|we) (can|will)|can you confirm|can you promise|vállal\\p{L}*'), true],
 ];
 const ASKING = /(\?|\b(confirm|agree|accept|can you|could you|would you|please|let us know)\b|kérjük|kérem|tudná|tudnátok|elfogad)/iu;
-const PITCH = /(pitch|publishing|publisher|kiadó\p{L}*|would love to work with|looking for (a )?(publisher|partner|funding)|our (new )?game|i am a (solo )?developer|we are a [\w\s-]{0,30}team|játékunk|fejlesztünk)/iu;
+const PITCH = /(pitch|publishing|publisher|kiadó\p{L}*|would love to work with|looking for (a )?(publisher|partner|funding)|(?<!\p{L})our (new )?game|i am a (solo )?developer|we are a [\w\s-]{0,30}team|játékunk|fejlesztünk)/iu;
 const LOW = /(free (steam )?keys?|giveaway|curator|complimentary|sponsor\p{L}*|marketing services?|\bseo\b|clipping|localization services?|influencer|press release distribution|nyereményjáték)/iu;
 
 function detectLang(text: string): string { return HU_HINT.test(text) ? 'hu' : 'en'; }
@@ -147,11 +147,14 @@ export class DemoAI implements AIProvider {
       summary = 'Rövid válasz a feltett kérdésre – a tartalmi részt neked kell kiegészíteni.';
     }
 
+    const offer = /\b(locali[sz]ation|translation|voice[- ]?over|localisation|lokaliz|fordítás|marketing (services|agency)|user acquisition|influencer|PR agency|advertis|promotion|bundle|link[- ]?building|outsourc|porting services|QA services|our (services|agency|platform))\b/i.test(allText) && !PITCH.test(allText) && !urgent && !riskFlags.length;
     const request = (last.bodyText.split(/(?<=[.?!])\s+/).find((s) => /\?|please|could you|kérj|kérem|szeretn/i.test(s)) ?? '').slice(0, 280);
     return TriageSchema.parse({
       category: 'normal', priority, priorityReason: reason.trim(), needsReply: true, lang, summary, draftBody: body,
       riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
+      noReplySuggested: offer, noReplyReason: offer ? 'Kéretlen szolgáltatási / promóciós ajánlat.' : '',
+      ...(offer ? { priority: 'alacsony' as const, priorityReason: 'Kéretlen ajánlat (marketing, lokalizáció, promóció).' } : {}),
       // Kapcsolt projektnél: a partner írt → nálunk a labda; a kérés lehet a következő lépés. Csak javaslat.
       projectUpdate: input.linkedProject && (input.linkedProject.ball !== 'nalunk' || (request && request !== input.linkedProject.nextStep))
         ? { ball: input.linkedProject.ball !== 'nalunk' ? 'nalunk' : null, nextStep: request ? ('Válaszolni: ' + request).slice(0, 300) : null, nextStepOwner: null,

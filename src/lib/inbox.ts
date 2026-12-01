@@ -214,13 +214,17 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const reason = thread.priority_overridden ? thread.priority_reason : triage.priorityReason;
     const autoProject = triage.projectMatch?.confidence === 'biztos' ? triage.projectMatch.projectId : null;
     const suggestion = triage.projectMatch?.confidence === 'valoszinu' ? triage.projectMatch.projectId : null;
-    const state = triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
+    // Ha a felhasználó korábban kimondta, hogy erre nem válaszolunk, egy újabb levél (pl. ismételt ajánlat) nem nyitja újra –
+    // kivéve, ha az új levél Magas prioritású.
+    const keepClosed = thread.state === 'nem_igenyel' && thread.state_overridden && triage.priority !== 'surgos';
+    const state = keepClosed ? 'nem_igenyel' : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     await c.query(
-      `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = false, snooze_until = NULL,
+      `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
+         no_reply_suggested = $9, no_reply_reason = $10,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
-      [threadId, triage.category, priority, reason, state, autoProject, suggestion],
+      [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? ''],
     );
     if (autoProject && !thread.project_id) {
       await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
@@ -235,7 +239,7 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const linked = thread.project_id ?? autoProject;
     if (linked && triage.projectUpdate) await suggestProjectUpdate(c, linked, threadId, lastIn.id, triage.projectUpdate);
 
-    if (!triage.needsReply) return { draftCreated: false, invalidated };
+    if (!triage.needsReply || keepClosed) return { draftCreated: false, invalidated };
 
     const rcpt = defaultRecipients(lastIn, false, cfg.fromAddress);
     const subject = /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`;
@@ -306,7 +310,7 @@ export type Card = ThreadRow & {
   draft_id: string | null; draft_version: number | null; draft_summary: string | null; draft_to: string[] | null; draft_cc: string[] | null;
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
-  snooze_overdue: boolean; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
+  snooze_overdue: boolean; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
 };
 
 const CARD_SQL = `
@@ -404,7 +408,7 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         await c.query(`UPDATE mail_threads SET state = 'kesobbre', snooze_until = $2, state_overridden = true, updated_at = now() WHERE id = $1`, [threadId, a.until]);
         break;
       case 'nem_igenyel':
-        await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, updated_at = now() WHERE id = $1`, [threadId]);
+        await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);
         await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
         break;
       case 'visszasorol': {
