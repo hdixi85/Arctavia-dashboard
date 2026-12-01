@@ -256,22 +256,34 @@ try {
   await page.click('[data-testid=mail-card] a.subj:has-text("Northwind Racing")');
   const fuView = await page.waitForSelector('text=Utánkövetés – mit írnánk', { timeout: 8000 }).then(() => true).catch(() => false);
   check('utánkövetés nézet: „Utánkövetés – mit írnánk”', fuView);
-  // új levél egy projekthez kapcsolt szálban → javaslat
+  // új levél egy projekthez kapcsolt szálban → az AI-követés automatikusan frissíti a projektet (visszavonható)
   await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
     VALUES ('e2e-p3', 't-hollow', 'in', 'sam@emberforge.example', 'Sam Ortiz', '{info@arctavia.games}', '{}', 'Re: Hollow Keep VR – Quest performance notes',
     'Could you confirm the release date by Friday?', '[]', '{"Message-ID":"<e2e-p3@demo.example>"}', now())`);
   await page.goto(BASE + '/levelek');
   await page.click('button:has-text("Frissítés")');
-  await page.waitForSelector('[data-testid=due-suggestions]', { timeout: 10000 }).catch(() => null);
-  check('Levelek: projektjavaslat a Döntésre vár blokkban', await page.isVisible('[data-testid=due-suggestions] >> text=Hollow Keep VR'));
-  await page.click('[data-testid=due-suggestions] a');
-  await page.waitForSelector('[data-testid=suggestion]');
-  check('javaslat: régi → új érték látszik, elfogadásig nem változik', (await page.textContent('[data-testid=suggestion]')).includes('Partnernél') && (await page.textContent('[data-testid=ball]')).includes('Partnernél'));
-  await shot('p3-javaslat');
-  await page.click('[data-testid=suggestion-accept]');
-  const accepted = await page.waitForSelector('[data-testid=ball]:has-text("Nálunk")', { timeout: 8000 }).then(() => true).catch(() => false);
-  const dbBall = (await one(`SELECT ball FROM projects WHERE name = 'Hollow Keep VR'`)).ball;
-  check('javaslat elfogadása után a labda nálunk', accepted && dbBall === 'nalunk', dbBall);
+  await page.waitForTimeout(1500);
+  const hkp = await one(`SELECT id, ball FROM projects WHERE name = 'Hollow Keep VR'`);
+  check('AI-követés: a partner levele után a labda magától nálunk', hkp.ball === 'nalunk', hkp.ball);
+  await page.goto(BASE + '/projektek/' + hkp.id);
+  await page.waitForSelector('[data-testid=undo-tracking]', { timeout: 8000 }).catch(() => null);
+  check('AI-követés bejegyzése az idővonalon, visszavonás gombbal', await page.isVisible('[data-testid=undo-tracking]'));
+  await shot('p7-kovetes');
+  await page.click('[data-testid=undo-tracking] >> nth=0');
+  const undone = await page.waitForSelector('[data-testid=ball]:has-text("Partnernél")', { timeout: 8000 }).then(() => true).catch(() => false);
+  check('visszavonás után a labda újra a partnernél', undone && (await one(`SELECT ball FROM projects WHERE id = $1`, [hkp.id])).ball === 'naluk');
+  // romló deal jelzése (szimulált AI-eredmény) – a projekt állapota látszik, a kérdés a döntések között
+  await db.query(`UPDATE projects SET deal_health = 'romlik', deal_issue = 'A partner 30% helyett 15% revenue share-t ajánl.', deal_quote = 'we can only offer 15%', deal_flagged_at = now() WHERE id = $1`, [hkp.id]);
+  await db.query(`INSERT INTO project_decisions (project_id, title, side, decider, source) VALUES ($1, 'Elfogadjuk a 15%-ot a korábbi 30% helyett?', 'nalunk', 'Arctavia csapat', 'ai')`, [hkp.id]);
+  await page.reload();
+  check('romló deal figyelmeztetés a projekten', await page.isVisible('[data-testid=deal-warning]'));
+  check('az AI kérdése a döntések között', await page.isVisible('[data-testid=decision]:has-text("AI kérdése")'));
+  await page.goto(BASE + '/projektek');
+  check('romló deal jelölés a projektkártyán', await page.isVisible('[data-testid=project-card]:has-text("Hollow Keep VR") [data-testid=deal-badge]'));
+  await page.goto(BASE + '/projektek/' + hkp.id);
+  await page.click('[data-testid=deal-ok]');
+  await page.waitForTimeout(600);
+  check('„Kezeltük” törli a jelzést', (await one(`SELECT deal_health FROM projects WHERE id = $1`, [hkp.id])).deal_health === 'rendben');
   // feladói szabály a levélnézetből
   await page.goto(BASE + '/levelek?f=osszes');
   await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
@@ -293,18 +305,25 @@ try {
   check('jelszó módosítható (régi jelszó ellenőrzésével)', true);
   await shot('p3-beallitasok');
 
-  // „Nincs válasz”: kéretlen ajánlat → javaslat + egy gombnyomás
+  // Kéretlen ajánlat: tényleg nem igényel választ → nincs tervezet, a Lezártba kerül
   await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
     VALUES ('e2e-loc', 't-e2e-loc', 'in', 'sales@locpro.example', 'LocPro', '{info@arctavia.games}', '{}', 'Localization for your titles', 'We offer localization into 30 languages. Call next week?', '[]', '{"Message-ID":"<e2e-loc@demo.example>"}', now())`);
   await page.goto(BASE + '/levelek');
   await page.click('button:has-text("Frissítés")');
-  await page.waitForSelector('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=noreply-suggestion]', { timeout: 10000 }).catch(() => null);
-  check('kéretlen ajánlatnál „nem válaszolunk” javaslat', await page.isVisible('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=noreply-suggestion]'));
-  await page.click('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=no-reply]');
+  await page.waitForTimeout(1200);
+  const loc = await one(`SELECT t.state, (SELECT count(*)::int FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv') AS drafts FROM mail_threads t WHERE t.subject = 'Localization for your titles'`);
+  check('kéretlen ajánlat: nem igényel választ, nincs tervezet', loc.state === 'nem_igenyel' && loc.drafts === 0, JSON.stringify(loc));
+  check('nem jelenik meg az Új levelek között', !(await page.isVisible('[data-testid=mail-card]:has-text("Localization for your titles")')));
+  // „Nincs válasz” gomb továbbra is működik (feladói szabállyal)
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+    VALUES ('e2e-q', 't-e2e-q', 'in', 'lee@survey.example', 'Lee', '{info@arctavia.games}', '{}', 'Quick question about your studio', 'Do you have 5 minutes for a short chat about your publishing process?', '[]', '{"Message-ID":"<e2e-q@demo.example>"}', now())`);
+  await page.click('button:has-text("Frissítés")');
+  await page.waitForSelector('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]', { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]');
   await page.waitForSelector('text=Lezárva – nem válaszolunk');
   await page.click('[data-testid=always-address]');
   await page.waitForTimeout(800);
-  const nr = await one(`SELECT (SELECT state FROM mail_threads WHERE subject = 'Localization for your titles') AS st, (SELECT count(*)::int FROM sender_rules WHERE pattern = 'sales@locpro.example') AS n`);
+  const nr = await one(`SELECT (SELECT state FROM mail_threads WHERE subject = 'Quick question about your studio') AS st, (SELECT count(*)::int FROM sender_rules WHERE pattern = 'lee@survey.example') AS n`);
   check('„Nincs válasz” gomb lezár, és feladói szabály is kérhető', nr.st !== 'valaszra_var' && nr.n === 1, JSON.stringify(nr));
 
   // ================= Új felület: témák =================

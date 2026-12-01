@@ -7,7 +7,6 @@ import { guardInventedFigures } from '@/lib/ai/guard';
 import type { TriageInput } from '@/lib/ai/types';
 import { createFollowUps, workdaysBetween } from '@/lib/followup';
 import { syncInbox, threadAction } from '@/lib/inbox';
-import { decideSuggestion, getProject, openSuggestions } from '@/lib/projects';
 import { approveAndSend, preview, resetSendAsCache } from '@/lib/send';
 import { dailySummary } from '@/lib/summary';
 import { autoCloseQuiet, retriageV2, retriageV3 } from '@/lib/maintenance';
@@ -129,23 +128,6 @@ describe('feldolgozás élő AI-val (hamis válasz)', () => {
   });
 });
 
-describe('projektfrissítési javaslat', () => {
-  it('kapcsolt projekthez javaslat készül; elfogadásig nem változik semmi; csak egyszer fogadható el', async () => {
-    const pid = (await q1<{ id: string }>(`SELECT id FROM projects WHERE name = 'Hollow Keep VR'`))!.id;
-    const before = (await getProject(pid))!.project.ball;
-    expect(before).toBe('naluk');
-    await inbound('t-hollow', 'sam@emberforge.example', 'Sam Ortiz', 'Re: Hollow Keep VR – Quest performance notes', 'Could you confirm the release date by Friday?');
-    const s = await openSuggestions(pid);
-    expect(s.length).toBe(1);
-    expect(s[0].changes.ball).toBe('nalunk');
-    expect((await getProject(pid))!.project.ball).toBe('naluk');            // még nem változott
-    await Promise.allSettled([decideSuggestion(s[0].id, true, userId), decideSuggestion(s[0].id, true, userId)]);
-    expect((await getProject(pid))!.project.ball).toBe('nalunk');
-    expect((await q1<{ status: string }>('SELECT status FROM project_suggestions WHERE id = $1', [s[0].id]))!.status).toBe('elfogadva');
-    await expect(decideSuggestion(s[0].id, false, userId)).rejects.toThrow();
-  });
-});
-
 describe('utánkövetés', () => {
   it('munkanap-számítás', () => {
     expect(workdaysBetween(new Date('2026-12-04T10:00:00Z'), new Date('2026-12-07T10:00:00Z'))).toBe(1);   // péntek → hétfő
@@ -215,13 +197,14 @@ describe('csapat válaszai és csendes szálak', () => {
 });
 
 describe('„Nincs válasz” javaslat és döntés', () => {
-  it('kéretlen lokalizációs ajánlatnál felajánlja, hogy ne válaszoljunk (Alacsony), és az OK mindegyikből kimarad', async () => {
+  it('kéretlen lokalizációs ajánlat: nem igényel választ, nincs tervezet (Alacsony, visszasorolható)', async () => {
     await inbound('t-loc', 'sales@locpro.example', 'LocPro', 'Localization services for your games', 'Hi! We offer localization and translation into 30 languages. Can we schedule a call?');
     const t = await q1<{ no_reply_suggested: boolean; priority: string; state: string; no_reply_reason: string }>(`SELECT * FROM mail_threads WHERE subject LIKE 'Localization services%'`);
     expect(t!.no_reply_suggested).toBe(true);
     expect(t!.priority).toBe('alacsony');
-    expect(t!.state).toBe('valaszra_var');            // csak javaslat, a döntés a felhasználóé
+    expect(t!.state).toBe('nem_igenyel');             // tényleg nem igényel választ: nincs tervezet, a Lezártba kerül (visszasorolható)
     expect(t!.no_reply_reason.length).toBeGreaterThan(0);
+    expect(await q1(`SELECT 1 FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.subject LIKE 'Localization services%' AND d.status = 'aktiv'`)).toBeNull();
   });
   it('a „Nem igényel választ” döntés megmarad, ha ugyanaz a feladó újra ír; Magas prioritás újranyitja', async () => {
     await inbound('t-promo', 'deals@bundle.example', 'Bundle', 'Join our winter bundle', 'Would you like to join our bundle promotion?');

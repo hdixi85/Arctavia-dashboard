@@ -14,7 +14,7 @@ import type { AnalysisRow } from '@/lib/market';
 type Reminder = { id: string; target_type: string; target_id: string; title: string; next_at: string; recurrence: keyof typeof RECURRENCE_LABEL; status: string; last_fired_at: string | null };
 export type ProjectData = {
   project: ProjectCard; decisions: DecisionRow[]; todos: TodoRow[]; events: EventRow[]; reminders: Reminder[];
-  threads: { id: string; subject: string; state: string; last_message_at: string | null }[];
+  threads: { id: string; subject: string; state: string; last_message_at: string | null; links?: { label: string; url: string }[] }[];
   analyses?: AnalysisRow[];
   suggestions?: { id: string; thread_id: string | null; subject: string | null; changes: Record<string, string>; reason: string; created_at: string }[];
 };
@@ -55,6 +55,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
   const [rem, setRem] = useState({ target: 'project:' + p.id, title: '', at: '', rec: 'egyszeri' as Reminder['recurrence'] });
   const [note, setNote] = useState('');
   const openTodos = data.todos.filter((t) => !t.done_at);
+  const links = [...new Map(data.threads.flatMap((t) => t.links ?? []).map((l) => [l.url, l])).values()].slice(0, 12);
 
   return (
     <div className="stack">
@@ -82,6 +83,16 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         );
       })}
 
+      {!deleted && p.deal_health === 'romlik' && (
+        <section className="alert warn stack" data-testid="deal-warning">
+          <div className="bold">⚠ Romló deal</div>
+          <div className="small">{p.deal_issue}</div>
+          {p.deal_quote && <div className="small muted">„{p.deal_quote}”</div>}
+          <div className="tiny muted">Az AI jelezte a levelek alapján{p.deal_flagged_at ? ` (${fmtDateTime(p.deal_flagged_at)})` : ''}. A kérdés a Döntések között van – ha eldöntöttétek, jelöld kezeltnek.</div>
+          <div className="row"><button className="tbtn sub" disabled={busy} onClick={() => action({ type: 'deal_ok' }, 'Jelzés lezárva.')} data-testid="deal-ok">Kezeltük</button></div>
+        </section>
+      )}
+
       <section className="card stack">
         <div className="row"><span className={`ball ${p.ball}`} data-testid="ball">Labda: {BALL_LABEL[p.ball]}</span>
           <span className="badge">{STATUS_LABEL[p.status]}</span>
@@ -96,7 +107,14 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
           <dt>Határidő</dt><dd data-testid="due" className={p.next_step_due && p.next_step_due < today ? 'late' : ''}>{p.next_step_due ? fmtDate(p.next_step_due) : '—'}{p.next_step_due && p.next_step_due < today ? ' – lejárt' : ''}</dd>
           <dt>Utolsó érdemi mozgás</dt><dd>{fmtDateTime(p.activity_at)}</dd>
         </dl>
+        {(p.genre || (p.platforms ?? []).length > 0) && <div className="small muted">{[p.genre, (p.platforms ?? []).join(', '), p.business_model === 'f2p' ? 'F2P' : 'prémium'].filter(Boolean).join(' · ')}</div>}
         {p.description && <p className="small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{p.description}</p>}
+        {links.length > 0 && (
+          <div className="row small" data-testid="project-links" style={{ flexWrap: 'wrap', gap: 10 }}>
+            {links.map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noreferrer noopener">{l.label}</a>)}
+          </div>
+        )}
+        {p.auto_created && <div className="tiny muted">Az AI hozta létre, mert érdeklődve válaszoltunk a megkeresésre.</div>}
       </section>
 
       <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
@@ -105,7 +123,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
       {data.decisions.length === 0 && <div className="small muted">Nincs rögzített döntés.</div>}
       {data.decisions.map((d) => (
         <div key={d.id} className="card small" data-testid="decision" style={{ opacity: d.status === 'nyitott' ? 1 : 0.6 }}>
-          <div className="bold">{d.title}</div>
+          <div className="bold">{(d as { source?: string }).source === 'ai' && <span className="badge" style={{ marginRight: 6 }}>AI kérdése</span>}{d.title}</div>
           <div>Dönt: <b>{d.decider || 'nincs megadva'}</b> · {BALL_LABEL[d.side]}{d.owner ? ` · felelős: ${d.owner}` : ''}
             {d.due && <> · <span className={d.status === 'nyitott' && d.due < today ? 'late' : ''}>{fmtDate(d.due)}</span></>}</div>
           {d.status !== 'nyitott' ? <div className="muted">{d.status === 'eldontve' ? 'Eldöntve' : 'Elvetve'}{d.outcome ? `: ${d.outcome}` : ''}</div> : !deleted && (
@@ -206,6 +224,11 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
           <li key={e.id} className={e.substantive ? 'sub' : ''}>
             <div className="tiny muted">{fmtDateTime(e.at)} · {EVENT_LABEL[e.kind] ?? e.kind}{e.user_name ? ` · ${e.user_name}` : ''}</div>
             <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{e.text}</div>
+            {!deleted && e.data?.auto === true && !!e.data.before && !e.data.undone && (
+              <button className="tbtn sub" style={{ marginTop: 4, minHeight: 30 }} disabled={busy} data-testid="undo-tracking"
+                onClick={() => action({ type: 'undo', eventId: e.id }, 'Visszavonva.')}>Visszavonás</button>
+            )}
+            {e.data?.undone === true && <div className="tiny muted">visszavonva</div>}
           </li>
         ))}
       </ul>

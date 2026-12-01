@@ -9,6 +9,7 @@ import { mailProvider } from './mail';
 import type { ProviderThread } from './mail/types';
 import { getSendConfig } from './settings';
 import { budapestDay } from './time';
+import { onNoReply, trackPending } from './tracking';
 
 // ---------------------------------------------------------------------------------------------
 // Típusok
@@ -83,6 +84,8 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     if (fetched.limited) await q(`INSERT INTO app_settings (key, value) VALUES ('mail.rate_limited_until', $1)
                                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date(Date.now() + 2 * 60_000).toISOString())]);
     res.unsnoozed = await wakeSnoozed();
+    // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
+    try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
     return res;
   }, res);
 }
@@ -238,9 +241,7 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
 
     if (aiMeta.fallback) await audit({ action: 'ai_fallback', entityType: 'thread', entityId: threadId, details: { error: aiMeta.error ?? '' } }, c);
 
-    // Projektfrissítési javaslat (csak kapcsolt, aktív projekthez; csak tényleges változásnál; elfogadásig nem módosít semmit)
-    const linked = thread.project_id ?? autoProject;
-    if (linked && triage.projectUpdate) await suggestProjectUpdate(c, linked, threadId, lastIn.id, triage.projectUpdate);
+    // A kapcsolt projekt frissítését az AI-projektkövetés végzi (tracking.ts) – bejövő és kimenő levél után is.
 
     if (!triage.needsReply || keepClosed) return { draftCreated: false, invalidated };
 
@@ -271,7 +272,7 @@ export async function senderRule(addr: string): Promise<'tajekoztato' | 'normal'
 }
 
 type Upd = NonNullable<Triage['projectUpdate']>;
-async function suggestProjectUpdate(c: import('pg').PoolClient, projectId: string, threadId: string, messageId: string, u: Upd) {
+export async function suggestProjectUpdate(c: import('pg').PoolClient, projectId: string, threadId: string, messageId: string, u: Upd) {
   const p = (await c.query<{ ball: string; next_step: string; next_step_owner: string; next_step_due: string | null; external_decider: string; status: string; deleted_at: string | null }>(
     'SELECT ball, next_step, next_step_owner, next_step_due, external_decider, status, deleted_at FROM projects WHERE id = $1', [projectId])).rows[0];
   if (!p || p.deleted_at || p.status !== 'aktiv') return;
@@ -406,7 +407,8 @@ export type ThreadAction =
   | { type: 'category'; value: ThreadRow['category'] }
   | { type: 'link'; projectId: string | null };
 
-export async function threadAction(threadId: string, a: ThreadAction, userId: string) {
+export async function threadAction(threadId: string, a: ThreadAction, userId: string): Promise<{ closedProject: string | null }> {
+  let closedProject: string | null = null;
   await tx(async (c) => {
     const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId])).rows[0];
     if (!t) throw new ConflictError('NOT_FOUND', 'A szál nem található.');
@@ -418,6 +420,7 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
       case 'nem_igenyel':
         await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);
         await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
+        closedProject = await onNoReply(c, threadId, userId);
         break;
       case 'visszasorol': {
         // Tájékoztatóból / Nem igényel választ állapotból vissza a normál levelek közé
@@ -456,4 +459,5 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
     }
     await audit({ userId, action: 'thread_' + a.type, entityType: 'thread', entityId: threadId, details: a as unknown as Record<string, unknown> }, c);
   });
+  return { closedProject };
 }

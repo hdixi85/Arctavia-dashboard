@@ -61,9 +61,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   }
   async function act(a: Record<string, unknown>, done: string) {
     setBusy(true);
-    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', a);
+    const r = await api<{ error?: string; closedProject?: string | null }>(`/api/threads/${c.id}/action`, 'POST', a);
     setBusy(false);
-    setMsg(r.ok ? { t: done, k: 'ok' } : { t: r.data?.error ?? 'Hiba', k: 'bad' });
+    setMsg(r.ok ? { t: done + (r.data?.closedProject ? ' A kapcsolt projekt is lezárult, mert nincs más nyitott levélszála (a projektnél újranyitható).' : ''), k: 'ok' } : { t: r.data?.error ?? 'Hiba', k: 'bad' });
     router.refresh();
   }
   async function job(id: string, op: 'reconcile' | 'retry') {

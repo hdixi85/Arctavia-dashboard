@@ -36,7 +36,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
             <Link key={p.id} href={`/projektek/${p.id}`} className="card pcard" data-testid="project-card">
               <div className="row"><span className="title">{p.name}</span><span className="spacer" />
                 <span className={`ball ${p.ball}`}>{BALL_LABEL[p.ball]}</span>
-                {p.priority === 'surgos' && <span className="badge" style={{ color: 'var(--bad)' }}>{PRIORITY_LABEL.surgos}</span>}</div>
+                {p.priority === 'surgos' && <span className="badge" style={{ color: 'var(--bad)' }}>{PRIORITY_LABEL.surgos}</span>}
+                {p.deal_health === 'romlik' && <span className="badge" style={{ color: 'var(--warn, #B7791F)' }} data-testid="deal-badge">⚠ Romló deal</span>}</div>
               <div className="small muted">{p.partner || '—'}{p.phase ? ` · ${p.phase}` : ''}</div>
               {p.next_decision_title && (
                 <div className="small"><b>Döntés:</b> {p.next_decision_title} — <span className="muted">dönt: {p.next_decision_decider || 'nincs megadva'}</span>

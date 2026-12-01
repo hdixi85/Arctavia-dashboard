@@ -6,6 +6,7 @@ import { dailySummary } from '../src/lib/summary';
 import { autoCloseQuiet, retriageV2, retriageV3, retriageV4 } from '../src/lib/maintenance';
 import { fillMissingTopics } from '../src/lib/topics';
 import { failStale, runNextMarketJob } from '../src/lib/market';
+import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -29,6 +30,11 @@ async function tick() {
 }
 async function reminders() {
   try {
+    const t = await trackPending(10);
+    const n = t.filter((x) => x.fields?.length || x.created).length;
+    if (n) console.log(new Date().toISOString(), 'projektkövetés:', JSON.stringify(t.filter((x) => x.projectId)));
+  } catch (e) { console.error(new Date().toISOString(), 'projektkövetés hiba:', (e as Error).message); }
+  try {
     const r = await fireDueReminders();
     if (r.fired) console.log(new Date().toISOString(), 'emlékeztetők:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'emlékeztető hiba:', (e as Error).message); }
@@ -45,6 +51,8 @@ async function oneTime() {
     if (r3) console.log(new Date().toISOString(), 'egyszeri javítás (v3) kész:', JSON.stringify(r3));
     const r4 = await retriageV4();
     if (r4) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v4: téma, összefoglaló, linkek) kész:', JSON.stringify(r4));
+    const b = await trackingBackfillV1();
+    if (b) console.log(new Date().toISOString(), 'egyszeri projektkövetés a meglévő projektekre:', JSON.stringify(b));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
 }
 let marketBusy = false;

@@ -16,6 +16,6 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
   if (badId(id)) return Response.json({ error: 'Nincs ilyen szál.' }, { status: 404 });
   const a = Action.safeParse(await body(req));
   if (!a.success) return Response.json({ error: 'Érvénytelen művelet.' }, { status: 400 });
-  await threadAction(id, a.data, u.id);
-  return Response.json({ ok: true });
+  const r = await threadAction(id, a.data, u.id);
+  return Response.json({ ok: true, closedProject: r.closedProject });
 });
