@@ -17,6 +17,7 @@ export const TriageSchema = z.object({
   // Javaslat: ne válaszoljunk (kéretlen marketing/lokalizációs/promóciós ajánlat) – csak felajánljuk, a felhasználó dönt
   topic: z.string().max(80).default(''),          // a játék vagy a cég neve, amihez a levél tartozik
   gist: z.string().max(400).default(''),           // 1–2 mondat magyarul: mit írnak / mit kérnek
+  keyPoints: z.array(z.string().max(160)).max(2).default([]),   // 1–2 fontos pont a kártyára (magyarul, tömören)
   noReplySuggested: z.boolean().default(false),
   noReplyReason: z.string().max(200).default(''),
   // Csak javaslat egy MÁR kapcsolt projekthez; a felhasználó fogadja el vagy veti el. Más mezőt nem érinthet.

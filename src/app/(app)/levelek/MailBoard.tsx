@@ -14,6 +14,12 @@ const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alac
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)']];
+/** 1–2 fontos pont a kártyára: az AI által kiemelt pontok, különben az összefoglaló vagy a rövid tartalom első mondatai. */
+function keyPoints(c: Card): string[] {
+  if (c.key_points?.length) return c.key_points.slice(0, 2);
+  if (c.summary?.points?.length) return c.summary.points.slice(-2);
+  return (c.gist || '').split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 8).slice(0, 2);
+}
 const dayLabel = (iso: string | null) => {
   if (!iso) return 'Korábban';
   const d = budapestDay(new Date(iso)), t = budapestDay(new Date()), y = budapestDay(new Date(Date.now() - 864e5));
@@ -75,6 +81,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       </div>
       <Link href={`/levelek/${c.id}`} className="subj stretch" style={{ textDecoration: 'none', fontSize: 15, fontWeight: c.unread ? 700 : 500 }}>{c.unread && <span className="unread-dot" aria-label="olvasatlan" />}{c.subject}</Link>
       <GameFacts c={c} compact />
+      {keyPoints(c).length > 0 && <ul className="kp" data-testid="key-points">{keyPoints(c).map((p, i) => <li key={i}>{p}</li>)}</ul>}
       {(c.state !== 'valaszra_var' || c.draft_source === 'utankovetes' || (c.draft_risk_flags ?? []).length > 0 || c.draft_decision_deadline || (c.draft_tags ?? []).length > 0) && (
         <div className="row tiny" style={{ gap: 8 }}>
           {(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" data-testid="draft-tag" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}

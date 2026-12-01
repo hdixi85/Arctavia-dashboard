@@ -229,13 +229,13 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     const state = keepClosed ? 'nem_igenyel' : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
-         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13,
+         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
       [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? '',
         (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), triage.gist ?? '',
-        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n')))],
+        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n'))), JSON.stringify(triage.keyPoints ?? [])],
     );
     if (autoProject && !thread.project_id) {
       await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
@@ -325,7 +325,7 @@ export type Card = ThreadRow & {
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
   snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
-  unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null;
+  unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null; draft_bcc_on: boolean | null; key_points: string[];
 };
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
@@ -339,7 +339,7 @@ const CARD_SQL = `
          d.id AS draft_id, d.version AS draft_version, d.summary AS draft_summary, d.to_addrs AS draft_to, d.cc_addrs AS draft_cc,
          d.risk_flags AS draft_risk_flags, d.reply_to_message_id AS draft_reply_to_message_id, d.body AS draft_body, d.lang AS draft_lang,
          d.decision_deadline AS draft_decision_deadline, d.risk_note AS draft_risk_note,
-         d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded, d.tags AS draft_tags,
+         d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded, d.tags AS draft_tags, d.bcc_on AS draft_bcc_on,
          p.name AS project_name, ps.name AS suggestion_name,
          (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue
   FROM mail_threads t
@@ -410,7 +410,7 @@ import { ConflictError } from './errors';
 export { ConflictError };
 
 /** Tervezet szerkesztése: optimista zárolás a verzión, minden mentés új verzió. */
-export async function updateDraft(draftId: string, expectedVersion: number, patch: { body: string; to: string[]; cc: string[]; replyAll: boolean }, userId: string) {
+export async function updateDraft(draftId: string, expectedVersion: number, patch: { body: string; to: string[]; cc: string[]; replyAll: boolean; bccOn?: boolean }, userId: string) {
   return tx(async (c: Tx) => {
     const d = (await c.query<DraftRow>('SELECT * FROM drafts WHERE id = $1 FOR UPDATE', [draftId])).rows[0];
     if (!d) throw new ConflictError('NOT_FOUND', 'A tervezet nem található.');
@@ -421,8 +421,9 @@ export async function updateDraft(draftId: string, expectedVersion: number, patc
     if (pending.rowCount) throw new ConflictError('PENDING_SEND', 'A levél küldése folyamatban vagy ellenőrzés alatt van – most nem szerkeszthető.');
     const v = d.version + 1;
     await c.query(`UPDATE drafts SET body = $2, to_addrs = $3, cc_addrs = $4, reply_all = $5, version = $6, edited = true, source = CASE WHEN source = 'ai' THEN 'ai' ELSE source END,
-                     tags = (SELECT ARRAY(SELECT DISTINCT unnest($7::text[] || CASE WHEN 'penzugyi' = ANY(risk_flags) THEN ARRAY['penzugy'] ELSE ARRAY[]::text[] END))), updated_at = now() WHERE id = $1`,
-      [draftId, patch.body, patch.to, patch.cc, patch.replyAll, v, draftTags(patch.body)]);
+                     tags = (SELECT ARRAY(SELECT DISTINCT unnest($7::text[] || CASE WHEN 'penzugyi' = ANY(risk_flags) THEN ARRAY['penzugy'] ELSE ARRAY[]::text[] END))),
+                     bcc_on = coalesce($8, bcc_on), updated_at = now() WHERE id = $1`,
+      [draftId, patch.body, patch.to, patch.cc, patch.replyAll, v, draftTags(patch.body), patch.bccOn ?? null]);
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all, edited_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
       [draftId, v, patch.body, patch.to, patch.cc, patch.replyAll, userId]);
     await audit({ userId, action: 'draft_edited', entityType: 'draft', entityId: draftId, details: { version: v } }, c);

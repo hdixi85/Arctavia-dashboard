@@ -50,7 +50,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
         {err && <div className="alert bad">{err}</div>}
         {!items && !err && <p className="muted">Kijelölés előkészítése…</p>}
         {items && !done && (
-          <p className="small" data-testid="batch-count"><b>{chosen.length} levél</b> kijelölve küldésre. Mindegyikhez automatikusan BCC: <b>{items[0]?.bcc.join(', ') || 'hiányzik'}</b>.</p>
+          <p className="small" data-testid="batch-count"><b>{chosen.length} levél</b> kijelölve küldésre. BCC (Márk): a tervezetnél beállítottak szerint – alapból be van kapcsolva.</p>
         )}
         {done && <div className={`alert ${okCount === Object.keys(results).length ? 'ok' : 'warn'}`} role="status">{okCount} / {Object.keys(results).length} levél elküldve. Az alábbi listában levelenként látod az eredményt.</div>}
         <div className="stack">

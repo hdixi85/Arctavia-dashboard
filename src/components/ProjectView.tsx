@@ -59,6 +59,16 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
 
   return (
     <div className="stack">
+      <nav className="jumpnav" aria-label="Ugrás" data-testid="jumpnav">
+        <a href="#sec-attekintes">Áttekintés</a>
+        <a href="#sec-dontesek">Döntések{data.decisions.filter((d) => d.status === 'nyitott').length ? ` · ${data.decisions.filter((d) => d.status === 'nyitott').length}` : ''}</a>
+        <a href="#sec-teendok">Teendők{openTodos.length ? ` · ${openTodos.length}` : ''}</a>
+        <a href="#piacelemzes">Piacelemzés</a>
+        {finance && <a href="#sec-penzugy">Pénzügy</a>}
+        <a href="#sec-levelek">Levelek · {data.threads.length}</a>
+        <a href="#sec-idovonal">Idővonal</a>
+      </nav>
+      <div id="sec-attekintes" />
       {msg && <div className={`alert ${msg.t}`} role={msg.t === 'bad' ? 'alert' : 'status'}>{msg.m}</div>}
       {deleted && (
         <div className="alert warn row" data-testid="trash-banner">A projekt a kukában van ({fmtDateTime(p.deleted_at)}). <span className="spacer" />
@@ -99,12 +109,13 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
           {p.priority !== 'fontos' && <span className="badge" style={{ color: p.priority === 'surgos' ? 'var(--bad)' : 'var(--muted)' }}>{PRIORITY_LABEL[p.priority]}</span>}
           <span className="spacer" />{!deleted && <button className="btn small" onClick={() => setEdit(true)}>Szerkesztés</button>}</div>
         <dl className="kv">
-          <dt>Partner</dt><dd>{p.partner || '—'}</dd>
-          <dt>Fázis</dt><dd>{p.phase || '—'}</dd>
-          <dt>Belső felelős</dt><dd>{p.internal_owner || '—'}</dd>
-          <dt>Külső döntéshozó</dt><dd data-testid="decider">{p.external_decider || '—'}</dd>
+          {/* üres mezőt nem mutatunk – mobilon így rövidebb; a Szerkesztésben minden mező elérhető */}
+          {p.partner && <><dt>Partner</dt><dd>{p.partner}</dd></>}
+          {p.phase && <><dt>Fázis</dt><dd>{p.phase}</dd></>}
+          {p.internal_owner && <><dt>Belső felelős</dt><dd>{p.internal_owner}</dd></>}
+          {p.external_decider && <><dt>Külső döntéshozó</dt><dd data-testid="decider">{p.external_decider}</dd></>}
           <dt>Következő lépés</dt><dd>{p.next_step || '—'}{p.next_step_owner ? ` (${p.next_step_owner})` : ''}</dd>
-          <dt>Határidő</dt><dd data-testid="due" className={p.next_step_due && p.next_step_due < today ? 'late' : ''}>{p.next_step_due ? fmtDate(p.next_step_due) : '—'}{p.next_step_due && p.next_step_due < today ? ' – lejárt' : ''}</dd>
+          {p.next_step_due && <><dt>Határidő</dt><dd data-testid="due" className={p.next_step_due < today ? 'late' : ''}>{fmtDate(p.next_step_due)}{p.next_step_due < today ? ' – lejárt' : ''}</dd></>}
           <dt>Utolsó érdemi mozgás</dt><dd>{fmtDateTime(p.activity_at)}</dd>
         </dl>
         {(p.genre || (p.platforms ?? []).length > 0) && <div className="small muted">{[p.genre, (p.platforms ?? []).join(', '), p.business_model === 'f2p' ? 'F2P' : 'prémium'].filter(Boolean).join(' · ')}</div>}
@@ -119,7 +130,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
 
       <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
 
-      <h2 className="section-title">Döntések</h2>
+      <h2 className="section-title" id="sec-dontesek">Döntések</h2>
       {data.decisions.length === 0 && <div className="small muted">Nincs rögzített döntés.</div>}
       {data.decisions.map((d) => (
         <div key={d.id} className="card small" data-testid="decision" style={{ opacity: d.status === 'nyitott' ? 1 : 0.6 }}>
@@ -147,7 +158,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         </details>
       )}
 
-      <h2 className="section-title">Teendők ({openTodos.length} nyitott)</h2>
+      <h2 className="section-title" id="sec-teendok">Teendők ({openTodos.length} nyitott)</h2>
       {data.todos.map((t) => (
         <div key={t.id} className="card checkline" data-testid="todo">
           <input type="checkbox" aria-label={`Kész: ${t.title}`} checked={!!t.done_at} disabled={busy || deleted} onChange={(e) => call(`/api/todos/${t.id}`, 'PUT', { done: e.target.checked })} />
@@ -203,16 +214,17 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         </details>
       )}
 
+      <div id="sec-penzugy" />
       {finance && <FinanceEditor {...finance} readOnly={deleted} />}
 
-      <h2 className="section-title">Kapcsolt levelek ({data.threads.length})</h2>
+      <h2 className="section-title" id="sec-levelek">Kapcsolt levelek ({data.threads.length})</h2>
       {data.threads.length === 0 && <div className="small muted">Nincs kapcsolt levél. A Levelek fülön egy szálat projekthez lehet kapcsolni.</div>}
       {data.threads.map((t) => (
         <Link key={t.id} href={`/levelek/${t.id}`} className="card small" style={{ textDecoration: 'none' }}>
           <div className="ellipsis bold">{t.subject}</div><div className="tiny muted">{fmtShort(t.last_message_at)}</div></Link>
       ))}
 
-      <h2 className="section-title">Idővonal</h2>
+      <h2 className="section-title" id="sec-idovonal">Idővonal</h2>
       {!deleted && (
         <div className="row" style={{ alignItems: 'stretch' }}>
           <input type="text" aria-label="Jegyzet" placeholder="Jegyzet hozzáadása…" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />

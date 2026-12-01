@@ -19,3 +19,14 @@ describe('kitöltendő részek a válaszban', () => {
     expect(isDatePlaceholder('[number of days]')).toBe(false);
   });
 });
+
+import { skipPlaceholder } from '@/components/PlaceholderFill';
+describe('kihagyás', () => {
+  it('a kitöltendőt tartalmazó mondat (vagy sor) kikerül, a többi marad', () => {
+    const b = 'Hi Sam,\n\nThank you for your message. [add your answer to their question here]\n\nWe will get back to you by [date]. Thanks again!\n\nBest regards,\nThe Arctavia Team';
+    let out = skipPlaceholder(b, '[add your answer to their question here]');
+    out = skipPlaceholder(out, '[date]');
+    expect(out).toBe('Hi Sam,\n\nThank you for your message.\n\nThanks again!\n\nBest regards,\nThe Arctavia Team');
+    expect(/\[[^\]\n]{2,}\]/.test(out)).toBe(false);
+  });
+});

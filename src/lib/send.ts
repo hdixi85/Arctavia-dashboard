@@ -58,10 +58,13 @@ export async function preview(draftId: string): Promise<Preview | null> {
   const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [d.thread_id]);
   if (!t) return null;
   const cfg = await getSendConfig();
-  const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false);
+  // Márk BCC-je alapból rajta van; tervezetenként kivehető – ha kivették, a hiányzó/hibás BCC-cím sem blokkol
+  const bccOn = (d as DraftRow & { bcc_on?: boolean }).bcc_on !== false;
+  const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false)
+    .filter((p) => bccOn || !p.code.startsWith('BCC_'));
   const to = uniq(d.to_addrs);
   const cc = uniq(d.cc_addrs, to);
-  const bcc = isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+  const bcc = bccOn && isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
   const blockers: string[] = [];
   if (d.status !== 'aktiv') blockers.push('A tervezet már nem aktuális.');
   if (!to.length) blockers.push('Nincs címzett.');

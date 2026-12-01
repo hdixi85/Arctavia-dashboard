@@ -162,6 +162,7 @@ export class DemoAI implements AIProvider {
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
       topic: input.projects.find((p) => p.id === projectMatch?.projectId)?.name ?? topicFromSubject(input.subject, senderDomain.split('.')[0]),
       gist: (last.bodyText.replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/).filter((x) => !/^(hi|hello|hey|dear|kedves|szia)\b/i.test(x)).slice(0, 2).join(' ')).slice(0, 300),
+      keyPoints: last.bodyText.replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/).filter((x) => x.length > 8 && !/^(hi|hello|hey|dear|kedves|szia|best|thanks|üdv|regards)\b/i.test(x)).slice(0, 2).map((x) => x.slice(0, 120)),
       noReplySuggested: offer, noReplyReason: offer ? 'Kéretlen szolgáltatási / promóciós ajánlat.' : '',
       ...(offer ? { priority: 'alacsony' as const, priorityReason: 'Kéretlen ajánlat (marketing, lokalizáció, promóció).' } : {}),
       // Kapcsolt projektnél: a partner írt → nálunk a labda; a kérés lehet a következő lépés. Csak javaslat.
