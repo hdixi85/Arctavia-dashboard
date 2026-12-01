@@ -1,0 +1,185 @@
+/**
+ * Közvetlen adatlekérés a piacelemzéshez – a számokat NEM az AI adja, hanem ezek a források:
+ *  - Steam store-API (appdetails, storesearch) és értékelés-API (appreviews, language=all, purchase_type=all) – megbízhatóság: magas
+ *  - SteamCharts (havi átlagos és csúcs játékosszám, csak Steamen játszók) – magas, de csak PC/Steam
+ *  - vrdb.app (a Meta Quest store másolata: csillag, értékelésszám, megjelenés) – közepes, másodlagos forrás
+ * Ha valamit nem sikerül egyértelműen azonosítani vagy kiolvasni: null, és a felület „Adat hiányzik”-ot mutat.
+ */
+
+type Fetch = typeof fetch;
+let fetchImpl: Fetch | null = null;
+export function setMarketFetchForTests(f: Fetch | null) { fetchImpl = f; }
+let gapMs = 400;
+export function setMarketGapForTests(ms: number) { gapMs = ms; }
+
+const UA = 'ArctaviaDesk/1.0 (belso piacelemzo)';
+let last = 0;
+async function get(url: string, accept = 'application/json'): Promise<{ ok: boolean; status: number; text: string }> {
+  const wait = last + gapMs - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  last = Date.now();
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 15_000);
+  try {
+    const r = await (fetchImpl ?? fetch)(url, { headers: { 'user-agent': UA, accept }, signal: ac.signal });
+    return { ok: r.ok, status: r.status, text: await r.text() };
+  } catch {
+    return { ok: false, status: 0, text: '' };
+  } finally { clearTimeout(t); }
+}
+async function getJson<T>(url: string): Promise<T | null> {
+  const r = await get(url);
+  if (!r.ok) return null;
+  try { return JSON.parse(r.text) as T; } catch { return null; }
+}
+
+/** Címek összevetéséhez: kisbetű, védjegyjelek és írásjelek nélkül. */
+export function normTitle(s: string): string {
+  return s.replace(/[™®©]/g, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+/**
+ * Ugyanaz a játék-e: pontos egyezés normalizálva, vagy csak kiadás-jelölésben térnek el (pl. „Game” ↔ „Game: Definitive Edition”).
+ * Szándékosan szigorú: a „Superhot” ↔ „Superhot VR” vagy „Game” ↔ „Game 2” NEM egyezik – rossz szám rosszabb, mint a hiányzó.
+ */
+const EDITION = /^(the )?(definitive|deluxe|complete|goty|game of the year|ultimate|gold|standard|enhanced|special|anniversary|director s cut|remastered)( edition)?$/;
+export function sameTitle(a: string, b: string): boolean {
+  const x = normTitle(a), y = normTitle(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [s, l] = x.length <= y.length ? [x, y] : [y, x];
+  return l.startsWith(s + ' ') && EDITION.test(l.slice(s.length + 1));
+}
+export function slugify(s: string): string { return normTitle(s).replace(/ /g, '-'); }
+
+export function steamAppIdFromUrl(u: string | null | undefined): number | null {
+  const m = /^https?:\/\/store\.steampowered\.com\/app\/(\d+)/i.exec(u ?? '');
+  return m ? Number(m[1]) : null;
+}
+export function metaIdFromUrl(u: string | null | undefined): string | null {
+  const m = /^https?:\/\/(?:www\.)?(?:meta\.com|oculus\.com)\/(?:[a-z-]+\/)*experiences\/(?:[a-z0-9-]+\/)?(\d{6,})/i.exec(u ?? '');
+  return m ? m[1] : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steam
+// ---------------------------------------------------------------------------------------------
+export type SteamData = {
+  appId: number; name: string; url: string; fetchedAt: string;
+  price: string | null; free: boolean; releaseDate: string | null; comingSoon: boolean; genres: string[]; vr: boolean;
+  reviews: { total: number; positive: number; pct: number | null; desc: string | null; scope: string } | null;
+};
+
+type AppDetails = Record<string, { success: boolean; data?: {
+  name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number };
+  release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
+} }>;
+
+export async function steamFindAppId(title: string): Promise<number | null> {
+  const j = await getJson<{ items?: { id: number; name: string; type?: string }[] }>(
+    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&cc=us&l=en`);
+  const hit = (j?.items ?? []).find((i) => normTitle(i.name) === normTitle(title));
+  return hit ? hit.id : null;
+}
+
+export async function steamData(appId: number, expectTitle: string): Promise<{ data: SteamData | null; note?: string }> {
+  const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
+  const e = d?.[String(appId)];
+  if (!e?.success || !e.data) return { data: null, note: 'A Steam nem adott adatot ehhez az azonosítóhoz.' };
+  if (!sameTitle(e.data.name, expectTitle)) return { data: null, note: `A Steam-oldal címe („${e.data.name}”) nem egyezik, ezért kihagytam.` };
+  const p = e.data.price_overview;
+  const price = e.data.is_free ? 'Ingyenes' : p?.final_formatted ? (p.discount_percent ? `${p.final_formatted} (akcióban, alapár ${p.initial_formatted ?? '?'})` : p.final_formatted) : null;
+  const r = await getJson<{ success?: number; query_summary?: { total_reviews?: number; total_positive?: number; review_score_desc?: string } }>(
+    `https://store.steampowered.com/appreviews/${appId}?json=1&num_per_page=0&language=all&purchase_type=all`);
+  const qs = r?.success === 1 ? r.query_summary : undefined;
+  const total = qs?.total_reviews ?? null;
+  return {
+    data: {
+      appId, name: e.data.name, url: `https://store.steampowered.com/app/${appId}/`, fetchedAt: new Date().toISOString(),
+      price, free: !!e.data.is_free, releaseDate: e.data.release_date?.date || null, comingSoon: !!e.data.release_date?.coming_soon,
+      genres: (e.data.genres ?? []).map((g) => g.description).slice(0, 6),
+      vr: (e.data.categories ?? []).some((c) => /\bVR\b/i.test(c.description)),
+      reviews: total === null ? null : {
+        total, positive: qs?.total_positive ?? 0, pct: total > 0 ? Math.round(((qs?.total_positive ?? 0) / total) * 1000) / 10 : null,
+        desc: qs?.review_score_desc ?? null, scope: 'összes nyelv, összes vásárlástípus (Steam értékelés-API)',
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// SteamCharts – HTML-táblázat (a <tr> soroknak lehet class-a, ezért <tr[^>]*>)
+// ---------------------------------------------------------------------------------------------
+export type ChartsData = { url: string; fetchedAt: string; last30: { avg: number | null; peak: number | null } | null; allTimePeak: { players: number; month: string } | null };
+
+const cellText = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const num = (s: string | undefined) => { if (!s) return null; const v = Number(s.replace(/[,\s]/g, '')); return Number.isFinite(v) && /\d/.test(s) ? v : null; };
+
+export function parseSteamCharts(html: string): Omit<ChartsData, 'url' | 'fetchedAt'> {
+  const rows: string[][] = [];
+  for (const m of html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => cellText(c[1]));
+    if (cells.length >= 3) rows.push(cells);
+  }
+  let last30: ChartsData['last30'] = null;
+  let best: ChartsData['allTimePeak'] = null;
+  for (const c of rows) {
+    const label = c[0];
+    const avg = num(c[1]);
+    const peak = num(c[c.length - 1]);
+    if (/last 30 days/i.test(label)) { last30 = { avg, peak }; continue; }
+    if (!/^[A-Z][a-z]+ \d{4}$/.test(label)) continue;               // csak naptári hónap sorok
+    if (peak !== null && (!best || peak > best.players)) best = { players: peak, month: label };
+  }
+  return { last30, allTimePeak: best };
+}
+
+export async function steamCharts(appId: number): Promise<ChartsData | null> {
+  const url = `https://steamcharts.com/app/${appId}`;
+  const r = await get(url, 'text/html');
+  if (!r.ok) return null;
+  const p = parseSteamCharts(r.text);
+  if (!p.last30 && !p.allTimePeak) return null;
+  return { url, fetchedAt: new Date().toISOString(), ...p };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meta Quest – vrdb.app (másodlagos forrás). A vrdb játékoldal azonosítója a Meta store-azonosító.
+// ---------------------------------------------------------------------------------------------
+export type QuestData = {
+  metaId: string; vrdbUrl: string; metaUrl: string; fetchedAt: string;
+  rating: number | null; ratingCount: number | null; releaseDate: string | null; price: string | null;
+};
+
+export function findVrdbGame(html: string, title: string, metaId: string | null): { path: string; id: string } | null {
+  const want = slugify(title);
+  for (const m of html.matchAll(/href="(?:https:\/\/vrdb\.app)?(\/game\/([a-z0-9-]+)\/(\d{6,}))"/gi)) {
+    if (metaId ? m[3] === metaId : m[2].toLowerCase() === want) return { path: m[1], id: m[3] };
+  }
+  return null;
+}
+
+export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingCount' | 'releaseDate' | 'price'> {
+  const text = cellText(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
+  const rating = /\b([1-5](?:\.\d)?)\s*★/.exec(text);
+  const counts = [...text.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\s+ratings\b/gi)].map((m) => Number(m[1].replace(/,/g, '')));
+  const rel = /Release Date\s*:?\s*([A-Z][a-z]+ \d{1,2}, \d{4})/.exec(text);
+  return {
+    rating: rating ? Number(rating[1]) : null,
+    ratingCount: counts.length ? Math.max(...counts) : null,
+    releaseDate: rel ? rel[1] : null,
+    price: null,     // a vrdb oldalán több ár szerepel (akció, legalacsonyabb ár) – nem olvassuk ki találgatva
+  };
+}
+
+export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {
+  const s = await get(`https://vrdb.app/search?q=${encodeURIComponent(title)}`, 'text/html');
+  if (!s.ok) return { data: null, note: 'A vrdb.app nem volt elérhető.' };
+  const g = findVrdbGame(s.text, title, metaId);
+  if (!g) return { data: null, note: 'Nem találtam egyértelműen a Quest-oldalát.' };
+  const vrdbUrl = `https://vrdb.app${g.path}`;
+  const p = await get(vrdbUrl, 'text/html');
+  if (!p.ok) return { data: null, note: 'A vrdb.app játékoldala nem volt elérhető.' };
+  const v = parseVrdbGame(p.text);
+  if (v.rating === null && v.ratingCount === null) return { data: null, note: 'A vrdb.app oldalán nem találtam értékelési adatot.' };
+  return { data: { metaId: g.id, vrdbUrl, metaUrl: `https://www.meta.com/experiences/${g.id}/`, fetchedAt: new Date().toISOString(), ...v } };
+}

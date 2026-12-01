@@ -9,7 +9,7 @@ export const DECISION_COLOR: Record<string, string> = { 'Tárgyaljuk': 'var(--ok
 export const RECURRENCE_LABEL = { egyszeri: 'Egyszeri', naponta: 'Naponta', munkanaponta: 'Munkanaponta', hetente: 'Hetente', havonta: 'Havonta' } as const;
 export const EVENT_LABEL: Record<string, string> = {
   letrehozva: 'Létrehozva', jegyzet: 'Jegyzet', allapot: 'Módosítás', dontes: 'Döntés', level: 'Levél', teendo: 'Teendő',
-  emlekezteto: 'Emlékeztető', torolve: 'Kukába téve', visszaallitva: 'Visszaállítva', atalakitva: 'Futó projektté alakítva', elemzes: 'Pénzügyi elemzés',
+  emlekezteto: 'Emlékeztető', torolve: 'Kukába téve', visszaallitva: 'Visszaállítva', atalakitva: 'Futó projektté alakítva', elemzes: 'Pénzügyi elemzés', piacelemzes: 'Piacelemzés',
 };
 /** datetime-local mező értéke (a böngésző helyi idejében) → ISO; a telefon időzónáját használja. */
 export const localToIso = (v: string) => (v ? new Date(v).toISOString() : null);

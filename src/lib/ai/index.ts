@@ -45,16 +45,19 @@ export const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
   'claude-sonnet-5-5': { in: 2, out: 10 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5 },   // 100 000 token alatti promptokra
 };
+/** Webes keresés díja: 10 USD / 1000 keresés (ugyanott, 2026-12-01). */
+export const WEB_SEARCH_USD = 0.01;
 
-export async function aiStatus(): Promise<{ provider: string; model: string | null; detail: string; month: { calls: number; failed: number; inTok: number; outTok: number; usd: number | null }; lastError: string | null }> {
+export async function aiStatus(): Promise<{ provider: string; model: string | null; detail: string; month: { calls: number; failed: number; inTok: number; outTok: number; searches: number; usd: number | null }; lastError: string | null }> {
   const model = wanted() === 'anthropic' ? (process.env.AI_MODEL || DEFAULT_MODEL) : null;
-  const m = await q1<{ calls: number; failed: number; i: string; o: string }>(`SELECT count(*)::int AS calls, count(*) FILTER (WHERE NOT ok)::int AS failed,
-      coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o FROM ai_calls WHERE at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest'`).catch(() => null);
+  const m = await q1<{ calls: number; failed: number; i: string; o: string; s: number }>(`SELECT count(*)::int AS calls, count(*) FILTER (WHERE NOT ok)::int AS failed,
+      coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest'`).catch(() => null);
   const last = await q1<{ error: string; at: string }>(`SELECT error, at FROM ai_calls WHERE NOT ok ORDER BY at DESC LIMIT 1`).catch(() => null);
   const inTok = Number(m?.i ?? 0), outTok = Number(m?.o ?? 0);
   const price = model ? PRICE_PER_MTOK[model] : undefined;
-  const usd = price ? (inTok * price.in + outTok * price.out) / 1e6 : null;
-  const month = { calls: m?.calls ?? 0, failed: m?.failed ?? 0, inTok, outTok, usd };
+  const searches = m?.s ?? 0;
+  const usd = price ? (inTok * price.in + outTok * price.out) / 1e6 + searches * WEB_SEARCH_USD : null;
+  const month = { calls: m?.calls ?? 0, failed: m?.failed ?? 0, inTok, outTok, searches, usd };
   if (wanted() !== 'anthropic') return { provider: 'demo', model: null, detail: 'Szabályalapú demó-AI (nem hív külső szolgáltatást).', month, lastError: null };
   if (!process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model, detail: 'Hiányzik az ANTHROPIC_API_KEY – a demó-szabályok dolgoznak helyette.', month, lastError: last?.error ?? null };
   return { provider: 'anthropic', model, detail: `Anthropic Claude (${model}). Automatikus leveleket és Tájékoztató-szabály szerinti feladókat nem küld el az AI-nak.`, month, lastError: last?.error ?? null };

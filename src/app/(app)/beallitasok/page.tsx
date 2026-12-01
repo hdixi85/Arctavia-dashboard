@@ -57,7 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <div className="muted">{status.detail}{status.account ? ` Fiók: ${status.account}.` : ''}</div>
           <div className="row"><span className={`badge ${ai.provider === 'demo' ? 'b-info' : process.env.ANTHROPIC_API_KEY ? 'b-ok' : 'b-bad'}`}>{ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? 'Él' : 'Nincs kulcs'}</span><b>AI: {ai.provider === 'demo' ? 'szabályalapú demó' : `Anthropic (${ai.model})`}</b></div>
           <div className="muted">{ai.detail}</div>
-          <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
+          <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.searches ? `, ${ai.month.searches} webes keresés` : ''}{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
 

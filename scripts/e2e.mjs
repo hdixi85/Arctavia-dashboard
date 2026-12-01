@@ -331,6 +331,38 @@ try {
     check('témából egy koppintással projekt lesz', /\/(projektek|asztalon)\/[0-9a-f-]{36}/.test(page.url()), page.url());
   }
 
+  // 5) Piacelemzés a projekt részleteinél (csak gombnyomásra; a futtatást itt a háttérfolyamat helyett SQL-lel szimuláljuk)
+  const ld = await one(`SELECT id FROM projects WHERE name = 'Lantern Drift' AND kind = 'asztalon'`);
+  if (ld) {
+    await page.goto(BASE + '/asztalon/' + ld.id);
+    await page.waitForSelector('[data-testid=market]');
+    check('piacelemzés szekció a projekt részleteinél', await page.isVisible('[data-testid=market-start]'));
+    await page.click('[data-testid=market-start]');
+    await page.waitForSelector('[data-testid=market-running]', { timeout: 10000 }).catch(() => null);
+    check('gombnyomásra sorba áll, futó állapot látszik', await page.isVisible('[data-testid=market-running]'));
+    const ma = await one(`SELECT id FROM market_analyses WHERE project_id = $1 AND status = 'varakozik'`, [ld.id]);
+    check('az elemzés bekerült a sorba', !!ma);
+    const result = { summary: 'A VR ritmus-lövöldék piaca stabil; a legközelebbi hasonló játék erős értékelésekkel rendelkezik.', missing: ['Quest eladási adat'],
+      comparables: [{ title: 'Pistol Whip', platforms: ['PC VR', 'Meta Quest'], steamUrl: 'https://store.steampowered.com/app/1079800/', questUrl: null, whySimilar: 'Ritmusra épülő lövöldözés VR-ban, prémium ár.', sourceIds: ['S1'] }],
+      trends: [{ text: 'A ritmusjátékok a Quest egyik legerősebb kategóriája.', sourceIds: ['S2'] }], risks: [{ text: 'Erős, régóta piacon lévő versenytársak.', sourceIds: ['S1', 'S2'] }], positioning: [] };
+    const meas = [{ title: 'Pistol Whip',
+      steam: { appId: 1079800, name: 'Pistol Whip', url: 'https://store.steampowered.com/app/1079800/', fetchedAt: new Date().toISOString(), price: '$24.99', free: false, releaseDate: '7 Nov, 2019', comingSoon: false, genres: ['Action'], vr: true, reviews: { total: 10000, positive: 9400, pct: 94, desc: 'Overwhelmingly Positive', scope: 'összes nyelv, összes vásárlástípus (Steam értékelés-API)' } },
+      charts: { url: 'https://steamcharts.com/app/1079800', fetchedAt: new Date().toISOString(), last30: { avg: 123.4, peak: 312 }, allTimePeak: { players: 2951, month: 'November 2019' } },
+      quest: { metaId: '2104963472963790', vrdbUrl: 'https://vrdb.app/game/pistol-whip/2104963472963790', metaUrl: 'https://www.meta.com/experiences/2104963472963790/', fetchedAt: new Date().toISOString(), rating: 4.8, ratingCount: 10049, releaseDate: 'November 7, 2019', price: null } }];
+    const sources = [{ id: 'S1', title: 'Pistol Whip on Steam', url: 'https://store.steampowered.com/app/1079800/' }, { id: 'S2', title: 'Egy nagyon hosszú című cikk a VR ritmusjátékok piacáról 2026-ban, amely mobilon sem lóghat ki', url: 'https://example.com/a/very/long/path/that/should/wrap/nicely/on/mobile/screens' }];
+    await db.query(`UPDATE market_analyses SET status = 'kesz', scope = 'vr', started_at = now(), finished_at = now(), result = $2, measurements = $3, sources = $4, cost = $5 WHERE id = $1`,
+      [ma.id, JSON.stringify(result), JSON.stringify(meas), JSON.stringify(sources), JSON.stringify({ inTok: 60000, outTok: 6000, searches: 8, usd: 0.26 })]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=market-result]');
+    const mt = (await page.textContent('[data-testid=market-result]')).replace(/\s/g, ' ');
+    check('kész elemzés: hasonló játék a Steam-számokkal', mt.includes('Pistol Whip') && mt.includes('94% pozitív') && mt.includes('10 000 értékelés'), mt.slice(0, 80));
+    check('Quest-adat jelölten másodlagos forrásból', mt.includes('vrdb.app') && mt.includes('4,8 ★'));
+    check('költség és keresésszám látszik', mt.includes('$0.26') && mt.includes('8 keresés'));
+    check('„amit nem tudunk megmérni” blokk', mt.includes('Amit nem tudunk megmérni'));
+    check('mobilon nincs vízszintes túlcsordulás (piacelemzés)', await noOverflow());
+    await page.locator('[data-testid=market]').screenshot({ path: `${SHOTS}/p5-piacelemzes.png` });
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

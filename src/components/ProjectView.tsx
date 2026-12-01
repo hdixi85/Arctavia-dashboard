@@ -5,14 +5,17 @@ import { Fragment, useState } from 'react';
 import { api } from './api';
 import { ProjectForm, type ProjectFormValues } from './ProjectForm';
 import { FinanceEditor, type FinanceProps } from './FinanceEditor';
+import { MarketAnalysis } from './MarketAnalysis';
 import { BALL_LABEL, EVENT_LABEL, PRIORITY_LABEL, RECURRENCE_LABEL, STATUS_LABEL, localToIso } from '@/lib/labels';
 import { budapestDay, fmtDate, fmtDateTime, fmtShort } from '@/lib/time';
 import type { DecisionRow, EventRow, ProjectCard, TodoRow } from '@/lib/projects';
+import type { AnalysisRow } from '@/lib/market';
 
 type Reminder = { id: string; target_type: string; target_id: string; title: string; next_at: string; recurrence: keyof typeof RECURRENCE_LABEL; status: string; last_fired_at: string | null };
 export type ProjectData = {
   project: ProjectCard; decisions: DecisionRow[]; todos: TodoRow[]; events: EventRow[]; reminders: Reminder[];
   threads: { id: string; subject: string; state: string; last_message_at: string | null }[];
+  analyses?: AnalysisRow[];
   suggestions?: { id: string; thread_id: string | null; subject: string | null; changes: Record<string, string>; reason: string; created_at: string }[];
 };
 const FIELD_LABEL: Record<string, string> = { ball: 'Labda', next_step: 'Következő lépés', next_step_owner: 'Ki lépi meg', next_step_due: 'Határidő', external_decider: 'Külső döntéshozó' };
@@ -181,6 +184,8 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
       )}
 
       {finance && <FinanceEditor {...finance} readOnly={deleted} />}
+
+      <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
 
       <h2 className="section-title">Kapcsolt levelek ({data.threads.length})</h2>
       {data.threads.length === 0 && <div className="small muted">Nincs kapcsolt levél. A Levelek fülön egy szálat projekthez lehet kapcsolni.</div>}
