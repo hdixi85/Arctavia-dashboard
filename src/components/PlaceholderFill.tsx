@@ -23,10 +23,26 @@ export function fillPlaceholders(body: string, values: Record<string, string>): 
 }
 
 /**
+ * „Kihagyom”: nem kötelező kitölteni – a kitöltendő részt tartalmazó mondat törlődik a szövegből
+ * (ha a sorban csak ez a mondat volt, az egész sor). Így a levél kitöltés nélkül is elküldhető.
+ */
+export function skipPlaceholder(body: string, ph: string): string {
+  const lines = body.split('\n');
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!line.includes(ph)) { out.push(line); continue; }
+    const sentences = line.split(/(?<=[.!?])\s+/);
+    const kept = sentences.filter((x) => !x.includes(ph)).join(' ').trim();
+    if (kept) out.push(kept);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+/**
  * Kitöltő a válasz szövegében maradt [díj], [dátum], [döntés] stb. helyekhez: mindegyikhez külön mező,
  * dátumnál naptár; a „Beírás a levélbe” egyszerre cseréli ki az összeset, a szöveg utána is szerkeszthető.
  */
-export function PlaceholderFill({ placeholders, lang, onApply }: { placeholders: string[]; lang: string; onApply: (values: Record<string, string>) => void }) {
+export function PlaceholderFill({ placeholders, lang, onApply, onSkip }: { placeholders: string[]; lang: string; onApply: (values: Record<string, string>) => void; onSkip?: (ph: string[]) => void }) {
   const uniq = [...new Set(placeholders)];
   const [vals, setVals] = useState<Record<string, string>>({});
   if (!uniq.length) return null;
@@ -39,10 +55,12 @@ export function PlaceholderFill({ placeholders, lang, onApply }: { placeholders:
   };
   return (
     <div className="card stack" style={{ borderColor: 'var(--warn, #D98E04)' }} data-testid="ph-fill">
-      <div className="bold small">Kitöltendő ({uniq.length})</div>
+      <div className="row"><div className="bold small">Kitöltendő ({uniq.length}) – nem kötelező</div><span className="spacer" />
+        {onSkip && <button className="tbtn sub" style={{ minHeight: 32 }} onClick={() => onSkip(uniq)} data-testid="ph-skip-all">Mindet kihagyom</button>}</div>
       {uniq.map((p) => (
         <div key={p} className="field">
-          <label className="small">{p.slice(1, -1)}</label>
+          <div className="row"><label className="small" style={{ flex: 1 }}>{p.slice(1, -1)}</label>
+            {onSkip && <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} onClick={() => onSkip([p])} data-testid="ph-skip">Kihagyom</button>}</div>
           {!isDatePlaceholder(p) && p.length > 26 ? (
             // hosszabb tartalmi rész (pl. „ide írd a konkrét választ”) – több soros mező
             <textarea rows={3} value={vals[p] ?? ''} aria-label={p.slice(1, -1)} data-testid="ph-input" style={{ minHeight: 80 }}
@@ -55,7 +73,7 @@ export function PlaceholderFill({ placeholders, lang, onApply }: { placeholders:
         </div>
       ))}
       <button className="tbtn" disabled={!filled} onClick={apply} data-testid="ph-apply">Beírás a levélbe{filled ? ` (${filled})` : ''}</button>
-      <div className="tiny muted">Ami üresen marad, az a szövegben marad kitöltendőnek. A szöveg utána is szabadon javítható.</div>
+      <div className="tiny muted">Kitöltés helyett „Kihagyom”: a mondat kikerül a levélből. A szöveg utána is szabadon javítható.</div>
     </div>
   );
 }

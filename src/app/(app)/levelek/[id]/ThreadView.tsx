@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
-import { PlaceholderFill, fillPlaceholders } from '@/components/PlaceholderFill';
+import { PlaceholderFill, fillPlaceholders, skipPlaceholder } from '@/components/PlaceholderFill';
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
@@ -36,6 +36,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   const [to, setTo] = useState((c.draft_to ?? []).join(', '));
   const [cc, setCc] = useState((c.draft_cc ?? []).join(', '));
   const [replyAll, setReplyAll] = useState(false);
+  const [bccOn, setBccOn] = useState(c.draft_bcc_on !== false);
   const [version, setVersion] = useState(c.draft_version ?? 1);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ t: string; k: string } | null>(null);
@@ -60,7 +61,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   async function save(): Promise<boolean> {
     if (!c.draft_id) return false;
     setBusy(true);
-    const r = await api<{ version?: number; error?: string }>(`/api/drafts/${c.draft_id}`, 'PUT', { version, body, to, cc, replyAll });
+    const r = await api<{ version?: number; error?: string }>(`/api/drafts/${c.draft_id}`, 'PUT', { version, body, to, cc, replyAll, bccOn });
     setBusy(false);
     if (!r.ok) { setMsg({ t: r.data?.error ?? 'Mentési hiba', k: 'bad' }); return false; }
     setVersion(r.data.version!); setDirty(false); setMsg({ t: 'Tervezet mentve.', k: 'ok' });
@@ -195,18 +196,19 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         <>
           <div className="section-title">Válasz</div>
           <div className="card stack">
-            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · Márk BCC-ben</summary>
+            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? 'Márk BCC-ben' : 'BCC nélkül'}</summary>
               <div className="stack" style={{ marginTop: 8 }}>
                 <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
                 <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
                 <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
-                <div className="tiny muted">Titkos másolat: Márk automatikusan megkapja (a szerver teszi rá, nem kapcsolható ki).</div>
+                <label className="row small" data-testid="bcc-toggle"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk titkos másolatban (BCC)</label>
               </div>
             </details>
-            <PlaceholderFill placeholders={ph} lang={c.draft_lang ?? 'en'} onApply={(v) => { setBody((b) => fillPlaceholders(b, v)); setDirty(true); }} />
+            <PlaceholderFill placeholders={ph} lang={c.draft_lang ?? 'en'} onApply={(v) => { setBody((b) => fillPlaceholders(b, v)); setDirty(true); }}
+              onSkip={(list) => { setBody((b) => list.reduce((acc, p) => skipPlaceholder(acc, p), b)); setDirty(true); }} />
             <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
               <textarea id="body" value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="draft-body" /></div>
-            {ph.length > 0 && <div className="alert warn small">Küldés előtt töltsd ki a fenti mezőket ({[...new Set(ph)].length} db).</div>}
+            {ph.length > 0 && <div className="alert warn small">Küldés előtt töltsd ki vagy hagyd ki a fenti részeket ({[...new Set(ph)].length} db).</div>}
             <div className="row">
               <button className="btn" disabled={!dirty || busy} onClick={save}>Mentés</button>
               <span className="spacer" />

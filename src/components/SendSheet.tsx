@@ -96,7 +96,7 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
             )}
             {!out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
               <button className="btn primary" disabled={blocked || busy} onClick={send} data-testid="confirm-send">
-                {busy ? 'Küldés…' : `Igen, elküldöm${pv.cc.length ? '' : ''} (${pv.to.length + pv.cc.length} címzett + BCC)`}
+                {busy ? 'Küldés…' : `Igen, elküldöm (${pv.to.length + pv.cc.length} címzett${pv.bcc.length ? ' + BCC' : ''})`}
               </button>
             )}
           </>

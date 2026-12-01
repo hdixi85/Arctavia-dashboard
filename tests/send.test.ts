@@ -109,6 +109,16 @@ describe('Egyedi küldés', () => {
     expect(await outCount()).toBe(0);
   });
 
+  it('a BCC tervezetenként kivehető: ilyenkor nincs BCC, és a hiányzó BCC-cím sem blokkol', async () => {
+    const d = await draftFor('Rustwood');
+    await q(`UPDATE drafts SET bcc_on = false WHERE id = $1`, [d.id]);
+    await setSetting('mail_bcc_address', '', userId);
+    const r = await send('Rustwood');
+    expect(r.status).toBe('elkuldve');
+    const a = await q1<{ bcc_addrs: string[] }>(`SELECT bcc_addrs FROM send_approvals ORDER BY approved_at DESC LIMIT 1`);
+    expect(a!.bcc_addrs).toEqual([]);
+  });
+
   it('érvénytelen BCC-cím esetén a küldés blokkolva', async () => {
     await setSetting('mail_bcc_address', 'mark.ablonczy@', userId);
     expect((await send('Rustwood')).code).toBe('CONFIG');

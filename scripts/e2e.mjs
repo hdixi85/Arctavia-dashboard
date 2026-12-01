@@ -455,6 +455,27 @@ try {
   await page.waitForTimeout(800);
   check('„Nem spam”: vissza a Beérkezőbe', (await one(`SELECT spam FROM demo_mailbox WHERE provider_message_id = 'e2e-spam'`)).spam === false);
 
+  // 9) Navigáció és apróságok mobilon
+  await page.goto(BASE + '/levelek');
+  check('alsó menü: olvasatlan levelek száma a Levelek ikonon', await page.isVisible('[data-testid="badge-levelek"]'));
+  check('kártyán 1–2 fontos pont', (await page.locator('[data-testid=key-points]').count()) > 0);
+  const anyProj = await one(`SELECT id FROM projects WHERE kind = 'futo' AND deleted_at IS NULL LIMIT 1`);
+  await page.goto(BASE + '/projektek/' + anyProj.id);
+  check('projektoldal: ugrás a szakaszokhoz (Döntések, Teendők, Idővonal…)', await page.isVisible('[data-testid=jumpnav] >> text=Idővonal'));
+  check('mobilon nincs vízszintes túlcsordulás (projekt)', await noOverflow());
+  await shot('p10-projekt');
+  await page.click('[data-testid=jumpnav] >> text=Idővonal');
+  await page.waitForTimeout(500);
+  check('a szakaszra ugrik', await page.evaluate(() => { const r = document.getElementById('sec-idovonal').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }));
+  const thr = await one(`SELECT t.id FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' ORDER BY t.last_message_at DESC LIMIT 1`);
+  await page.goto(BASE + '/levelek/' + thr.id);
+  await page.click('[data-testid=recipients] > summary');
+  check('Márk BCC alapból bepipálva, kivehető', await page.isChecked('[data-testid=bcc-toggle] input'));
+  if (await page.isVisible('[data-testid=ph-skip-all]')) {
+    await page.click('[data-testid=ph-skip-all]');
+    check('kitöltendő rész kihagyható (nem kötelező)', !/\[[^\]\n]{2,}\]/.test(await page.inputValue('[data-testid=draft-body]')));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
