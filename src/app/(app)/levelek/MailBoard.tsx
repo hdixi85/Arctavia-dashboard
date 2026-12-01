@@ -26,7 +26,22 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const [batch, setBatch] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
-  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var');
+  // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
+  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested);
+  const [closed, setClosed] = useState<{ id: string; from: string; subject: string } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const noReply = async (c: Card) => {
+    setBusyId(c.id);
+    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', { type: 'nem_igenyel' });
+    setBusyId(null);
+    if (r.ok) { setClosed({ id: c.id, from: (c.from_addr ?? '').toLowerCase(), subject: c.subject }); router.refresh(); }
+  };
+  const alwaysFrom = async (pattern: string) => {
+    const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato' });
+    setClosed(null);
+    if (!r.ok) alert(r.data?.error ?? 'Nem sikerült.');
+    router.refresh();
+  };
 
   return (
     <div className="stack">
@@ -102,7 +117,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
             </div>
             <div className="small ellipsis"><b>{c.from_name || c.from_addr}</b> <span className="muted">{c.from_name ? `<${c.from_addr}>` : ''}</span></div>
             <Link href={`/levelek/${c.id}`} className="subj" style={{ textDecoration: 'none' }}>{c.subject}</Link>
-            {c.draft_summary && <div className="sugg"><span className="tiny muted">Válaszjavaslat:</span> {c.draft_summary}</div>}
+            {c.no_reply_suggested && c.state === 'valaszra_var' && (
+              <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason}</div>
+            )}
+            {c.draft_summary && <div className="sugg"><span className="tiny muted">{c.no_reply_suggested ? 'Ha mégis válaszolnánk:' : 'Válaszjavaslat:'}</span> {c.draft_summary}</div>}
             {!c.draft_summary && c.priority_reason && <div className="tiny muted">{c.priority_reason}</div>}
             <div className="row tiny">
               {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
@@ -112,8 +130,14 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
               {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
             </div>
             <div className="row">
+              {c.state === 'valaszra_var' && c.no_reply_suggested && (
+                <button className="btn primary small" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
+              )}
               {c.draft_id && c.state === 'valaszra_var' && (
-                <button className="btn primary small" onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">OK és küldés</button>
+                <button className={`btn small ${c.no_reply_suggested ? '' : 'primary'}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">{c.no_reply_suggested ? 'Udvarias elutasítás küldése' : 'OK és küldés'}</button>
+              )}
+              {c.state === 'valaszra_var' && !c.no_reply_suggested && (
+                <button className="btn small ghost" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
               )}
               <Link className="btn small" href={`/levelek/${c.id}`}>Részletek</Link>
             </div>
@@ -121,6 +145,23 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         ))}
       </ul>
 
+      {closed && (
+        <div className="sheet-bg" onClick={() => setClosed(null)}>
+          <div className="sheet" role="dialog" aria-label="Nincs válasz" onClick={(e) => e.stopPropagation()}>
+            <h2>Lezárva – nem válaszolunk</h2>
+            <p className="small" style={{ margin: 0 }}>„{closed.subject}” átkerült a Lezártba. Ha ez a feladó újra ír ebbe a szálba, nem kerül vissza a Döntésre vár közé (csak ha Magas prioritású).</p>
+            {closed.from && <>
+              <p className="small muted" style={{ margin: 0 }}>Szeretnéd, hogy ettől a feladótól minden levél automatikusan Tájékoztató legyen (nem kerül a teendők közé, és nem megy AI-hoz)?</p>
+              <div className="row">
+                <button className="btn" onClick={() => alwaysFrom(closed.from)} data-testid="always-address">Mindig ettől a címtől</button>
+                {!/@(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(closed.from) &&
+                  <button className="btn" onClick={() => alwaysFrom('@' + closed.from.split('@')[1])}>Mindig ettől a cégtől (@{closed.from.split('@')[1]})</button>}
+              </div>
+            </>}
+            <button className="btn ghost" onClick={() => setClosed(null)}>Csak ezt a levelet</button>
+          </div>
+        </div>
+      )}
       {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
       {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
     </div>

@@ -6,11 +6,11 @@ import { AnthropicAI, API_VERSION, setAnthropicFetchForTests } from '@/lib/ai/an
 import { guardInventedFigures } from '@/lib/ai/guard';
 import type { TriageInput } from '@/lib/ai/types';
 import { createFollowUps, workdaysBetween } from '@/lib/followup';
-import { syncInbox } from '@/lib/inbox';
+import { syncInbox, threadAction } from '@/lib/inbox';
 import { decideSuggestion, getProject, openSuggestions } from '@/lib/projects';
 import { approveAndSend, preview, resetSendAsCache } from '@/lib/send';
 import { dailySummary } from '@/lib/summary';
-import { autoCloseQuiet, retriageV2 } from '@/lib/maintenance';
+import { autoCloseQuiet, retriageV2, retriageV3 } from '@/lib/maintenance';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -211,5 +211,36 @@ describe('csapat válaszai és csendes szálak', () => {
     expect(r!.fixed).toBeGreaterThanOrEqual(1);
     expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE subject = 'Publishing offer'`))!.state).toBe('megvalaszolva');
     expect(await retriageV2()).toBeNull();
+  });
+});
+
+describe('„Nincs válasz” javaslat és döntés', () => {
+  it('kéretlen lokalizációs ajánlatnál felajánlja, hogy ne válaszoljunk (Alacsony), és az OK mindegyikből kimarad', async () => {
+    await inbound('t-loc', 'sales@locpro.example', 'LocPro', 'Localization services for your games', 'Hi! We offer localization and translation into 30 languages. Can we schedule a call?');
+    const t = await q1<{ no_reply_suggested: boolean; priority: string; state: string; no_reply_reason: string }>(`SELECT * FROM mail_threads WHERE subject LIKE 'Localization services%'`);
+    expect(t!.no_reply_suggested).toBe(true);
+    expect(t!.priority).toBe('alacsony');
+    expect(t!.state).toBe('valaszra_var');            // csak javaslat, a döntés a felhasználóé
+    expect(t!.no_reply_reason.length).toBeGreaterThan(0);
+  });
+  it('a „Nem igényel választ” döntés megmarad, ha ugyanaz a feladó újra ír; Magas prioritás újranyitja', async () => {
+    await inbound('t-promo', 'deals@bundle.example', 'Bundle', 'Join our winter bundle', 'Would you like to join our bundle promotion?');
+    const id = (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE subject = 'Join our winter bundle'`))!.id;
+    await threadAction(id, { type: 'nem_igenyel' }, userId);
+    await inbound('t-promo', 'deals@bundle.example', 'Bundle', 'Re: Join our winter bundle', 'Just following up on our bundle promotion!');
+    expect((await q1<{ state: string }>('SELECT state FROM mail_threads WHERE id = $1', [id]))!.state).toBe('nem_igenyel');
+    expect(await q1(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [id])).toBeNull();
+    await inbound('t-promo', 'deals@bundle.example', 'Bundle', 'Re: Join our winter bundle', `Contract deadline is ${new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10)}, please confirm by then.`);
+    expect((await q1<{ state: string }>('SELECT state FROM mail_threads WHERE id = $1', [id]))!.state).toBe('valaszra_var');
+  });
+  it('egyszeri javítás (v3): a visszanyitott „nem válaszolunk” döntést visszaállítja', async () => {
+    await inbound('t-v3', 'pr@agency.example', 'PR', 'PR services', 'We are a PR agency, interested?');
+    const id = (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE subject = 'PR services'`))!.id;
+    await threadAction(id, { type: 'nem_igenyel' }, userId);
+    await q(`UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false WHERE id = $1`, [id]);   // a régi hiba szimulálása
+    const r = await retriageV3();
+    expect(r!.restored).toBeGreaterThanOrEqual(1);
+    expect((await q1<{ state: string; state_overridden: boolean }>('SELECT state, state_overridden FROM mail_threads WHERE id = $1', [id]))).toEqual({ state: 'nem_igenyel', state_overridden: true });
+    expect(await retriageV3()).toBeNull();
   });
 });

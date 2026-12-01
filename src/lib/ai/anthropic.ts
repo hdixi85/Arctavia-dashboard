@@ -30,6 +30,7 @@ const TRIAGE_JSON = obj({
   riskNote: S, decisionDeadline: nul(S),
   projectMatch: nul(obj({ projectId: S, confidence: { type: 'string', enum: ['biztos', 'valoszinu'] } })),
   extracted: obj({ request: S, deadline: S, nextDecision: S }),
+  noReplySuggested: { type: 'boolean' }, noReplyReason: S,
   projectUpdate: nul(obj({
     ball: nul({ type: 'string', enum: ['nalunk', 'naluk', 'kulso'] }), nextStep: nul(S), nextStepOwner: nul(S),
     nextStepDue: nul(S), externalDecider: nul(S), reason: S,
@@ -58,6 +59,7 @@ FIELDS:
   "fontos" (Medium): a new game pitch without store page and without playable build; an ongoing business conversation; a concrete question for us without a deadline.
   "alacsony" (Low): cold outreach, service/tool/ad offers, key/giveaway/sponsorship/review-copy requests, surveys, generic networking, anything not needing a decision.
   priorityReason: one short Hungarian sentence naming the rule applied (e.g. "Pitch játszható demóval.").
+- noReplySuggested: true for unsolicited offers Arctavia is usually not interested in: marketing/PR/influencer/user-acquisition/advertising services, localization/translation/voice-over services, QA/porting/outsourcing/dev-for-hire offers, tools/SaaS sales, bundles/sales-event/storefront promotions, paid listings, award/conference sponsorship, link-building, investment/crypto pitches. Game pitches from developers are NOT in this group. When true: priority="alacsony", noReplyReason = short Hungarian reason (e.g. "Kéretlen lokalizációs ajánlat."), and still write a short, polite decline as draftBody (the team decides). Otherwise false and "".
 - riskFlags: jogi (legal), penzugyi (money/fees/budget asked of us), szerzodes (contract/terms), vallalas (asks us to commit), tisztazatlan (unclear or suspicious instructions). riskNote in Hungarian ("" if none).
 - decisionDeadline: YYYY-MM-DD only if the email states a concrete date; otherwise null.
 - projectMatch: only use an id from the provided project list; "biztos" only if the sender's domain matches the project's partner domain or the project is named explicitly; otherwise "valoszinu" or null.

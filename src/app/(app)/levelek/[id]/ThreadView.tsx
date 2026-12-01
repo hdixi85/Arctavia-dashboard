@@ -141,6 +141,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
 
       {msg && <div className={`alert ${msg.k}`} role="status">{msg.t}</div>}
 
+      {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A lenti „Nem igényel választ” gombbal lezárhatod; a tervezet egy udvarias elutasítás, ha mégis válaszolnál.</div>}
       {c.draft_ai_fallback && <div className="alert warn small" data-testid="ai-fallback">Az AI most nem volt elérhető, ezt a tervezetet a szabályalapú tartalék készítette – nézd át alaposabban.</div>}
       {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}
       {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>

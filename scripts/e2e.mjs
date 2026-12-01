@@ -293,6 +293,20 @@ try {
   check('jelszó módosítható (régi jelszó ellenőrzésével)', true);
   await shot('p3-beallitasok');
 
+  // „Nincs válasz”: kéretlen ajánlat → javaslat + egy gombnyomás
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+    VALUES ('e2e-loc', 't-e2e-loc', 'in', 'sales@locpro.example', 'LocPro', '{info@arctavia.games}', '{}', 'Localization for your titles', 'We offer localization into 30 languages. Call next week?', '[]', '{"Message-ID":"<e2e-loc@demo.example>"}', now())`);
+  await page.goto(BASE + '/levelek');
+  await page.click('button:has-text("Frissítés")');
+  await page.waitForSelector('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=noreply-suggestion]', { timeout: 10000 }).catch(() => null);
+  check('kéretlen ajánlatnál „nem válaszolunk” javaslat', await page.isVisible('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=noreply-suggestion]'));
+  await page.click('[data-testid=mail-card]:has-text("Localization for your titles") [data-testid=no-reply]');
+  await page.waitForSelector('text=Lezárva – nem válaszolunk');
+  await page.click('[data-testid=always-address]');
+  await page.waitForTimeout(800);
+  const nr = await one(`SELECT (SELECT state FROM mail_threads WHERE subject = 'Localization for your titles') AS st, (SELECT count(*)::int FROM sender_rules WHERE pattern = 'sales@locpro.example') AS n`);
+  check('„Nincs válasz” gomb lezár, és feladói szabály is kérhető', nr.st !== 'valaszra_var' && nr.n === 1, JSON.stringify(nr));
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

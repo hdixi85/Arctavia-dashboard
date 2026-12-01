@@ -14,6 +14,9 @@ export const TriageSchema = z.object({
   decisionDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   projectMatch: z.object({ projectId: z.string().uuid(), confidence: z.enum(['biztos', 'valoszinu']) }).nullable(),
   extracted: z.object({ request: z.string().max(300), deadline: z.string().max(120), nextDecision: z.string().max(200) }),
+  // Javaslat: ne válaszoljunk (kéretlen marketing/lokalizációs/promóciós ajánlat) – csak felajánljuk, a felhasználó dönt
+  noReplySuggested: z.boolean().default(false),
+  noReplyReason: z.string().max(200).default(''),
   // Csak javaslat egy MÁR kapcsolt projekthez; a felhasználó fogadja el vagy veti el. Más mezőt nem érinthet.
   projectUpdate: z.object({
     ball: z.enum(['nalunk', 'naluk', 'kulso']).nullable(),
