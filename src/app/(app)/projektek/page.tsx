@@ -4,6 +4,8 @@ import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
 import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 import { NewProjectButton } from './NewProjectButton';
+import { TopicSuggestions } from './TopicSuggestions';
+import { topicSuggestions } from '@/lib/topics';
 
 export const dynamic = 'force-dynamic';
 const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálunk a labda'], ['naluk', 'Partnernél'], ['kulso', 'Külső félnél'], ['lejart', 'Lejárt'], ['lezart', 'Lezárt'], ['archivalt', 'Archivált'], ['kuka', 'Kuka']];
@@ -11,11 +13,17 @@ const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálu
 export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const sp = await searchParams;
   const filter = (CHIPS.map((c) => c[0]) as string[]).includes(sp.f ?? '') ? (sp.f as ProjectFilter) : 'aktiv';
-  const [items, counts] = await Promise.all([listProjects('futo', filter), projectCounts()]);
+  const [items, counts, sugg] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions()]);
+  const topicsView = sp.f === 'temak';
+  const tabs = [
+    { href: '/projektek', label: `Futó · ${counts.futo ?? 0}`, active: !topicsView, testid: 'tab-futo' },
+    { href: '/projektek?f=temak', label: `Új témák · ${sugg.length}`, active: topicsView, testid: 'tab-temak' },
+  ];
+  if (topicsView) return (<><TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(sugg))} /></>);
   const today = budapestDay(new Date());
   return (
     <>
-      <TopBar title="Futó projektek"><NewProjectButton kind="futo" /></TopBar>
+      <TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar>
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}
       </nav>

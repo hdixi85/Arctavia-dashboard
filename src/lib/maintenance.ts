@@ -74,6 +74,16 @@ export async function retriageV3(): Promise<{ restored: number; retriaged: numbe
       AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_id = t.id::text AND a.action = 'thread_visszasorol' AND a.at > lc.at)
     RETURNING t.id`);
   if (restored.length) await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND thread_id = ANY($1)`, [restored.map((r) => r.id)]);
+  const retriaged = 0;   // az újrabesorolást a v4 végzi (téma, összefoglaló, linkek is), hogy ne fusson kétszer
+  await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v3', $1) ON CONFLICT (key) DO NOTHING`,
+    [JSON.stringify({ at: new Date().toISOString(), restored: restored.length, retriaged })]);
+  await audit({ action: 'retriage_v3', entityType: 'mailbox', details: { restored: restored.length, retriaged } });
+  return { restored: restored.length, retriaged };
+}
+
+/** Egyszeri (v4): a nyitott szálak újrabesorolása, hogy témát, rövid összefoglalót és linkeket kapjanak. */
+export async function retriageV4(): Promise<{ retriaged: number } | null> {
+  if (await q1(`SELECT 1 FROM app_settings WHERE key = 'migration.retriage_v4'`)) return null;
   const open = await q<{ id: string }>(`SELECT t.id FROM mail_threads t
     WHERE t.state = 'valaszra_var' AND t.category = 'normal'
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND (d.edited OR d.source <> 'ai'))
@@ -84,8 +94,6 @@ export async function retriageV3(): Promise<{ restored: number; retriaged: numbe
     await processThread(id);
     retriaged++;
   }
-  await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v3', $1) ON CONFLICT (key) DO NOTHING`,
-    [JSON.stringify({ at: new Date().toISOString(), restored: restored.length, retriaged })]);
-  await audit({ action: 'retriage_v3', entityType: 'mailbox', details: { restored: restored.length, retriaged } });
-  return { restored: restored.length, retriaged };
+  await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v4', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ at: new Date().toISOString(), retriaged })]);
+  return { retriaged };
 }

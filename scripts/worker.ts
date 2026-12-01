@@ -3,7 +3,8 @@ import { syncInbox } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
-import { autoCloseQuiet, retriageV2, retriageV3 } from '../src/lib/maintenance';
+import { autoCloseQuiet, retriageV2, retriageV3, retriageV4 } from '../src/lib/maintenance';
+import { fillMissingTopics } from '../src/lib/topics';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -12,6 +13,10 @@ async function tick() {
     const r = await syncInbox();
     console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  try {
+    const n = await fillMissingTopics();
+    if (n) console.log(new Date().toISOString(), 'témanév pótolva:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'témanév hiba:', (e as Error).message); }
   try {
     const n = await autoCloseQuiet();
     if (n) console.log(new Date().toISOString(), 'automatikusan lezárt csendes szál:', n);
@@ -37,6 +42,8 @@ async function oneTime() {
     if (r) console.log(new Date().toISOString(), 'egyszeri újrasorolás kész:', JSON.stringify(r));
     const r3 = await retriageV3();
     if (r3) console.log(new Date().toISOString(), 'egyszeri javítás (v3) kész:', JSON.stringify(r3));
+    const r4 = await retriageV4();
+    if (r4) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v4: téma, összefoglaló, linkek) kész:', JSON.stringify(r4));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);

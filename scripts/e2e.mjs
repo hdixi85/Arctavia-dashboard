@@ -40,11 +40,11 @@ try {
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
   check('mobilon nincs vízszintes túlcsordulás (Levelek)', await noOverflow());
   const firstCard = await page.textContent('[data-testid=mail-card]');
-  check('a kártyán prioritás szöveggel + válaszjavaslat', /Magas|Közepes|Alacsony/.test(firstCard) && /Válaszjavaslat/.test(firstCard));
+  check('a kártyán prioritás szöveggel + rövid összefoglaló', /Magas|Közepes|Alacsony/.test(firstCard) && (await page.locator('[data-testid=mail-card] .gist').count()) > 0);
   await shot('01-levelek');
 
   // 2) Teljes levél megnyitása, előzmények, melléklet, szerkesztés
-  await page.click('[data-testid=mail-card] >> text=Nordlight Racers');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Nordlight Racers")');
   await page.waitForSelector('[data-testid=messages]');
   check('a teljes eredeti levél megnyílik', await page.isVisible('text=Milestone 3 build is uploaded'));
   check('mellékletek és címzettek látszanak', await page.isVisible('text=M3_changelog.pdf') && await page.isVisible('text=ops@polarpixel.example'));
@@ -53,7 +53,7 @@ try {
   await page.goto(BASE + '/levelek?f=dontes');
 
   // 3) Egyedi küldés szerkesztéssel, BCC az előnézetben, dupla koppintás
-  await page.click('[data-testid=mail-card] >> text=Rustwood Tactics');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Rustwood Tactics")');
   await page.waitForSelector('[data-testid=draft-body]');
   const body = await page.inputValue('[data-testid=draft-body]');
   await page.fill('[data-testid=draft-body]', body.replace('Thank you for reaching out', 'Thank you very much for reaching out'));
@@ -77,7 +77,7 @@ try {
 
   // 4) Időközben érkezett új levél: nyitott előnézet után új levél jön → nem küld
   await page.goto(BASE + '/levelek?f=dontes');
-  await page.click('[data-testid=mail-card] >> text=Lantern Drift');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
   await page.waitForSelector('[data-testid=detail-send]');
   await page.click('[data-testid=detail-send]');
   await page.waitForSelector('[data-testid=confirm-send]');
@@ -141,7 +141,7 @@ try {
 
   // 8) Későbbre / Nem igényel választ / Tájékoztató
   await page.goto(BASE + '/levelek?f=dontes');
-  await page.click('[data-testid=mail-card] >> text=Free Steam key');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Free Steam key")');
   await page.click('button:has-text("Nem igényel választ")');
   await page.waitForSelector('text=Nem igényel választ – áthelyezve');
   const st = await one(`SELECT state FROM mail_threads WHERE subject ILIKE '%Free Steam key%'`);
@@ -231,7 +231,7 @@ try {
 
   // új projekt levélből
   await page.goto(BASE + '/levelek?f=osszes');
-  await page.click('[data-testid=mail-card] >> text=Lantern Drift');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
   await page.click('[data-testid=new-project-from-thread]');
   await page.click('[data-testid=project-save]');
   await page.waitForURL('**/projektek/*');
@@ -253,7 +253,7 @@ try {
   execSync('npx tsx scripts/followups.ts', { stdio: 'pipe' });
   await page.goto(BASE + '/levelek?f=dontes');
   check('utánkövetés-tervezet a Döntésre vár listában, jelölve', await page.isVisible('[data-testid=mail-card]:has-text("Northwind Racing") [data-testid=followup-badge]'));
-  await page.click('[data-testid=mail-card] >> text=Northwind Racing');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Northwind Racing")');
   const fuView = await page.waitForSelector('text=Utánkövetés – mit írnánk', { timeout: 8000 }).then(() => true).catch(() => false);
   check('utánkövetés nézet: „Utánkövetés – mit írnánk”', fuView);
   // új levél egy projekthez kapcsolt szálban → javaslat
@@ -274,7 +274,7 @@ try {
   check('javaslat elfogadása után a labda nálunk', accepted && dbBall === 'nalunk', dbBall);
   // feladói szabály a levélnézetből
   await page.goto(BASE + '/levelek?f=osszes');
-  await page.click('[data-testid=mail-card] >> text=Lantern Drift');
+  await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
   await page.click('summary:has-text("Mindig Tájékoztató legyen")');
   await page.click('[data-testid=rule-address]');
   await page.waitForSelector('text=Szabály mentve');
@@ -306,6 +306,30 @@ try {
   await page.waitForTimeout(800);
   const nr = await one(`SELECT (SELECT state FROM mail_threads WHERE subject = 'Localization for your titles') AS st, (SELECT count(*)::int FROM sender_rules WHERE pattern = 'sales@locpro.example') AS n`);
   check('„Nincs válasz” gomb lezár, és feladói szabály is kérhető', nr.st !== 'valaszra_var' && nr.n === 1, JSON.stringify(nr));
+
+  // ================= Új felület: témák =================
+  await page.goto(BASE + '/levelek');
+  await shot('p4-uj');
+  await page.click('[data-testid=tab-folyamatban]');
+  await page.waitForSelector('[data-testid=topic-row]', { timeout: 10000 }).catch(() => null);
+  check('Folyamatban: témák szerint csoportosítva', (await page.locator('[data-testid=topic-row]').count()) > 0);
+  check('mobilon nincs vízszintes túlcsordulás (Folyamatban)', await noOverflow());
+  await shot('p4-folyamatban');
+  await page.click('[data-testid=topic-row]:has-text("Hollow Keep VR")');
+  await page.waitForSelector('[data-testid=topic-timeline]');
+  const tl = await page.textContent('[data-testid=topic-timeline]');
+  check('téma nézet: a partner és a csapat levelei egy idővonalon', tl.includes('Sam') && tl.includes('Arctavia'));
+  await shot('p4-tema');
+  await page.goto(BASE + '/projektek?f=temak');
+  await page.waitForSelector('[data-testid=topic-suggestion]', { timeout: 10000 }).catch(() => null);
+  const nsug = await page.locator('[data-testid=topic-suggestion]').count();
+  check('Projektek: új témák a levelekből', nsug > 0, `${nsug} javaslat`);
+  await shot('p4-temak');
+  if (nsug > 0) {
+    await page.click('[data-testid=topic-suggestion] >> nth=0 >> [data-testid=topic-create]');
+    await page.waitForURL(/\/(projektek|asztalon)\/[0-9a-f-]{36}/, { timeout: 10000 }).catch(() => null);
+    check('témából egy koppintással projekt lesz', /\/(projektek|asztalon)\/[0-9a-f-]{36}/.test(page.url()), page.url());
+  }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

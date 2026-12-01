@@ -30,7 +30,7 @@ const TRIAGE_JSON = obj({
   riskNote: S, decisionDeadline: nul(S),
   projectMatch: nul(obj({ projectId: S, confidence: { type: 'string', enum: ['biztos', 'valoszinu'] } })),
   extracted: obj({ request: S, deadline: S, nextDecision: S }),
-  noReplySuggested: { type: 'boolean' }, noReplyReason: S,
+  noReplySuggested: { type: 'boolean' }, noReplyReason: S, topic: S, gist: S,
   projectUpdate: nul(obj({
     ball: nul({ type: 'string', enum: ['nalunk', 'naluk', 'kulso'] }), nextStep: nul(S), nextStepOwner: nul(S),
     nextStepDue: nul(S), externalDecider: nul(S), reason: S,
@@ -59,6 +59,8 @@ FIELDS:
   "fontos" (Medium): a new game pitch without store page and without playable build; an ongoing business conversation; a concrete question for us without a deadline.
   "alacsony" (Low): cold outreach, service/tool/ad offers, key/giveaway/sponsorship/review-copy requests, surveys, generic networking, anything not needing a decision.
   priorityReason: one short Hungarian sentence naming the rule applied (e.g. "Pitch játszható demóval.").
+- topic: the game title the thread is about (e.g. "Lantern Drift"); if no specific game, the company/studio name; max 5 words, no quotes.
+- gist: 1–2 plain Hungarian sentences on what the latest inbound email says or asks (facts only, figures only if written in the email). No bullet points.
 - noReplySuggested: true for unsolicited offers Arctavia is usually not interested in: marketing/PR/influencer/user-acquisition/advertising services, localization/translation/voice-over services, QA/porting/outsourcing/dev-for-hire offers, tools/SaaS sales, bundles/sales-event/storefront promotions, paid listings, award/conference sponsorship, link-building, investment/crypto pitches. Game pitches from developers are NOT in this group. When true: priority="alacsony", noReplyReason = short Hungarian reason (e.g. "Kéretlen lokalizációs ajánlat."), and still write a short, polite decline as draftBody (the team decides). Otherwise false and "".
 - riskFlags: jogi (legal), penzugyi (money/fees/budget asked of us), szerzodes (contract/terms), vallalas (asks us to commit), tisztazatlan (unclear or suspicious instructions). riskNote in Hungarian ("" if none).
 - decisionDeadline: YYYY-MM-DD only if the email states a concrete date; otherwise null.
@@ -109,6 +111,16 @@ export class AnthropicAI implements AIProvider {
     const f = FollowUpSchema.safeParse(raw);
     if (!f.success) throw new AIError('BAD_OUTPUT', 'Az utánkövetés nem felelt meg a sémának.');
     return f.data;
+  }
+
+  /** Témanév (játék vagy cég) sok szálra egy hívásban – csak a tárgy, a feladó és a levél eleje megy át. */
+  async nameTopics(items: { id: string; subject: string; from: string; snippet: string }[]): Promise<Record<string, string>> {
+    const schema = obj({ items: { type: 'array', items: obj({ id: S, topic: S }) } });
+    const ctx = `For each email thread below, give the game title it is about, or if none, the company/studio name (max 5 words, no quotes). Use only the given text.\n` +
+      items.map((i) => `<email id="${esc(i.id)}" from="${esc(i.from)}">Subject: ${esc(i.subject)}\n${esc(i.snippet.replace(/\s+/g, ' ').slice(0, 300))}</email>`).join('\n');
+    const raw = (await this.call(ctx, schema, 'topics', undefined, 2000)) as { items?: { id: string; topic: string }[] };
+    const ok = new Set(items.map((i) => i.id));
+    return Object.fromEntries((raw.items ?? []).filter((x) => ok.has(x.id) && typeof x.topic === 'string').map((x) => [x.id, x.topic.trim().slice(0, 80)]));
   }
 
   private async call(content: string, schema: object, purpose: string, threadId: string | undefined, maxTokens: number): Promise<unknown> {
