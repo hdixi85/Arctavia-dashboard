@@ -256,21 +256,23 @@ export class DemoAI implements AIProvider {
   /** Demó-értékelés: csak a store-adatból és a levél kulcsszavaiból, a többi „nincs adat”. */
   async evaluate(context: string): Promise<EvaluationAI> {
     const pct = Number(/positivePct=(\d+(?:\.\d+)?)/.exec(context)?.[1] ?? NaN), total = Number(/reviews=(\d+)/.exec(context)?.[1] ?? NaN);
-    const name = /name=([^;\n]+)/.exec(context)?.[1]?.trim() || /Game: ([^\n]+)/.exec(context)?.[1]?.trim() || '';
+    const name = /store=Steam; name=([^;\n]+)/.exec(context)?.[1]?.trim() || /Game \(from subject\/topic\): ([^\n]+)/.exec(context)?.[1]?.trim() || '';
     const hasBuild = /(build|demo|\.apk|playable)/i.test(context);
     const hasStore = Number.isFinite(total);
+    const wish = /wishlists?\s*:?\s*([\d][\d,. ]*\d)/i.exec(context)?.[1] ?? null;
     const sc = (k: string): { score: number | null; basis: 'teny' | 'allitas' | 'becsles' | 'nincs_adat'; note: string } => {
       if (k === 'jatekosadatok' && hasStore) return { score: Math.round(Math.min(10, (pct / 10) * Math.min(1, total / 500))), basis: 'teny', note: `Steam: ${pct}% pozitív, ${total} értékelés.` };
       if (k === 'keszultseg') return hasStore ? { score: 8, basis: 'teny', note: 'Van Steam-oldala.' } : hasBuild ? { score: 6, basis: 'allitas', note: 'Játszható buildet említ.' } : { score: null, basis: 'nincs_adat', note: 'nincs adat' };
-      if (k === 'finanszirozas') return /(funding|invest|befektet)/i.test(context) ? { score: 3, basis: 'allitas', note: 'Finanszírozást kér.' } : { score: 10, basis: 'allitas', note: 'Nem kér finanszírozást.' };
+      if (k === 'finanszirozas') return /(funding|invest|befektet|budget need)/i.test(context) ? { score: 3, basis: 'allitas', note: 'Finanszírozást kér.' } : { score: 10, basis: 'allitas', note: 'Nem kér finanszírozást.' };
       if (k === 'illeszkedes') return { score: /\b(vr|quest)\b/i.test(context) ? 8 : 5, basis: 'becsles', note: 'Platform alapján.' };
       return { score: null, basis: 'nincs_adat', note: 'nincs adat' };
     };
     return {
       gameName: name, platforms: /\b(vr|quest)\b/i.test(context) ? ['VR'] : [], genre: '', description: 'Demó-értékelés (szabályalapú).',
-      devStatus: hasStore ? 'Steamen kint' : hasBuild ? 'játszható build' : 'nincs adat', fundingNeed: /(funding|invest)/i.test(context) ? 'fundingot kér' : 'nem kér', releaseDate: '', pricing: '',
+      devStatus: hasStore ? 'Steamen kint' : hasBuild ? 'játszható build' : 'nincs adat', fundingNeed: /(funding|invest|budget need)/i.test(context) ? 'fundingot kér' : 'nem kér', releaseDate: '', pricing: '',
       criteria: CRITERIA.map((k) => ({ key: k, ...sc(k) })),
-      metrics: hasStore ? [{ label: 'Steam értékelés', value: `${pct}% · ${total}`, kind: 'teny', source: 'steam' }] : [],
+      metrics: [...(hasStore ? [{ label: 'Steam értékelés', value: `${pct}% · ${total}`, kind: 'teny' as const, source: 'steam' as const }] : []),
+        ...(wish ? [{ label: 'Wishlist (a fejlesztő szerint)', value: wish, kind: 'allitas' as const, source: 'email' as const }] : [])],
       opportunity: hasBuild ? 'Kész build van.' : 'nincs adat', risk: 'nincs adat', nextStep: hasBuild ? 'Márk tesztelje a buildet.' : 'Kérjünk buildet és decket.', summary: 'Demó-értékelés.',
     };
   }

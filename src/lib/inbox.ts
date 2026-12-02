@@ -1,3 +1,5 @@
+import { detectKeys, type GameKey } from './keys';
+import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
 import { guardInventedFigures } from './ai/guard';
 import { extractLinks, topicFromSubject } from './topics-util';
@@ -58,6 +60,9 @@ export function placeholders(body: string): string[] { return body.match(PLACEHO
 // ---------------------------------------------------------------------------------------------
 export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number; skipped?: number; limited?: boolean; busy?: boolean };
 
+/** A szinkronból kihagyott (saját összefoglaló) szálak utolsó historyId-je – a worker folyamatában él. */
+const ignoredThreads = new Map<string, string | null>();
+
 export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<SyncResult> {
   const provider = mailProvider();
   const res: SyncResult = { threads: 0, newMessages: 0, draftsCreated: 0, draftsInvalidated: 0, unsnoozed: 0 };
@@ -67,11 +72,13 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     if (until && new Date(String(until.value)) > new Date()) { res.limited = true; res.unsnoozed = await wakeSnoozed(); return res; }
     const known = new Map((await q<{ provider_thread_id: string; provider_history_id: string | null }>(
       `SELECT provider_thread_id, provider_history_id FROM mail_threads WHERE provider = $1`, [provider.name])).map((r) => [r.provider_thread_id, r.provider_history_id]));
+    for (const [id, h] of ignoredThreads) if (h) known.set(id, h);    // a kihagyott saját leveleket ne töltsük le újra, amíg nem változnak
     let fetched: Awaited<ReturnType<typeof provider.fetchThreads>>;
     try { fetched = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30, known }); }
     catch (e) { if ((e as Error).name === 'ProviderRateLimitError') fetched = { threads: [], limited: true, skipped: 0 }; else throw e; }
     res.threads = fetched.threads.length; res.skipped = fetched.skipped; res.limited = fetched.limited;
     for (const t of fetched.threads) {
+      if (isOwnDigestThread(t)) { ignoredThreads.set(t.providerThreadId, t.historyId ?? null); continue; }   // saját csapat-összefoglalónk (info@ → info@/Márk) nem beérkező levél
       const r = await upsertThread(provider.name, t);
       res.newMessages += r.newMessages;
       if (r.newMessages > 0) await touchLinkedProject(r.threadId);
@@ -407,7 +414,11 @@ export async function getThread(id: string) {
   const meetings = await q<{ id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }>(
     `SELECT id, title, start_at, time_zone, attendees, html_link, meet_link, brief FROM meetings WHERE thread_id = $1 ORDER BY start_at DESC`, [id]);
   const evaluation = (await q1<{ data: import('./evaluation').Evaluation }>(`SELECT data FROM game_evaluations WHERE thread_id = $1`, [id]))?.data ?? null;
-  return { card, messages, jobs, projects, meetings, evaluation };
+  const keys: GameKey[] = [];
+  for (const m of messages) if (m.direction === 'in') for (const k of detectKeys(m.body_text)) if (!keys.some((x) => x.code === k.code)) keys.push(k);
+  const decks = await q<{ message_id: string; name: string; status: string; pages: number | null; error: string | null }>(
+    `SELECT x.message_id, x.name, x.status, x.pages, x.error FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = $1`, [id]);
+  return { card, messages, jobs, projects, meetings, evaluation, keys, decks };
 }
 
 // ---------------------------------------------------------------------------------------------

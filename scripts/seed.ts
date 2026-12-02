@@ -7,6 +7,7 @@ import { createReminder } from '../src/lib/reminders';
 import { setFinanceSetting } from '../src/lib/settings';
 import { createFollowUps } from '../src/lib/followup';
 import type { FinanceInputs } from '../src/lib/finance';
+import { LANTERN_DECK_B64 } from './demo-deck';
 
 /**
  * Demóadat: KIZÁRÓLAG mesterséges cégek, nevek és címek (.example domainek).
@@ -30,7 +31,7 @@ export async function seed(log = true) {
   const now = Date.now();
   const ago = (h: number) => new Date(now - h * 3600_000);
   const inDays = (d: number) => new Date(now + d * 864e5).toISOString().slice(0, 10);
-  type M = { id: string; th: string; dir?: 'in' | 'out'; from: string; name: string; to?: string[]; cc?: string[]; replyTo?: string; subject: string; body: string; at: Date; headers?: Record<string, string>; att?: { name: string; size: number; mimeType: string }[] };
+  type M = { id: string; th: string; dir?: 'in' | 'out'; from: string; name: string; to?: string[]; cc?: string[]; replyTo?: string; subject: string; body: string; at: Date; headers?: Record<string, string>; att?: { name: string; size: number; mimeType: string; data?: string }[] };
   const ME = 'info@arctavia.games';
   const msgs: M[] = [
     { id: 'd1a', th: 't-nordlight', from: 'lena@polarpixel.example', name: 'Lena Varga', cc: ['ops@polarpixel.example'], subject: 'Nordlight Racers – milestone 3 review',
@@ -43,8 +44,8 @@ export async function seed(log = true) {
     { id: 'd2c', th: 't-hollow', from: 'sam@emberforge.example', name: 'Sam Ortiz', subject: 'Re: Hollow Keep VR – Quest performance notes',
       body: 'Great, the full patch is ready. Here is the build link: https://files.example/hollowkeep-1.4.apk . Let us know what you think.\n\nSam', at: ago(3) },
     { id: 'd3a', th: 't-pitch-full', from: 'mira@brightmoth.example', name: 'Mira Kovács', subject: 'Publishing pitch: Lantern Drift (PC/VR co-op)',
-      body: 'Hello Arctavia,\n\nWe are a 4-person team pitching Lantern Drift, a co-op exploration game for PC VR and Quest.\nPlayable build: https://brightmoth.example/build (Steam key inside)\nGameplay video: https://youtube.com/watch?v=demo123\nControls: standard VR locomotion, grab and throw with triggers.\nWishlists: 4,100, budget need described in the deck.\n\nThanks,\nMira', at: ago(8),
-      att: [{ name: 'LanternDrift_deck.pdf', size: 2400000, mimeType: 'application/pdf' }] },
+      body: 'Hello Arctavia,\n\nWe are a 4-person team pitching Lantern Drift, a co-op exploration game for PC VR and Quest.\nPlayable build: https://brightmoth.example/build\nSteam key for your team: LDR7K-9QX2M-4TZ8P\nGameplay video: https://youtube.com/watch?v=demo123\nControls: standard VR locomotion, grab and throw with triggers.\nWishlists: 4,100, budget need described in the deck.\n\nThanks,\nMira', at: ago(8),
+      att: [{ name: 'LanternDrift_deck.pdf', size: Math.round(LANTERN_DECK_B64.length * 0.75), mimeType: 'application/pdf', data: LANTERN_DECK_B64 }] },
     { id: 'd4a', th: 't-pitch-missing', from: 'theo@quietfox.example', name: 'Theo Brandt', subject: 'New game pitch – Rustwood Tactics',
       body: 'Hi,\n\nI am a solo developer working on Rustwood Tactics, a turn-based tactics game for PC. I would love to work with a publisher. Here is a trailer: https://youtu.be/trailer42\n\nCheers,\nTheo', at: ago(20) },
     { id: 'd5a', th: 't-contract', from: 'legal@stonepine.example', name: 'Ines Park', subject: 'Agreement draft – revenue share and exclusivity',

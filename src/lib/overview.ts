@@ -11,7 +11,7 @@ import { type Evaluation, type Featured, featured } from './evaluation';
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string };
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
-export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean };
+export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -88,5 +88,6 @@ export async function overview(): Promise<Overview> {
   const [k, its, neg, cur, feat] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`), featured(3)]);
   const b = basisOf(k, its, neg);
   const stale = cur?.value?.hash !== b.hash;
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale };
+  const digestPending = !!(await q1(`SELECT 1 FROM team_digests WHERE status = 'tervezet' LIMIT 1`));
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending };
 }

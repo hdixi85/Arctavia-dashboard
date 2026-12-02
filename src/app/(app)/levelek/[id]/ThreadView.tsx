@@ -15,6 +15,7 @@ import { fmtDate, fmtDateTime } from '@/lib/time';
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
   evaluation?: import('@/lib/evaluation').Evaluation | null;
+  keys?: import('@/lib/keys').GameKey[]; decks?: { message_id: string; name: string; status: string; pages: number | null; error: string | null }[];
   meetings: { id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }[];
   jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
 };
@@ -96,7 +97,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
               Címzett: {m.to_addrs.join(', ') || '—'}{m.cc_addrs.length ? ` · Másolat: ${m.cc_addrs.join(', ')}` : ''}{m.bcc_addrs.length ? ` · Titkos másolat: ${m.bcc_addrs.join(', ')}` : ''}
             </div>
             <pre>{m.body_text}</pre>
-            {m.attachments.length > 0 && <div className="row tiny" style={{ marginTop: 6 }}>{m.attachments.map((a) => <span key={a.name} className="badge b-info">📎 {a.name} ({Math.max(1, Math.round(a.size / 1024))} kB)</span>)}</div>}
+            {m.attachments.length > 0 && <div className="row tiny" style={{ marginTop: 6 }}>{m.attachments.map((a) => { const dk = (data.decks ?? []).find((d) => d.message_id === m.id && d.name === a.name); return <span key={a.name} className="badge b-info" data-testid={dk?.status === 'kesz' ? 'deck-read' : undefined} title={dk?.error ?? undefined}>📎 {a.name} ({Math.max(1, Math.round(a.size / 1024))} kB){dk?.status === 'kesz' ? ` · deck beolvasva${dk.pages ? `, ${dk.pages} oldal` : ''}` : dk ? ' · nem olvasható' : ''}</span>; })}</div>}
           </article>
   );
   return (
@@ -104,6 +105,12 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{c.subject}</h2>
         <GameFacts c={c} />
+        {(data.keys ?? []).length > 0 && (
+          <div className="keys small" data-testid="game-keys"><b>🔑 Kulcs a levélben</b> <span className="tiny muted">(csak belső – ne továbbítsd partnernek)</span>
+            {(data.keys ?? []).map((k) => <div key={k.code} className="row" style={{ gap: 6 }}><span className="tiny muted">{k.platform}:</span><code>{k.code}</code>
+              <button className="tbtn sub" onClick={() => navigator.clipboard?.writeText(k.code)} aria-label={`${k.code} másolása`}>Másolás</button></div>)}
+          </div>
+        )}
         <div className="tiny muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}{c.state === 'kesobbre' && c.snooze_until ? ` – ${fmtDateTime(c.snooze_until)}` : ''}{c.category === 'tajekoztato' ? ' · Tájékoztató' : ''}{c.project_name ? ` · Projekt: ${c.project_name}` : ''}{c.priority_reason ? ` · ${c.priority_reason}` : ''}</div>
         <details className="small" data-testid="thread-manage"><summary className="muted">Kezelés (prioritás, projekt, szabály)</summary>
         <div className="stack" style={{ marginTop: 8 }}>

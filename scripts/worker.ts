@@ -12,6 +12,8 @@ import { storeCheckPending } from '../src/lib/storecheck';
 import { scanSpam } from '../src/lib/spam';
 import { refreshSummary } from '../src/lib/overview';
 import { evaluatePending } from '../src/lib/evaluation';
+import { decksPending } from '../src/lib/decks';
+import { digestAuto } from '../src/lib/digest';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -43,6 +45,8 @@ async function reminders() {
     if (s) console.log(new Date().toISOString(), 'store-ellenőrzés:', s);
     const n = await summarizePending(5);
     if (n) console.log(new Date().toISOString(), 'összefoglaló:', n);
+    const dk = await decksPending(2);
+    if (dk) console.log(new Date().toISOString(), 'pitch deck feldolgozva:', dk);
     const ev = await evaluatePending(3);
     if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
     if (await refreshSummary()) console.log(new Date().toISOString(), 'vezetői összefoglaló frissítve');
@@ -60,6 +64,9 @@ async function reminders() {
     const d = await dailySummary();
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
   } catch (e) { console.error(new Date().toISOString(), 'összefoglaló hiba:', (e as Error).message); }
+  try {
+    if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
+  } catch (e) { console.error(new Date().toISOString(), 'csapat-összefoglaló hiba:', (e as Error).message); }
 }
 async function oneTime() {
   try {

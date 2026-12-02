@@ -204,3 +204,10 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .fscore { position: absolute; top: 8px; right: 8px; }
 .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .fcert { position: absolute; top: 40px; right: 8px; background: rgba(0,0,0,.45); color: #fff; border-radius: 6px; padding: 1px 6px; }
+
+/* Csapat-összefoglaló */
+.digest-body { width: 100%; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); box-sizing: border-box; resize: vertical; min-height: 280px; }
+.digest-pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 8px 0 0; }
+.keys { border: 1px dashed var(--warn); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+.keys code { font-size: 13px; overflow-wrap: anywhere; }
+.dlink { display: block; text-decoration: none; color: inherit; }

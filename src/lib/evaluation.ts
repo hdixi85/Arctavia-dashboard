@@ -5,6 +5,7 @@ import { CRITERIA, type EvaluationAI } from './ai/types';
 import type { MessageRow, StoreCheck } from './inbox';
 import { decisionLine, recentDecisions } from './learning';
 import { reviewStrength } from './review-strength';
+import { deckTextsFor } from './decks';
 
 /**
  * AI üzleti értékelés 11 szempont szerint. A 0–100 pontot a szerver számolja (súlyozott átlag), nem az AI mondja meg;
@@ -22,7 +23,7 @@ export const WEIGHTS: Record<(typeof CRITERIA)[number], number> = {
 const BASIS_W = { teny: 1, allitas: 0.6, becsles: 0.3, nincs_adat: 0 } as const;
 
 export type Evaluation = EvaluationAI & { score: number | null; certainty: 'magas' | 'kozepes' | 'alacsony'; images: { header: string | null; screenshot: string | null };
-  links: { label: string; url: string }[]; at: string };
+  links: { label: string; url: string }[]; decks?: { name: string; pages: number | null }[]; at: string };
 
 const digits = (s: string) => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((d) => d.replace(',', '.'));
 const normNum = (s: string) => s.replace(/(?<=\d)[\s .,](?=\d{3}\b)/g, '');
@@ -76,14 +77,16 @@ async function contextFor(threadId: string) {
     return parts.filter(Boolean).join('; ');
   }).filter(Boolean).join('\n');
   const emails = msgs.slice(-8).map((m) => `<email direction="${m.direction === 'in' ? 'inbound' : 'sent by Arctavia'}" from="${m.from_addr.replace(/[<>"]/g, '')}">\n${m.body_text.slice(0, 4000).replace(/<\/?(email|data)[^>]*>/gi, '')}\n</email>`).join('\n');
+  const decks = await deckTextsFor(threadId);
+  const deckXml = decks.map((d) => `<deck file="${d.name.replace(/[<>"]/g, '')}" pages="${d.pages ?? '?'}" note="pitch deck written by the developer – claims, not verified">\n${d.text.slice(0, 12000).replace(/<\/?(email|data|deck)[^>]*>/gi, '')}\n</deck>`).join('\n');
   const past = (await recentDecisions(15)).map(decisionLine).join('\n');
   const text = [`Game (from subject/topic): ${t.topic || t.subject}`,
     p ? `Project record: ${p.name}; genre=${p.genre || '-'}; platforms=${(p.platforms ?? []).join(', ') || '-'}; model=${p.business_model}; ${p.description || ''}` : '',
     `<data>\n${store || '(no store data)'}\n</data>`,
     `Links in emails: ${(t.links ?? []).map((l) => l.label).join(', ') || 'none'}`,
-    past ? `Team's past decisions (for fit):\n${past}` : '', emails].filter(Boolean).join('\n\n');
-  const basisKey = createHash('sha1').update(`${t.last_message_id}|${t.store_check?.key ?? ''}|${t.store_check?.at ?? ''}`).digest('hex').slice(0, 16);
-  return { t, text, store, emailText: msgs.map((m) => m.body_text).join('\n'), basisKey };
+    past ? `Team's past decisions (for fit):\n${past}` : '', emails, deckXml].filter(Boolean).join('\n\n');
+  const basisKey = createHash('sha1').update(`${t.last_message_id}|${t.store_check?.key ?? ''}|${t.store_check?.at ?? ''}|${decks.map((d) => d.name).join(',')}`).digest('hex').slice(0, 16);
+  return { t, text, store, emailText: [...msgs.map((m) => m.body_text), ...decks.map((d) => d.text)].join('\n'), basisKey, decks: decks.map((d) => ({ name: d.name, pages: d.pages })) };
 }
 
 export async function evaluateThread(threadId: string, force = false): Promise<Evaluation | null> {
@@ -97,7 +100,7 @@ export async function evaluateThread(threadId: string, force = false): Promise<E
   const { score, certainty } = scoreOf(v.criteria);
   const steam = ctx.t.store_check?.items.find((i) => i.steam)?.steam;
   const quest = ctx.t.store_check?.items.find((i) => i.quest)?.quest;
-  const ev: Evaluation = { ...v, gameName: v.gameName.trim() || ctx.t.topic || ctx.t.subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, ''), score, certainty, images: { header: steam?.headerImage ?? quest?.image ?? null, screenshot: steam?.screenshot ?? null }, links: ctx.t.links ?? [], at: new Date().toISOString() };
+  const ev: Evaluation = { ...v, gameName: v.gameName.trim() || ctx.t.topic || ctx.t.subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, ''), score, certainty, images: { header: steam?.headerImage ?? quest?.image ?? null, screenshot: steam?.screenshot ?? null }, links: ctx.t.links ?? [], decks: ctx.decks, at: new Date().toISOString() };
   await q(`INSERT INTO game_evaluations (thread_id, basis_key, score, certainty, data, model) VALUES ($1,$2,$3,$4,$5,$6)
            ON CONFLICT (thread_id) DO UPDATE SET basis_key = EXCLUDED.basis_key, score = EXCLUDED.score, certainty = EXCLUDED.certainty, data = EXCLUDED.data, model = EXCLUDED.model, updated_at = now()`,
     [threadId, ctx.basisKey, score, certainty, JSON.stringify(ev), process.env.AI_MODEL || '']);

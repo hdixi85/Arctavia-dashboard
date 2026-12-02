@@ -37,6 +37,7 @@ export function EvaluationPanel({ e, threadId, compact = false }: { e: Evaluatio
         {threadId && !compact && <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={redo}>{busy ? 'Készül…' : 'Újraértékelés'}</button>}</div>
       {e.summary && <div className="small"><b>{e.summary}</b></div>}
       {e.description && <div className="small">{e.description}</div>}
+      {(e.decks ?? []).length > 0 && <div className="tiny muted" data-testid="eval-decks">📎 Figyelembe vett pitch deck: {e.decks!.map((d) => `${d.name}${d.pages ? ` (${d.pages} oldal)` : ''}`).join(', ')}</div>}
       <div className="chips2">
         {e.platforms.length > 0 && <span className="chip2">{e.platforms.join(', ')}</span>}
         {e.genre && <span className="chip2">{e.genre}</span>}
@@ -60,7 +61,7 @@ export function EvaluationPanel({ e, threadId, compact = false }: { e: Evaluatio
                 <div className="tiny muted">{c.note}</div>
               </div>
             ))}
-            <div className="tiny muted">A pontszám a szempontok súlyozott átlaga (a finanszírozás nem számít bele). TÉNY = boltból ellenőrzött adat, ÁLLÍTÁS = a fejlesztő írta, BECSLÉS = AI-vélemény.</div>
+            <div className="tiny muted">A pontszám a szempontok súlyozott átlaga (a finanszírozás nem számít bele). TÉNY = boltból ellenőrzött adat, ÁLLÍTÁS = a fejlesztő írta (levél vagy pitch deck), BECSLÉS = AI-vélemény.</div>
           </div>
         </details>
       )}
