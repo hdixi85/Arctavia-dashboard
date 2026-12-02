@@ -1,0 +1,387 @@
+import { createHash } from 'node:crypto';
+import { runGameExtract, runGameStage } from '../ai/index';
+import { audit } from '../audit';
+import { q, q1, tx } from '../db';
+import { deckTextsFor } from '../decks';
+import { isTeamAddress, normEmail } from '../email';
+import type { Evaluation } from '../evaluation';
+import { historyCutoff } from '../history';
+import type { MessageRow, StoreCheck } from '../inbox';
+import { storeLinks } from '../storecheck';
+import { extractLinks } from '../topics-util';
+import { quoteFound } from '../tracking';
+import { CLOSED, classifyLink, FIELD_LABEL, fiveParts, normName, normUrl, platformGroup, type Stage, STAGE_LABEL } from './util';
+
+/**
+ * Játékadatbázis (1a): minden játéknak egy adatlapja van, akárhonnan jön (pitch-postafiók, Steam-felderítés, kézi link, CSV).
+ * Összevonás store-azonosító / normalizált URL szerint; névegyezésnél csak akkor, ha a feladó vagy a projekt is ugyanaz –
+ * bizonytalan esetben NEM vonunk össze, hanem javaslatot teszünk. Minden adat forrással és dátummal; a régi érték megmarad.
+ */
+export type GameRow = {
+  id: string; name: string; norm_name: string; aliases: string[]; developer: string; platforms: string[]; platform_group: string; genre: string;
+  release_state: string; has_demo: boolean; region: string; languages: string[]; origin: string; stage: Stage; stage_by: 'ai' | 'kezi'; stage_reason: string;
+  stage_quote: string; stage_at: string | null; ball: string; next_step: string; first_contact_at: string | null; last_contact_at: string | null;
+  rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string;
+};
+
+const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|gmx|mail|yandex|aol|freemail|citromail)\./i;
+const domainOf = (e: string) => (FREE_MAIL.test(e) ? null : normEmail(e).split('@')[1] ?? null);
+
+export async function createGame(g: { name: string; origin: 'pitch' | 'scout' | 'kezi' | 'csv'; developer?: string; platforms?: string[]; vr?: boolean; genre?: string;
+  releaseState?: string; hasDemo?: boolean; stage?: Stage; aliases?: string[] }): Promise<string> {
+  const platforms = g.platforms ?? [];
+  const r = await q1<{ id: string }>(`INSERT INTO games (name, norm_name, aliases, developer, platforms, platform_group, genre, release_state, has_demo, origin, stage)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+  [g.name.trim().slice(0, 120), normName(g.name), g.aliases ?? [], g.developer ?? '', platforms, platformGroup(platforms, g.vr), g.genre ?? '', g.releaseState ?? '',
+    !!g.hasDemo, g.origin, g.stage ?? (g.origin === 'scout' ? 'felderitve' : 'uj_megkereses')]);
+  return r!.id;
+}
+
+/** Link hozzáadása (ismétlés nélkül). Ha a store-azonosító már egy MÁSIK játékhoz tartozik, azt adja vissza (ütközés). */
+export async function addLink(gameId: string, url: string, o: { label?: string; sourceType: 'email' | 'scout' | 'kezi' | 'csv' | 'store'; sourceRef?: string | null; sourceAt?: Date | string | null }): Promise<{ conflictGameId: string | null }> {
+  const c = classifyLink(url, o.label);
+  const norm = normUrl(url);
+  if (c.externalId && (c.kind === 'steam' || c.kind === 'quest' || c.kind === 'store')) {
+    const other = await q1<{ game_id: string }>(`SELECT game_id FROM game_links WHERE kind = $1 AND external_id = $2`, [c.kind, c.externalId]);
+    if (other && other.game_id !== gameId) return { conflictGameId: other.game_id };
+  }
+  await q(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type, source_ref, source_at, checked_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $6 IN ('scout','store') THEN now() END) ON CONFLICT DO NOTHING`,
+  [gameId, c.kind, url.slice(0, 600), norm, c.kind === 'steam' || c.kind === 'quest' || c.kind === 'store' ? c.externalId : null, o.sourceType, o.sourceRef ?? null, o.sourceAt ?? null]);
+  if (c.kind === 'demo') await q(`UPDATE games SET has_demo = true WHERE id = $1`, [gameId]);
+  return { conflictGameId: null };
+}
+
+/** Létező játék store-azonosító vagy normalizált URL alapján. */
+export async function findGameByLink(url: string): Promise<string | null> {
+  const c = classifyLink(url);
+  const r = c.externalId && (c.kind === 'steam' || c.kind === 'quest' || c.kind === 'store')
+    ? await q1<{ game_id: string }>(`SELECT game_id FROM game_links WHERE kind = $1 AND external_id = $2`, [c.kind, c.externalId])
+    : c.kind === 'steam' || c.kind === 'quest' || c.kind === 'store' ? await q1<{ game_id: string }>(`SELECT game_id FROM game_links WHERE norm_url = $1 LIMIT 1`, [normUrl(url)]) : null;
+  return r ? await liveId(r.game_id) : null;
+}
+/** Összevont játéknál a megmaradt adatlap azonosítója. */
+async function liveId(id: string): Promise<string> {
+  for (let i = 0, cur = id; i < 10; i++) {
+    const g = await q1<{ merged_into: string | null }>(`SELECT merged_into FROM games WHERE id = $1`, [cur]);
+    if (!g?.merged_into) return cur;
+    cur = g.merged_into;
+  }
+  return id;
+}
+
+/**
+ * Adat felvétele forrással. Ha ugyanarra a mezőre más érték jön, a korábbi (régebbi forrásdátumú) érték „lecserélt” lesz,
+ * de visszakereshető marad (pl. 50 000 USD → 20 000 USD). Ugyanaz az érték ugyanabból a forrásból nem kerül be kétszer.
+ */
+export async function addFact(gameId: string, f: { field: string; value: string; kind: 'teny' | 'allitas' | 'becsles' | 'belso'; sourceType: 'store' | 'email' | 'deck' | 'kezi' | 'csv' | 'ai' | 'belso';
+  sourceRef?: string | null; sourceAt?: Date | string | null; quote?: string }): Promise<boolean> {
+  const value = f.value.trim().slice(0, 200);
+  if (!value) return false;
+  const at = f.sourceAt ? new Date(f.sourceAt) : new Date();
+  return tx(async (c) => {
+    const cur = (await c.query<{ id: string; value: string; source_at: Date | null }>(`SELECT id, value, source_at FROM game_facts WHERE game_id = $1 AND field = $2 AND superseded_at IS NULL FOR UPDATE`, [gameId, f.field])).rows;
+    if (cur.some((x) => x.value.toLowerCase() === value.toLowerCase())) return false;
+    if (await c.query(`SELECT 1 FROM game_facts WHERE game_id = $1 AND field = $2 AND lower(value) = lower($3) AND coalesce(source_ref, '') = coalesce($4, '')`, [gameId, f.field, value, f.sourceRef ?? null]).then((r) => r.rowCount)) return false;
+    const newer = cur.filter((x) => (x.source_at ? x.source_at.getTime() : 0) > at.getTime());
+    const supersededAt = newer.length ? new Date(Math.min(...newer.map((x) => x.source_at!.getTime()))) : null;
+    await c.query(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [gameId, f.field, value, f.kind, f.sourceType, f.sourceRef ?? null, at, (f.quote ?? '').slice(0, 400), supersededAt]);
+    if (!supersededAt && cur.length) {
+      await c.query(`UPDATE game_facts SET superseded_at = $3 WHERE game_id = $1 AND field = $2 AND superseded_at IS NULL AND id = ANY($4)`, [gameId, f.field, at, cur.map((x) => x.id)]);
+      await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type, source_ref, dedupe_key) VALUES ($1,$2,'valtozas',$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [gameId, at, `Megváltozott (${FIELD_LABEL[f.field] ?? f.field}): ${cur.map((x) => x.value).join(' / ')} → ${value}`, f.sourceType, f.sourceRef ?? null, `valtozas:${f.field}:${value}`]);
+    }
+    return true;
+  });
+}
+
+export async function addEvent(gameId: string, e: { at: Date | string; kind: string; text: string; sourceType?: string; sourceRef?: string | null; dedupe?: string }) {
+  await q(`INSERT INTO game_events (game_id, at, kind, text, source_type, source_ref, dedupe_key) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+    [gameId, e.at, e.kind, e.text.slice(0, 400), e.sourceType ?? 'email', e.sourceRef ?? null, e.dedupe ?? null]);
+}
+
+async function suggestMerge(a: string, b: string, reason: string) {
+  const [x, y] = a < b ? [a, b] : [b, a];
+  await q(`INSERT INTO game_merge_suggestions (game_a, game_b, reason) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [x, y, reason]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Szálak → játékok
+// ---------------------------------------------------------------------------------------------
+type ThreadInfo = { id: string; subject: string; topic: string | null; project_id: string | null; links: { label: string; url: string }[]; internal: boolean;
+  is_pitch: boolean; last_message_id: string | null; store_check: StoreCheck | null };
+
+/** A worker hívja: a még meg nem vizsgált (vagy azóta új levelet kapott) üzleti szálak hozzárendelése játékhoz. */
+export async function linkThreadsPending(limit = 10): Promise<number> {
+  const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t
+    WHERE t.last_message_id IS NOT NULL AND t.game_checked_message_id IS DISTINCT FROM t.last_message_id AND t.hidden_at IS NULL
+      AND (t.internal OR (t.category = 'normal' AND NOT (t.state = 'nem_igenyel' AND t.no_reply_suggested AND NOT t.state_overridden)))
+    ORDER BY t.internal, t.last_message_at LIMIT $1`, [limit]);
+  let n = 0;
+  for (const r of rows) { if (await linkThread(r.id)) n++; }
+  return n;
+}
+
+export async function linkThread(threadId: string): Promise<string | null> {
+  const t = await q1<ThreadInfo>(`SELECT id, subject, topic, project_id, links, internal, is_pitch, last_message_id, store_check FROM mail_threads WHERE id = $1`, [threadId]);
+  if (!t) return null;
+  const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
+  const done = async (gameId: string | null) => {
+    await q(`UPDATE mail_threads SET game_id = coalesce($2, game_id), game_checked_message_id = $3 WHERE id = $1`, [threadId, gameId, t.last_message_id]);
+    if (gameId) {
+      await q(`UPDATE games SET rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [gameId]);
+      if (t.project_id) await q(`UPDATE projects SET game_id = $2 WHERE id = $1 AND game_id IS NULL`, [t.project_id, gameId]);
+    }
+    return gameId;
+  };
+
+  // Belső levelezés (pl. Márk tesztje): csak akkor kötjük, ha pontosan EGY ismert játék neve szerepel benne
+  if (t.internal) {
+    const text = normName(`${t.subject} ${msgs.map((m) => m.body_text).join(' ')}`);
+    const games = await q<{ id: string; norm_name: string; aliases: string[] }>(`SELECT id, norm_name, aliases FROM games WHERE merged_into IS NULL AND deleted_at IS NULL`);
+    const hits = games.filter((g) => [g.norm_name, ...g.aliases.map(normName)].some((n) => n.length >= 4 && ` ${text} `.includes(` ${n} `)));
+    if (hits.length !== 1) return done(null);
+    for (const m of msgs) await addEvent(hits[0].id, { at: m.sent_at, kind: 'belso', text: `${m.from_name || m.from_addr}: ${m.body_text.replace(/\s+/g, ' ').slice(0, 300)}`, sourceType: 'belso', sourceRef: m.id, dedupe: `msg:${m.id}` });
+    return done(hits[0].id);
+  }
+
+  const inbound = msgs.filter((m) => m.direction === 'in');
+  const links = [...(t.links ?? []), ...storeLinks(inbound.map((m) => m.body_text).join('\n')).map((l) => ({ label: l.store, url: l.url }))];
+  let gameId: string | null = null;
+  for (const l of links) { gameId = gameId ?? await findGameByLink(l.url); }
+
+  const decks = await deckTextsFor(threadId);
+  const ctx = [`Topic: ${t.topic || t.subject}`, `Subject: ${t.subject}`,
+    ...msgs.slice(-8).map((m) => `<email direction="${m.direction === 'in' ? 'partner' : 'Arctavia'}" from="${m.from_addr.replace(/[<>"]/g, '')}" date="${new Date(m.sent_at).toISOString().slice(0, 10)}">\n${m.body_text.slice(0, 3500).replace(/<\/?(email|deck|data)[^>]*>/gi, '')}\n</email>`),
+    ...decks.map((d) => `<deck file="${d.name.replace(/[<>"]/g, '')}">\n${d.text.slice(0, 6000).replace(/<\/?(email|deck|data)[^>]*>/gi, '')}\n</deck>`)].join('\n\n');
+  const ex = await runGameExtract(ctx, threadId);
+  if (!ex) return null;                                                  // AI-hiba: a következő körben újra
+  if (!ex.aboutGame && !gameId) return done(null);
+
+  const name = (ex.gameName || t.topic || '').trim();
+  const senderDomains = new Set(inbound.map((m) => domainOf(m.reply_to || m.from_addr)).filter(Boolean) as string[]);
+  if (!gameId && t.project_id) gameId = (await q1<{ game_id: string | null }>(`SELECT game_id FROM projects WHERE id = $1`, [t.project_id]))?.game_id ?? null;
+  if (!gameId && name) {
+    const nn = normName(name);
+    const same = (await q<{ id: string; norm_name: string; aliases: string[] }>(`SELECT id, norm_name, aliases FROM games WHERE merged_into IS NULL AND deleted_at IS NULL AND (norm_name = $1 OR cardinality(aliases) > 0)`, [nn]))
+      .filter((g) => g.norm_name === nn || g.aliases.some((a) => normName(a) === nn));
+    for (const g of same) {
+      const doms = await q<{ email: string }>(`SELECT email FROM game_contacts WHERE game_id = $1`, [g.id]);
+      if (doms.some((d) => { const x = domainOf(d.email); return x && senderDomains.has(x); }) || (await q1(`SELECT 1 FROM game_contacts WHERE game_id = $1 AND email = ANY($2)`, [g.id, inbound.map((m) => normEmail(m.from_addr))]))) { gameId = g.id; break; }
+    }
+    if (!gameId && same.length) {
+      // azonos név, de más feladó (pl. game scout, közvetítő) → külön adatlap + összevonási javaslat, a felhasználó dönt
+      gameId = await createGame({ name, origin: 'pitch', developer: ex.developer, platforms: ex.platforms, genre: ex.genre, releaseState: ex.releaseState, hasDemo: ex.hasDemo, aliases: ex.aliases });
+      for (const g of same) await suggestMerge(g.id, gameId, `Azonos név („${name}”), de más feladótól érkezett – lehet közvetítő vagy game scout.`);
+    }
+  }
+  if (!gameId && name) {
+    gameId = await createGame({ name, origin: 'pitch', developer: ex.developer, platforms: ex.platforms, genre: ex.genre, releaseState: ex.releaseState, hasDemo: ex.hasDemo, aliases: ex.aliases });
+    // ugyanattól a cégtől már van más nevű játék → lehet átnevezés: csak javaslat
+    if (senderDomains.size) {
+      const sib = await q<{ game_id: string; name: string }>(`SELECT DISTINCT c.game_id, g.name FROM game_contacts c JOIN games g ON g.id = c.game_id
+        WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.id <> $1 AND split_part(c.email, '@', 2) = ANY($2)`, [gameId, [...senderDomains]]);
+      for (const s of sib) await suggestMerge(s.game_id, gameId, `Ugyanattól a cégtől (${[...senderDomains].join(', ')}) más néven („${s.name}” / „${name}”) – lehet átnevezett játék vagy egy másik címük.`);
+    }
+  }
+  if (!gameId) return done(null);
+
+  // hiányzó alapadatok kitöltése (a meglévőt nem írjuk felül), aliasok, linkek
+  const g = (await q1<GameRow>(`SELECT * FROM games WHERE id = $1`, [gameId]))!;
+  const aliases = [...new Set([...g.aliases, ...ex.aliases, ...(name && normName(name) !== g.norm_name ? [name] : [])].map((a) => a.trim()).filter(Boolean))].slice(0, 10);
+  const platforms = g.platforms.length ? g.platforms : ex.platforms;
+  await q(`UPDATE games SET aliases = $2, developer = CASE WHEN developer = '' THEN $3 ELSE developer END, platforms = $4, platform_group = $5,
+      genre = CASE WHEN genre = '' THEN $6 ELSE genre END, release_state = CASE WHEN $7 <> '' THEN $7 ELSE release_state END, has_demo = has_demo OR $8,
+      origin = CASE WHEN origin = 'scout' THEN 'pitch' ELSE origin END, stage = CASE WHEN stage = 'felderitve' THEN 'uj_megkereses' ELSE stage END, updated_at = now() WHERE id = $1`,
+  [gameId, aliases, ex.developer, platforms, platformGroup(platforms, g.platform_group === 'vr'), ex.genre, ex.releaseState, ex.hasDemo]);
+  for (const l of links) {
+    const r = await addLink(gameId, l.url, { label: l.label, sourceType: 'email', sourceRef: inbound[inbound.length - 1]?.id ?? null, sourceAt: inbound[inbound.length - 1]?.sent_at ?? null });
+    if (r.conflictGameId) await suggestMerge(r.conflictGameId, gameId, `Ugyanaz a store-link (${l.url}) két adatlapon.`);
+  }
+  // adatok: csak szó szerinti idézettel, ami tényleg szerepel a levelekben / a deckben
+  const texts = msgs.map((m) => m.body_text);
+  for (const f of ex.facts) {
+    const inDeck = decks.find((d) => quoteFound(f.quote, [d.text]));
+    const msg = msgs.find((m) => quoteFound(f.quote, [m.body_text]));
+    if (!f.quote || (!inDeck && !msg) || !quoteFound(f.quote, [...texts, ...decks.map((d) => d.text)])) continue;
+    const ours = msg?.direction === 'out';
+    await addFact(gameId, { field: f.field, value: f.value, kind: ours ? 'belso' : 'allitas', sourceType: msg ? 'email' : 'deck', sourceRef: msg?.id ?? inDeck?.name ?? null,
+      sourceAt: msg?.sent_at ?? inbound[inbound.length - 1]?.sent_at ?? null, quote: f.quote });
+  }
+  for (const m of inbound) {
+    const e = normEmail(m.reply_to || m.from_addr);
+    if (isTeamAddress(e)) continue;
+    await q(`INSERT INTO game_contacts (game_id, email, name, first_at, last_at) VALUES ($1,$2,$3,$4,$4)
+      ON CONFLICT (game_id, email) DO UPDATE SET name = CASE WHEN game_contacts.name = '' THEN EXCLUDED.name ELSE game_contacts.name END,
+        first_at = least(game_contacts.first_at, EXCLUDED.first_at), last_at = greatest(game_contacts.last_at, EXCLUDED.last_at)`, [gameId, e, m.from_name ?? '', m.sent_at]);
+  }
+  return done(gameId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Adatlap újraépítése: idővonal, kapcsolat-dátumok, mutatók, állapot (AI), pontszám
+// ---------------------------------------------------------------------------------------------
+export async function rebuildPending(limit = 5): Promise<number> {
+  const rows = await q<{ id: string }>(`SELECT id FROM games WHERE merged_into IS NULL AND deleted_at IS NULL AND rebuilt_key IS NULL ORDER BY updated_at LIMIT $1`, [limit]);
+  for (const r of rows) await rebuildGame(r.id);
+  return rows.length;
+}
+
+export async function rebuildGame(gameId: string): Promise<void> {
+  const g = await q1<GameRow>(`SELECT * FROM games WHERE id = $1`, [gameId]);
+  if (!g || g.merged_into) return;
+  const threads = await q<{ id: string; subject: string; internal: boolean; store_check: StoreCheck | null }>(`SELECT id, subject, internal, store_check FROM mail_threads WHERE game_id = $1`, [gameId]);
+  const msgs = threads.length ? await q<MessageRow & { internal: boolean; subj: string }>(`SELECT m.*, t.internal, t.subject AS subj FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id
+    WHERE t.game_id = $1 ORDER BY m.sent_at, m.created_at`, [gameId]) : [];
+  const key = createHash('sha1').update(msgs.map((m) => m.id).join(',') + '|' + (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM game_facts WHERE game_id = $1`, [gameId]))!.n
+    + '|' + ((await q1<{ at: string }>(`SELECT max(e.updated_at) AS at FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = $1`, [gameId]))?.at ?? '')).digest('hex').slice(0, 16);
+
+  // idővonal a levelekből (ismétlés nélkül)
+  const firstIn = msgs.find((m) => m.direction === 'in' && !m.internal);
+  if (firstIn) await addEvent(gameId, { at: firstIn.sent_at, kind: 'elso', text: `Első megkeresés: „${firstIn.subj}” (${firstIn.from_name || firstIn.from_addr})`, sourceRef: firstIn.id, dedupe: 'elso' });
+  for (const m of msgs) {
+    if (m.internal) continue;
+    if (m.direction === 'out') await addEvent(gameId, { at: m.sent_at, kind: 'valasz', text: `Válaszunk: ${m.body_text.replace(/\s+/g, ' ').slice(0, 160)}`, sourceRef: m.id, dedupe: `msg:${m.id}` });
+    else if (m.attachments.length) await addEvent(gameId, { at: m.sent_at, kind: 'anyag', text: `Anyag érkezett: ${m.attachments.map((a) => a.name).join(', ')}`, sourceRef: m.id, dedupe: `att:${m.id}` });
+    else if (m !== firstIn) await addEvent(gameId, { at: m.sent_at, kind: 'level', text: `Levél tőlük: ${m.body_text.replace(/\s+/g, ' ').slice(0, 160)}`, sourceRef: m.id, dedupe: `msg:${m.id}` });
+  }
+  const ext = msgs.filter((m) => !m.internal);
+  await q(`UPDATE games SET first_contact_at = $2, last_contact_at = $3 WHERE id = $1`, [gameId, ext[0]?.sent_at ?? null, ext[ext.length - 1]?.sent_at ?? null]);
+
+  // bolti mutatók napi pillanatképe (a levelezésből indított store-ellenőrzésből)
+  for (const t of threads) for (const it of t.store_check?.items ?? []) {
+    if (it.steam) await snapshot(gameId, 'steam', { reviews_total: it.steam.reviews?.total ?? null, positive_pct: it.steam.reviews?.pct ?? null, ccu_avg: it.charts?.last30?.avg ?? null, ccu_peak: it.charts?.last30?.peak ?? null }, it.steam.fetchedAt);
+    if (it.quest) await snapshot(gameId, 'quest', { rating: it.quest.rating ?? null, rating_count: it.quest.ratingCount ?? null }, it.quest.fetchedAt);
+  }
+
+  // állapot a teljes levelezésből – kézzel beállított vagy lezárt állapot régi levél miatt NEM változik
+  if (ext.length) {
+    const cutoff = await historyCutoff();
+    const lastIn = [...ext].reverse().find((m) => m.direction === 'in');
+    const newInboundSince = (at: string | null) => !!lastIn && (!at || new Date(lastIn.sent_at) > new Date(at)) && new Date(lastIn.sent_at) >= cutoff;
+    const locked = (g.stage_by === 'kezi' || CLOSED.has(g.stage)) && g.stage_at && !newInboundSince(g.stage_at);
+    if (!locked) {
+      const ctx = msgs.slice(-30).map((m) => `<email direction="${m.internal ? 'internal' : m.direction === 'in' ? 'partner' : 'Arctavia'}" date="${new Date(m.sent_at).toISOString().slice(0, 10)}" subject="${m.subj.replace(/[<>"]/g, '')}">\n${m.body_text.slice(0, 900).replace(/<\/?(email|data)[^>]*>/gi, '')}\n</email>`).join('\n');
+      const st = await runGameStage(`Game: ${g.name}\n\n${ctx}`);
+      if (st && quoteFound(st.quote, msgs.map((m) => m.body_text))) {
+        if (st.stage !== g.stage) await addEvent(gameId, { at: new Date(), kind: 'allapot', text: `Állapot: ${STAGE_LABEL[g.stage]} → ${STAGE_LABEL[st.stage]} – ${st.reason}`, sourceType: 'ai', dedupe: `allapot:${key}` });
+        await q(`UPDATE games SET stage = $2, stage_by = 'ai', stage_reason = $3, stage_quote = $4, stage_at = CASE WHEN stage = $2 THEN coalesce(stage_at, now()) ELSE now() END, ball = $5, next_step = $6 WHERE id = $1`,
+          [gameId, st.stage, st.reason, st.quote, st.ball, st.nextStep]);
+      }
+    }
+  }
+  await scoreGame(gameId);
+  await q(`UPDATE games SET rebuilt_key = $2 WHERE id = $1`, [gameId, key]);
+}
+
+async function snapshot(gameId: string, store: 'steam' | 'quest', v: Record<string, number | null>, at: string) {
+  const day = new Date(at || Date.now()).toISOString().slice(0, 10);
+  await q(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    ON CONFLICT (game_id, store, day) DO UPDATE SET reviews_total = EXCLUDED.reviews_total, positive_pct = EXCLUDED.positive_pct, ccu_avg = EXCLUDED.ccu_avg,
+      ccu_peak = EXCLUDED.ccu_peak, rating = EXCLUDED.rating, rating_count = EXCLUDED.rating_count`,
+  [gameId, store, day, v.reviews_total ?? null, v.positive_pct ?? null, v.ccu_avg ?? null, v.ccu_peak ?? null, v.rating ?? null, v.rating_count ?? null]);
+}
+export { snapshot as recordMetrics };
+
+/** Ötrészes pontszám a legfrissebb értékelésből és a bolti adatból. */
+export async function scoreGame(gameId: string) {
+  const ev = await q1<{ data: Evaluation }>(`SELECT e.data FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = $1 ORDER BY e.updated_at DESC LIMIT 1`, [gameId]);
+  const m = await q1<{ reviews_total: number | null; positive_pct: string | null }>(`SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = $1 AND store = 'steam' ORDER BY day DESC LIMIT 1`, [gameId]);
+  const s = fiveParts(ev?.data.criteria ?? null, m ? { reviews: m.reviews_total, pct: m.positive_pct === null ? null : Number(m.positive_pct) } : null);
+  await q(`INSERT INTO game_scores (game_id, score, coverage, confidence, verdict, parts, basis, at) VALUES ($1,$2,$3,$4,$5,$6,$7, now())
+    ON CONFLICT (game_id) DO UPDATE SET score = EXCLUDED.score, coverage = EXCLUDED.coverage, confidence = EXCLUDED.confidence, verdict = EXCLUDED.verdict, parts = EXCLUDED.parts, basis = EXCLUDED.basis, at = now()`,
+  [gameId, s.score, s.coverage, s.confidence, s.verdict, JSON.stringify(s.parts), ev ? 'értékelés + bolti adat' : m ? 'csak bolti adat' : 'nincs adat']);
+  return s;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kézi műveletek: állapot, összevonás, javaslat elutasítása
+// ---------------------------------------------------------------------------------------------
+export async function setStageManual(gameId: string, stage: Stage, ball: string, nextStep: string, userId: string) {
+  await q(`UPDATE games SET stage = $2, stage_by = 'kezi', stage_at = now(), stage_reason = 'Kézzel beállítva.', stage_quote = '', ball = $3, next_step = $4, updated_at = now() WHERE id = $1`, [gameId, stage, ball, nextStep]);
+  await addEvent(gameId, { at: new Date(), kind: 'allapot', text: `Állapot kézzel: ${STAGE_LABEL[stage]}${nextStep ? ` – következő lépés: ${nextStep}` : ''}`, sourceType: 'kezi' });
+  await audit({ userId, action: 'game_stage_set', entityType: 'game', entityId: gameId, details: { stage } });
+}
+
+/** Két adatlap összevonása (a „keep” marad); a levelek, linkek, adatok, idővonal és kapcsolattartók átkerülnek. */
+export async function mergeGames(keepId: string, dropId: string, userId: string) {
+  if (keepId === dropId) return;
+  await tx(async (c) => {
+    const drop = (await c.query<GameRow>(`SELECT * FROM games WHERE id = $1 FOR UPDATE`, [dropId])).rows[0];
+    const keep = (await c.query<GameRow>(`SELECT * FROM games WHERE id = $1 FOR UPDATE`, [keepId])).rows[0];
+    if (!drop || !keep || drop.merged_into || keep.merged_into) return;
+    await c.query(`UPDATE mail_threads SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE projects SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`DELETE FROM game_links d USING game_links k WHERE d.game_id = $2 AND k.game_id = $1 AND (k.norm_url = d.norm_url OR (k.kind = d.kind AND k.external_id = d.external_id))`, [keepId, dropId]);
+    await c.query(`UPDATE game_links SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE game_facts SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE game_events SET game_id = $1, dedupe_key = CASE WHEN dedupe_key IS NULL THEN NULL ELSE dedupe_key || ':m' || left($2::text, 8) END WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`INSERT INTO game_contacts (game_id, email, name, role, first_at, last_at) SELECT $1, email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`INSERT INTO game_metrics SELECT $1, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count FROM game_metrics WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    const aliases = [...new Set([...keep.aliases, ...drop.aliases, ...(drop.norm_name !== keep.norm_name ? [drop.name] : [])])].slice(0, 10);
+    await c.query(`UPDATE games SET aliases = $2, developer = CASE WHEN developer = '' THEN $3 ELSE developer END, genre = CASE WHEN genre = '' THEN $4 ELSE genre END,
+      has_demo = has_demo OR $5, rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [keepId, aliases, drop.developer, drop.genre, drop.has_demo]);
+    await c.query(`UPDATE games SET merged_into = $1, updated_at = now() WHERE id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE game_merge_suggestions SET status = 'osszevonva', decided_by = $3 WHERE (game_a = $1 AND game_b = $2) OR (game_a = $2 AND game_b = $1)`, [keepId, dropId, userId]);
+    await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, 'kezi')`, [keepId, `Összevonva ezzel: „${drop.name}”`]);
+  });
+  await audit({ userId, action: 'games_merged', entityType: 'game', entityId: keepId, details: { dropId } });
+}
+export async function rejectMerge(id: string, userId: string) {
+  await q(`UPDATE game_merge_suggestions SET status = 'elutasitva', decided_by = $2 WHERE id = $1 AND status = 'nyitott'`, [id, userId]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lekérdezések a felülethez
+// ---------------------------------------------------------------------------------------------
+export type GameListItem = GameRow & { score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
+  steam_pct: string | null; threads: number; header_image: string | null };
+
+export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number }): Promise<GameListItem[]> {
+  const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
+  const p: unknown[] = [];
+  const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
+  if (f.platform) add(`g.platform_group = $?`, f.platform);
+  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`);
+  else if (f.stage) add(`g.stage = $?`, f.stage);
+  if (f.verdict) add(`s.verdict = $?`, f.verdict);
+  if (f.demo) where.push(`g.has_demo`);
+  if (f.origin) add(`g.origin = $?`, f.origin);
+  if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
+  const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : 's.score DESC NULLS LAST, g.updated_at DESC';
+  p.push(Math.min(f.limit ?? 60, 300));
+  return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,
+      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads,
+      (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
+    FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
+    LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true
+    WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${p.length}`, p);
+}
+
+export async function gameDetail(id: string) {
+  const g = await q1<GameRow>(`SELECT * FROM games WHERE id = $1`, [id]);
+  if (!g) return null;
+  const [links, facts, events, contacts, metrics, score, threads, merges, projects] = await Promise.all([
+    q<{ id: string; kind: string; url: string; source_type: string; source_at: string | null; checked_at: string | null }>(`SELECT id, kind, url, source_type, source_at, checked_at FROM game_links WHERE game_id = $1 ORDER BY kind, created_at`, [id]),
+    q<{ id: string; field: string; value: string; kind: string; source_type: string; source_ref: string | null; source_at: string | null; quote: string; superseded_at: string | null }>(
+      `SELECT id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at FROM game_facts WHERE game_id = $1 ORDER BY field, source_at DESC NULLS LAST`, [id]),
+    q<{ id: number; at: string; kind: string; text: string; source_type: string; source_ref: string | null }>(`SELECT id, at, kind, text, source_type, source_ref FROM game_events WHERE game_id = $1 ORDER BY at DESC, id DESC LIMIT 200`, [id]),
+    q<{ email: string; name: string; role: string; first_at: string | null; last_at: string | null }>(`SELECT email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $1 ORDER BY last_at DESC NULLS LAST`, [id]),
+    q<{ store: string; day: string; reviews_total: number | null; positive_pct: string | null; ccu_avg: string | null; rating: string | null; rating_count: number | null }>(`SELECT store, day::text, reviews_total, positive_pct, ccu_avg, rating, rating_count FROM game_metrics WHERE game_id = $1 ORDER BY day`, [id]),
+    q1<{ score: number | null; coverage: number; confidence: string; verdict: string; parts: import('./util').ScorePart[]; basis: string; at: string }>(`SELECT * FROM game_scores WHERE game_id = $1`, [id]),
+    q<{ id: string; subject: string; last_message_at: string | null; internal: boolean; state: string }>(`SELECT id, subject, last_message_at, internal, state FROM mail_threads WHERE game_id = $1 ORDER BY last_message_at DESC NULLS LAST`, [id]),
+    q<{ id: string; other_id: string; other_name: string; reason: string }>(`SELECT s.id, o.id AS other_id, o.name AS other_name, s.reason FROM game_merge_suggestions s
+      JOIN games o ON o.id = CASE WHEN s.game_a = $1 THEN s.game_b ELSE s.game_a END WHERE s.status = 'nyitott' AND $1 IN (s.game_a, s.game_b) AND o.merged_into IS NULL`, [id]),
+    q<{ id: string; name: string; kind: string; status: string }>(`SELECT id, name, kind, status FROM projects WHERE game_id = $1 AND deleted_at IS NULL`, [id]),
+  ]);
+  return { game: g, links, facts, events, contacts, metrics, score, threads, merges, projects };
+}
+
+export async function openMergeSuggestions() {
+  return q<{ id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }>(`SELECT s.id, a.id AS a_id, a.name AS a_name, b.id AS b_id, b.name AS b_name, s.reason
+    FROM game_merge_suggestions s JOIN games a ON a.id = s.game_a JOIN games b ON b.id = s.game_b
+    WHERE s.status = 'nyitott' AND a.merged_into IS NULL AND b.merged_into IS NULL AND a.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 50`);
+}
+
+export { extractLinks, FIELD_LABEL };

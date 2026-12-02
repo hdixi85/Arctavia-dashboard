@@ -109,3 +109,15 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - A telepített app (PWA) a változatlan programfájlokat és ikonokat a telefonon tárolja → újranyitáskor nem tölti le újra. Levéladatot továbbra sem tárol.
 - A Steam-képekből a kis (600×338) változat töltődik a teljes 1920×1080-as helyett.
 - Amit innen nem tudok mérni: az éles szerver (Render, Frankfurt) és a valódi telefon sebessége.
+
+## Játékadatbázis – 1a kör (E2 + Game Scout, elkészült)
+
+- **Egy játék = egy adatlap** („Játékok” fül), akárhonnan jön: pitch-postafiók, Steam-felderítés („új” és „hamarosan” listák, naponta egyszer, a bolt nyilvános végpontja), kézi store-link, CSV-import. Store-azonosító / normalizált URL szerint nem duplikál; a meglévő pitch sem kerül be kétszer.
+- **Összevonás:** a levélszálakat az AI játékonként azonosítja. Azonos név + azonos feladó/projekt → ugyanaz; azonos név más feladótól (közvetítő, game scout), vagy ugyanattól a cégtől más néven (átnevezés?) → **nem vonja össze magától**, hanem javaslatot tesz, és te döntesz.
+- **Adatok forrással és dátummal:** TÉNY (bolt), ÁLLÍTÁS (a fejlesztő írta – levél vagy pitch deck, szó szerinti idézettel), BELSŐ. A változott adat régi értéke megmarad (pl. 50 000 → 20 000 USD), az aktuális a legfrissebb forrás.
+- **Állapot** (13 lépés: felderítve … aktív együttműködés, elutasított, felfüggesztett, lezárt) a teljes levelezésből, idézettel; kinél a labda; következő lépés. Kézzel beállított vagy lezárt állapotot régi levél nem nyit újra – csak a határidő utáni új bejövő levél.
+- **Idővonal:** első megkeresés, anyagok, válaszaink, levelek, adatváltozások, állapotváltások; Márk belső visszajelzései (ha a levélben pontosan egy ismert játék neve szerepel).
+- **Ötrészes pontszám (0–100):** kereslet 25, build és játékosadat 20, megkülönböztethetőség 15, Arctavia-fit 15, üzleti feltételek 25 – a 11 szempontos értékelésből és a bolti adatból, a szerver számolja. Lefedettség és bizalmi szint; hiányzó adat nem nulla. Verdikt: teszteld / kérj adatot / parkold.
+- **Szűrés:** PC, VR/Quest, mobil, egyéb; állapot, verdikt, demó, keresés; rendezés pontszám, utolsó kapcsolat, értékelések száma szerint. Nyilvános bolti mutatók időben (az értékelés nem eladás).
+- A források listája mutatja, mi aktív: a Quest-hez és a fesztivállistákhoz nincs engedélyezett automatikus lista-forrás → kézi link / CSV.
+- Egyszeri futtatás: `npx tsx scripts/games.ts` (a worker percenként magától is csinálja).

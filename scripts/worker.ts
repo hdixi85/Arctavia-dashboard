@@ -15,6 +15,9 @@ import { refreshSummary } from '../src/lib/overview';
 import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
+import { linkThreadsPending, rebuildPending } from '../src/lib/games';
+import { scoutSteamLists } from '../src/lib/games/scout';
+import { q1 } from '../src/lib/db';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -36,6 +39,11 @@ async function tick() {
     if (n) console.log(new Date().toISOString(), 'automatikusan lezárt csendes szál:', n);
   } catch (e) { console.error(new Date().toISOString(), 'lezárás hiba:', (e as Error).message); }
   try {
+    // Steam-felderítés naponta egyszer (a Steam terhelését kímélve)
+    const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
+    if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
+  } catch (e) { console.error(new Date().toISOString(), 'felderítés hiba:', (e as Error).message); }
+  try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);
   } catch (e) { console.error(new Date().toISOString(), 'utánkövetés hiba:', (e as Error).message); }
@@ -48,6 +56,10 @@ async function reminders() {
     if (n) console.log(new Date().toISOString(), 'összefoglaló:', n);
     const dk = await decksPending(2);
     if (dk) console.log(new Date().toISOString(), 'pitch deck feldolgozva:', dk);
+    const gl = await linkThreadsPending(10);
+    if (gl) console.log(new Date().toISOString(), 'játékadatbázis: szál hozzárendelve:', gl);
+    const gr = await rebuildPending(5);
+    if (gr) console.log(new Date().toISOString(), 'játékadatbázis: adatlap frissítve:', gr);
     const ev = await evaluatePending(3);
     if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
     if (await refreshSummary()) console.log(new Date().toISOString(), 'vezetői összefoglaló frissítve');

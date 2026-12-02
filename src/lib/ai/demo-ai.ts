@@ -276,4 +276,41 @@ export class DemoAI implements AIProvider {
       opportunity: hasBuild ? 'Kész build van.' : 'nincs adat', risk: 'nincs adat', nextStep: hasBuild ? 'Márk tesztelje a buildet.' : 'Kérjünk buildet és decket.', summary: 'Demó-értékelés.',
     };
   }
+  /** Demó: játéknév a témából/tárgyból, adatok szabállyal (csak ami szó szerint a levélben van). */
+  async gameExtract(context: string): Promise<import('./types').GameExtract> {
+    const GENERIC = /^(new )?(game )?(publishing )?(pitch|intro|introduction|proposal|question)s?$/i;
+    const subj = (/Subject: ([^\n]+)/.exec(context)?.[1] ?? '').replace(/^((re|fw|fwd)\s*:\s*)+/i, '');
+    const parts = subj.split(/\s[–—-]\s|:\s*/).map((x) => x.replace(/\([^)]*\)/g, '').trim()).filter((x) => x && !GENERIC.test(x));
+    const t0 = /Topic: ([^\n]+)/.exec(context)?.[1]?.trim() ?? '';
+    const topic = GENERIC.test(t0) ? parts[0] ?? t0 : t0;
+    // csak valódi játék-bemutatás (pitch, build, wishlist, store-oldal) – kulcskérés, kérdés, hírlevél nem
+    const about = /(pitch|our (vr )?game|playable build|wishlists?|store\.steampowered\.com\/app|meta\.com\/experiences|we are (pitching|making)|i represent)/i.test(context)
+      && !/(newsletter|unsubscribe|invoice|payout|free (steam )?keys?|giveaway|\[demó-teszt\])/i.test(context);
+    const lines = context.split(/\n/).map((l) => l.trim()).filter(Boolean);
+    const find = (re: RegExp) => lines.find((l) => re.test(l));
+    const facts: import('./types').GameExtract['facts'] = [];
+    const w = find(/wishlists?\s*:?\s*[\d]/i); if (w) facts.push({ field: 'wishlist', value: /([\d][\d,. ]*\d)/.exec(w.split(/wishlists?/i)[1] ?? '')?.[1] ?? '', quote: w });
+    const f = find(/(budget|funding|need)[^\n]*?(\$|€|eur|usd)\s?[\d]|[\d][\d,.]*\s?(eur|usd|\$|€)/i); if (f) facts.push({ field: 'finanszirozasi_igeny', value: /((\$|€)\s?[\d][\d,.]*|[\d][\d,.]*\s?(EUR|USD|eur|usd))/.exec(f)?.[0] ?? '', quote: f });
+    const t = find(/team (of|:)\s*\d|\d+-person team/i); if (t) facts.push({ field: 'csapatmeret', value: /(\d+)/.exec(t)?.[1] ?? '', quote: t });
+    return {
+      aboutGame: about && !!topic, gameName: about ? topic : '', aliases: [], developer: '',
+      platforms: /\b(quest|vr)\b/i.test(context) ? ['VR'] : /\b(pc|steam)\b/i.test(context) ? ['PC'] : [], genre: '', releaseState: '',
+      hasDemo: /(build|demo|\.apk|\.zip|steam key)/i.test(context), facts: facts.filter((x) => x.value),
+    };
+  }
+  /** Demó-állapot: az utolsó levél iránya és kulcsszavak alapján, idézettel. */
+  async gameStage(context: string): Promise<import('./types').GameStage> {
+    const blocks = context.split('<email ').slice(1);
+    const last = blocks[blocks.length - 1] ?? '';
+    const ours = /direction="Arctavia"/.test(last);
+    const body = last.replace(/^[^>]*>/, '').replace(/<\/email>[\s\S]*$/, '').trim();
+    const sentence = body.split(/(?<=[.!?])\s+|\n/).map((x) => x.trim()).find((x) => x.length > 10) ?? body.slice(0, 120);
+    if (/pass on this|not a fit|nem nekünk/i.test(context)) {
+      const q = context.split(/(?<=[.!?])\s+|\n/).find((x) => /pass on this|not a fit|nem nekünk/i.test(x))?.trim() ?? sentence;
+      return { stage: 'elutasitott', ball: 'nalunk', nextStep: '', reason: 'Elutasítottuk.', quote: q };
+    }
+    if (ours && /\b(build|demo|key)\b/i.test(last)) return { stage: 'demora_varunk', ball: 'naluk', nextStep: 'Várjuk a buildet.', reason: 'Buildet kértünk.', quote: sentence };
+    if (ours) return { stage: 'infora_varunk', ball: 'naluk', nextStep: 'Várjuk a választ.', reason: 'Mi írtunk utoljára.', quote: sentence };
+    return { stage: blocks.some((b) => /direction="Arctavia"/.test(b)) ? 'ertekeles_alatt' : 'uj_megkereses', ball: 'nalunk', nextStep: 'Válaszolni kell.', reason: 'Ők írtak utoljára.', quote: sentence };
+  }
 }

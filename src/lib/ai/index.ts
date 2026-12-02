@@ -111,3 +111,12 @@ export async function aiCostSince(since: Date): Promise<number | null> {
   const m = await q1<{ i: string; o: string; s: number }>(`SELECT coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= $1`, [since]);
   return (Number(m?.i ?? 0) * price.in + Number(m?.o ?? 0) * price.out) / 1e6 + (m?.s ?? 0) * WEB_SEARCH_USD;
 }
+
+export async function runGameExtract(context: string, threadId?: string): Promise<import('./types').GameExtract | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().gameExtract(context) : await (p as AnthropicAI).gameExtract(context, threadId); } catch { return null; }
+}
+export async function runGameStage(context: string): Promise<import('./types').GameStage | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().gameStage(context) : await (p as AnthropicAI).gameStage(context); } catch { return null; }
+}

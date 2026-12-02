@@ -608,6 +608,49 @@ try {
   await page.waitForSelector('[data-testid=mail-card]');
   check('levéllista: legfeljebb 40 kártya egyszerre', (await page.locator('[data-testid=mail-card]').count()) <= 40);
 
+  // 15) Játékadatbázis (E2 + Game Scout): adatlap forrásokkal, szűrés, kézi felvétel, CSV, összevonási javaslat
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at) VALUES
+    ('e2e-sc1', 't-e2e-scout', 'in', 'scout@talentscout.example', 'Scout', '{info@arctavia.games}', '{}', 'Glacier Run – scout intro', 'Hi, I represent Glacier Run, a VR runner with a demo: https://glacier.example/build.zip', '{}', now() - interval '1 hour')`);
+  await page.goto(BASE + '/ma');
+  await page.click('[data-testid=ov-sync]');
+  await page.waitForTimeout(1500);
+  execSync('npx tsx scripts/games.ts', { stdio: 'pipe' });
+  await page.goto(BASE + '/jatekok');
+  await page.waitForSelector('[data-testid=games]');
+  check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
+  check('kulcskérés / kérdés nem lesz játék', !(await one(`SELECT 1 AS x FROM games WHERE name ILIKE '%steam key%' OR name ILIKE 'Question about%'`)));
+  check('összevonási javaslat azonos névnél, más feladónál (nem automatikus)', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")'));
+  await page.click('[data-testid=gp-vr]');
+  await page.waitForURL('**p=vr**');
+  const vrCards = await page.locator('[data-testid=game-card]').allTextContents();
+  check('platformszűrés: VR', vrCards.length > 0 && vrCards.every((t) => /VR|Quest/i.test(t)), String(vrCards.length));
+  check('mobilon nincs vízszintes túlcsordulás (Játékok)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p15-jatekok.png`, fullPage: true });
+  const grId = (await one(`SELECT game_id FROM mail_threads WHERE subject = 'Publishing pitch: Glacier Run (VR runner)'`)).game_id;
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=game]');
+  const facts = (await page.textContent('[data-testid=game-facts]')) ?? '';
+  check('adatlap: adat forrással és idézettel (a pitch deckből, ÁLLÍTÁS)', facts.includes('12,400') && facts.includes('ÁLLÍTÁS') && facts.includes('pitch deck') && facts.includes('Wishlists'), facts.slice(0, 160));
+  check('adatlap: pontszám részekkel és lefedettséggel', (await page.locator('[data-testid=score-part]').count()) === 5 && ((await page.textContent('[data-testid=game-score]')) ?? '').includes('lefedettség'));
+  check('adatlap: idővonal és állapot', await page.isVisible('[data-testid=game-timeline] >> text=Első megkeresés') && await page.isVisible('[data-testid=game-stage]'));
+  check('mobilon nincs vízszintes túlcsordulás (adatlap)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p16-jatek-adatlap.png`, fullPage: true });
+  await page.click('[data-testid=game-manage] > summary');
+  await page.selectOption('[data-testid=game-manage] select[aria-label="Állapot"]', 'belso_tesztre_var');
+  await page.click('[data-testid=stage-save]');
+  await page.waitForSelector('[data-testid=game-stage]:has-text("Belső tesztelésre vár")', { timeout: 10000 }).catch(() => null);
+  check('állapot kézzel beállítható', await page.isVisible('[data-testid=game-stage]:has-text("Belső tesztelésre vár")'));
+  await page.goto(BASE + '/jatekok?s=');
+  await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
+  await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');
+  await page.click('[data-testid=add-game]');
+  await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null);
+  check('kézi felvétel linkkel', !!(await one(`SELECT 1 AS x FROM games g JOIN game_links l ON l.game_id = g.id WHERE g.name = 'Frost Hollow E2E' AND l.norm_url = 'https://e2e-studio.itch.io/frost-hollow'`)));
+  await page.setInputFiles('[data-testid=csv-file]', { name: 'jatekok.csv', mimeType: 'text/csv', buffer: Buffer.from('name,store_url,platform\nFrost Hollow E2E,https://e2e-studio.itch.io/frost-hollow,VR\nCSV Racer,,Mobile\n') });
+  await page.waitForSelector('[data-testid=games-msg]:has-text("CSV")', { timeout: 10000 }).catch(() => null);
+  const csvMsg = (await page.textContent('[data-testid=games-msg]').catch(() => '')) ?? '';
+  check('CSV-import: a meglévő nem duplikálódik', csvMsg.includes('1 új') && csvMsg.includes('1 már megvolt'), csvMsg);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
@@ -105,6 +106,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{c.subject}</h2>
         <GameFacts c={c} />
+        {(c as typeof c & { game_id?: string | null }).game_id && <Link className="lnk small" href={`/jatekok/${(c as typeof c & { game_id?: string | null }).game_id}`} data-testid="thread-game-link">◈ Játék adatlap ›</Link>}
         {(data.keys ?? []).length > 0 && (
           <div className="keys small" data-testid="game-keys"><b>🔑 Kulcs a levélben</b> <span className="tiny muted">(csak belső – ne továbbítsd partnernek)</span>
             {(data.keys ?? []).map((k) => <div key={k.code} className="row" style={{ gap: 6 }}><span className="tiny muted">{k.platform}:</span><code>{k.code}</code>

@@ -118,3 +118,18 @@ export const EvaluationSchema = z.object({
   opportunity: z.string().max(300), risk: z.string().max(300), nextStep: z.string().max(200), summary: z.string().max(300),
 });
 export type EvaluationAI = z.infer<typeof EvaluationSchema>;
+
+/** Játékadatbázis: melyik játékról szól a levelezés, és milyen adatokat írt a fejlesztő (szó szerinti idézettel). */
+export const FACT_FIELDS = ['finanszirozasi_igeny', 'uzleti_ajanlat', 'megjelenes', 'fejlesztesi_allapot', 'csapatmeret', 'wishlist', 'eladas', 'ar', 'jatekosadat', 'motor', 'egyeb'] as const;
+export const GameExtractSchema = z.object({
+  aboutGame: z.boolean(), gameName: z.string().max(120), aliases: z.array(z.string().max(120)).max(5), developer: z.string().max(120),
+  platforms: z.array(z.string().max(40)).max(8), genre: z.string().max(120), releaseState: z.string().max(80), hasDemo: z.boolean(),
+  facts: z.array(z.object({ field: z.enum(FACT_FIELDS), value: z.string().max(200), quote: z.string().max(400) })).max(12),
+});
+export type GameExtract = z.infer<typeof GameExtractSchema>;
+export const GAME_STAGES_AI = ['uj_megkereses', 'infora_varunk', 'demora_varunk', 'belso_tesztre_var', 'mark_visszajelzesre_var', 'ertekeles_alatt',
+  'finanszirozasi_targyalas', 'szerzodeses_targyalas', 'aktiv_egyuttmukodes', 'elutasitott', 'felfuggesztett', 'lezart'] as const;
+export const GameStageSchema = z.object({
+  stage: z.enum(GAME_STAGES_AI), ball: z.enum(['nalunk', 'naluk', 'kulso']), nextStep: z.string().max(200), reason: z.string().max(300), quote: z.string().max(400),
+});
+export type GameStage = z.infer<typeof GameStageSchema>;
