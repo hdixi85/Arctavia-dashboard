@@ -1,0 +1,179 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { api } from '@/components/api';
+import { BatchSheet } from '@/components/BatchSheet';
+import { GameFacts } from '@/components/GameFacts';
+import { SendSheet } from '@/components/SendSheet';
+import type { Overview, OverviewItem } from '@/lib/overview';
+import { fmtShort } from '@/lib/time';
+
+const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
+const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
+
+export function OverviewBoard({ data }: { data: Overview }) {
+  const router = useRouter();
+  const [syncing, setSyncing] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [sendFor, setSendFor] = useState<string | null>(null);
+  const [batch, setBatch] = useState(false);
+  const k = data.kpis;
+  const withDraft = data.items.filter((c) => c.draft_id && !c.no_reply_suggested);
+
+  // ha az összefoglaló épp frissül, pár másodperc múlva újratöltjük
+  useEffect(() => {
+    if (!data.stale) return;
+    const t = setTimeout(() => router.refresh(), 6000);
+    return () => clearTimeout(t);
+  }, [data.stale, router]);
+
+  const sync = async () => {
+    setSyncing(true); setMsg('');
+    const r = await api<{ error?: string; busy?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
+    setSyncing(false);
+    setMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés – pár másodperc.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
+    router.refresh();
+  };
+
+  const kpi = (n: number, label: string, cls = '', href?: string) => {
+    const inner = <><b>{n}</b><span>{label}</span></>;
+    return href ? <Link href={href} className={`kpi ${cls}`}>{inner}</Link> : <div className={`kpi ${cls}`}>{inner}</div>;
+  };
+
+  return (
+    <div className="stack" data-testid="overview">
+      <div className="row"><span className="tiny muted">Utolsó 24 óra</span><span className="spacer" />
+        <button className="tbtn sub" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? 'Ellenőrzés…' : '↻ Van új?'}</button></div>
+      {msg && <div className="tiny muted" role="status">{msg}</div>}
+      <div className="kpis" data-testid="kpis">
+        {kpi(k.newEmails, 'olvasatlan levél', '', '/levelek')}
+        {kpi(k.newPitches, 'új játék-megkeresés', k.newPitches ? 'g' : '')}
+        {kpi(k.projectUpdates, 'projekt-fejlemény', '', '/projektek')}
+        {kpi(k.opportunities, 'kiemelt lehetőség', k.opportunities ? 'g' : '')}
+        {kpi(k.negatives, 'negatív fejlemény', k.negatives ? 'r' : '')}
+        {kpi(k.decisions, 'döntésre vár', k.decisions ? 'o' : '')}
+      </div>
+      <div className="exec" data-testid="exec-summary">
+        <b>Vezetői összefoglaló:</b> {data.summary ? data.summary.text : 'Készül…'}
+        {data.stale && data.summary && <span className="tiny muted"> (frissül…)</span>}
+      </div>
+
+      {data.negatives.length > 0 && (
+        <section className="stack" style={{ gap: 6 }}>
+          <div className="sec">Negatív fejlemények</div>
+          {data.negatives.map((n, i) => (
+            <Link key={i} href={`/${n.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${n.project_id}`} className="card small neg" data-testid="negative">
+              <b>{n.name}</b> – {n.issue}<div className="tiny muted">{fmtShort(n.at)}</div></Link>
+          ))}
+        </section>
+      )}
+
+      <div className="sec">Teendők prioritás szerint ({data.items.length})</div>
+      {data.items.length === 0 && <p className="empty">Nincs válaszra váró levél.</p>}
+      {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+
+      {withDraft.length > 0 && (
+        <nav className="actionbar" aria-label="Jóváhagyás">
+          <button className="tbtn" onClick={() => setBatch(true)} data-testid="ov-ok-all">OK mindegyik ({withDraft.length})</button>
+        </nav>
+      )}
+      {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
+      {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
+    </div>
+  );
+}
+
+/** Lenyitható kártya: összecsukva a lényeg, lenyitva a teljes levél, mellékletek, értékelés és a szerkeszthető válasz. */
+function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState(c.draft_body ?? '');
+  const [bccOn, setBccOn] = useState(c.draft_bcc_on !== false);
+  const [version, setVersion] = useState(c.draft_version ?? 1);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  const [fwd, setFwd] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const risky = (c.draft_risk_flags ?? []).length > 0;
+  const color = risky ? 'r' : c.priority === 'surgos' ? 'h' : c.priority === 'fontos' ? 'm' : 'l';
+
+  const act = async (a: Record<string, unknown>, done: string) => {
+    setBusy(true); setNote('');
+    const r = await api<{ error?: string }>(`/api/threads/${c.id}/action`, 'POST', a);
+    setBusy(false); setMore(false);
+    if (!r.ok) alert(r.data?.error ?? 'Nem sikerült.'); else { setFwd(done); router.refresh(); }
+  };
+  const save = async (): Promise<boolean> => {
+    if (!c.draft_id || !dirty) return true;
+    setBusy(true);
+    const r = await api<{ version?: number; error?: string }>(`/api/drafts/${c.draft_id}`, 'PUT', { version, body, to: (c.draft_to ?? []).join(', '), cc: (c.draft_cc ?? []).join(', '), replyAll: false, bccOn });
+    setBusy(false);
+    if (!r.ok) { alert(r.data?.error ?? 'Mentési hiba'); return false; }
+    setVersion(r.data.version!); setDirty(false); router.refresh();
+    return true;
+  };
+  const forward = async () => {
+    setBusy(true);
+    const r = await api<{ error?: string; to?: string[] }>(`/api/threads/${c.id}/forward`, 'POST', { note });
+    setBusy(false); setMore(false);
+    setFwd(r.ok ? `Továbbítva: ${(r.data.to ?? []).join(', ')}` : r.data?.error ?? 'Nem sikerült.');
+  };
+
+  return (
+    <article className="card stack ovcard" style={{ gap: 6 }} data-testid="ov-item">
+      <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }} onClick={() => setOpen(!open)}>
+        <span className={`odot ${color}`} aria-hidden />
+        <b className="ellipsis" style={{ flex: 1, fontSize: 15 }}>{c.topic && c.topic.toLowerCase() !== c.subject.toLowerCase() ? c.topic : c.subject}</b>
+        <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
+        <span aria-hidden className="muted">{open ? '▴' : '▾'}</span>
+      </div>
+      <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
+      <GameFacts c={c} compact />
+      {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
+      {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
+      {risky && <div className="row tiny">{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-bad">{RISK[f] ?? f}</span>)}<span className="muted">– külön jóváhagyás</span></div>}
+      {fwd && <div className="tiny muted" role="status">{fwd}</div>}
+
+      {open && (
+        <div className="stack" style={{ gap: 8, borderTop: '1px dashed var(--line)', paddingTop: 8 }} data-testid="ov-expanded">
+          {c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
+          {c.summary && c.summary.points.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{c.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+          <div className="small"><b>Levél ({c.from_name || c.from_addr}):</b></div>
+          <div className="mailbody">{c.last_in_body ?? ''}</div>
+          {c.last_in_attachments.length > 0 && <div className="tiny">📎 {c.last_in_attachments.map((a) => a.name).join(', ')}</div>}
+          <Link className="lnk small" href={`/levelek/${c.id}`}>Teljes levelezés és előzmények ›</Link>
+          {c.draft_id && <>
+            <label className="small" htmlFor={`b-${c.id}`}><b>Válasz (szerkeszthető)</b></label>
+            <textarea id={`b-${c.id}`} value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="ov-draft" style={{ minHeight: 160 }} />
+            <label className="row small"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk titkos másolatban (BCC)</label>
+            {dirty && <button className="tbtn sub" disabled={busy} onClick={save}>Mentés</button>}
+          </>}
+        </div>
+      )}
+
+      <div className="row" style={{ gap: 6 }}>
+        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">OK</button>}
+        <button className="tbtn sub" onClick={() => setOpen(true)}>Szerkesztés</button>
+        <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'kesobbre', until: tomorrow9() }, 'Holnap 9:00-kor visszakerül.')}>Később</button>
+        <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more">⋯</button>
+      </div>
+
+      {more && (
+        <div className="sheet-bg" onClick={() => setMore(false)}>
+          <div className="sheet" role="dialog" aria-label="Műveletek" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: 0 }}>{c.topic || c.subject}</h2>
+            <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'nem_igenyel' }, 'Lezárva – nem válaszolunk.')} data-testid="ov-noreply">Nem kell válasz</button>
+            <div className="stack" style={{ gap: 6 }}>
+              <textarea placeholder="Megjegyzés Márknak (nem kötelező), pl. „Nézd meg a demót”" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 70 }} />
+              <button className="tbtn sub" disabled={busy} onClick={() => confirm('Továbbítod ezt a levelet Márknak (e-mailben, az info@ címről)?') && forward()} data-testid="ov-forward">Továbbítás Márknak</button>
+            </div>
+            <button className="tbtn sub danger" disabled={busy} onClick={() => confirm('Törlöd innen ezt a levelezést? A Gmailben megmarad, és ha új levél jön bele, újra megjelenik.') && act({ type: 'torles' }, 'Törölve az appból (a Gmailben megmaradt).')} data-testid="ov-delete">Törlés innen (a Gmailben marad)</button>
+            <button className="tbtn sub" onClick={() => setMore(false)}>Mégse</button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}

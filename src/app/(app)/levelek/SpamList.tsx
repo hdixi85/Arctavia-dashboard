@@ -6,7 +6,7 @@ import { api } from '@/components/api';
 import type { SpamCandidate } from '@/lib/spam';
 import { fmtShort } from '@/lib/time';
 
-const CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)']];
+const CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)'], ['torolt', 'Törölt']];
 
 /** A Spam mappában talált, valószínűleg valódi levelek – áthelyezés csak kézzel. */
 export function SpamList({ items }: { items: SpamCandidate[] }) {

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, uniq } from './email';
-import { type DraftRow, type MessageRow, placeholders, type ThreadRow } from './inbox';
+import { type DraftRow, markThreadRead, type MessageRow, placeholders, type ThreadRow } from './inbox';
 import { mailProvider } from './mail';
 import { ProviderTimeoutError } from './mail/types';
 import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
@@ -234,6 +234,8 @@ async function markSent(job: JobFull, providerMessageId: string, userId: string,
       [job.thread_id, m.rows[0]?.id ?? null]);
     await audit({ userId, action: 'send_succeeded', entityType: 'send_job', entityId: job.id, details: { providerMessageId, to: job.to_addrs, cc: job.cc_addrs, bcc: job.bcc_addrs } }, c);
   });
+  // sikeres küldés után az eredeti levél olvasott – itt és a postafiókban is
+  await markThreadRead(job.thread_id).catch(() => {});
 }
 
 /** Bizonytalan küldés visszaellenőrzése az elküldött levelek között (újrapróbálás előtt kötelező). */

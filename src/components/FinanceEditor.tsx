@@ -6,6 +6,9 @@ import { SCENARIOS, SCENARIO_LABEL, computeFinance, fmtHuf, type FinanceDefaults
 import { RISK_COLOR, RISK_LABEL } from '@/lib/labels';
 import { fmtDateTime } from '@/lib/time';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let lastMsg: { pid: string; msg: any; at: number } | null = null;
+
 export type FinanceProps = {
   projectId: string; inputs: FinanceInputs | null; version: number | null; savedAt: string | null; defaults: FinanceDefaults;
   basis: { teamMonthlyCostHuf: number | null; teamSize: number | null; hoursPerPersonMonth: number | null };
@@ -37,7 +40,8 @@ function toInputs(f: Form): FinanceInputs {
 export function FinanceEditor(props: FinanceProps) {
   const router = useRouter();
   const [f, setF] = useState(() => toForm(props.inputs, props.model));
-  const [msg, setMsg] = useState<{ t: 'ok' | 'bad' | 'warn'; m: string } | null>(null);
+  // a mentés utáni frissítés újraépíti a komponenst – az üzenet pár másodpercig ezt is túléli
+  const [msg, setMsg] = useState<{ t: 'ok' | 'bad' | 'warn'; m: string } | null>(() => (lastMsg && lastMsg.pid === props.projectId && Date.now() - lastMsg.at < 6000 ? lastMsg.msg : null));
   const [busy, setBusy] = useState(false);
   const inputs = useMemo(() => toInputs(f), [f]);
   const badNumber = NUM_FIELDS.some((k) => f.n[k] !== '' && !Number.isFinite(toNum(f.n[k])));
@@ -58,7 +62,9 @@ export function FinanceEditor(props: FinanceProps) {
     setBusy(false);
     if (r.status === 409) return setMsg({ t: 'warn', m: (r.data?.error ?? 'Közben valaki más is mentett.') + ' Frissítsd az oldalt, és nézd át újra.' });
     if (!r.ok) return setMsg({ t: 'bad', m: r.data?.error ?? 'Mentés sikertelen.' });
-    setMsg({ t: 'ok', m: `Elemzés mentve (${r.data.version}. verzió).` });
+    const ok = { t: 'ok', m: `Elemzés mentve (${r.data.version}. verzió).` } as const;
+    lastMsg = { pid: props.projectId, msg: ok, at: Date.now() };
+    setMsg(ok);
     router.refresh();
   };
 

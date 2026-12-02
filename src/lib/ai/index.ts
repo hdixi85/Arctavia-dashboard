@@ -70,6 +70,11 @@ export async function runSpamCheck(items: { id: string; from: string; subject: s
   try { return p.name === 'demo' ? await demo().spamCheck(items) : await (p as AnthropicAI).spamCheck(items); } catch { return null; }
 }
 
+export async function runOverview(data: string): Promise<string | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().overview(data) : await (p as AnthropicAI).overview(data); } catch { return null; }
+}
+
 /** Becsült ár (USD / millió token) – forrás: platform.claude.com/docs/en/about-claude/pricing (2026-11-30). Env felülírhatja. */
 export const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
   'claude-sonnet-5-5': { in: 2, out: 10 },

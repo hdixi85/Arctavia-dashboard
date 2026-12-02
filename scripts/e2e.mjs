@@ -476,6 +476,30 @@ try {
     check('kitöltendő rész kihagyható (nem kötelező)', !/\[[^\]\n]{2,}\]/.test(await page.inputValue('[data-testid=draft-body]')));
   }
 
+  // 10) „Ma” áttekintés
+  await page.goto(BASE + '/ma');
+  await page.waitForSelector('[data-testid=kpis]');
+  check('Ma: 6 KPI-szám', (await page.locator('[data-testid=kpis] .kpi').count()) === 6);
+  await page.waitForFunction(() => !document.querySelector('[data-testid=exec-summary]')?.textContent?.includes('Készül'), null, { timeout: 15000 }).catch(() => null);
+  const ex = (await page.textContent('[data-testid=exec-summary]')) ?? '';
+  check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
+  const nItems = await page.locator('[data-testid=ov-item]').count();
+  check('Ma: teendők prioritás szerint', nItems > 0, `${nItems} tétel`);
+  await page.locator('[data-testid=ov-item] >> nth=0').locator('.row >> nth=0').click();
+  check('lenyitva: teljes levél és szerkeszthető válasz', await page.isVisible('[data-testid=ov-expanded] .mailbody'));
+  check('mobilon nincs vízszintes túlcsordulás (Ma)', await noOverflow());
+  await shot('p11-ma');
+  const firstTitle = (await page.locator('[data-testid=ov-item] >> nth=0').locator('b >> nth=0').textContent()) ?? '';
+  await page.locator('[data-testid=ov-item] >> nth=0').locator('[data-testid=ov-more]').click();
+  await page.click('[data-testid=ov-forward]');
+  await page.waitForTimeout(800);
+  check('Továbbítás Márknak e-mailben', !!(await one(`SELECT 1 FROM demo_mailbox WHERE subject LIKE 'Fwd:%' AND 'mark.ablonczy@arctavia.games' = ANY(to_addrs)`)));
+  await page.locator('[data-testid=ov-item] >> nth=0').locator('[data-testid=ov-more]').click();
+  await page.click('[data-testid=ov-delete]');
+  await page.waitForTimeout(1000);
+  const hidden = await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NOT NULL`);
+  check('Törlés innen: eltűnik az appból (a postafiókban marad)', hidden.n === 1 && !(await page.isVisible(`[data-testid=ov-item] >> text="${firstTitle.replace(/"/g, '')}"`)), firstTitle);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

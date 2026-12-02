@@ -10,7 +10,7 @@ import { TopicList } from './TopicList';
 
 export const dynamic = 'force-dynamic';
 // fő fülek: uj | folyamatban | lezart; további szűrők (a régi linkek is működnek): dontes, osszes, kesobbre, tajekoztato
-const VIEWS = ['uj', 'folyamatban', 'lezart', 'dontes', 'osszes', 'kesobbre', 'tajekoztato', 'spam'] as const;
+const VIEWS = ['uj', 'folyamatban', 'lezart', 'dontes', 'osszes', 'kesobbre', 'tajekoztato', 'spam', 'torolt'] as const;
 type V = (typeof VIEWS)[number];
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
       <TopBar title="Levelek" tabs={[
         tab('uj', `Új · ${c.uj ?? 0}`, view === 'uj' || view === 'dontes'),
         tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
-        tab('lezart', 'Lezárt', ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam'].includes(view)),
+        tab('lezart', 'Lezárt', ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'].includes(view)),
       ]} />
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />

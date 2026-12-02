@@ -13,7 +13,7 @@ import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
-const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)']];
+const CLOSED_CHIPS: [string, string][] = [['lezart', 'Lezárt'], ['kesobbre', 'Későbbre'], ['osszes', 'Összes'], ['spam', 'Spam-ellenőrzés'], ['tajekoztato', 'Elrejtett (hírlevél, kéretlen)'], ['torolt', 'Törölt']];
 /** 1–2 fontos pont a kártyára: az AI által kiemelt pontok, különben az összefoglaló vagy a rövid tartalom első mondatai. */
 function keyPoints(c: Card): string[] {
   if (c.key_points?.length) return c.key_points.slice(0, 2);
@@ -62,7 +62,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     const g = groups.find((x) => x[0] === k);
     if (g) g[1].push(c); else groups.push([k, [c]]);
   }
-  const closedView = ['lezart', 'tajekoztato', 'kesobbre', 'osszes'].includes(filter);
+  const closedView = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'torolt'].includes(filter);
   const sync = async () => {
     setSyncing(true); setSyncMsg('');
     const r = await api<{ error?: string; busy?: boolean; limited?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
@@ -94,7 +94,11 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       {c.no_reply_suggested && c.state === 'valaszra_var' && (
         <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
       )}
-      <div className="row" style={{ gap: 8 }}>
+      {c.hidden_at && (
+        <div className="row" style={{ gap: 8 }}><span className="tiny muted">Törölve innen (a Gmailben megvan).</span>
+          <button className="tbtn sub" disabled={busyId === c.id} onClick={async () => { setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'visszaallit' }); setBusyId(null); router.refresh(); }} data-testid="restore-thread">Visszaállítás</button></div>
+      )}
+      {!c.hidden_at && <div className="row" style={{ gap: 8 }}>
         {c.state === 'valaszra_var' && c.no_reply_suggested && (
           <button className="tbtn" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
         )}
@@ -104,7 +108,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         {c.state === 'valaszra_var' && !c.no_reply_suggested && (
           <button className="tbtn sub" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
         )}
-      </div>
+      </div>}
     </li>
   );
 
