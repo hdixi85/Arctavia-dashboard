@@ -1,3 +1,4 @@
+import { maskKeys } from '../keys';
 import { q } from '../db';
 import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, ThreadSummarySchema, type MeetingTime, MeetingTimeSchema, type StoreVerdict, StoreVerdictSchema, type SpamCheck, SpamCheckSchema, type EvaluationAI, EvaluationSchema, CRITERIA, BASIS, type Triage, type TriageInput, TriageSchema } from './types';
 
@@ -238,7 +239,8 @@ STRICT RULES:
     if (!this.key) throw new AIError('NO_KEY', 'Nincs megadva ANTHROPIC_API_KEY.');
     const headers: Record<string, string> = { 'content-type': 'application/json', 'x-api-key': this.key, 'anthropic-version': API_VERSION };
     if (process.env.ANTHROPIC_WORKSPACE_ID) headers['anthropic-workspace-id'] = process.env.ANTHROPIC_WORKSPACE_ID;
-    const body = JSON.stringify({ model: this.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content }], output_config: { format: { type: 'json_schema', schema } } });
+    // a Steam/Quest kulcsok nem mennek ki az AI-szolgáltatónak (adattakarékosság) – a felismerés az appban történik
+    const body = JSON.stringify({ model: this.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: maskKeys(content) }], output_config: { format: { type: 'json_schema', schema } } });
     let lastErr: AIError | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const ac = new AbortController();

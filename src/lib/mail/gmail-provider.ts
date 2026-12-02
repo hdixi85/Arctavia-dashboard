@@ -134,37 +134,97 @@ export class GmailProvider implements MailProvider {
     } catch { return false; }
   }
 
+  /** Egy Gmail-szál átalakítása; a piszkozat, spam és kuka levelek kimaradnak. */
+  private mapThread(t: { id: string; historyId?: string; messages?: GMessage[] }, me: string, historyId?: string | null): ProviderThread {
+    const messages: ProviderMessage[] = (t.messages ?? []).filter((m) => !(m.labelIds ?? []).some((l) => l === 'DRAFT' || l === 'SPAM' || l === 'TRASH')).map((m) => {
+      const p = m.payload;
+      const fromRaw = header(p, 'From');
+      const fromName = fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim();
+      const isOut = (m.labelIds ?? []).includes('SENT') || normEmail(fromRaw) === normEmail(me) || isTeamAddress(fromRaw);   // csapattag (pl. Márk) levele is „miénk”
+      return {
+        providerMessageId: m.id, providerThreadId: m.threadId, rfc822MessageId: header(p, 'Message-ID') || null,
+        direction: isOut ? 'out' : 'in', from: normEmail(fromRaw), fromName,
+        replyTo: header(p, 'Reply-To') ? normEmail(header(p, 'Reply-To')) : null,
+        to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), bcc: parseAddrList(header(p, 'Bcc').split(',')),
+        subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
+        isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
+        sentAt: new Date(Number(m.internalDate ?? Date.now())),
+        unread: (m.labelIds ?? []).includes('UNREAD'),
+      };
+    });
+    return { providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages, historyId: t.historyId ?? historyId ?? null };
+  }
+
+  /**
+   * Rendszeres szinkron (amíg nincs History-pont): a teljes postafiók (beérkezett, elküldött, archivált – spam és kuka nélkül)
+   * utolsó N napja, lapozva. A telefonról / Gmailből küldött levelek is bekerülnek.
+   */
   async fetchThreads({ sinceDays, known }: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult> {
     const me = await this.profileEmail();
-    // threads.list: 10 egység; threads.get: 10 egység – csak a megváltozott szálakat töltjük le, lassítva
-    const list = await this.api<{ threads?: { id: string; historyId?: string }[] }>(`/threads?maxResults=100&q=${encodeURIComponent(`in:inbox newer_than:${sinceDays}d`)}`);
     const out: ProviderThread[] = [];
-    let skipped = 0, limited = false;
-    for (const { id, historyId } of list.threads ?? []) {
-      if (known && historyId && known.get(id) === historyId) { skipped++; continue; }
-      let t: { id: string; historyId?: string; messages: GMessage[] };
-      try { t = await this.api(`/threads/${id}?format=full`); }
-      catch (e) { if ((e as Error).name === 'ProviderRateLimitError') { limited = true; break; } throw e; }
-      await new Promise((r) => setTimeout(r, 200));
-      const messages: ProviderMessage[] = t.messages.filter((m) => !(m.labelIds ?? []).includes('DRAFT')).map((m) => {
-        const p = m.payload;
-        const fromRaw = header(p, 'From');
-        const fromName = fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim();
-        const isOut = (m.labelIds ?? []).includes('SENT') || normEmail(fromRaw) === normEmail(me) || isTeamAddress(fromRaw);   // csapattag (pl. Márk) válasza is „miénk”
-        return {
-          providerMessageId: m.id, providerThreadId: m.threadId, rfc822MessageId: header(p, 'Message-ID') || null,
-          direction: isOut ? 'out' : 'in', from: normEmail(fromRaw), fromName,
-          replyTo: header(p, 'Reply-To') ? normEmail(header(p, 'Reply-To')) : null,
-          to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), bcc: parseAddrList(header(p, 'Bcc').split(',')),
-          subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
-          isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
-          sentAt: new Date(Number(m.internalDate ?? Date.now())),
-          unread: (m.labelIds ?? []).includes('UNREAD'),
-        };
-      });
-      out.push({ providerThreadId: t.id, subject: messages[0]?.subject ?? '', messages, historyId: t.historyId ?? historyId ?? null });
+    let skipped = 0, limited = false, pageToken: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const list = await this.api<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string }>(
+        `/threads?maxResults=100&q=${encodeURIComponent(`-in:spam -in:trash newer_than:${sinceDays}d`)}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
+      for (const { id, historyId } of list.threads ?? []) {
+        if (known && historyId && known.get(id) === historyId) { skipped++; continue; }
+        let t: { id: string; historyId?: string; messages: GMessage[] };
+        try { t = await this.api(`/threads/${id}?format=full`); }
+        catch (e) { if ((e as Error).name === 'ProviderRateLimitError') { limited = true; break; } throw e; }
+        await new Promise((r) => setTimeout(r, 200));
+        out.push(this.mapThread(t, me, historyId));
+      }
+      if (limited || !list.nextPageToken) break;
+      pageToken = list.nextPageToken;
     }
     return { threads: out, limited, skipped };
+  }
+
+  /** Teljes import: szálazonosítók lapozva (spam és kuka nélkül). */
+  async listThreadIds(pageToken: string | null): Promise<{ ids: string[]; next: string | null; estimate: number | null }> {
+    const r = await this.api<{ threads?: { id: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(
+      `/threads?maxResults=100&q=${encodeURIComponent('-in:spam -in:trash')}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
+    return { ids: (r.threads ?? []).map((t) => t.id), next: r.nextPageToken ?? null, estimate: r.resultSizeEstimate ?? null };
+  }
+
+  /** Egy szál letöltése; null, ha már nem létezik. */
+  async fetchThread(providerThreadId: string): Promise<ProviderThread | null> {
+    const me = await this.profileEmail();
+    try {
+      const t = await this.api<{ id: string; historyId?: string; messages?: GMessage[] }>(`/threads/${encodeURIComponent(providerThreadId)}?format=full`);
+      return this.mapThread(t, me);
+    } catch (e) {
+      if (/Gmail API hiba 404/.test((e as Error).message)) return null;
+      throw e;
+    }
+  }
+
+  /** A postafiók jelenlegi History-pontja (innen követjük a változásokat). */
+  async currentCursor(): Promise<string> {
+    return String((await this.api<{ historyId: string }>('/profile')).historyId);
+  }
+
+  /**
+   * Változások egy History-pont óta (új levél, olvasott/olvasatlan, archiválás, törlés) – a megváltozott szálak azonosítói.
+   * null: a pont túl régi (Gmail 404), ilyenkor teljes listázás kell. Forrás: developers.google.com/gmail/api/guides/sync
+   */
+  async changesSince(cursor: string): Promise<{ threadIds: string[]; cursor: string } | null> {
+    const ids = new Set<string>();
+    let pageToken: string | undefined, latest = cursor;
+    try {
+      for (let page = 0; page < 20; page++) {
+        const r = await this.api<{ history?: { messages?: { threadId: string }[] }[]; historyId?: string; nextPageToken?: string }>(
+          `/history?startHistoryId=${encodeURIComponent(cursor)}&historyTypes=messageAdded&historyTypes=messageDeleted&historyTypes=labelAdded&historyTypes=labelRemoved&maxResults=500${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`);
+        for (const h of r.history ?? []) for (const m of h.messages ?? []) ids.add(m.threadId);
+        if (r.historyId) latest = String(r.historyId);
+        if (!r.nextPageToken) break;
+        pageToken = r.nextPageToken;
+      }
+    } catch (e) {
+      if (/Gmail API hiba 404/.test((e as Error).message)) return null;
+      throw e;
+    }
+    return { threadIds: [...ids], cursor: latest };
   }
 
   async scopes() {
@@ -180,6 +240,15 @@ export class GmailProvider implements MailProvider {
       return true;
     } catch { return false; }
   }
+  /** Olvasatlannak jelöli a megadott levelet (UNREAD címke fel) – kézi „Olvasatlannak jelölöm”. */
+  async markUnread(providerThreadId: string, providerMessageId: string): Promise<boolean> {
+    if (!(await this.scopes()).modify) return false;
+    try {
+      await this.api(`/messages/${encodeURIComponent(providerMessageId)}/modify`, { method: 'POST', body: JSON.stringify({ addLabelIds: ['UNREAD'] }) });
+      return true;
+    } catch { return false; }
+  }
+
 
   /**
    * Google Naptár-esemény a csatlakoztatott fiók (info@) naptárában, új Google Meet-linkkel; a meghívót a Google küldi ki (sendUpdates=all).

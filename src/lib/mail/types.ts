@@ -61,6 +61,15 @@ export interface MailProvider {
   send(msg: OutgoingMessage): Promise<{ providerMessageId: string; providerThreadId: string }>;
   /** Visszaellenőrzés az elküldött levelek között a marker alapján. */
   findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string } | null>;
+  /** Teljes import: szálazonosítók lapozva (spam és kuka nélkül). */
+  listThreadIds?(pageToken: string | null): Promise<{ ids: string[]; next: string | null; estimate: number | null }>;
+  /** Egy szál letöltése (null, ha már nem létezik). */
+  fetchThread?(providerThreadId: string): Promise<ProviderThread | null>;
+  /** Változáskövetés (Gmail History API): a jelenlegi pont, és a megváltozott szálak egy pont óta (null = a pont túl régi). */
+  currentCursor?(): Promise<string>;
+  changesSince?(cursor: string): Promise<{ threadIds: string[]; cursor: string } | null>;
+  /** Olvasatlannak jelölés (kézi művelet). */
+  markUnread?(providerThreadId: string, providerMessageId: string): Promise<boolean>;
   /** Olvasottnak jelölés a postafiókban (Gmail: gmail.modify jogosultság kell). */
   markRead?(providerThreadId: string): Promise<boolean>;
   /** Naptáresemény Meet-linkkel, meghívóval (Google Naptár: calendar.events jogosultság kell). */

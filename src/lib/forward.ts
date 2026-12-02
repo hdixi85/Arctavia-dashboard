@@ -4,6 +4,7 @@ import { audit } from './audit';
 import { isValidEmail, normEmail } from './email';
 import { ConflictError } from './errors';
 import type { MessageRow } from './inbox';
+import { maskKeys } from './keys';
 import { mailProvider } from './mail';
 import { baseUrl } from './mail/gmail-oauth';
 import { teamAttendees } from './meetings';
@@ -33,7 +34,7 @@ export async function forwardToTeam(threadId: string, note: string, userId: stri
     `Feladó: ${m.from_name ? `${m.from_name} <${m.from_addr}>` : m.from_addr}`,
     `Dátum: ${when}`, `Tárgy: ${m.subject || t.subject}`,
     m.attachments.length ? `Mellékletek (az eredeti levélben): ${m.attachments.map((a) => a.name).join(', ')}` : '',
-    m.body_text,
+    maskKeys(m.body_text),           // a kulcsot csak admin látja – továbbításban sem megy ki
   ].filter(Boolean).join('\n\n');
   const marker = 'fwd-' + randomUUID();
   await mailProvider().send({

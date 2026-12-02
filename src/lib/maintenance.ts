@@ -2,6 +2,7 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { teamDomains } from './email';
 import { processThread, recomputeThread } from './inbox';
+import { historyCutoff } from './history';
 
 export const AUTO_CLOSE_DAYS = () => Number(process.env.AUTO_CLOSE_DAYS ?? 7);
 
@@ -115,4 +116,27 @@ export async function retriageV5(): Promise<{ retriaged: number; closed: number 
   const closed = open.length ? (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads WHERE id = ANY($1) AND state = 'nem_igenyel'`, [open.map((o) => o.id)]))!.n : 0;
   await q(`UPDATE app_settings SET value = $1, updated_at = now() WHERE key = 'migration.retriage_v5'`, [JSON.stringify({ at: new Date().toISOString(), retriaged, closed })]);
   return { retriaged, closed };
+}
+
+/**
+ * „Tiszta lap” (egyszer, a határidő után): ami addig érkezett, azt a felhasználó a Gmailben lezárta. A még aktív, határidő előtti
+ * levélre készült AI-tervezetek elavulnak (nem törlődnek), az olvasott, megválaszolatlan régi szálak „nem igényel választ”
+ * állapotba kerülnek indoklással; az olvasatlanok olvasatlanok maradnak. Levelet nem küld, olvasottságot nem változtat.
+ */
+export async function cleanSlateV1(now = new Date()): Promise<{ drafts: number; threads: number } | null> {
+  const cutoff = await historyCutoff();
+  if (now < cutoff) return null;
+  const got = await q(`INSERT INTO app_settings (key, value) VALUES ('migration.clean_slate_v1', '"kesz"') ON CONFLICT (key) DO NOTHING RETURNING 1`);
+  if (!got.length) return null;
+  const drafts = await q<{ id: string }>(`UPDATE drafts d SET status = 'elavult', updated_at = now() FROM mail_messages m
+    WHERE m.id = d.reply_to_message_id AND d.status = 'aktiv' AND d.source IN ('ai', 'utankovetes') AND NOT d.edited AND m.sent_at < $1
+      AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))
+    RETURNING d.id`, [cutoff]);
+  const threads = await q<{ id: string }>(`UPDATE mail_threads t SET state = 'nem_igenyel', no_reply_reason = 'Előzmény: a „tiszta lap” határidő előtti levél, nem válaszoltunk rá.', updated_at = now()
+    FROM mail_messages m WHERE m.id = t.last_message_id AND m.direction = 'in' AND m.sent_at < $1
+      AND t.state = 'valaszra_var' AND NOT t.unread AND NOT t.state_overridden
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
+    RETURNING t.id`, [cutoff]);
+  await audit({ action: 'clean_slate', entityType: 'maintenance', details: { cutoff: cutoff.toISOString(), drafts: drafts.length, threads: threads.length } });
+  return { drafts: drafts.length, threads: threads.length };
 }

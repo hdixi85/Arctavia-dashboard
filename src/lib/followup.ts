@@ -1,3 +1,4 @@
+import { historyCutoff } from './history';
 import { draftTags } from './draft-tags';
 import { runFollowUp } from './ai';
 import { guardInventedFigures } from './ai/guard';
@@ -37,8 +38,10 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
     WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva'
       AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
       AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '14 days'
+      -- csak arra, amit a határidő után küldtünk, vagy amit az app már ismert, amikor kiment (az utólag behozott régi levelezésre nem)
+      AND (m.sent_at >= $3 OR t.created_at <= m.sent_at + interval '1 hour')
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
-    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW]);
+    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff()]);
   const cfg = await getSendConfig();
   let created = 0;
   for (const c of cands) {

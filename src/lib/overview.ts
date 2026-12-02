@@ -1,3 +1,4 @@
+import { maskKeys } from './keys';
 import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { runOverview } from './ai/index';
@@ -84,10 +85,12 @@ export async function refreshSummary(force = false): Promise<boolean> {
   } finally { generating = false; }
 }
 
-export async function overview(): Promise<Overview> {
+/** A „Ma” adatai. A levélszövegben lévő kulcsokat csak admin látja. */
+export async function overview(opts: { admin?: boolean } = {}): Promise<Overview> {
   const [k, its, neg, cur, feat] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`), featured(3)]);
   const b = basisOf(k, its, neg);
   const stale = cur?.value?.hash !== b.hash;
   const digestPending = !!(await q1(`SELECT 1 FROM team_digests WHERE status = 'tervezet' LIMIT 1`));
+  if (!opts.admin) for (const it of its) if (it.last_in_body) it.last_in_body = maskKeys(it.last_in_body);
   return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending };
 }

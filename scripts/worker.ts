@@ -3,7 +3,8 @@ import { syncInbox } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
-import { autoCloseQuiet, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
+import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
+import { importState, importStep, startImport } from '../src/lib/history-import';
 import { fillMissingTopics } from '../src/lib/topics';
 import { failStale, runNextMarketJob } from '../src/lib/market';
 import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
@@ -82,6 +83,20 @@ async function oneTime() {
     if (b) console.log(new Date().toISOString(), 'egyszeri projektkövetés a meglévő projektekre:', JSON.stringify(b));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
 }
+let importBusy = false;
+/** Teljes előzmény-import: egyszer magától elindul, percenként egy adag; a „tiszta lap” a határidő után egyszer lefut. */
+async function historyImport() {
+  if (importBusy) return;
+  importBusy = true;
+  try {
+    if (!(await importState())) { await startImport(null); console.log(new Date().toISOString(), 'előzmény-import elindult'); }
+    const r = await importStep(25);
+    if (r && (r.listed || r.processed || r.failed)) console.log(new Date().toISOString(), 'előzmény-import:', JSON.stringify(r));
+    const c = await cleanSlateV1();
+    if (c) console.log(new Date().toISOString(), 'tiszta lap:', JSON.stringify(c));
+  } catch (e) { console.error(new Date().toISOString(), 'előzmény-import hiba:', (e as Error).message); }
+  finally { importBusy = false; }
+}
 let marketBusy = false;
 /** Piacelemzés: a felületen indított elemzéseket egyenként futtatja (egy elemzés 1–3 perc). */
 async function market() {
@@ -99,3 +114,5 @@ reminders();
 setInterval(tick, minutes * 60_000);
 setInterval(reminders, 60_000);
 setInterval(market, 20_000);
+setInterval(historyImport, 60_000);
+setTimeout(historyImport, 15_000);

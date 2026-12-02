@@ -411,6 +411,14 @@ try {
   } else check('van kitöltendő részt tartalmazó demótervezet', false);
 
   // 7) Olvasottság, összefoglaló, meeting, alsó műveletsáv
+  const rw = await one(`SELECT id, provider_thread_id FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND unread AND hidden_at IS NULL AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = mail_threads.id AND mo.direction = 'out') ORDER BY last_message_at LIMIT 1`);
+  await page.goto(BASE + '/levelek/' + rw.id);
+  await page.waitForSelector('[data-testid=toggle-read]');
+  check('megnyitás után is olvasatlan marad (itt és a postafiókban)', ((await page.textContent('[data-testid=read-state]')) ?? '').includes('Olvasatlan') && (await one(`SELECT unread FROM mail_threads WHERE id = $1`, [rw.id])).unread);
+  await page.click('[data-testid=toggle-read]');
+  await page.waitForSelector('[data-testid=read-state]:has-text("Olvasott")', { timeout: 10000 }).catch(() => null);
+  check('kézi „Olvasottnak jelölöm”: itt és a postafiókban is olvasott', !(await one(`SELECT unread FROM mail_threads WHERE id = $1`, [rw.id])).unread
+    && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE provider_thread_id = $1 AND unread AND direction = 'in'`, [rw.provider_thread_id])).n === 0);
   await page.goto(BASE + '/levelek');
   check('Új: az elolvasott, megválaszolatlan levelek külön, összecsukva', await page.isVisible('[data-testid=read-old]'));
   const hkt = await one(`SELECT id FROM mail_threads WHERE subject LIKE 'Hollow Keep VR%' LIMIT 1`);
@@ -542,7 +550,7 @@ try {
   if (await page.isVisible('[data-testid=digest-create]')) await page.click('[data-testid=digest-create]');
   await page.waitForSelector('[data-testid=digest-body]', { timeout: 10000 }).catch(() => null);
   const dBody = await page.inputValue('[data-testid=digest-body]').catch(() => '');
-  check('összefoglaló-tervezet: játék, kulcs, deck', dBody.includes('Glacier Run') && dBody.includes('GR8K2-7QWX4-P9ZT3') && dBody.includes('Pitch deck feldolgozva: GlacierRun_deck.pdf (2 oldal)'), dBody.slice(0, 160));
+  check('összefoglaló-tervezet: játék, kulcs, deck', dBody.includes('Glacier Run') && dBody.includes('Tesztkulcs érkezett: 1 db (Steam)') && !dBody.includes('GR8K2-7QWX4-P9ZT3') && dBody.includes('Pitch deck feldolgozva: GlacierRun_deck.pdf (2 oldal)'), dBody.slice(0, 160));
   check('címzettek: Márk és info@', ((await page.textContent('[data-testid=digest-rcpt]')) ?? '').includes('mark.ablonczy@arctavia.games') && ((await page.textContent('[data-testid=digest-rcpt]')) ?? '').includes('info@arctavia.games'));
   check('jóváhagyás nélkül nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%'`)).n === before.n);
   check('mobilon nincs vízszintes túlcsordulás (összefoglaló)', await noOverflow());
@@ -554,6 +562,38 @@ try {
   check('jóváhagyás után kiment Márknak és az info@-ra, a szerkesztett szöveggel', !!sentD && sentD.to_addrs.includes('mark.ablonczy@arctavia.games') && sentD.to_addrs.includes('info@arctavia.games') && sentD.body_text.includes('E2E kézi megjegyzés'));
   await page.waitForSelector('[data-testid=digest-sent]', { timeout: 10000 }).catch(() => null);
   check('elküldött összefoglaló a listában', await page.isVisible('[data-testid=digest-sent]'));
+
+  // 13) Teljes előzmény-import (admin): régi levél, Gmailből küldött levél, Márk belső levele; spam nélkül
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread, spam) VALUES
+    ('e2e-h1', 't-e2e-old', 'in', 'kim@oldstudio.example', 'Kim', '{info@arctavia.games}', '{}', 'Pitch: Frost Hollow (VR)', 'Hi, our VR game Frost Hollow.', '{}', now() - interval '70 days', false, false),
+    ('e2e-h2', 't-e2e-sent', 'out', 'info@arctavia.games', 'Arctavia', '{lee@phone.example}', '{}', 'Intro from my phone', 'Hi Lee, could you send the deck?', '{}', now() - interval '68 days', false, false),
+    ('e2e-h3', 't-e2e-mark', 'in', 'mark.ablonczy@arctavia.games', 'Márk', '{info@arctavia.games}', '{}', 'Frost Hollow teszt', 'Kipróbáltam, a menü lassú.', '{}', now() - interval '67 days', true, false),
+    ('e2e-h4', 't-e2e-spam2', 'in', 'win@lottery.example', 'Win', '{info@arctavia.games}', '{}', 'You won', 'Claim now', '{}', now() - interval '69 days', true, true)`);
+  await page.goto(BASE + '/beallitasok');
+  await page.click('[data-testid=import-link]');
+  await page.waitForSelector('[data-testid=import]');
+  if (await page.isVisible('[data-testid=import-start]')) await page.click('[data-testid=import-start]');
+  for (let i = 0; i < 12 && !(((await page.textContent('[data-testid=import-percent]').catch(() => '')) ?? '').includes('100%')); i++) {
+    await page.waitForSelector('[data-testid=import-step]', { timeout: 5000 }).catch(() => null);
+    if (await page.isVisible('[data-testid=import-step]')) await page.click('[data-testid=import-step]');
+    await page.waitForTimeout(700);
+  }
+  check('előzmény-import: 100%', ((await page.textContent('[data-testid=import-percent]').catch(() => '')) ?? '').includes('100%'));
+  const imp = await one(`SELECT (SELECT count(DISTINCT provider_thread_id)::int FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%') AS want,
+    (SELECT count(*)::int FROM mail_threads) AS got, (SELECT count(*)::int FROM mail_threads WHERE provider_thread_id = 't-e2e-spam2') AS spam,
+    (SELECT state FROM mail_threads WHERE provider_thread_id = 't-e2e-sent') AS sent, (SELECT internal FROM mail_threads WHERE provider_thread_id = 't-e2e-mark') AS mark,
+    (SELECT count(*)::int FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.imported AND d.status = 'aktiv') AS drafts`);
+  check('minden szál bejött (régi, Gmailből küldött, belső), spam nélkül', imp.want === imp.got && imp.spam === 0 && imp.sent === 'megvalaszolva' && imp.mark === true, JSON.stringify(imp));
+  check('a régi levelekre nem készült tervezet', imp.drafts === 0);
+  check('import-dashboard: számok látszanak', ((await page.textContent('[data-testid=import-in]')) ?? '').match(/\d/) !== null && await page.isVisible('[data-testid=import-nofail]'));
+  check('mobilon nincs vízszintes túlcsordulás (import)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p14-elozmeny-import.png`, fullPage: true });
+  const fh = await one(`SELECT id FROM mail_threads WHERE provider_thread_id = 't-e2e-old'`);
+  await page.goto(BASE + '/levelek/' + fh.id);
+  check('régi levélnél: nincs automatikus tervezet, de kérhető', await page.isVisible('[data-testid=no-draft]'));
+  await page.click('[data-testid=request-draft]');
+  await page.waitForSelector('[data-testid=draft-body]', { timeout: 15000 }).catch(() => null);
+  check('kérésre elkészül a választervezet (nem megy ki)', await page.isVisible('[data-testid=draft-body]') && !(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Frost Hollow%' AND provider_message_id LIKE 'demo-out-%'`)));
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

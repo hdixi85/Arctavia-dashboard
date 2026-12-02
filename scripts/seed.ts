@@ -71,6 +71,9 @@ export async function seed(log = true) {
     { id: 'd12a', th: 't-fail', from: 'fail@bounce.example', name: '[Demó-teszt] Elutasított küldés', subject: '[Demó-teszt] Sikertelen küldés',
       body: 'Hi,\n\nThis demo thread simulates a provider rejecting the send. Free steam key for a giveaway please?\n\nThanks', at: ago(7) },
   ];
+  // demó: a „tiszta lap” határidő a múltban van, így a demólevelekre rendesen készül tervezet
+  await p.query(`INSERT INTO app_settings (key, value) VALUES ('history.cutoff', to_jsonb(to_char((now() - interval '60 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   for (const m of msgs) {
     await p.query(
       `INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, reply_to, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)

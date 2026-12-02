@@ -1,3 +1,4 @@
+import { historyCutoff } from './history';
 import { pool, q, q1, tx, type Tx } from './db';
 import { runTrack } from './ai/index';
 import type { Track } from './ai/types';
@@ -64,6 +65,10 @@ export async function trackPending(limit = 10): Promise<TrackOutcome[]> {
   } finally { lc.release(); }
 }
 async function trackPendingInner(limit: number): Promise<TrackOutcome[]> {
+  // a teljes importból jött régi szálak nem indítanak automatikus projektkövetést / projektlétrehozást / piacelemzést
+  // (a projektek felépítése az előzményekből külön lépés); csak a határidő utáni új levélnél kezdődik a követés
+  await q(`UPDATE mail_threads t SET tracked_message_id = t.last_message_id FROM mail_messages m
+    WHERE m.id = t.last_message_id AND t.imported AND m.sent_at < $1 AND t.tracked_message_id IS DISTINCT FROM t.last_message_id`, [await historyCutoff()]);
   const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
     WHERE t.tracked_message_id IS DISTINCT FROM t.last_message_id AND (t.project_id IS NOT NULL OR m.direction = 'out')
     ORDER BY t.last_message_at LIMIT $1`, [limit]);

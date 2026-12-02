@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
 import { getThread } from '@/lib/inbox';
 import { getSendConfig } from '@/lib/settings';
 import { ThreadView } from './ThreadView';
@@ -9,7 +10,8 @@ export const dynamic = 'force-dynamic';
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const t = await getThread(id);
+  const u = await requirePageUser();
+  const t = await getThread(id, { admin: u.role === 'admin' });
   if (!t) notFound();
   const cfg = await getSendConfig();
   return (

@@ -96,7 +96,8 @@ describe('csapat-összefoglaló (Márk + info@, csak jóváhagyással)', () => {
     expect(d.status).toBe('tervezet');
     expect(d.recipients).toEqual(['mark.ablonczy@arctavia.games', 'info@arctavia.games']);
     expect(d.body).toContain('Lantern Drift');
-    expect(d.body).toContain('Steam: LDR7K-9QX2M-4TZ8P');
+    expect(d.body).toContain('Tesztkulcs érkezett: 1 db (Steam)');
+    expect(d.body).not.toContain('LDR7K-9QX2M-4TZ8P');                       // a kód csak adminnak, e-mailben nem megy ki
     expect(d.body).toContain('Pitch deck feldolgozva: LanternDrift_deck.pdf (3 oldal)');
     expect(d.body).toContain('Tesztelési prioritás:');
     expect(d.items.find((i) => i.name === 'Lantern Drift')?.keys).toHaveLength(1);
