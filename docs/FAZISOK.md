@@ -121,3 +121,11 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Szűrés:** PC, VR/Quest, mobil, egyéb; állapot, verdikt, demó, keresés; rendezés pontszám, utolsó kapcsolat, értékelések száma szerint. Nyilvános bolti mutatók időben (az értékelés nem eladás).
 - A források listája mutatja, mi aktív: a Quest-hez és a fesztivállistákhoz nincs engedélyezett automatikus lista-forrás → kézi link / CSV.
 - Egyszeri futtatás: `npx tsx scripts/games.ts` (a worker percenként magától is csinálja).
+
+## Üzleti kalkulátor – 1b kör (elkészült)
+
+- A játékadatlapon („Üzleti elemzés”) ugyanaz a determinisztikus kalkulátor, mint a projekteknél – az AI nem számol pénzügyi értéket. Verziózva mentődik.
+- Három modell: **fix díjas launch-pilot** (+ opcionális %), **revshare garantált minimummal** (a minimum beszámít – nincs kétszeres elszámolás), **finanszírozott kiadás** (előleg; megtérülésig a nettó bevétel megadott része – alap 100% – az Arctaviáé, utána részesedés a maradékból; külön szolgáltatási díj nem számít bele a megtérülésbe).
+- Alsó / alap / felső forgatókönyv csak a megadott bemenetből: prémiumnál példány × realizált átlagár, F2P-nél MAU × fizetői arány × havi költés. Amit nem adsz meg, arra nincs szám (nem talál ki sávot).
+- Levonások: platformdíj (alap 30%, beállítás), visszatérítés, ÁFA, egyéb levonás. Külön sorban **a játék bevétele** (bruttó, nettó alap, a fejlesztőnél marad) és **az Arctavia eredménye** (finanszírozás, megtérülés, díj, részesedés, közvetlen költség, hozzájárulási eredmény).
+- Nullszalda (alap átlagárral, a recoup-sorrendet követve), kockázati jelzés, ha az alap forgatókönyvben nem térül meg a finanszírozás. Piaci bizonyíték a nyilvános értékelések számából.

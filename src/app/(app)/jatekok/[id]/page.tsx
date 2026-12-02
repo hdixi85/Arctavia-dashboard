@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { gameDetail } from '@/lib/games';
+import { gameFinanceProps } from '@/lib/games/finance';
 import { GameView } from './GameView';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />
-      <GameView d={JSON.parse(JSON.stringify(d))} />
+      <GameView d={JSON.parse(JSON.stringify(d))} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
     </>
   );
 }

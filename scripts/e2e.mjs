@@ -640,6 +640,22 @@ try {
   await page.click('[data-testid=stage-save]');
   await page.waitForSelector('[data-testid=game-stage]:has-text("Belső tesztelésre vár")', { timeout: 10000 }).catch(() => null);
   check('állapot kézzel beállítható', await page.isVisible('[data-testid=game-stage]:has-text("Belső tesztelésre vár")'));
+  // 1b) üzleti kalkulátor a játékadatlapon: finanszírozott kiadás, recoup
+  await page.fill('[data-testid=game-finance] #fin-cur', 'HUF');
+  await page.fill('[data-testid=game-finance] #sc-alap-units', '10000');
+  await page.fill('[data-testid=game-finance] #sc-alap-avgPrice', '4000');
+  await page.selectOption('[data-testid=game-finance] #fin-deal', 'funded_recoup');
+  await page.fill('[data-testid=game-finance] #fin-advanceHuf', '10000000');
+  await page.fill('[data-testid=game-finance] #fin-commissionPct', '30');
+  await page.fill('[data-testid=game-finance] #fin-plannedHours', '100');
+  await page.fill('[data-testid=game-finance] #fin-hourlyCostHuf', '10000');
+  const finTxt = (await page.textContent('[data-testid=game-finance] [data-testid=finance-result]')) ?? '';
+  check('kalkulátor: megtérülés és a fejlesztőnél maradó rész külön sorban', finTxt.includes('Megtérülés (recoup)') && finTxt.includes('A fejlesztőnél marad') && /4\D?762/.test(finTxt), finTxt.slice(0, 200));
+  check('kalkulátor: üres forgatókönyvre nincs kitalált szám', (await page.locator('[data-testid=game-finance] table.fin tr:has-text("Bruttó fogyasztói bevétel") td').nth(3).textContent()) === '—');
+  await page.click('[data-testid=game-finance] [data-testid=finance-save]');
+  await page.waitForTimeout(1200);
+  check('kalkuláció mentve verzióként', !!(await one(`SELECT 1 AS x FROM game_finance_versions WHERE game_id = $1 AND version = 1`, [grId])));
+  check('mobilon nincs vízszintes túlcsordulás (kalkulátor)', await noOverflow());
   await page.goto(BASE + '/jatekok?s=');
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');

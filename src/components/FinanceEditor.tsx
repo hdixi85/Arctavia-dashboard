@@ -10,12 +10,12 @@ import { fmtDateTime } from '@/lib/time';
 let lastMsg: { pid: string; msg: any; at: number } | null = null;
 
 export type FinanceProps = {
-  projectId: string; inputs: FinanceInputs | null; version: number | null; savedAt: string | null; defaults: FinanceDefaults;
+  projectId: string; endpoint?: string; title?: string; inputs: FinanceInputs | null; version: number | null; savedAt: string | null; defaults: FinanceDefaults;
   basis: { teamMonthlyCostHuf: number | null; teamSize: number | null; hoursPerPersonMonth: number | null };
   marketEvidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros'; model: 'premium' | 'f2p'; readOnly?: boolean;
 };
 
-const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'otherDeductionPct', 'guaranteedFeeHuf', 'commissionPct', 'plannedHours',
+const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'otherDeductionPct', 'guaranteedFeeHuf', 'commissionPct', 'advanceHuf', 'recoupSharePct', 'plannedHours',
   'hourlyCostHuf', 'externalCostHuf', 'reserveHuf', 'targetMarginPct', 'companyMinFeeHuf'] as const;
 type NumField = (typeof NUM_FIELDS)[number];
 const SC_FIELDS = { premium: [['units', 'Eladott példány (12 hó)'], ['avgPrice', 'Realizált átlagár']], f2p: [['mau', 'Havi aktív felhasználó (MAU)'], ['payerPct', 'Fizetői arány (%)'], ['spendPerPayerMonthly', 'Havi költés / fizető']] } as const;
@@ -58,7 +58,7 @@ export function FinanceEditor(props: FinanceProps) {
 
   const save = async () => {
     setBusy(true); setMsg(null);
-    const r = await api<{ error?: string; version?: number }>(`/api/projects/${props.projectId}/finance`, 'PUT', { inputs, expectedVersion: props.version });
+    const r = await api<{ error?: string; version?: number }>(props.endpoint ?? `/api/projects/${props.projectId}/finance`, 'PUT', { inputs, expectedVersion: props.version });
     setBusy(false);
     if (r.status === 409) return setMsg({ t: 'warn', m: (r.data?.error ?? 'Közben valaki más is mentett.') + ' Frissítsd az oldalt, és nézd át újra.' });
     if (!r.ok) return setMsg({ t: 'bad', m: r.data?.error ?? 'Mentés sikertelen.' });
@@ -71,7 +71,7 @@ export function FinanceEditor(props: FinanceProps) {
   const alap = res.scenarios.alap;
   return (
     <section className="stack" data-testid="finance">
-      <h2 className="section-title">Pénzügyi elemzés</h2>
+      <h2 className="section-title">{props.title ?? 'Pénzügyi elemzés'}</h2>
       <div className="card stack" data-testid="finance-result">
         <div className="row"><span className="badge" style={{ color: RISK_COLOR[res.risk.level] }} data-testid="risk-badge">{RISK_LABEL[res.risk.level]}</span>
           <span className="spacer" /><span className="tiny muted">{props.version ? `${props.version}. verzió · ${fmtDateTime(props.savedAt)}` : 'Még nincs mentett elemzés'}{dirty ? ' · nem mentett módosítás' : ''}</span></div>
@@ -93,7 +93,15 @@ export function FinanceEditor(props: FinanceProps) {
         <div style={{ overflowX: 'auto' }}>
           <table className="fin"><thead><tr><th>Forgatókönyv</th>{SCENARIOS.map((n) => <th key={n}>{SCENARIO_LABEL[n]}</th>)}</tr></thead>
             <tbody>
-              {([['Bruttó fogyasztói bevétel', 'grossConsumerHuf'], ['Nettó bevételi alap', 'netBaseHuf'], ['Garantált díj', 'guaranteedHuf'], ['Változó rész', 'variableHuf'], ['Arctavia összesen', 'arctaviaTotalHuf'], ['Közvetlen költség', 'directCostHuf'], ['Fedezet', 'marginHuf']] as const).map(([l, k]) => (
+              <tr><td colSpan={4} className="tiny muted">A játék bevétele</td></tr>
+              {([['Bruttó fogyasztói bevétel', 'grossConsumerHuf'], ['Nettó bevételi alap (platformdíj, visszatérítés után)', 'netBaseHuf'], ['A fejlesztőnél marad', 'developerNetHuf']] as const).map(([l, k]) => (
+                <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
+              ))}
+              <tr><td colSpan={4} className="tiny muted">Az Arctavia eredménye</td></tr>
+              {(f.dealStructure === 'funded_recoup' ? [['Finanszírozás (kiadás)', 'advanceHuf'], ['Megtérülés (recoup)', 'recoupHuf']] as const : []).map(([l, k]) => (
+                <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
+              ))}
+              {([[f.dealStructure === 'funded_recoup' ? 'Külön szolgáltatási díj' : 'Garantált / fix díj', 'guaranteedHuf'], [f.dealStructure === 'funded_recoup' ? 'Részesedés a megtérülés után' : 'Változó rész (revshare)', 'variableHuf'], ['Arctavia bevétele összesen', 'arctaviaTotalHuf'], ['Közvetlen költség' + (f.dealStructure === 'funded_recoup' ? ' + finanszírozás' : ''), 'directCostHuf'], ['Hozzájárulási eredmény (fedezet)', 'marginHuf']] as const).map(([l, k]) => (
                 <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
               ))}
             </tbody></table>
@@ -122,8 +130,10 @@ export function FinanceEditor(props: FinanceProps) {
             <div className="grid2">{field('refundPct', 'Visszatérítés (%)', '0')}{field('otherDeductionPct', 'Egyéb levonás (%)', '0')}</div>
             <div className="field"><label htmlFor="fin-deal">Díjstruktúra</label>
               <select id="fin-deal" value={f.dealStructure} onChange={(e) => setF({ ...f, dealStructure: e.target.value as Form['dealStructure'] })}>
-                <option value="fix_plus_pct">Fix díj + százalék (összeadódik)</option><option value="min_guarantee_recoup">Garantált minimum, a jutalékba beszámít</option></select></div>
-            <div className="grid2">{field('guaranteedFeeHuf', 'Garantált díj (Ft)')}{field('commissionPct', 'Jutalék a nettó alapból (%)')}</div>
+                <option value="fix_plus_pct">Fix díjas launch-pilot (+ opcionális %, összeadódik)</option><option value="min_guarantee_recoup">Revshare garantált minimummal (a minimum beszámít)</option>
+                <option value="funded_recoup">Finanszírozott kiadás (előleg megtérülése, utána revshare)</option></select></div>
+            {f.dealStructure === 'funded_recoup' && <div className="grid2">{field('advanceHuf', 'Finanszírozás / előleg (Ft)')}{field('recoupSharePct', 'Megtérülésig a nettó bevétel része (%)', '100')}</div>}
+            <div className="grid2">{field('guaranteedFeeHuf', f.dealStructure === 'funded_recoup' ? 'Külön szolgáltatási díj (Ft)' : 'Garantált / fix díj (Ft)')}{field('commissionPct', f.dealStructure === 'funded_recoup' ? 'Részesedés a megtérülés után (%)' : 'Revshare a nettó alapból (%)')}</div>
             <label className="checkline small"><input type="checkbox" checked={f.revenueBaseUncertain} onChange={(e) => setF({ ...f, revenueBaseUncertain: e.target.checked })} />A szerződéses bevételi alap bizonytalan</label>
             <div className="grid2">{field('plannedHours', 'Tervezett órák')}{field('hourlyCostHuf', 'Óraköltség (Ft)', props.defaults.hourlyCostHuf ? `${Math.round(props.defaults.hourlyCostHuf)} (beállítás)` : '')}</div>
             <p className="tiny muted" style={{ margin: 0 }}>Beállított óraköltség: {hourlyBasis}.</p>

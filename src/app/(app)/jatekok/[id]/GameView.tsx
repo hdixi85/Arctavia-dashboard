@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import type { gameDetail } from '@/lib/games';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
@@ -13,7 +14,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d }: { d: D }) {
+export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -81,6 +82,9 @@ export function GameView({ d }: { d: D }) {
           );
         })}
       </div>
+
+      <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
+      <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
 
       {d.links.length > 0 && <>
         <div className="sec">Linkek</div>
