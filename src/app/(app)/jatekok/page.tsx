@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { hubTabs } from '@/components/HubTabs';
 import { q } from '@/lib/db';
 import { listGames, openMergeSuggestions } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
@@ -16,7 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ]);
   return (
     <>
-      <TopBar title="Játékok" tabs={[{ href: '/jatekok', label: 'Játékok', active: true, testid: 'tab-jatekok' }, { href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-kreatorok' }]} />
+      <TopBar title="Játékok" tabs={hubTabs('jatekok')} />
       <GamesBoard sp={sp} games={JSON.parse(JSON.stringify(games))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
     </>
   );

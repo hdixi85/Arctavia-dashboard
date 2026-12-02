@@ -120,3 +120,12 @@ export async function runGameStage(context: string): Promise<import('./types').G
   const p = aiProvider();
   try { return p.name === 'demo' ? await demo().gameStage(context) : await (p as AnthropicAI).gameStage(context); } catch { return null; }
 }
+
+export async function runOutreach(context: string): Promise<import('./types').OutreachAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().outreach(context) : await (p as AnthropicAI).outreach(context); } catch { return null; }
+}
+export async function runCampaignContent(context: string): Promise<import('./types').CampaignContentAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().campaignContent(context) : await (p as AnthropicAI).campaignContent(context); } catch { return null; }
+}

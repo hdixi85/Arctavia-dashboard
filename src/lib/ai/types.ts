@@ -133,3 +133,16 @@ export const GameStageSchema = z.object({
   stage: z.enum(GAME_STAGES_AI), ball: z.enum(['nalunk', 'naluk', 'kulso']), nextStep: z.string().max(200), reason: z.string().max(300), quote: z.string().max(400),
 });
 export type GameStage = z.infer<typeof GameStageSchema>;
+
+/** Creator-megkeresés: egyedi tárgy és rövid levél, valódi csatornapéldára hivatkozva – árígéret nélkül. */
+export const OutreachSchema = z.object({ subject: z.string().max(140), body: z.string().max(2500) });
+export type OutreachAI = z.infer<typeof OutreachSchema>;
+/** Kampánytartalom az öt csatornára (tervezet – publikálás csak jóváhagyás és támogatott integráció után). */
+export const CampaignContentSchema = z.object({
+  discord: z.object({ title: z.string().max(120), body: z.string().max(1800), feedbackQuestion: z.string().max(200) }),
+  reddit: z.array(z.object({ subreddit: z.string().max(60), title: z.string().max(300), body: z.string().max(3000) })).max(4),
+  tiktok: z.object({ hookA: z.string().max(150), hookB: z.string().max(150), onScreenText: z.string().max(200), caption: z.string().max(300), cta: z.string().max(120) }),
+  youtube: z.object({ shortTitle: z.string().max(100), shortDescription: z.string().max(1000), trailerTitle: z.string().max(100), trailerDescription: z.string().max(3000) }),
+  instagram: z.object({ reelCaption: z.string().max(1500), carousel: z.array(z.string().max(300)).max(8) }),
+});
+export type CampaignContentAI = z.infer<typeof CampaignContentSchema>;

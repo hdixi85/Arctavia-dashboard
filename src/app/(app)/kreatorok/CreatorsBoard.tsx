@@ -17,6 +17,8 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
   const [msg, setMsg] = useState('');
   const [f, setF] = useState({ url: '', name: '', followers: '', country: '', languages: '', focus: '', email: '', emailSource: '' });
   const [yq, setYq] = useState('');
+  const [sel, setSel] = useState<string[]>([]);
+  const [o, setO] = useState({ goal: 'bemutatkozas', brand: 'arctavia', embargo: '' });
   const [yres, setYres] = useState<{ id: string; title: string; description: string; url: string; known: boolean }[]>([]);
   const href = (patch: SP) => { const x = { ...sp, ...patch }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/kreatorok${qs ? '?' + qs : ''}`; };
   const run = async (p: Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => {
@@ -58,6 +60,7 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
           <li key={c.id}>
             <div className="card small stack" style={{ gap: 6 }} data-testid="creator-card">
               <div className="row" style={{ gap: 8 }}>
+                {!c.blocked && <input type="checkbox" aria-label={`${c.name} kijelölése megkereséshez`} checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} data-testid="c-select" />}
                 <Link href={`/kreatorok/${c.id}`} style={{ flex: 1, overflowWrap: 'anywhere' }}><b>{c.name}</b></Link>
                 {c.blocked && <span className="badge b-bad">tiltólistán</span>}
                 {c.fit?.score !== null && c.fit?.score !== undefined ? <span className="badge" data-testid="fit-score" title={c.fit.why}>fit {c.fit.score}</span> : <span className="badge b-muted">fit: nincs adat</span>}
@@ -78,6 +81,22 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
         ))}
       </ul>
 
+      {sel.length > 0 && (
+        <div className="card stack" style={{ gap: 6 }} data-testid="outreach-bar">
+          <b className="small">Megkeresés {sel.length} creatornak – mindenki külön, szerkeszthető piszkozatot kap</b>
+          {!sp.g && <div className="tiny b-warn">Előbb válaszd ki fent a játékot („Játékhoz illesztés”).</div>}
+          <div className="grid2">
+            <select value={o.goal} onChange={(e) => setO({ ...o, goal: e.target.value })} aria-label="Cél" data-testid="o-goal">
+              <option value="bemutatkozas">Bemutatkozás</option><option value="tesztkulcs">Tesztkulcs</option><option value="preview">Preview</option><option value="launch">Launch coverage</option><option value="fizetett">Fizetett együttműködés (árígéret nélkül)</option></select>
+            <select value={o.brand} onChange={(e) => setO({ ...o, brand: e.target.value })} aria-label="Márka"><option value="arctavia">Arctavia</option><option value="xreal">XREAL Games</option></select>
+          </div>
+          <input type="datetime-local" value={o.embargo} onChange={(e) => setO({ ...o, embargo: e.target.value })} aria-label="Embargo (nem kötelező)" />
+          <button className="btn" disabled={busy || !sp.g} data-testid="o-create" onClick={async () => {
+            const ok = await run(api('/api/outreach', 'POST', { creatorIds: sel, gameId: sp.g, goal: o.goal, brand: o.brand, embargoAt: o.embargo ? new Date(o.embargo).toISOString() : null }),
+              (d) => `${(d.created as unknown[]).length} piszkozat készült${(d.skipped as { reason: string }[]).length ? `; kihagyva: ${(d.skipped as { reason: string }[]).map((x) => x.reason).join(' ')}` : ''}. Semmi nem ment ki.`);
+            if (ok) router.push('/kampanyok'); }}>Piszkozatok készítése</button>
+        </div>
+      )}
       {youtube ? (
         <details className="card small"><summary>YouTube-keresés</summary>
           <form className="row" style={{ gap: 6, marginTop: 6 }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); const r = await api<{ items?: typeof yres; error?: string }>('/api/creators/youtube', 'POST', { q: yq }); setBusy(false); if (r.ok) setYres(r.data.items ?? []); else setMsg(r.data?.error ?? 'Nem sikerült.'); }}>

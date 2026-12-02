@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { hubTabs } from '@/components/HubTabs';
 import { listCreators } from '@/lib/creators';
 import { youtubeKey } from '@/lib/creators/youtube';
 import type { Profile } from '@/lib/creators/util';
@@ -18,7 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ]);
   return (
     <>
-      <TopBar title="Creatorok" tabs={[{ href: '/jatekok', label: 'Játékok', active: false, testid: 'tab-jatekok' }, { href: '/kreatorok', label: 'Creatorok', active: true, testid: 'tab-kreatorok' }]} />
+      <TopBar title="Creatorok" tabs={hubTabs('kreatorok')} />
       <CreatorsBoard sp={sp} data={JSON.parse(JSON.stringify(r))} games={games} youtube={!!youtubeKey()} />
     </>
   );

@@ -313,4 +313,23 @@ export class DemoAI implements AIProvider {
     if (ours) return { stage: 'infora_varunk', ball: 'naluk', nextStep: 'Várjuk a választ.', reason: 'Mi írtunk utoljára.', quote: sentence };
     return { stage: blocks.some((b) => /direction="Arctavia"/.test(b)) ? 'ertekeles_alatt' : 'uj_megkereses', ball: 'nalunk', nextStep: 'Válaszolni kell.', reason: 'Ők írtak utoljára.', quote: sentence };
   }
+  /** Demó-megkeresés sablonból (a valódi AI egyedi szöveget ír). */
+  async outreach(context: string): Promise<import('./types').OutreachAI> {
+    const g = (k: string) => new RegExp(`${k}: ([^\\n]*)`).exec(context)?.[1]?.trim() ?? '';
+    const game = g('Game'), creator = g('Creator'), video = g('Example video title'), goal = g('Goal'), embargo = g('Embargo'), sig = g('Signature');
+    const offer = goal.includes('fizetett') ? 'We would love to explore a paid collaboration – could you share your media kit and rates?' : goal.includes('tesztkulcs') ? 'We would be happy to send you a test key.' : goal.includes('preview') ? 'We can share a preview build ahead of release.' : goal.includes('launch') ? 'We would love to have you cover the launch.' : 'We wanted to introduce the game to you.';
+    return { subject: `${game} – for ${creator}`.slice(0, 80), body: `Hi ${creator},\n\n${video && !video.startsWith('(none') ? `We enjoyed your video "${video}".\n\n` : ''}${game} is ${g('About') || 'a new game we work on'}. ${offer}${embargo ? `\n\nEmbargo: ${embargo}.` : ''}\n\n${sig}` };
+  }
+  /** Demó-kampánytartalom sablonból. */
+  async campaignContent(context: string): Promise<import('./types').CampaignContentAI> {
+    const g = (k: string) => new RegExp(`${k}: ([^\\n]*)`).exec(context)?.[1]?.trim() ?? '';
+    const game = g('Game'), usp = g('USP') || g('About'), cta = g('CTA') || 'Wishlist now', link = g('Store link');
+    return {
+      discord: { title: `${game} playtest is open`, body: `${usp}\n${cta}${link ? ` – ${link}` : ''}`, feedbackQuestion: 'What should we improve first?' },
+      reddit: ['r/indiegames', 'r/OculusQuest'].map((sr, i) => ({ subreddit: sr, title: i ? `We made ${game} for Quest – feedback welcome` : `${game}: ${usp}`, body: `${usp}\n\n(Disclosure: I am part of the team.)${link ? `\n${link}` : ''}` })),
+      tiktok: { hookA: `POV: ${usp}`, hookB: `This is ${game} in 5 seconds`, onScreenText: game, caption: `${usp} #indiegame #gaming #${game.replace(/\W/g, '').toLowerCase()}`, cta },
+      youtube: { shortTitle: `${game} – ${usp}`.slice(0, 90), shortDescription: `${cta}${link ? ` ${link}` : ''}`, trailerTitle: `${game} – Trailer`, trailerDescription: `${usp}\n${cta}${link ? `\n${link}` : ''}` },
+      instagram: { reelCaption: `${usp}\n${cta}`, carousel: [`${game}`, usp, cta] },
+    };
+  }
 }

@@ -698,6 +698,52 @@ try {
   await page.goto(BASE + '/kreatorok');
   check('tiltólistás creator nem jelenik meg', !(await page.isVisible('[data-testid=creator-card] >> text=Big Gamer')));
 
+  // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
+  const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+  await page.goto(BASE + '/kreatorok');
+  await page.fill('[data-testid=c-url]', 'https://www.youtube.com/@vrbiz'); await page.fill('[data-testid=c-name]', 'VR Biz'); await page.fill('[data-testid=c-followers]', '20000'); await page.fill('[data-testid=c-focus]', 'vr');
+  await page.fill('input[aria-label="Üzleti e-mail"]', 'biz@vrbiz.example'); await page.fill('input[aria-label="E-mail forrása"]', 'https://www.youtube.com/@vrbiz/about');
+  await page.press('[data-testid=c-focus]', 'Enter');
+  await page.waitForSelector('[data-testid=creators-msg]', { timeout: 10000 }).catch(() => null);
+  await page.goto(BASE + '/kreatorok?prof=vr&g=' + grId);
+  for (const nm of ['VR Biz', 'Quest Queen']) await page.locator(`[data-testid=creator-card]:has-text("${nm}") [data-testid=c-select]`).check();
+  check('kijelölt creatorok: megkeresési sáv', await page.isVisible('[data-testid=outreach-bar]'));
+  await page.selectOption('[data-testid=o-goal]', 'tesztkulcs');
+  await page.locator('[data-testid=o-create]').dispatchEvent('click');
+  await page.waitForURL('**/kampanyok', { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=outreach-card]', { timeout: 10000 }).catch(() => null);
+  const oc = await page.locator('[data-testid=outreach-card]').count();
+  check('egyenként látható piszkozat minden creatornak', oc === 2, String(oc));
+  check('kontakt nélkül: kézi átvétel', await page.isVisible('[data-testid=outreach-card]:has-text("Quest Queen") [data-testid=outreach-status]:has-text("Kézi átvétel")'));
+  const biz = page.locator('[data-testid=outreach-card]:has-text("VR Biz")');
+  check('előnézet: feladó, címzett, tárgy', ((await biz.locator('[data-testid=outreach-preview]').textContent()) ?? '').includes('biz@vrbiz.example') && (await biz.locator('[data-testid=outreach-subject]').inputValue()).includes('Glacier Run'));
+  await biz.locator('[data-testid=outreach-approve]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-status]:has-text("Jóváhagyva")', { timeout: 10000 }).catch(() => null);
+  check('jóváhagyás a megtekintett verzióra', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'jovahagyva' AND d.approved_version = 1`)));
+  const biz2 = page.locator('[data-testid=outreach-card]:has-text("VR Biz")');
+  await biz2.locator('[data-testid=outreach-body]').fill('Hi! Edited text.');
+  await biz2.locator('[data-testid=outreach-save]').dispatchEvent('click');
+  await page.waitForTimeout(1200);
+  check('módosítás után a jóváhagyás elvész (új verzió)', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'piszkozat' AND d.version = 2 AND d.approved_version IS NULL`)));
+  check('mobilon nincs vízszintes túlcsordulás (megkeresések)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p18-megkeresesek.png`, fullPage: true });
+  await page.selectOption('[data-testid=camp-game]', grId);
+  await page.fill('[data-testid=camp-usp]', 'VR endless runner on ice');
+  await page.fill('[data-testid=camp-cta]', 'Wishlist now');
+  await page.locator('[data-testid=camp-create]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=campaign]', { timeout: 15000 }).catch(() => null);
+  check('kampány: kéthetes naptár felelősökkel', (await page.locator('[data-testid=campaign-calendar] input[aria-label="Felelős"]').count()) >= 10);
+  await page.locator('[data-testid=campaign-generate]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=campaign-content]', { timeout: 15000 }).catch(() => null);
+  check('öt csatorna tartalomtervezete előnézettel', (await page.locator('[data-testid=campaign-content]').count()) === 5 && (await page.locator('[data-testid=content-preview]').count()) === 5);
+  check('integrációs állapot látszik (nincs összekötve → kézi export)', ((await page.textContent('[data-testid=campaign-content] >> nth=0')) ?? '').includes('kézi export'));
+  await page.locator('[data-testid=content-approve] >> nth=0').dispatchEvent('click');
+  await page.waitForTimeout(1000);
+  check('csatornatartalom jóváhagyható', !!(await one(`SELECT 1 AS x FROM campaign_contents WHERE status = 'jovahagyva'`)));
+  check('semmi nem ment ki (levél / poszt)', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
+  check('mobilon nincs vízszintes túlcsordulás (kampány)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p19-kampany.png`, fullPage: true });
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
