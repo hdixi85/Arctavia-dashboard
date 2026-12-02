@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ]);
   return (
     <>
-      <TopBar title="Játékok" />
+      <TopBar title="Játékok" tabs={[{ href: '/jatekok', label: 'Játékok', active: true, testid: 'tab-jatekok' }, { href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-kreatorok' }]} />
       <GamesBoard sp={sp} games={JSON.parse(JSON.stringify(games))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
     </>
   );

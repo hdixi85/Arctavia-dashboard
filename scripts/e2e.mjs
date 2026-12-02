@@ -667,6 +667,37 @@ try {
   const csvMsg = (await page.textContent('[data-testid=games-msg]').catch(() => '')) ?? '';
   check('CSV-import: a meglévő nem duplikálódik', csvMsg.includes('1 új') && csvMsg.includes('1 már megvolt'), csvMsg);
 
+  // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
+  await page.goto(BASE + '/jatekok');
+  await page.click('[data-testid=tab-kreatorok]');
+  await page.waitForSelector('[data-testid=creators]');
+  const addC = async (url, name, followers, focus) => {
+    await page.fill('[data-testid=c-url]', url); await page.fill('[data-testid=c-name]', name); await page.fill('[data-testid=c-followers]', followers); await page.fill('[data-testid=c-focus]', focus);
+    await page.press('[data-testid=c-focus]', 'Enter'); await page.waitForSelector('[data-testid=creators-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(600);
+  };
+  await addC('https://www.tiktok.com/@questqueen', 'Quest Queen', '15000', 'vr, quest');
+  await addC('https://www.tiktok.com/@biggamer', 'Big Gamer', '50000', 'gaming');
+  const vrows = ['channel_url,video_url,published,views,format'];
+  for (let i = 0; i < 6; i++) vrows.push(`https://www.tiktok.com/@questqueen,https://www.tiktok.com/@questqueen/video/${i},${new Date(Date.now() - (10 + i) * 864e5).toISOString().slice(0, 10)},${8000 + i},tiktok`);
+  for (let i = 0; i < 6; i++) vrows.push(`https://www.tiktok.com/@biggamer,https://www.tiktok.com/@biggamer/video/${i},${new Date(Date.now() - (10 + i) * 864e5).toISOString().slice(0, 10)},${12000 + i},tiktok`);
+  await page.setInputFiles('[data-testid=c-csv]', { name: 'videok.csv', mimeType: 'text/csv', buffer: Buffer.from(vrows.join('\n')) });
+  await page.waitForSelector('[data-testid=creators-msg]:has-text("12 videó")', { timeout: 10000 }).catch(() => null);
+  await page.goto(BASE + '/kreatorok?prof=vr');
+  const fitOrder = await page.locator('[data-testid=creator-card] b').allTextContents();
+  check('fit-lista (VR): a 15 ezres Quest-csatorna a 50 ezres általános előtt', fitOrder.indexOf('Quest Queen') >= 0 && fitOrder.indexOf('Quest Queen') < fitOrder.indexOf('Big Gamer'), fitOrder.join(' | '));
+  await page.goto(BASE + '/kreatorok?prof=vr&sort=kovetok');
+  const subOrder = await page.locator('[data-testid=creator-card] b').allTextContents();
+  check('követők szerinti rendezésben a nagyobb van elöl (a fit nem írja felül)', subOrder.indexOf('Big Gamer') < subOrder.indexOf('Quest Queen'), subOrder.join(' | '));
+  check('mérés formátumonként: átlag, medián, minta, időszak', ((await page.textContent('[data-testid=stat-row] >> nth=0')) ?? '').match(/átlag .*medián .*minta 6 videó/) !== null);
+  check('mobilon nincs vízszintes túlcsordulás (Creatorok)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p17-creatorok.png`, fullPage: true });
+  await page.click('[data-testid=creator-card] a:has-text("Big Gamer")');
+  await page.waitForSelector('[data-testid=creator]');
+  await page.locator('[data-testid=block-toggle]').dispatchEvent('click');
+  await page.waitForTimeout(800);
+  await page.goto(BASE + '/kreatorok');
+  check('tiltólistás creator nem jelenik meg', !(await page.isVisible('[data-testid=creator-card] >> text=Big Gamer')));
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

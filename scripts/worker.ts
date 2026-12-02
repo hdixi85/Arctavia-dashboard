@@ -17,6 +17,7 @@ import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
+import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
@@ -43,6 +44,10 @@ async function tick() {
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { console.error(new Date().toISOString(), 'felderítés hiba:', (e as Error).message); }
+  try {
+    const m = await remeasurePending(5);
+    if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
+  } catch (e) { console.error(new Date().toISOString(), 'creator-mérés hiba:', (e as Error).message); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);

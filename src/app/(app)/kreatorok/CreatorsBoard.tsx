@@ -1,0 +1,116 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { api } from '@/components/api';
+import type { CreatorListItem } from '@/lib/creators';
+import { FORMAT_LABEL, PLATFORM_LABEL, PROFILE_LABEL, type Profile } from '@/lib/creators/util';
+
+type SP = Record<string, string | undefined>;
+const n = (x: number | string | null | undefined) => (x === null || x === undefined ? 'nem ismert' : Number(x).toLocaleString('hu-HU'));
+const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : '—');
+const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
+
+export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { items: CreatorListItem[]; profile: Profile; game: { name: string } | null }; games: { id: string; name: string }[]; youtube: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [f, setF] = useState({ url: '', name: '', followers: '', country: '', languages: '', focus: '', email: '', emailSource: '' });
+  const [yq, setYq] = useState('');
+  const [yres, setYres] = useState<{ id: string; title: string; description: string; url: string; known: boolean }[]>([]);
+  const href = (patch: SP) => { const x = { ...sp, ...patch }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/kreatorok${qs ? '?' + qs : ''}`; };
+  const run = async (p: Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => {
+    setBusy(true); setMsg(''); const r = await p; setBusy(false); setMsg(r.ok ? ok(r.data) : r.data?.error ?? 'Nem sikerült.'); if (r.ok) router.refresh(); return r.ok;
+  };
+  const add = (url: string, name = '') => run(api('/api/creators', 'POST', {
+    url, name: name || f.name || undefined, followers: f.followers ? Number(f.followers.replace(/\s/g, '')) : null, country: f.country.toUpperCase() || undefined,
+    languages: f.languages.split(/[,;]/).map((x) => x.trim()).filter(Boolean), focus: f.focus.split(/[,;]/).map((x) => x.trim()).filter(Boolean),
+    businessEmail: f.email || undefined, emailSource: f.emailSource || undefined,
+  }), (d) => (d.existed ? 'Ez a csatorna már szerepel.' : 'Felvéve.') + (d.measured ? ' Mérés kész.' : '') + (d.note ? ` ${d.note}` : ''));
+  return (
+    <div className="stack" data-testid="creators">
+      {msg && <div className="card small" role="status" data-testid="creators-msg">{msg}</div>}
+      <div className="chips2" role="group" aria-label="Profil">
+        {(['vr', 'pc', 'mobil', 'egyeb'] as Profile[]).map((p) => <Link key={p} href={href({ prof: p })} className={`chip2 ${data.profile === p ? 'on' : ''}`} data-testid={`prof-${p}`}>{PROFILE_LABEL[p]}</Link>)}
+      </div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }} data-testid="c-sort">
+          <option value="">Fit-pont szerint</option><option value="kovetok">Feliratkozók / követők szerint</option><option value="nezettseg">Átlagos nézettség szerint</option>
+        </select>
+        <select aria-label="Játék" value={sp.g ?? ''} onChange={(e) => router.push(href({ g: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36, maxWidth: 200 }} data-testid="c-game">
+          <option value="">Játékhoz illesztés: nincs</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+        <select aria-label="Platform" value={sp.pl ?? ''} onChange={(e) => router.push(href({ pl: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>
+          <option value="">Minden platform</option>{Object.entries(PLATFORM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </div>
+      <form className="row" style={{ gap: 6, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); router.push(href({ q: (fd.get('q') as string) || undefined, c: (fd.get('c') as string) || undefined, l: (fd.get('l') as string) || undefined })); }}>
+        <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Név, csatorna vagy téma (pl. quest, horror)" aria-label="Keresés" style={{ flex: 2, minWidth: 160 }} />
+        <input type="text" name="c" defaultValue={sp.c ?? ''} placeholder="Ország (HU)" aria-label="Ország" style={{ width: 90 }} />
+        <input type="text" name="l" defaultValue={sp.l ?? ''} placeholder="Nyelv (en)" aria-label="Nyelv" style={{ width: 90 }} />
+        <button className="btn ghost">Szűrés</button>
+      </form>
+      <div className="tiny muted">{data.game ? `Fit a(z) „${data.game.name}” játékhoz, ` : ''}{PROFILE_LABEL[data.profile]} profillal. A követőszámokat platformonként mutatjuk, nem adjuk össze. A fit-pont nem írja felül a nyers rendezést.</div>
+
+      <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {data.items.length === 0 && <p className="empty">Nincs a szűrésnek megfelelő creator.</p>}
+        {data.items.map((c) => (
+          <li key={c.id}>
+            <div className="card small stack" style={{ gap: 6 }} data-testid="creator-card">
+              <div className="row" style={{ gap: 8 }}>
+                <Link href={`/kreatorok/${c.id}`} style={{ flex: 1, overflowWrap: 'anywhere' }}><b>{c.name}</b></Link>
+                {c.blocked && <span className="badge b-bad">tiltólistán</span>}
+                {c.fit?.score !== null && c.fit?.score !== undefined ? <span className="badge" data-testid="fit-score" title={c.fit.why}>fit {c.fit.score}</span> : <span className="badge b-muted">fit: nincs adat</span>}
+              </div>
+              {c.fit && <div className="tiny muted">{c.fit.why}{c.fit.why ? ' · ' : ''}adatbiztonság: {CONF[c.fit.confidence]}</div>}
+              {c.channels.map((ch) => (
+                <div key={ch.id} className="tiny" data-testid="channel-row">
+                  <b>{PLATFORM_LABEL[ch.platform]}</b> · {ch.platform === 'youtube' ? 'feliratkozó' : 'követő'}: <b>{n(ch.followers)}</b> <span className="muted">({ch.source === 'youtube_api' ? 'YouTube API' : ch.source === 'csv' ? 'CSV' : 'kézi'}{ch.followers_at ? `, ${day(ch.followers_at)}` : ''})</span>
+                  {ch.stats.map((s) => <div key={s.format} data-testid="stat-row">{FORMAT_LABEL[s.format] ?? s.format}: átlag <b>{n(s.avg_views)}</b> · medián <b>{n(s.median_views)}</b> · minta {s.sample_n} videó ({day(s.period_from)} – {day(s.period_to)})
+                    {s.flags.insufficient && <span className="b-warn"> · kevés minta</span>}{s.flags.outliers.length > 0 && <span className="b-warn"> · {s.flags.outliers.length} kiugró videó</span>}{s.flags.tooFresh > 0 && <span className="muted"> · {s.flags.tooFresh} db 7 napnál frissebb (külön ablak)</span>}</div>)}
+                  {ch.stats.length === 0 && <div className="muted">Nincs nézettségi minta (nem nulla – nem mértük).</div>}
+                  {ch.examples.length > 0 && <div className="muted">Példa: {ch.examples.map((v, i) => <span key={v.url}>{i ? ' · ' : ''}<a className="lnk" href={v.url} target="_blank" rel="noopener noreferrer">{v.title.slice(0, 50) || 'videó'}</a></span>)}</div>}
+                </div>
+              ))}
+              <div className="tiny muted">{c.business_email ? 'Van nyilvános üzleti kontakt' : 'Nincs nyilvános üzleti kontakt'} · utolsó megkeresés: {c.lastOutreach ? `${day(c.lastOutreach.at)} (${c.lastOutreach.status})` : 'még nem'}</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {youtube ? (
+        <details className="card small"><summary>YouTube-keresés</summary>
+          <form className="row" style={{ gap: 6, marginTop: 6 }} onSubmit={async (e) => { e.preventDefault(); setBusy(true); const r = await api<{ items?: typeof yres; error?: string }>('/api/creators/youtube', 'POST', { q: yq }); setBusy(false); if (r.ok) setYres(r.data.items ?? []); else setMsg(r.data?.error ?? 'Nem sikerült.'); }}>
+            <input type="text" value={yq} onChange={(e) => setYq(e.target.value)} placeholder="pl. quest 3 shooter" aria-label="YouTube keresőszó" style={{ flex: 1 }} /><button className="btn ghost" disabled={busy}>Keresés</button>
+          </form>
+          {yres.map((y) => <div key={y.id} className="row tiny" style={{ gap: 6, marginTop: 6 }}><span style={{ flex: 1 }}><b>{y.title}</b> <span className="muted">{y.description.slice(0, 80)}</span></span>
+            {y.known ? <span className="muted">már szerepel</span> : <button className="btn small" disabled={busy} onClick={() => add(y.url, y.title)}>Felvétel</button>}</div>)}
+          <div className="tiny muted">Hivatalos YouTube Data API; egy keresés 100 kvótaegység.</div>
+        </details>
+      ) : <div className="tiny muted">YouTube API-kulcs nélkül a csatornaadatok kézzel vagy CSV-ből vihetők fel. TikTok-hoz nincs kereskedelmi célra engedélyezett adat-API: kézi / CSV.</div>}
+
+      <div className="sec">Creator felvétele</div>
+      <form className="card stack" style={{ gap: 6 }} onSubmit={async (e) => { e.preventDefault(); if (await add(f.url)) setF({ url: '', name: '', followers: '', country: '', languages: '', focus: '', email: '', emailSource: '' }); }}>
+        <input type="text" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="Csatorna linkje (YouTube, TikTok, Instagram, Twitch)" aria-label="Csatorna linkje" required data-testid="c-url" />
+        <div className="grid2">
+          <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Név" aria-label="Név" data-testid="c-name" />
+          <input type="text" value={f.followers} onChange={(e) => setF({ ...f, followers: e.target.value })} placeholder="Követők (ha nem YouTube)" aria-label="Követők" inputMode="numeric" data-testid="c-followers" />
+          <input type="text" value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })} placeholder="Ország (HU, US…)" aria-label="Ország kód" maxLength={2} />
+          <input type="text" value={f.languages} onChange={(e) => setF({ ...f, languages: e.target.value })} placeholder="Nyelvek (en, hu)" aria-label="Nyelvek" />
+        </div>
+        <input type="text" value={f.focus} onChange={(e) => setF({ ...f, focus: e.target.value })} placeholder="Témák (vr, quest, horror…)" aria-label="Témák" data-testid="c-focus" />
+        <div className="grid2">
+          <input type="text" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="Nyilvános üzleti e-mail" aria-label="Üzleti e-mail" />
+          <input type="text" value={f.emailSource} onChange={(e) => setF({ ...f, emailSource: e.target.value })} placeholder="Hol tette közzé? (link)" aria-label="E-mail forrása" />
+        </div>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <button className="btn" disabled={busy} data-testid="c-add">Felvétel</button>
+          <label className="btn ghost" style={{ cursor: 'pointer' }}>CSV-import<input type="file" accept=".csv,text/csv" hidden data-testid="c-csv"
+            onChange={async (e) => { const file = e.target.files?.[0]; if (file) await run(api('/api/creators/csv', 'POST', { text: await file.text() }), (d) => `CSV: ${d.created} új creator, ${d.existing} már megvolt, ${d.videos} videó${(d.errors as unknown[]).length ? `, ${(d.errors as unknown[]).length} hibás sor` : ''}.`); }} /></label>
+        </div>
+        <div className="tiny muted">Csak nyilvánosan megadott üzleti kontaktot tárolunk, a forrásával; privát címet nem. CSV: name, url, followers, country, languages, focus, business_email, email_source – vagy videóminta: channel_url, video_url, published, views, format (short / long / live / reel / tiktok).</div>
+      </form>
+      <Link className="lnk small" href={href({ blk: sp.blk === '1' ? undefined : '1' })}>{sp.blk === '1' ? 'Tiltólistások elrejtése' : 'Tiltólistán lévők mutatása'}</Link>
+    </div>
+  );
+}

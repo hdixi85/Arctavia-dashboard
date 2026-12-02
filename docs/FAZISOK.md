@@ -129,3 +129,12 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - Alsó / alap / felső forgatókönyv csak a megadott bemenetből: prémiumnál példány × realizált átlagár, F2P-nél MAU × fizetői arány × havi költés. Amit nem adsz meg, arra nincs szám (nem talál ki sávot).
 - Levonások: platformdíj (alap 30%, beállítás), visszatérítés, ÁFA, egyéb levonás. Külön sorban **a játék bevétele** (bruttó, nettó alap, a fejlesztőnél marad) és **az Arctavia eredménye** (finanszírozás, megtérülés, díj, részesedés, közvetlen költség, hozzájárulási eredmény).
 - Nullszalda (alap átlagárral, a recoup-sorrendet követve), kockázati jelzés, ha az alap forgatókönyvben nem térül meg a finanszírozás. Piaci bizonyíték a nyilvános értékelések számából.
+
+## Creator Network – 1c kör (elkészült)
+
+- „Játékok” fül → „Creatorok”: keresés név, csatorna, téma, platform, ország, nyelv szerint; profil: VR/Quest, PC, mobil, egyéb; játékhoz illesztés.
+- Egy creatorhoz több csatorna; a követőszám platformonként, **nem összeadva**, forrással és mérési idővel.
+- **Mérés:** az utolsó 90 napból legfeljebb 20, legalább 7 napja megjelent videó; formátumonként külön (Shorts/rövid, hosszú, live/VOD, Reels, TikTok). Átlag (számtani) és medián, minta mérete, időszak; jelölve: kevés minta (<5), kiugró videó (a medián >3×), a 7 napnál frissebb videók, a nem nyilvános nézettség (nem nulla – kimarad).
+- **Kampány-fit (0–100):** platform- és műfajilleszkedés 40, releváns videók friss nézettsége 35, követőszám 15, friss aktivitás és nyelv 10. Normalizálás azonos platformon és formátumon belül (log-arány a lista legjobbjához). VR-profilon egy aktív Quest-specialista megelőzheti a nagyobb általános csatornát; a feliratkozók / átlagos nézettség szerinti rendezést ez nem írja felül. Minden fit-pont mellett magyarázat és adatbiztonság.
+- **Források:** YouTube Data API (hivatalos, csak olvasás – `YOUTUBE_API_KEY` kell; hetente újramér, kulcsszavas csatornakeresés); kézi felvétel; CSV (creatorok, illetve videóminta TikTok / Instagram kézi méréséhez). TikTok-hoz nincs kereskedelmi célra engedélyezett adat-API.
+- **Kontakt:** csak nyilvánosan megadott üzleti e-mail, a forrás linkjével; privát címet nem tárolunk. Duplikációszűrés csatorna-link / azonosító szerint, tiltólista / leiratkozás, utolsó megkeresés oszlop.
