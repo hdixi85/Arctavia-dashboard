@@ -102,3 +102,12 @@ export async function aiStatus(): Promise<{ provider: string; model: string | nu
   if (!process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model, detail: 'Hiányzik az ANTHROPIC_API_KEY – a demó-szabályok dolgoznak helyette.', month, lastError: last?.error ?? null };
   return { provider: 'anthropic', model, detail: `Anthropic Claude (${model}). Automatikus leveleket és Tájékoztató-szabály szerinti feladókat nem küld el az AI-nak.`, month, lastError: last?.error ?? null };
 }
+
+/** AI-költség (USD) egy időpont óta – az import költségkeretéhez. Demó módban 0; ismeretlen modellárnál null. */
+export async function aiCostSince(since: Date): Promise<number | null> {
+  if (wanted() !== 'anthropic') return 0;
+  const price = PRICE_PER_MTOK[process.env.AI_MODEL || DEFAULT_MODEL];
+  if (!price) return null;
+  const m = await q1<{ i: string; o: string; s: number }>(`SELECT coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= $1`, [since]);
+  return (Number(m?.i ?? 0) * price.in + Number(m?.o ?? 0) * price.out) / 1e6 + (m?.s ?? 0) * WEB_SEARCH_USD;
+}

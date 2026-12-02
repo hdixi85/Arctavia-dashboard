@@ -211,3 +211,9 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .keys { border: 1px dashed var(--warn); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
 .keys code { font-size: 13px; overflow-wrap: anywhere; }
 .dlink { display: block; text-decoration: none; color: inherit; }
+/* Előzmény-import */
+.irow { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.irow:last-child { border-bottom: 0; }
+.irow b { text-align: right; overflow-wrap: anywhere; }
+.pbar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.pbar i { display: block; height: 100%; background: var(--ok); }

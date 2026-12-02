@@ -25,7 +25,7 @@ export type DigestItem = {
   threadId: string; projectId: string | null; name: string; platforms: string[]; genre: string; score: number | null; certainty: string;
   priority: string; description: string; devStatus: string; fundingNeed: string; releaseDate: string;
   metrics: { label: string; value: string; kind: string }[]; links: { label: string; url: string }[];
-  decks: { name: string; pages: number | null; status: string }[]; keys: GameKey[]; nextStep: string; questions: string[];
+  decks: { name: string; pages: number | null; status: string }[]; keys: { platform: GameKey['platform'] }[]; nextStep: string; questions: string[];
 };
 export type DigestRow = { id: string; day: string; subject: string; body: string; recipients: string[]; items: DigestItem[]; since: string;
   status: 'tervezet' | 'elkuldve'; edited: boolean; created_at: string; updated_at: string; sent_at: string | null; sent_by: string | null };
@@ -74,7 +74,7 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
       threadId: r.thread_id, projectId: r.project_id, name: d.gameName || 'Névtelen játék', platforms: d.platforms ?? [], genre: d.genre ?? '',
       score: r.score, certainty: r.certainty, priority: testPriority(r.score, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
       fundingNeed: d.fundingNeed ?? '', releaseDate: d.releaseDate ?? '', metrics: (d.metrics ?? []).map((m) => ({ label: m.label, value: m.value, kind: m.kind })),
-      links, decks, keys, nextStep: d.nextStep ?? '', questions: (r.summary?.open ?? []).slice(0, 2),
+      links, decks, keys: keys.map((k) => ({ platform: k.platform })), nextStep: d.nextStep ?? '', questions: (r.summary?.open ?? []).slice(0, 2),
     });
   }
   return items;
@@ -103,7 +103,7 @@ export function renderBody(day: string, since: Date, items: DigestItem[], extra:
       if (it.links.length) L.push('Linkek:', ...it.links.map((l) => `   - ${l.label}: ${l.url}`));
       const decks = it.decks.filter((d) => d.status === 'kesz');
       if (decks.length) L.push(`Pitch deck feldolgozva: ${decks.map((d) => `${d.name}${d.pages ? ` (${d.pages} oldal)` : ''}`).join(', ')}`);
-      if (it.keys.length) L.push(`Kulcsok (BELSŐ, ne továbbítsd): ${it.keys.map((k) => `${k.platform}: ${k.code}`).join(' · ')}`);
+      if (it.keys.length) L.push(`Tesztkulcs érkezett: ${it.keys.length} db (${[...new Set(it.keys.map((k) => k.platform))].join(', ')}) – a kód csak az appban, adminnak látható`);
       if (nz(it.nextStep)) L.push(`Teendő: ${it.nextStep}`);
       for (const qn of it.questions) L.push(`Nyitott kérdés: ${qn}`);
       L.push(`Az appban: ${appUrl}/levelek/${it.threadId}`);

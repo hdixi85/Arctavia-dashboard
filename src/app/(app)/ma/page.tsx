@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
 import { overview, refreshSummary } from '@/lib/overview';
 import { OverviewBoard } from './OverviewBoard';
 
@@ -6,7 +7,8 @@ export const dynamic = 'force-dynamic';
 
 /** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők prioritás szerint – 2–5 perc alatt átnézhető. */
 export default async function Page() {
-  const o = await overview();
+  const u = await requirePageUser();
+  const o = await overview({ admin: u.role === 'admin' });
   if (o.stale) void refreshSummary().catch(() => {});      // a háttérben frissül, az oldal nem vár rá
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (

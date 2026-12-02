@@ -1,4 +1,4 @@
-import { q } from '../db';
+import { q, q1 } from '../db';
 import { isTeamAddress, normEmail } from '../email';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
@@ -22,18 +22,12 @@ export class DemoMailProvider implements MailProvider {
     return normEmail(from) === this.account;
   }
 
-  async fetchThreads({ sinceDays, known }: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult> {
+  private async rows(where: string, params: unknown[]): Promise<ProviderThread[]> {
     const rows = await q<{
       provider_message_id: string; provider_thread_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string;
       reply_to: string | null; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body_text: string;
       attachments: ProviderMessage['attachments']; headers: Record<string, string>; sent_at: Date; unread: boolean;
-    }>(
-      `SELECT * FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%' AND provider_thread_id IN (
-         SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id
-         HAVING max(sent_at) >= now() - ($1 || ' days')::interval)
-       ORDER BY provider_thread_id, sent_at`,
-      [String(sinceDays)],
-    );
+    }>(`SELECT * FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%' AND ${where} ORDER BY provider_thread_id, sent_at`, params);
     const byThread = new Map<string, ProviderThread>();
     for (const r of rows) {
       const t = byThread.get(r.provider_thread_id) ?? { providerThreadId: r.provider_thread_id, subject: r.subject, messages: [] };
@@ -49,10 +43,27 @@ export class DemoMailProvider implements MailProvider {
       });
       byThread.set(r.provider_thread_id, t);
     }
-    // a Gmail historyId-jának megfelelője: üzenetszám + utolsó üzenet azonosítója
-    const all = [...byThread.values()].map((t) => ({ ...t, historyId: `${t.messages.length}:${t.messages[t.messages.length - 1]?.providerMessageId}:${t.messages.filter((m) => m.unread).length}` }));
+    // a Gmail historyId-jának megfelelője: üzenetszám + utolsó üzenet azonosítója + olvasatlanok száma
+    return [...byThread.values()].map((t) => ({ ...t, historyId: `${t.messages.length}:${t.messages[t.messages.length - 1]?.providerMessageId}:${t.messages.filter((m) => m.unread).length}` }));
+  }
+
+  async fetchThreads({ sinceDays, known }: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult> {
+    const all = await this.rows(`provider_thread_id IN (SELECT provider_thread_id FROM demo_mailbox GROUP BY provider_thread_id HAVING max(sent_at) >= now() - ($1 || ' days')::interval)`, [String(sinceDays)]);
     const changed = all.filter((t) => !known || known.get(t.providerThreadId) !== t.historyId);
     return { threads: changed, limited: false, skipped: all.length - changed.length };
+  }
+
+  /** Teljes import (demó): 5-ös lapokban, hogy a lapozás is ki legyen próbálva. */
+  async listThreadIds(pageToken: string | null) {
+    const off = Number(pageToken ?? 0);
+    const ids = (await q<{ id: string }>(`SELECT provider_thread_id AS id FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%'
+      GROUP BY provider_thread_id ORDER BY min(sent_at), provider_thread_id OFFSET $1 LIMIT 6`, [off])).map((r) => r.id);
+    const total = (await q1<{ n: number }>(`SELECT count(DISTINCT provider_thread_id)::int AS n FROM demo_mailbox WHERE NOT spam AND provider_thread_id NOT LIKE 'sent-%'`))!.n;
+    return { ids: ids.slice(0, 5), next: ids.length > 5 ? String(off + 5) : null, estimate: total };
+  }
+
+  async fetchThread(providerThreadId: string) {
+    return (await this.rows('provider_thread_id = $1', [providerThreadId]))[0] ?? null;
   }
 
   async send(m: OutgoingMessage) {
@@ -80,6 +91,10 @@ export class DemoMailProvider implements MailProvider {
   async scopes() { return { modify: true, calendar: true }; }
   async markRead(providerThreadId: string) {
     await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1`, [providerThreadId]);
+    return true;
+  }
+  async markUnread(_providerThreadId: string, providerMessageId: string) {
+    await q(`UPDATE demo_mailbox SET unread = true WHERE provider_message_id = $1`, [providerMessageId]);
     return true;
   }
   /** Demó: nem hív külső szolgáltatást, csak visszaad egy kitalált azonosítót (a felületen „demó” jelöléssel). */

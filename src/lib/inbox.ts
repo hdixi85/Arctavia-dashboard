@@ -1,4 +1,4 @@
-import { detectKeys, type GameKey } from './keys';
+import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
 import { guardInventedFigures } from './ai/guard';
@@ -6,7 +6,7 @@ import { extractLinks, topicFromSubject } from './topics-util';
 import type { Triage } from './ai/types';
 import { audit } from './audit';
 import { pool, q, q1, tx, type Tx } from './db';
-import { normEmail, uniq } from './email';
+import { isTeamAddress, normEmail, uniq } from './email';
 import { mailProvider } from './mail';
 import type { ProviderThread } from './mail/types';
 import { getSendConfig } from './settings';
@@ -14,6 +14,8 @@ import { budapestDay } from './time';
 import { BLOCKING_FIRST_CONTACT, draftTags } from './draft-tags';
 import { onNoReply, trackPending } from './tracking';
 import { recordDecision } from './learning';
+import { historyCutoff } from './history';
+export { historyCutoff } from './history';
 
 // ---------------------------------------------------------------------------------------------
 // Típusok
@@ -62,42 +64,82 @@ export type SyncResult = { threads: number; newMessages: number; draftsCreated: 
 
 /** A szinkronból kihagyott (saját összefoglaló) szálak utolsó historyId-je – a worker folyamatában él. */
 const ignoredThreads = new Map<string, string | null>();
+const HISTORY_REASON = 'Előzmény: a „tiszta lap” határidő előtti levél, nem válaszoltunk rá.';
+
+
+async function setSettingValue(key: string, value: unknown) {
+  await q(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify(value)]);
+}
+
+/**
+ * Egy letöltött szál feldolgozása – a rendszeres szinkron és a teljes import közös útja. Ugyanaz a szál/levél soha nem
+ * kerül be kétszer (szolgáltatói azonosító szerint). Üres szál (törölve / csak spam) → az appból is eltűnik.
+ */
+export async function ingestThread(providerName: string, t: ProviderThread, opts: { imported?: boolean } = {}): Promise<{ newMessages: number; draftCreated: boolean; invalidated: number; skipped: boolean }> {
+  const none = { newMessages: 0, draftCreated: false, invalidated: 0, skipped: true };
+  if (isOwnDigestThread(t)) { ignoredThreads.set(t.providerThreadId, t.historyId ?? null); return none; }   // saját csapat-összefoglalónk
+  if (!t.messages.length) {
+    await q(`UPDATE mail_threads SET hidden_at = coalesce(hidden_at, now()) WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId]);
+    return none;
+  }
+  const r = await upsertThread(providerName, t, !!opts.imported);
+  if (r.newMessages > 0) await touchLinkedProject(r.threadId);
+  const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
+  // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
+  await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId, t.historyId ?? null]);
+  return { newMessages: r.newMessages, ...p, skipped: false };
+}
 
 export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<SyncResult> {
   const provider = mailProvider();
   const res: SyncResult = { threads: 0, newMessages: 0, draftsCreated: 0, draftsInvalidated: 0, unsnoozed: 0 };
-  // egyszerre csak egy szinkron (worker + kézi „Frissítés” ne fusson párhuzamosan és ne fogyassza kétszer a kvótát)
+  // egyszerre csak egy szinkron (worker + kézi „Frissítés” + import) – ne fogyassza kétszer a kvótát
   return withSyncLock(async () => {
     const until = await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'mail.rate_limited_until'`);
     if (until && new Date(String(until.value)) > new Date()) { res.limited = true; res.unsnoozed = await wakeSnoozed(); return res; }
-    const known = new Map((await q<{ provider_thread_id: string; provider_history_id: string | null }>(
-      `SELECT provider_thread_id, provider_history_id FROM mail_threads WHERE provider = $1`, [provider.name])).map((r) => [r.provider_thread_id, r.provider_history_id]));
-    for (const [id, h] of ignoredThreads) if (h) known.set(id, h);    // a kihagyott saját leveleket ne töltsük le újra, amíg nem változnak
-    let fetched: Awaited<ReturnType<typeof provider.fetchThreads>>;
-    try { fetched = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30, known }); }
-    catch (e) { if ((e as Error).name === 'ProviderRateLimitError') fetched = { threads: [], limited: true, skipped: 0 }; else throw e; }
-    res.threads = fetched.threads.length; res.skipped = fetched.skipped; res.limited = fetched.limited;
-    for (const t of fetched.threads) {
-      if (isOwnDigestThread(t)) { ignoredThreads.set(t.providerThreadId, t.historyId ?? null); continue; }   // saját csapat-összefoglalónk (info@ → info@/Márk) nem beérkező levél
-      const r = await upsertThread(provider.name, t);
-      res.newMessages += r.newMessages;
-      if (r.newMessages > 0) await touchLinkedProject(r.threadId);
-      if (r.changed) {
-        const p = await processThread(r.threadId);
-        res.draftsCreated += p.draftCreated ? 1 : 0;
-        res.draftsInvalidated += p.invalidated;
+    const add = (r: Awaited<ReturnType<typeof ingestThread>>) => { res.newMessages += r.newMessages; res.draftsCreated += r.draftCreated ? 1 : 0; res.draftsInvalidated += r.invalidated; };
+    const cursor = provider.changesSince && provider.fetchThread
+      ? (await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'mail.history_cursor'`))?.value ?? null : null;
+    let done = false;
+    try {
+      if (cursor) {
+        // változáskövetés: csak ami a legutóbbi pont óta változott (új levél bármelyik mappában, olvasottság, archiválás, törlés)
+        const ch = await provider.changesSince!(String(cursor));
+        if (ch) {
+          res.threads = ch.threadIds.length;
+          for (const id of ch.threadIds) {
+            const t = await provider.fetchThread!(id);
+            add(await ingestThread(provider.name, t ?? { providerThreadId: id, subject: '', messages: [] }));
+          }
+          await setSettingValue('mail.history_cursor', ch.cursor);
+          done = true;
+        }
       }
-      // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
-      await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [provider.name, t.providerThreadId, t.historyId ?? null]);
+      if (!done) {
+        const startCursor = provider.currentCursor ? await provider.currentCursor() : null;
+        const known = new Map((await q<{ provider_thread_id: string; provider_history_id: string | null }>(
+          `SELECT provider_thread_id, provider_history_id FROM mail_threads WHERE provider = $1`, [provider.name])).map((r) => [r.provider_thread_id, r.provider_history_id]));
+        for (const [id, h] of ignoredThreads) if (h) known.set(id, h);    // a kihagyott saját leveleket ne töltsük le újra, amíg nem változnak
+        const fetched = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30, known });
+        res.threads = fetched.threads.length; res.skipped = fetched.skipped; res.limited = fetched.limited;
+        for (const t of fetched.threads) add(await ingestThread(provider.name, t));
+        if (!fetched.limited && startCursor) await setSettingValue('mail.history_cursor', startCursor);
+      }
+    } catch (e) {
+      if ((e as Error).name !== 'ProviderRateLimitError') throw e;
+      res.limited = true;
     }
-    if (fetched.limited) await q(`INSERT INTO app_settings (key, value) VALUES ('mail.rate_limited_until', $1)
-                                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date(Date.now() + 2 * 60_000).toISOString())]);
+    if (res.limited) await setSettingValue('mail.rate_limited_until', new Date(Date.now() + 2 * 60_000).toISOString());
+    else await setSettingValue('mail.last_sync', new Date().toISOString());
     res.unsnoozed = await wakeSnoozed();
     // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
     try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
     return res;
   }, res);
 }
+
+/** A szinkronzár alatt fut (import), hogy a rendszeres szinkronnal ne ütközzön. */
+export async function withMailLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean }): Promise<T> { return withSyncLock(fn, busy); }
 
 async function withSyncLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean }): Promise<T> {
   const c = await pool().connect();
@@ -130,13 +172,13 @@ export async function recomputeThread(c: Tx, threadId: string) {
   return a;
 }
 
-async function upsertThread(provider: string, t: ProviderThread): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
+async function upsertThread(provider: string, t: ProviderThread, imported = false): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
   return tx(async (c) => {
     const ins = await c.query<{ id: string }>(
-      `INSERT INTO mail_threads (provider, provider_thread_id, subject) VALUES ($1,$2,$3)
+      `INSERT INTO mail_threads (provider, provider_thread_id, subject, imported) VALUES ($1,$2,$3,$4)
        ON CONFLICT (provider, provider_thread_id) DO UPDATE SET subject = mail_threads.subject
        RETURNING id`,
-      [provider, t.providerThreadId, t.subject],
+      [provider, t.providerThreadId, t.subject, imported],
     );
     const threadId = ins.rows[0].id;
     await c.query('SELECT id FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId]);
@@ -155,7 +197,9 @@ async function upsertThread(provider: string, t: ProviderThread): Promise<{ thre
       // olvasottság a postafiókból (a Gmailben elolvasott levél itt is olvasott)
       if (m.unread !== undefined) await c.query(`UPDATE mail_messages SET unread = $3 WHERE thread_id = $1 AND provider_message_id = $2 AND unread IS DISTINCT FROM $3`, [threadId, m.providerMessageId, m.unread]);
     }
-    await c.query(`UPDATE mail_threads SET unread = EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = $1 AND unread AND direction = 'in') WHERE id = $1`, [threadId]);
+    // olvasatlan, ha bármelyik levele olvasatlan a postafiókban (a saját elküldött levél sosem az; Márk levele igen)
+    const internal = t.messages.every((m) => [m.from, ...m.to, ...m.cc].filter(Boolean).every((a) => isTeamAddress(a)));
+    await c.query(`UPDATE mail_threads SET unread = EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = $1 AND unread), internal = $2 WHERE id = $1`, [threadId, internal]);
     const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
     const a = await recomputeThread(c, threadId);
     return { threadId, newMessages, changed: before.rows[0].last_message_id !== a.last_id };
@@ -167,13 +211,25 @@ async function upsertThread(provider: string, t: ProviderThread): Promise<{ thre
  * új bejövő levélnél a régi tervezet érvénytelenné válik és új készül;
  * ha a legutolsó levél a miénk (pl. Gmailből válaszoltak), a szál megválaszolt.
  */
-export async function processThread(threadId: string): Promise<{ draftCreated: boolean; invalidated: number }> {
+export async function processThread(threadId: string, opts: { ignoreHistory?: boolean } = {}): Promise<{ draftCreated: boolean; invalidated: number }> {
   const cfg = await getSendConfig();
-  const thread = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [threadId]);
+  const thread = await q1<ThreadRow & { internal: boolean; unread: boolean }>('SELECT * FROM mail_threads WHERE id = $1', [threadId]);
   if (!thread || !thread.last_message_id) return { draftCreated: false, invalidated: 0 };
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [threadId]);
   const last = messages[messages.length - 1];
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
+
+  // Csapaton belüli levelezés (pl. Márk visszajelzése): nem kell rá válasz, nincs AI-tervezet; a projektépítés használja
+  if (thread.internal) {
+    return tx(async (c) => {
+      const active = (await c.query<{ id: string }>(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' RETURNING id`, [threadId])).rows;
+      await c.query(`UPDATE mail_threads SET category = 'tajekoztato', state = CASE WHEN state_overridden THEN state ELSE 'nem_igenyel' END,
+          no_reply_reason = 'Belső levelezés (csapaton belül).', topic = coalesce(topic, $2), updated_at = now() WHERE id = $1`, [threadId, topicFromSubject(thread.subject)]);
+      return { draftCreated: false, invalidated: active.length };
+    });
+  }
+  // „Tiszta lap”: a határidő előtti bejövő levél előzmény – besoroljuk, de nem készül rá tervezet
+  const history = !opts.ignoreHistory && !!lastIn && new Date(lastIn.sent_at) < (await historyCutoff());
 
   // Az AI-hívás a tranzakción kívül fut (lassú lehet); a tranzakcióban újraellenőrizzük az állapotot.
   const current = await q1<DraftRow>(`SELECT * FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
@@ -235,16 +291,18 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
     // Ha a felhasználó korábban kimondta, hogy erre nem válaszolunk, egy újabb levél (pl. ismételt ajánlat) nem nyitja újra –
     // kivéve, ha az új levél Magas prioritású.
     const keepClosed = thread.state === 'nem_igenyel' && thread.state_overridden && triage.priority !== 'surgos';
-    const state = keepClosed ? 'nem_igenyel' : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
+    // előzmény: csak az olvasatlan, választ igénylő marad „válaszra vár” (tervezet nélkül); a többi nem kerül elénk újként
+    const state = keepClosed ? 'nem_igenyel' : history ? (thread.unread && triage.needsReply ? 'valaszra_var' : 'nem_igenyel') : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
+    const noReplyReason = history && state === 'nem_igenyel' && triage.needsReply ? HISTORY_REASON : triage.noReplyReason ?? '';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
          no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14, is_pitch = is_pitch OR $15,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, updated_at = now()
        WHERE id = $1`,
-      [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed, triage.noReplyReason ?? '',
-        (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), triage.gist ?? '',
-        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n'))), JSON.stringify(triage.keyPoints ?? []), !!triage.isGamePitch],
+      [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed && !history, noReplyReason,
+        (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), maskKeys(triage.gist ?? ''),
+        JSON.stringify(extractLinks([...messages].reverse().filter((m) => m.direction === 'in').map((m) => m.body_text).join('\n'))), JSON.stringify((triage.keyPoints ?? []).map(maskKeys)), !!triage.isGamePitch],
     );
     if (autoProject && !thread.project_id) {
       await c.query(`UPDATE mail_threads SET linked_at = now() WHERE id = $1`, [threadId]);
@@ -257,7 +315,7 @@ export async function processThread(threadId: string): Promise<{ draftCreated: b
 
     // A kapcsolt projekt frissítését az AI-projektkövetés végzi (tracking.ts) – bejövő és kimenő levél után is.
 
-    if (!triage.needsReply || keepClosed) return { draftCreated: false, invalidated };
+    if (!triage.needsReply || keepClosed || history) return { draftCreated: false, invalidated };
 
     // első megkeresés (még nem írtunk nekik): a pénzügyi/vállalási jelölés nem „döntés”, csak címke; a jogi, szerződéses
     // és a gyanús (pl. utasítást tartalmazó) levél továbbra is külön jóváhagyást kér
@@ -394,7 +452,10 @@ export async function counts() {
   return Object.fromEntries(Object.entries(r ?? {}).map(([k, v]) => [k, Number(v)])) as Record<string, number>;
 }
 
-/** A szál megnyitásakor: olvasott itt és a postafiókban is (ha van hozzá jogosultság). */
+/**
+ * Olvasottra állítás itt és a postafiókban is – CSAK kézi „Olvasottnak jelölöm”, vagy jóváhagyott, sikeresen elküldött válasz után.
+ * A megnyitás és az AI-feldolgozás nem változtat az olvasottságon.
+ */
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);
   if (!t?.unread) return;
@@ -403,7 +464,20 @@ export async function markThreadRead(id: string): Promise<void> {
   await mailProvider().markRead?.(t.provider_thread_id).catch(() => false);
 }
 
-export async function getThread(id: string) {
+/** Kézi „Olvasatlannak jelölöm”: a legutolsó beérkezett levél olvasatlan lesz (itt és a postafiókban). */
+export async function markThreadUnread(id: string): Promise<void> {
+  const t = await q1<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM mail_threads WHERE id = $1`, [id]);
+  if (!t) return;
+  const m = await q1<{ id: string; provider_message_id: string }>(`SELECT id, provider_message_id FROM mail_messages WHERE thread_id = $1
+    ORDER BY (direction = 'in') DESC, sent_at DESC LIMIT 1`, [id]);
+  if (!m) return;
+  await q(`UPDATE mail_messages SET unread = true WHERE id = $1`, [m.id]);
+  await q(`UPDATE mail_threads SET unread = true WHERE id = $1`, [id]);
+  await mailProvider().markUnread?.(t.provider_thread_id, m.provider_message_id).catch(() => false);
+}
+
+/** Egy szál részletei. A kulcsokat (Steam/Quest) csak admin látja; másnak kitakarva. */
+export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   const card = await q1<Card>(`${CARD_SQL_PUBLIC} WHERE t.id = $1`, [id]);
   if (!card) return null;
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [id]);
@@ -416,6 +490,10 @@ export async function getThread(id: string) {
   const evaluation = (await q1<{ data: import('./evaluation').Evaluation }>(`SELECT data FROM game_evaluations WHERE thread_id = $1`, [id]))?.data ?? null;
   const keys: GameKey[] = [];
   for (const m of messages) if (m.direction === 'in') for (const k of detectKeys(m.body_text)) if (!keys.some((x) => x.code === k.code)) keys.push(k);
+  if (!opts.admin) {
+    for (const m of messages) m.body_text = maskKeys(m.body_text);
+    keys.length = 0;
+  }
   const decks = await q<{ message_id: string; name: string; status: string; pages: number | null; error: string | null }>(
     `SELECT x.message_id, x.name, x.status, x.pages, x.error FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = $1`, [id]);
   return { card, messages, jobs, projects, meetings, evaluation, keys, decks };

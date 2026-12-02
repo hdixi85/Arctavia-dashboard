@@ -53,8 +53,8 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   const [busy, setBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const ph = useMemo(() => body.match(PH) ?? [], [body]);
-  // megnyitáskor olvasott – itt és a Gmailben is
-  useEffect(() => { if (c.unread) api(`/api/threads/${c.id}/read`, 'POST', {}).then(() => router.refresh()); }, [c.id, c.unread, router]);
+  // olvasottság: a megnyitás NEM változtat rajta (mint a kérés: csak kézzel vagy jóváhagyott, elküldött válasz után)
+  const toggleRead = async () => { setBusy(true); await api(`/api/threads/${c.id}/read`, 'POST', { unread: !c.unread }); setBusy(false); router.refresh(); };
 
   function toggleReplyAll(on: boolean) {
     setReplyAll(on); setDirty(true);
@@ -112,6 +112,10 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
           </div>
         )}
         <div className="tiny muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}{c.state === 'kesobbre' && c.snooze_until ? ` – ${fmtDateTime(c.snooze_until)}` : ''}{c.category === 'tajekoztato' ? ' · Tájékoztató' : ''}{c.project_name ? ` · Projekt: ${c.project_name}` : ''}{c.priority_reason ? ` · ${c.priority_reason}` : ''}</div>
+        <div className="row" style={{ gap: 8 }}>
+          <span className={`tiny ${c.unread ? '' : 'muted'}`} data-testid="read-state">{c.unread ? '● Olvasatlan' : 'Olvasott'}</span>
+          <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={toggleRead} data-testid="toggle-read">{c.unread ? 'Olvasottnak jelölöm' : 'Olvasatlannak jelölöm'}</button>
+        </div>
         <details className="small" data-testid="thread-manage"><summary className="muted">Kezelés (prioritás, projekt, szabály)</summary>
         <div className="stack" style={{ marginTop: 8 }}>
         <div className="row">
@@ -208,6 +212,16 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         )}
         {messages.slice(-2).map((m) => renderMsg(m))}
       </div>
+
+      {!c.draft_id && c.category === 'normal' && c.state !== 'megvalaszolva' && messages[messages.length - 1]?.direction === 'in' && (
+        <div className="card small stack" data-testid="no-draft">
+          <div className="muted">{c.no_reply_reason?.startsWith('Előzmény') || c.state === 'valaszra_var' ? 'Ehhez a korábbi levélhez nem készült automatikus választervezet („tiszta lap”).' : 'Ehhez a levélhez nincs választervezet.'}</div>
+          <button className="btn" disabled={busy} data-testid="request-draft" onClick={async () => {
+            setBusy(true); const r = await api<{ error?: string }>(`/api/threads/${c.id}/draft`, 'POST', {}); setBusy(false);
+            setMsg(r.ok ? { t: 'A választervezet elkészült.', k: 'ok' } : { t: r.data?.error ?? 'Nem sikerült.', k: 'warn' }); router.refresh();
+          }}>✍️ Választervezet kérése</button>
+        </div>
+      )}
 
       {canReply && (
         <>
