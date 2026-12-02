@@ -105,3 +105,16 @@ export type StoreVerdict = z.infer<typeof StoreVerdictSchema>;
 /** Spam-ellenőrzés: valószínűleg valódi, nekünk szóló üzleti levél-e (nem spam, nem adathalászat). */
 export const SpamCheckSchema = z.object({ items: z.array(z.object({ id: z.string(), legit: z.boolean(), reason: z.string().max(300) })) });
 export type SpamCheck = z.infer<typeof SpamCheckSchema>;
+
+/** Üzleti értékelés – a pontszámot NEM az AI adja: a szerver számolja a szempontokból, súlyozva (a finanszírozás csak tájékoztató). */
+export const CRITERIA = ['jatekelmeny', 'piac', 'keszultseg', 'csapat', 'finanszirozas', 'bevetel', 'marketing', 'jatekosadatok', 'adaptacio', 'illeszkedes', 'kockazat'] as const;
+export const BASIS = ['teny', 'allitas', 'becsles', 'nincs_adat'] as const;
+export const EvaluationSchema = z.object({
+  gameName: z.string().max(120), platforms: z.array(z.string().max(40)).max(8), genre: z.string().max(120),
+  description: z.string().max(600), devStatus: z.string().max(200), fundingNeed: z.string().max(200),
+  releaseDate: z.string().max(80), pricing: z.string().max(80),
+  criteria: z.array(z.object({ key: z.enum(CRITERIA), score: z.number().int().min(0).max(10).nullable(), note: z.string().max(300), basis: z.enum(BASIS) })).max(11),
+  metrics: z.array(z.object({ label: z.string().max(60), value: z.string().max(80), kind: z.enum(['teny', 'allitas', 'becsles']), source: z.enum(['steam', 'quest', 'email', 'ai']) })).max(8),
+  opportunity: z.string().max(300), risk: z.string().max(300), nextStep: z.string().max(200), summary: z.string().max(300),
+});
+export type EvaluationAI = z.infer<typeof EvaluationSchema>;

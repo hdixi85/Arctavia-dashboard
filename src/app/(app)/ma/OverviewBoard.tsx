@@ -6,6 +6,7 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { GameFacts } from '@/components/GameFacts';
 import { SendSheet } from '@/components/SendSheet';
+import { EvaluationPanel, FeaturedCards, ScoreBadge } from '@/components/EvaluationPanel';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
 
@@ -58,6 +59,11 @@ export function OverviewBoard({ data }: { data: Overview }) {
         <b>Vezetői összefoglaló:</b> {data.summary ? data.summary.text : 'Készül…'}
         {data.stale && data.summary && <span className="tiny muted"> (frissül…)</span>}
       </div>
+
+      {data.featured.length > 0 && <>
+        <div className="sec">Kiemelt lehetőségek</div>
+        <FeaturedCards items={data.featured} />
+      </>}
 
       {data.negatives.length > 0 && (
         <section className="stack" style={{ gap: 6 }}>
@@ -126,6 +132,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }} onClick={() => setOpen(!open)}>
         <span className={`odot ${color}`} aria-hidden />
         <b className="ellipsis" style={{ flex: 1, fontSize: 15 }}>{c.topic && c.topic.toLowerCase() !== c.subject.toLowerCase() ? c.topic : c.subject}</b>
+        {c.evaluation && <ScoreBadge e={c.evaluation} />}
         <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
         <span aria-hidden className="muted">{open ? '▴' : '▾'}</span>
       </div>
@@ -138,7 +145,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 
       {open && (
         <div className="stack" style={{ gap: 8, borderTop: '1px dashed var(--line)', paddingTop: 8 }} data-testid="ov-expanded">
-          {c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
+          {c.evaluation ? <EvaluationPanel e={c.evaluation} threadId={c.id} /> : c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
           {c.summary && c.summary.points.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{c.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
           <div className="small"><b>Levél ({c.from_name || c.from_addr}):</b></div>
           <div className="mailbody">{c.last_in_body ?? ''}</div>

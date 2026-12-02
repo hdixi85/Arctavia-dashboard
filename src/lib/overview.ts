@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { runOverview } from './ai/index';
 import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
+import { type Evaluation, type Featured, featured } from './evaluation';
 
 /**
  * Áttekintés („Ma”): a nap számai, legfeljebb 3 mondatos vezetői összefoglaló és a prioritás szerinti teendők.
@@ -9,8 +10,8 @@ import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
  */
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string };
-export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[] };
-export type Overview = { kpis: Kpis; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean };
+export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
+export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -34,9 +35,10 @@ export async function items(limit = 40): Promise<OverviewItem[]> {
               CASE x.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END, x.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);
   if (!rows.length) return [];
   // a lenyitott kártyán a teljes (utolsó bejövő) levél is látszik
-  const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[] }>(`SELECT t.id, left(m.body_text, 4000) AS body, m.attachments AS att FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
+  const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 4000) AS body, m.attachments AS att, e.data AS ev
+    FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id LEFT JOIN game_evaluations e ON e.thread_id = t.id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
   const byId = new Map(bodies.map((x) => [x.id, x]));
-  return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [] }));
+  return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null }));
 }
 
 export async function negatives(): Promise<NegativeItem[]> {
@@ -50,13 +52,13 @@ export async function negatives(): Promise<NegativeItem[]> {
 }
 
 /** Az összefoglaló alapja: ha ez nem változott, nem kérünk újat (költség). */
-function basisOf(k: Kpis, its: Card[], neg: NegativeItem[]): { text: string; hash: string } {
+function basisOf(k: Kpis, its: (Card | OverviewItem)[], neg: NegativeItem[]): { text: string; hash: string } {
   const lines = [
     `Számok (utolsó 24 óra): ${k.newEmails} olvasatlan levél, ${k.newPitches} új játékmegkeresés, ${k.projectUpdates} projektfejlemény, ${k.opportunities} kiemelt lehetőség, ${k.negatives} negatív fejlemény, ${k.decisions} döntésre váró ügy.`,
     'Teendők (prioritás szerint):',
     ...its.slice(0, 8).map((c) => {
       const st = c.store_check?.items.find((i) => i.steam)?.steam;
-      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
+      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}${(c as OverviewItem).evaluation?.score != null ? `, üzleti pontszám ${(c as OverviewItem).evaluation!.score}/100` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
     }),
     ...(neg.length ? ['Negatív fejlemények:', ...neg.map((n) => `- ${n.name}: ${n.issue}`)] : []),
   ];
@@ -83,8 +85,8 @@ export async function refreshSummary(force = false): Promise<boolean> {
 }
 
 export async function overview(): Promise<Overview> {
-  const [k, its, neg, cur] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`)]);
+  const [k, its, neg, cur, feat] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`), featured(3)]);
   const b = basisOf(k, its, neg);
   const stale = cur?.value?.hash !== b.hash;
-  return { kpis: k, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale };
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale };
 }

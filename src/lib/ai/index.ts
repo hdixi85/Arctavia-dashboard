@@ -1,7 +1,7 @@
 import { q1 } from '../db';
 import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
-import type { AIProvider, FollowUp, FollowUpInput, MeetingTime, SpamCheck, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
+import type { AIProvider, EvaluationAI, FollowUp, FollowUpInput, MeetingTime, SpamCheck, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
 
 const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
 const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
@@ -73,6 +73,11 @@ export async function runSpamCheck(items: { id: string; from: string; subject: s
 export async function runOverview(data: string): Promise<string | null> {
   const p = aiProvider();
   try { return p.name === 'demo' ? await demo().overview(data) : await (p as AnthropicAI).overview(data); } catch { return null; }
+}
+
+export async function runEvaluate(context: string, threadId?: string): Promise<EvaluationAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().evaluate(context) : await (p as AnthropicAI).evaluate(context, threadId); } catch { return null; }
 }
 
 /** Becsült ár (USD / millió token) – forrás: platform.claude.com/docs/en/about-claude/pricing (2026-11-30). Env felülírhatja. */

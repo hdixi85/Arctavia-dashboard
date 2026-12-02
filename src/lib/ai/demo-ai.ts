@@ -1,5 +1,5 @@
 import { topicFromSubject } from '../topics-util';
-import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type SpamCheck, type Triage, type TriageInput, TriageSchema } from './types';
+import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type SpamCheck, type EvaluationAI, CRITERIA, type Triage, type TriageInput, TriageSchema } from './types';
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
@@ -252,5 +252,26 @@ export class DemoAI implements AIProvider {
   async overview(data: string): Promise<string> {
     const first = /^- (.+)$/m.exec(data)?.[1];
     return first ? `Elsőként ezzel érdemes foglalkozni: ${first.slice(0, 160)}.` : 'Ma nincs kiemelt teendő.';
+  }
+  /** Demó-értékelés: csak a store-adatból és a levél kulcsszavaiból, a többi „nincs adat”. */
+  async evaluate(context: string): Promise<EvaluationAI> {
+    const pct = Number(/positivePct=(\d+(?:\.\d+)?)/.exec(context)?.[1] ?? NaN), total = Number(/reviews=(\d+)/.exec(context)?.[1] ?? NaN);
+    const name = /name=([^;\n]+)/.exec(context)?.[1]?.trim() || /Game: ([^\n]+)/.exec(context)?.[1]?.trim() || '';
+    const hasBuild = /(build|demo|\.apk|playable)/i.test(context);
+    const hasStore = Number.isFinite(total);
+    const sc = (k: string): { score: number | null; basis: 'teny' | 'allitas' | 'becsles' | 'nincs_adat'; note: string } => {
+      if (k === 'jatekosadatok' && hasStore) return { score: Math.round(Math.min(10, (pct / 10) * Math.min(1, total / 500))), basis: 'teny', note: `Steam: ${pct}% pozitív, ${total} értékelés.` };
+      if (k === 'keszultseg') return hasStore ? { score: 8, basis: 'teny', note: 'Van Steam-oldala.' } : hasBuild ? { score: 6, basis: 'allitas', note: 'Játszható buildet említ.' } : { score: null, basis: 'nincs_adat', note: 'nincs adat' };
+      if (k === 'finanszirozas') return /(funding|invest|befektet)/i.test(context) ? { score: 3, basis: 'allitas', note: 'Finanszírozást kér.' } : { score: 10, basis: 'allitas', note: 'Nem kér finanszírozást.' };
+      if (k === 'illeszkedes') return { score: /\b(vr|quest)\b/i.test(context) ? 8 : 5, basis: 'becsles', note: 'Platform alapján.' };
+      return { score: null, basis: 'nincs_adat', note: 'nincs adat' };
+    };
+    return {
+      gameName: name, platforms: /\b(vr|quest)\b/i.test(context) ? ['VR'] : [], genre: '', description: 'Demó-értékelés (szabályalapú).',
+      devStatus: hasStore ? 'Steamen kint' : hasBuild ? 'játszható build' : 'nincs adat', fundingNeed: /(funding|invest)/i.test(context) ? 'fundingot kér' : 'nem kér', releaseDate: '', pricing: '',
+      criteria: CRITERIA.map((k) => ({ key: k, ...sc(k) })),
+      metrics: hasStore ? [{ label: 'Steam értékelés', value: `${pct}% · ${total}`, kind: 'teny', source: 'steam' }] : [],
+      opportunity: hasBuild ? 'Kész build van.' : 'nincs adat', risk: 'nincs adat', nextStep: hasBuild ? 'Márk tesztelje a buildet.' : 'Kérjünk buildet és decket.', summary: 'Demó-értékelés.',
+    };
   }
 }

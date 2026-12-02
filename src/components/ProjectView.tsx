@@ -6,6 +6,7 @@ import { api } from './api';
 import { ProjectForm, type ProjectFormValues } from './ProjectForm';
 import { FinanceEditor, type FinanceProps } from './FinanceEditor';
 import { MarketAnalysis } from './MarketAnalysis';
+import { EvaluationPanel } from './EvaluationPanel';
 import { BALL_LABEL, EVENT_LABEL, PRIORITY_LABEL, RECURRENCE_LABEL, STATUS_LABEL, localToIso } from '@/lib/labels';
 import { budapestDay, fmtDate, fmtDateTime, fmtShort } from '@/lib/time';
 import type { DecisionRow, EventRow, ProjectCard, TodoRow } from '@/lib/projects';
@@ -16,6 +17,7 @@ export type ProjectData = {
   project: ProjectCard; decisions: DecisionRow[]; todos: TodoRow[]; events: EventRow[]; reminders: Reminder[];
   threads: { id: string; subject: string; state: string; last_message_at: string | null; links?: { label: string; url: string }[] }[];
   analyses?: AnalysisRow[];
+  evaluation?: (import('@/lib/evaluation').Evaluation & { thread_id: string }) | null;
   suggestions?: { id: string; thread_id: string | null; subject: string | null; changes: Record<string, string>; reason: string; created_at: string }[];
 };
 const FIELD_LABEL: Record<string, string> = { ball: 'Labda', next_step: 'Következő lépés', next_step_owner: 'Ki lépi meg', next_step_due: 'Határidő', external_decider: 'Külső döntéshozó' };
@@ -63,6 +65,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         <a href="#sec-attekintes">Áttekintés</a>
         <a href="#sec-dontesek">Döntések{data.decisions.filter((d) => d.status === 'nyitott').length ? ` · ${data.decisions.filter((d) => d.status === 'nyitott').length}` : ''}</a>
         <a href="#sec-teendok">Teendők{openTodos.length ? ` · ${openTodos.length}` : ''}</a>
+        {data.evaluation && <a href="#sec-ertekeles">Értékelés · {data.evaluation.score ?? '–'}</a>}
         <a href="#piacelemzes">Piacelemzés</a>
         {finance && <a href="#sec-penzugy">Pénzügy</a>}
         <a href="#sec-levelek">Levelek · {data.threads.length}</a>
@@ -128,6 +131,12 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
         {p.auto_created && <div className="tiny muted">Az AI hozta létre, mert érdeklődve válaszoltunk a megkeresésre.</div>}
       </section>
 
+      {data.evaluation && (
+        <section className="stack" style={{ gap: 6 }}>
+          <h2 className="section-title" id="sec-ertekeles">Üzleti értékelés</h2>
+          <div className="card"><EvaluationPanel e={data.evaluation} threadId={data.evaluation.thread_id} /></div>
+        </section>
+      )}
       <MarketAnalysis projectId={p.id} analyses={data.analyses ?? []} readOnly={deleted} />
 
       <h2 className="section-title" id="sec-dontesek">Döntések</h2>

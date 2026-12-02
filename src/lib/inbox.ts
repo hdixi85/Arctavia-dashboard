@@ -406,7 +406,8 @@ export async function getThread(id: string) {
   const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL ORDER BY name`);
   const meetings = await q<{ id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }>(
     `SELECT id, title, start_at, time_zone, attendees, html_link, meet_link, brief FROM meetings WHERE thread_id = $1 ORDER BY start_at DESC`, [id]);
-  return { card, messages, jobs, projects, meetings };
+  const evaluation = (await q1<{ data: import('./evaluation').Evaluation }>(`SELECT data FROM game_evaluations WHERE thread_id = $1`, [id]))?.data ?? null;
+  return { card, messages, jobs, projects, meetings, evaluation };
 }
 
 // ---------------------------------------------------------------------------------------------

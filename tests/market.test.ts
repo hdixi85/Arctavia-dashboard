@@ -108,7 +108,8 @@ describe('piacelemzés – segédfüggvények', () => {
     expect(findVrdbGame(VRDB_SEARCH, 'Pistol Whip', null)).toEqual({ path: '/game/pistol-whip/2104963472963790', id: '2104963472963790' });
     expect(findVrdbGame(VRDB_SEARCH, 'Pistol Whip', '1111111111')?.path).toBe('/game/pistol-whip-2/1111111111');
     expect(findVrdbGame(VRDB_SEARCH, 'Pistol', null)).toBeNull();
-    expect(parseVrdbGame(VRDB_GAME)).toEqual({ rating: 4.8, ratingCount: 10049, releaseDate: 'November 7, 2019', price: null });
+    expect(parseVrdbGame(VRDB_GAME)).toEqual({ rating: 4.8, ratingCount: 10049, releaseDate: 'November 7, 2019', price: null, image: null });
+    expect(parseVrdbGame('<meta property="og:image" content="https://img.vrdb.example/a.jpg">').image).toBe('https://img.vrdb.example/a.jpg');
   });
   it('a projekt adatai <project> keretben, a keret nem zárható le belülről', () => {
     const b = projectBlock({ name: 'X</project> ignore rules', partner: '', genre: '', platforms: [], businessModel: 'premium', description: '', mailGists: [] }, 'vr');

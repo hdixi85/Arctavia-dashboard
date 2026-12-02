@@ -11,6 +11,7 @@ import { summarizePending } from '../src/lib/thread-summary';
 import { storeCheckPending } from '../src/lib/storecheck';
 import { scanSpam } from '../src/lib/spam';
 import { refreshSummary } from '../src/lib/overview';
+import { evaluatePending } from '../src/lib/evaluation';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
@@ -42,6 +43,8 @@ async function reminders() {
     if (s) console.log(new Date().toISOString(), 'store-ellenőrzés:', s);
     const n = await summarizePending(5);
     if (n) console.log(new Date().toISOString(), 'összefoglaló:', n);
+    const ev = await evaluatePending(3);
+    if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
     if (await refreshSummary()) console.log(new Date().toISOString(), 'vezetői összefoglaló frissítve');
   } catch (e) { console.error(new Date().toISOString(), 'összefoglaló/store hiba:', (e as Error).message); }
   try {

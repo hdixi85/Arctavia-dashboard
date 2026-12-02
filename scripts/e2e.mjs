@@ -500,6 +500,24 @@ try {
   const hidden = await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NOT NULL`);
   check('Törlés innen: eltűnik az appból (a postafiókban marad)', hidden.n === 1 && !(await page.isVisible(`[data-testid=ov-item] >> text="${firstTitle.replace(/"/g, '')}"`)), firstTitle);
 
+  // 11) Üzleti értékelés és kiemelt kártyák (a worker helyett közvetlenül indítjuk a demó-értékelést)
+  const evThread = await one(`SELECT id FROM mail_threads WHERE is_pitch AND hidden_at IS NULL AND category = 'normal' AND state <> 'nem_igenyel' ORDER BY last_message_at DESC LIMIT 1`);
+  if (evThread) {
+    await page.goto(BASE + '/levelek/' + evThread.id);
+    await page.evaluate((id) => fetch(`/api/threads/${id}/evaluate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), evThread.id);
+    await page.reload();
+    await page.waitForSelector('[data-testid=thread-evaluation]', { timeout: 10000 }).catch(() => null);
+    check('levélnél: üzleti értékelés pontszámmal', await page.isVisible('[data-testid=thread-evaluation] [data-testid=score-badge]'));
+    await page.click('[data-testid=thread-evaluation] > summary');
+    await page.click('[data-testid=evaluation] details > summary');
+    check('11 szempont, forrásjelöléssel', (await page.locator('[data-testid=criterion]').count()) === 11 && (await page.locator('[data-testid=evaluation] .ktag').count()) > 0);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);
+    check('Ma: kiemelt játékkártya', await page.isVisible('[data-testid=featured-card]'));
+    check('mobilon nincs vízszintes túlcsordulás (kiemelt kártyák)', await noOverflow());
+    await page.locator('[data-testid=featured]').screenshot({ path: `${SHOTS}/p12-kiemelt.png` });
+  } else check('van pitch a demóadatban', false);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
