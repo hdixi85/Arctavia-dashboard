@@ -217,3 +217,10 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .irow b { text-align: right; overflow-wrap: anywhere; }
 .pbar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
 .pbar i { display: block; height: 100%; background: var(--ok); }
+/* Betöltés: váz + felső csík (mobilon azonnali visszajelzés) */
+.sk { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line) 0%, var(--panel) 50%, var(--line) 100%); background-size: 200% 100%; animation: sk 1.2s ease-in-out infinite; }
+.sk-title { width: 140px; height: 18px; opacity: .35; }
+@keyframes sk { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.navbar-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000; background: #FF8046; transform-origin: left; animation: navp 1.5s ease-out forwards; }
+@keyframes navp { 0% { transform: scaleX(.05); } 60% { transform: scaleX(.7); } 100% { transform: scaleX(.92); } }
+@media (prefers-reduced-motion: reduce) { .sk, .navbar-progress { animation: none; } }

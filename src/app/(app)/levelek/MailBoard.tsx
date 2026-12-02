@@ -27,8 +27,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0 }: {
-  filter: string; spamCount?: number; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, more = null }: {
+  filter: string; spamCount?: number; more?: string | null; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -211,6 +211,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
           </div>
         </div>
       )}
+      {more && <Link href={more} scroll={false} className="btn ghost" style={{ alignSelf: 'center' }} data-testid="load-more">Továbbiak betöltése</Link>}
       {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
       {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
     </div>

@@ -12,7 +12,7 @@ import { type Evaluation, type Featured, featured } from './evaluation';
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string };
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
-export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean };
+export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -30,13 +30,13 @@ export async function kpis(): Promise<Kpis> {
 }
 
 /** Teendők: a válaszra váró levelek – elöl a kiemelt lehetőségek, aztán prioritás és frissesség szerint. */
-export async function items(limit = 40): Promise<OverviewItem[]> {
+export async function items(limit = 20): Promise<OverviewItem[]> {
   const rows = await q<Card>(`SELECT * FROM (${CARD_SQL_PUBLIC} WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') x
      ORDER BY (x.store_check->>'verdict' = 'erdemes' OR (x.is_pitch AND x.priority = 'surgos')) DESC NULLS LAST,
               CASE x.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END, x.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);
   if (!rows.length) return [];
   // a lenyitott kártyán a teljes (utolsó bejövő) levél is látszik
-  const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 4000) AS body, m.attachments AS att, e.data AS ev
+  const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev
     FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id LEFT JOIN game_evaluations e ON e.thread_id = t.id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
   const byId = new Map(bodies.map((x) => [x.id, x]));
   return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null }));
@@ -91,6 +91,7 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
   const b = basisOf(k, its, neg);
   const stale = cur?.value?.hash !== b.hash;
   const digestPending = !!(await q1(`SELECT 1 FROM team_digests WHERE status = 'tervezet' LIMIT 1`));
+  const itemsTotal = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var'`))?.n ?? its.length;
   if (!opts.admin) for (const it of its) if (it.last_in_body) it.last_in_body = maskKeys(it.last_in_body);
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending };
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal };
 }

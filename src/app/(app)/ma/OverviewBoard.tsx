@@ -77,9 +77,10 @@ export function OverviewBoard({ data }: { data: Overview }) {
         </section>
       )}
 
-      <div className="sec">Teendők prioritás szerint ({data.items.length})</div>
+      <div className="sec">Teendők prioritás szerint ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
       {data.items.length === 0 && <p className="empty">Nincs válaszra váró levél.</p>}
       {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+      {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
 
       {withDraft.length > 0 && (
         <nav className="actionbar" aria-label="Jóváhagyás">
@@ -150,7 +151,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
           {c.evaluation ? <EvaluationPanel e={c.evaluation} threadId={c.id} /> : c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
           {c.summary && c.summary.points.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{c.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
           <div className="small"><b>Levél ({c.from_name || c.from_addr}):</b></div>
-          <div className="mailbody">{c.last_in_body ?? ''}</div>
+          <div className="mailbody">{c.last_in_body ?? ''}{(c.last_in_body?.length ?? 0) >= 2500 ? ' … (folytatás a teljes levelezésben)' : ''}</div>
           {c.last_in_attachments.length > 0 && <div className="tiny">📎 {c.last_in_attachments.map((a) => a.name).join(', ')}</div>}
           <Link className="lnk small" href={`/levelek/${c.id}`}>Teljes levelezés és előzmények ›</Link>
           {c.draft_id && <>

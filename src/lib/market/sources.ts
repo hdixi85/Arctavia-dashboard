@@ -73,7 +73,7 @@ export type SteamData = {
 type AppDetails = Record<string, { success: boolean; data?: {
   name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number };
   release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
-  header_image?: string; screenshots?: { path_full?: string }[]; short_description?: string; developers?: string[];
+  header_image?: string; screenshots?: { path_full?: string; path_thumbnail?: string }[]; short_description?: string; developers?: string[];
 } }>;
 
 export async function steamFindAppId(title: string): Promise<number | null> {
@@ -102,7 +102,8 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       vr: (e.data.categories ?? []).some((c) => /\bVR\b/i.test(c.description)),
       // képek a Steam saját CDN-jéről (a bolt adja vissza); csak https
       headerImage: /^https:\/\//.test(e.data.header_image ?? '') ? e.data.header_image! : null,
-      screenshot: /^https:\/\//.test(e.data.screenshots?.[0]?.path_full ?? '') ? e.data.screenshots![0].path_full! : null,
+      // a kisebb (600×338) változat – mobilon a teljes 1920×1080-as kép felesleges adatforgalom
+      screenshot: [e.data.screenshots?.[0]?.path_thumbnail, e.data.screenshots?.[0]?.path_full].find((x) => /^https:\/\//.test(x ?? '')) ?? null,
       shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
       developers: (e.data.developers ?? []).slice(0, 3),
       reviews: total === null ? null : {
