@@ -70,6 +70,11 @@ export function EvaluationPanel({ e, threadId, compact = false }: { e: Evaluatio
   );
 }
 
+/** A Steam teljes méretű képernyőképe helyett a 600×338-as változat (a régebben mentett értékeléseknél is). */
+export function smallImage(url: string): string {
+  return /steamstatic\.com\/.*\.1920x1080\.jpg/.test(url) ? url.replace('.1920x1080.jpg', '.600x338.jpg') : url;
+}
+
 /** Kiemelt játékkártyák (top 3) a „Ma” képernyőn: kép, pontszám, lényeg, linkek, következő lépés. */
 export function FeaturedCards({ items }: { items: Featured[] }) {
   if (!items.length) return null;
@@ -77,7 +82,7 @@ export function FeaturedCards({ items }: { items: Featured[] }) {
     <div className="feat" data-testid="featured">
       {items.map((f) => (
         <article key={f.thread_id} className="fcard" data-testid="featured-card">
-          <div className="fimg" style={f.images.screenshot || f.images.header ? { backgroundImage: `url("${(f.images.screenshot || f.images.header)!.replace(/"/g, '')}")` } : undefined}>
+          <div className="fimg" style={f.images.screenshot || f.images.header ? { backgroundImage: `url("${smallImage((f.images.screenshot || f.images.header)!).replace(/"/g, '')}")` } : undefined}>
             {!(f.images.screenshot || f.images.header) && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
             <span className="fscore"><ScoreBadge e={f} /></span>
             <span className="fcert tiny">{CERT[f.certainty]}</span>

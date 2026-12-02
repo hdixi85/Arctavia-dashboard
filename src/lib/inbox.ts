@@ -419,7 +419,8 @@ export const CARD_SQL_PUBLIC = `
 const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END`;
 
 export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart' | 'torolt';
-export async function listCards(filter: CardFilter): Promise<Card[]> {
+/** Kártyák egy nézethez – mobilon lapozva (alapból 40), hogy gyorsan töltsön. */
+export async function listCards(filter: CardFilter, limit = 200): Promise<Card[]> {
   const where = {
     // „Új”: a postafiókban olvasatlan, válaszra váró levelek; alattuk (külön, összecsukva) az elolvasott, de még megválaszolatlan új megkeresések
     uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
@@ -434,7 +435,7 @@ export async function listCards(filter: CardFilter): Promise<Card[]> {
   }[filter];
   // a „Törlés innen” levelek csak a Törölt nézetben látszanak (a postafiókban megmaradnak)
   const visible = filter === 'torolt' ? 't.hidden_at IS NOT NULL' : 't.hidden_at IS NULL';
-  return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT 200`);
+  return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT $1`, [Math.min(Math.max(limit, 1), 500)]);
 }
 
 export async function counts() {

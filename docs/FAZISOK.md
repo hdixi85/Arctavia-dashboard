@@ -92,3 +92,20 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 - **Belső levelezés** (pl. Márk visszajelzése az info@-ra): belsőként jelölve, nem kér választ; a projektépítés (E2) használja.
 - **Kulcsok csak adminnak** (lásd fent).
 - **Import-dashboard** (Beállítások → Levelezési előzmény importja, csak admin): megtalált / feldolgozott szálak, beérkező / elküldött levelek, belső szálak, olvasatlan, mellékletek, projektek, utolsó szinkron, haladás %, AI-költség, sikertelen elemek újrapróbálással.
+
+## Mobil betöltés (elkészült)
+
+Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, gyenge mobilnet – 1,6 Mbps / 150 ms):
+
+| | előtte | utána |
+|---|---|---|
+| Levelek oldal mérete | 734 KB | 165 KB |
+| Levelek betöltés | 712 ms | 380 ms (ismételt: 158 ms) |
+| Ma oldal mérete | 203 KB | 112 KB |
+| Alsó menü: koppintástól az első visszajelzésig | 0,8–1,2 mp (semmi nem látszott) | 0,2–0,3 mp (váz + töltőcsík) |
+
+- Koppintásra azonnal átvált az alsó menü, felül narancs töltőcsík, az oldalon betöltési váz (nem „fagy le”).
+- A levéllista 40-esével tölt („Továbbiak betöltése”); a Ma oldal legfeljebb 20 teendőt mutat (a többi a Levelekben), a levélszöveg rövidítve.
+- A telepített app (PWA) a változatlan programfájlokat és ikonokat a telefonon tárolja → újranyitáskor nem tölti le újra. Levéladatot továbbra sem tárol.
+- A Steam-képekből a kis (600×338) változat töltődik a teljes 1920×1080-as helyett.
+- Amit innen nem tudok mérni: az éles szerver (Render, Frankfurt) és a valódi telefon sebessége.

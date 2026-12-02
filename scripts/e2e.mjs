@@ -23,6 +23,9 @@ const check = (name, ok, extra = '') => { results.push({ name, ok, extra }); con
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
 const page = await ctx.newPage();
+// a betöltési váz (loading.tsx) után a tartalom streamelve érkezik: minden oldalváltás után megvárjuk, hogy a váz eltűnjön
+const rawGoto = page.goto.bind(page);
+page.goto = async (u, o) => { const r = await rawGoto(u, o); await page.waitForFunction(() => !document.querySelector(".skeleton"), null, { timeout: 15000 }).catch(() => {}); return r; };
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const noOverflow = async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -594,6 +597,16 @@ try {
   await page.click('[data-testid=request-draft]');
   await page.waitForSelector('[data-testid=draft-body]', { timeout: 15000 }).catch(() => null);
   check('kérésre elkészül a választervezet (nem megy ki)', await page.isVisible('[data-testid=draft-body]') && !(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Frost Hollow%' AND provider_message_id LIKE 'demo-out-%'`)));
+
+  // 14) Mobil betöltés: az alsó menü koppintásra azonnal visszajelez (váz vagy töltőcsík), a lista lapozva tölt
+  await page.goto(BASE + '/asztalon');
+  const tap0 = Date.now();
+  await page.click('.tabbar >> text=Levelek');
+  await page.waitForFunction(() => document.querySelector('.skeleton') || document.querySelector('.navbar-progress') || location.pathname.startsWith('/levelek'), null, { polling: 16 });
+  const tapMs = Date.now() - tap0;
+  check('alsó menü: azonnali visszajelzés koppintásra', tapMs < 1500, `${tapMs} ms`);
+  await page.waitForSelector('[data-testid=mail-card]');
+  check('levéllista: legfeljebb 40 kártya egyszerre', (await page.locator('[data-testid=mail-card]').count()) <= 40);
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

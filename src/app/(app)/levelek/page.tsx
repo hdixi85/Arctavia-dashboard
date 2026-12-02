@@ -13,11 +13,15 @@ export const dynamic = 'force-dynamic';
 const VIEWS = ['uj', 'folyamatban', 'lezart', 'dontes', 'osszes', 'kesobbre', 'tajekoztato', 'spam', 'torolt'] as const;
 type V = (typeof VIEWS)[number];
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+export const PAGE = 40;
+export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; n?: string }> }) {
   const sp = await searchParams;
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
   const [c, problems, due, sugg, topics, spam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates()]);
-  const cards = view === 'folyamatban' || view === 'spam' ? [] : await listCards(view as CardFilter);
+  // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
+  const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
+  const rows = view === 'folyamatban' || view === 'spam' ? [] : await listCards(view as CardFilter, n + 1);
+  const cards = rows.slice(0, n);
   const tab = (f: string, label: string, active: boolean) => ({ href: `/levelek?f=${f}`, label, active, testid: `tab-${f}` });
   return (
     <>
@@ -30,7 +34,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} />
         : <MailBoard filter={view} spamCount={spam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
-            suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))} />}
+            suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
+            more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} />}
     </>
   );
 }

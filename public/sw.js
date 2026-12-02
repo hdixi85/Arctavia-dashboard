@@ -1,19 +1,38 @@
-// Arctavia Desk service worker: telepíthetőség + offline jelzés.
-// Adatot NEM gyorsítótáraz (levelek, tervezetek mindig a szerverről jönnek).
-const SHELL = 'desk-shell-v3';
+// Arctavia Desk service worker: telepíthetőség + offline jelzés + gyors indulás mobilon.
+// Adatot NEM gyorsítótáraz (levelek, tervezetek mindig a szerverről jönnek) – csak a változatlan programfájlokat
+// (/_next/static: a fájlnévben tartalom-hash van, sosem változik) és az ikonokat, így újranyitáskor nem tölti le újra őket.
+const SHELL = 'desk-shell-v4';
+const STATIC = 'desk-static-v1';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/offline.html', '/icons/icon-192.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL).map((k) => caches.delete(k)))));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== STATIC).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener('fetch', (e) => {
   const r = e.request;
-  if (r.method !== 'GET' || r.mode !== 'navigate') return;
+  if (r.method !== 'GET') return;
+  const u = new URL(r.url);
+  if (u.origin === self.location.origin && (u.pathname.startsWith('/_next/static/') || u.pathname.startsWith('/icons/'))) {
+    e.respondWith(caches.open(STATIC).then(async (c) => {
+      const hit = await c.match(r);
+      if (hit) return hit;
+      const res = await fetch(r);
+      if (res.ok) c.put(r, res.clone()).then(() => trim(c)).catch(() => {});
+      return res;
+    }));
+    return;
+  }
+  if (r.mode !== 'navigate') return;
   e.respondWith(fetch(r).catch(() => caches.match('/offline.html')));
 });
+// a régi verziók fájljai ne gyűljenek a végtelenségig
+async function trim(c) {
+  const ks = await c.keys();
+  if (ks.length > 150) await Promise.all(ks.slice(0, ks.length - 150).map((k) => c.delete(k)));
+}
 
 // Push értesítés (2. fázis): csak címet, rövid szöveget és belső linket kap – levéltartalmat nem.
 self.addEventListener('push', (e) => {
