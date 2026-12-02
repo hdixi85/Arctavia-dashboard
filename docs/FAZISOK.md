@@ -67,3 +67,11 @@ A projekt részleteinél (Asztalon és Futó projektek) a **Piacelemzés indít�
 - Törlés innen: csak az appból tűnik el (Lezárt → Törölt nézetben visszaállítható); új bejövő levélre újra megjelenik; a Gmailben nem változik semmi.
 - Sikeres küldés után az eredeti levél olvasott lesz (itt és a Gmailben is).
 - Színek: zöld = magas prioritás, narancs = közepes, szürke = alacsony, piros = kockázat / negatív fejlemény.
+
+## Üzleti értékelés – B kör (elkészült)
+
+- Minden játékmegkeresés és Asztalon-projekt szála AI-értékelést kap 11 szempont szerint (játékélmény, piac, készültség, csapat, finanszírozási igény, bevételi potenciál, marketing, játékosadatok, platform-adaptáció, illeszkedés Arctavia/XREAL-hez, kockázat/megtérülés).
+- A 0–100 pontot a szerver számolja a szempontok súlyozott átlagából; a finanszírozási igény csak tájékoztató (nem számít bele). Mellette adatbizonyosság (magas / közepes / alacsony).
+- Minden adat jelölve: TÉNY (Steam/Quest bolti adat), ÁLLÍTÁS (a fejlesztő írta), BECSLÉS (AI). Utóellenőrzés: store-adat nélkül nincs TÉNY; a levelekben/boltban nem szereplő számot kiszűrjük.
+- Csak akkor értékel újra, ha új levél vagy új store-adat jött (költség). Kérésre: „Újraértékelés”.
+- A „Ma” képernyőn a 3 legjobb nyitott játék kiemelt kártyán: kép a Steam/vrdb-ből, pontszám, leírás, státusz, funding, megjelenés, ár, mutatók forrásjelöléssel, lehetőség/kockázat, következő lépés, Steam / Quest / Demó / Trailer / Pitch deck linkek. A teendő-kártyákon is látszik a pontszám, lenyitva a részletes értékelés; a levélnél és a projekt oldalán is.

@@ -8,11 +8,13 @@ import { PlaceholderFill, fillPlaceholders, skipPlaceholder } from '@/components
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
+import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
+  evaluation?: import('@/lib/evaluation').Evaluation | null;
   meetings: { id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }[];
   jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
 };
@@ -172,6 +174,10 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
           {(c.links ?? []).length > 0 && <div className="row" style={{ gap: 14 }}>{(c.links ?? []).map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
           {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
         </div>
+      )}
+      {data.evaluation && (
+        <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Üzleti értékelés</b> <ScoreBadge e={data.evaluation} /></summary>
+          <div style={{ marginTop: 8 }}><EvaluationPanel e={data.evaluation} threadId={c.id} /></div></details>
       )}
       <SummaryCard c={c} messageCount={messages.length} />
       <StoreCard c={c} />

@@ -66,12 +66,14 @@ export function metaIdFromUrl(u: string | null | undefined): string | null {
 export type SteamData = {
   appId: number; name: string; url: string; fetchedAt: string;
   price: string | null; free: boolean; releaseDate: string | null; comingSoon: boolean; genres: string[]; vr: boolean;
+  headerImage?: string | null; screenshot?: string | null; shortDescription?: string | null; developers?: string[];
   reviews: { total: number; positive: number; pct: number | null; desc: string | null; scope: string } | null;
 };
 
 type AppDetails = Record<string, { success: boolean; data?: {
   name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number };
   release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
+  header_image?: string; screenshots?: { path_full?: string }[]; short_description?: string; developers?: string[];
 } }>;
 
 export async function steamFindAppId(title: string): Promise<number | null> {
@@ -98,6 +100,11 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       price, free: !!e.data.is_free, releaseDate: e.data.release_date?.date || null, comingSoon: !!e.data.release_date?.coming_soon,
       genres: (e.data.genres ?? []).map((g) => g.description).slice(0, 6),
       vr: (e.data.categories ?? []).some((c) => /\bVR\b/i.test(c.description)),
+      // képek a Steam saját CDN-jéről (a bolt adja vissza); csak https
+      headerImage: /^https:\/\//.test(e.data.header_image ?? '') ? e.data.header_image! : null,
+      screenshot: /^https:\/\//.test(e.data.screenshots?.[0]?.path_full ?? '') ? e.data.screenshots![0].path_full! : null,
+      shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
+      developers: (e.data.developers ?? []).slice(0, 3),
       reviews: total === null ? null : {
         total, positive: qs?.total_positive ?? 0, pct: total > 0 ? Math.round(((qs?.total_positive ?? 0) / total) * 1000) / 10 : null,
         desc: qs?.review_score_desc ?? null, scope: 'összes nyelv, összes vásárlástípus (Steam értékelés-API)',
@@ -146,7 +153,7 @@ export async function steamCharts(appId: number): Promise<ChartsData | null> {
 // Meta Quest – vrdb.app (másodlagos forrás). A vrdb játékoldal azonosítója a Meta store-azonosító.
 // ---------------------------------------------------------------------------------------------
 export type QuestData = {
-  metaId: string; vrdbUrl: string; metaUrl: string; fetchedAt: string;
+  metaId: string; vrdbUrl: string; metaUrl: string; fetchedAt: string; image?: string | null;
   rating: number | null; ratingCount: number | null; releaseDate: string | null; price: string | null;
 };
 
@@ -158,7 +165,7 @@ export function findVrdbGame(html: string, title: string, metaId: string | null)
   return null;
 }
 
-export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingCount' | 'releaseDate' | 'price'> {
+export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingCount' | 'releaseDate' | 'price' | 'image'> {
   const text = cellText(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
   const rating = /\b([1-5](?:\.\d)?)\s*★/.exec(text);
   const counts = [...text.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\s+ratings\b/gi)].map((m) => Number(m[1].replace(/,/g, '')));
@@ -168,6 +175,7 @@ export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingC
     ratingCount: counts.length ? Math.max(...counts) : null,
     releaseDate: rel ? rel[1] : null,
     price: null,     // a vrdb oldalán több ár szerepel (akció, legalacsonyabb ár) – nem olvassuk ki találgatva
+    image: (/<meta[^>]+property="og:image"[^>]+content="(https:\/\/[^"]+)"/i.exec(html) ?? /<meta[^>]+content="(https:\/\/[^"]+)"[^>]+property="og:image"/i.exec(html))?.[1] ?? null,
   };
 }
 
