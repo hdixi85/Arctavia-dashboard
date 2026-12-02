@@ -55,6 +55,8 @@ export function OverviewBoard({ data }: { data: Overview }) {
         {kpi(k.negatives, 'negatív fejlemény', k.negatives ? 'r' : '')}
         {kpi(k.decisions, 'döntésre vár', k.decisions ? 'o' : '')}
       </div>
+      <Link href="/ma/osszefoglalo" className="card small row dlink" data-testid="digest-link">
+        <span>📨 <b>Csapat-összefoglaló</b> Márknak és az info@-ra{data.digestPending ? ' – jóváhagyásra vár' : ''}</span><span className="spacer" /><span aria-hidden>›</span></Link>
       <div className="exec" data-testid="exec-summary">
         <b>Vezetői összefoglaló:</b> {data.summary ? data.summary.text : 'Készül…'}
         {data.stale && data.summary && <span className="tiny muted"> (frissül…)</span>}

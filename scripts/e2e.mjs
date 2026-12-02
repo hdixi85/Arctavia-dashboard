@@ -518,6 +518,43 @@ try {
     await page.locator('[data-testid=featured]').screenshot({ path: `${SHOTS}/p12-kiemelt.png` });
   } else check('van pitch a demóadatban', false);
 
+  // 12) Pitch deck, kulcs, csapat-összefoglaló (csak jóváhagyással megy ki, Márknak ÉS az info@-ra)
+  const { readFileSync } = await import('node:fs');
+  const deckB64 = readFileSync(new URL('../tests/fixtures/deck.pdf', import.meta.url)).toString('base64');
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+    VALUES ('e2e-gr', 't-e2e-glacier', 'in', 'lea@glacier.example', 'Lea', '{info@arctavia.games}', '{}', 'Publishing pitch: Glacier Run (VR runner)',
+      $1, $2, '{"Message-ID":"<e2e-gr@demo.example>"}', now())`,
+    ['Hello Arctavia,\n\nWe are pitching Glacier Run, a VR endless runner for Meta Quest 3 and PC VR. Our pitch deck is attached.\nPlayable build: https://glacier.example/build.zip\nSteam key for your team: GR8K2-7QWX4-P9ZT3\n\nThanks,\nLea',
+      JSON.stringify([{ name: 'GlacierRun_deck.pdf', size: Math.round(deckB64.length * 0.75), mimeType: 'application/pdf', data: deckB64 }])]);
+  await page.evaluate(() => fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+  const grT = await one(`SELECT id FROM mail_threads WHERE subject ILIKE 'Publishing pitch: Glacier Run%'`);
+  await page.goto(BASE + '/levelek/' + grT.id);
+  await page.evaluate((id) => fetch(`/api/threads/${id}/evaluate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), grT.id);
+  await page.reload();
+  check('PDF pitch deck beolvasva (mellékletnél jelölve)', ((await page.textContent('[data-testid=deck-read]').catch(() => '')) ?? '').includes('deck beolvasva, 2 oldal'));
+  const keysTxt = (await page.textContent('[data-testid=game-keys]').catch(() => '')) ?? '';
+  check('Steam-kulcs felismerve, belsőként jelölve', keysTxt.includes('GR8K2-7QWX4-P9ZT3') && keysTxt.includes('csak belső'), keysTxt.slice(0, 120));
+  check('mobilon nincs vízszintes túlcsordulás (kulcs, deck)', await noOverflow());
+  await page.goto(BASE + '/ma');
+  await page.click('[data-testid=digest-link]');
+  await page.waitForSelector('[data-testid=digest]');
+  const before = await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%'`);
+  if (await page.isVisible('[data-testid=digest-create]')) await page.click('[data-testid=digest-create]');
+  await page.waitForSelector('[data-testid=digest-body]', { timeout: 10000 }).catch(() => null);
+  const dBody = await page.inputValue('[data-testid=digest-body]').catch(() => '');
+  check('összefoglaló-tervezet: játék, kulcs, deck', dBody.includes('Glacier Run') && dBody.includes('GR8K2-7QWX4-P9ZT3') && dBody.includes('Pitch deck feldolgozva: GlacierRun_deck.pdf (2 oldal)'), dBody.slice(0, 160));
+  check('címzettek: Márk és info@', ((await page.textContent('[data-testid=digest-rcpt]')) ?? '').includes('mark.ablonczy@arctavia.games') && ((await page.textContent('[data-testid=digest-rcpt]')) ?? '').includes('info@arctavia.games'));
+  check('jóváhagyás nélkül nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%'`)).n === before.n);
+  check('mobilon nincs vízszintes túlcsordulás (összefoglaló)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p13-csapat-osszefoglalo.png` });
+  await page.fill('[data-testid=digest-body]', dBody + '\n\nE2E kézi megjegyzés');
+  await page.click('[data-testid=digest-send]');
+  await page.waitForSelector('[data-testid=digest-msg]:has-text("Elküldve")', { timeout: 10000 }).catch(() => null);
+  const sentD = await one(`SELECT to_addrs, body_text FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%' ORDER BY sent_at DESC LIMIT 1`);
+  check('jóváhagyás után kiment Márknak és az info@-ra, a szerkesztett szöveggel', !!sentD && sentD.to_addrs.includes('mark.ablonczy@arctavia.games') && sentD.to_addrs.includes('info@arctavia.games') && sentD.body_text.includes('E2E kézi megjegyzés'));
+  await page.waitForSelector('[data-testid=digest-sent]', { timeout: 10000 }).catch(() => null);
+  check('elküldött összefoglaló a listában', await page.isVisible('[data-testid=digest-sent]'));
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

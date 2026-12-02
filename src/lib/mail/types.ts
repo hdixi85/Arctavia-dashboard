@@ -69,6 +69,8 @@ export interface MailProvider {
   fetchSpam?(sinceDays: number): Promise<SpamItem[]>;
   /** „Nem spam”: vissza a Beérkező levelek közé (Gmail: gmail.modify kell). */
   rescueSpam?(providerThreadId: string): Promise<boolean>;
+  /** Egy melléklet tartalma név alapján (pl. PDF pitch deck), méretkorláttal. */
+  fetchAttachment?(providerMessageId: string, name: string, maxBytes: number): Promise<Uint8Array | null>;
   /** Megvannak-e a csatlakoztatáskor megadott jogosultságok. */
   scopes?(): Promise<{ modify: boolean; calendar: boolean }>;
 }

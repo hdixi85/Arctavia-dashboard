@@ -42,7 +42,7 @@ export class DemoMailProvider implements MailProvider {
         rfc822MessageId: r.headers['Message-ID'] ?? `<${r.provider_message_id}@demo.arctavia>`,
         direction: r.direction === 'in' && isTeamAddress(r.from_addr) ? 'out' : r.direction, from: r.from_addr, fromName: r.from_name, replyTo: r.reply_to,
         to: r.to_addrs, cc: r.cc_addrs, bcc: r.bcc_addrs, subject: r.subject, bodyText: r.body_text,
-        attachments: r.attachments ?? [],
+        attachments: (r.attachments ?? []).map((a) => ({ name: a.name, size: a.size ?? 0, mimeType: a.mimeType ?? 'application/octet-stream' })),
         isAutomated: !!(r.headers['List-Unsubscribe'] || r.headers['Auto-Submitted'] || /no-?reply/i.test(r.from_addr)),
         sentAt: new Date(r.sent_at),
         unread: r.direction === 'in' && r.unread,
@@ -95,5 +95,13 @@ export class DemoMailProvider implements MailProvider {
   async rescueSpam(providerThreadId: string) {
     await q(`UPDATE demo_mailbox SET spam = false, unread = true WHERE provider_thread_id = $1`, [providerThreadId]);
     return true;
+  }
+  /** Demó: a melléklet tartalma a demo_mailbox attachments mezőjében (base64), ha van. */
+  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number) {
+    const r = await q<{ attachments: { name: string; data?: string }[] }>(`SELECT attachments FROM demo_mailbox WHERE provider_message_id = $1`, [providerMessageId]);
+    const a = r[0]?.attachments?.find((x) => x.name === name);
+    if (!a?.data) return null;
+    const buf = Buffer.from(a.data, 'base64');
+    return buf.length > maxBytes ? null : new Uint8Array(buf);
   }
 }
