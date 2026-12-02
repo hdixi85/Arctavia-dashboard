@@ -15,7 +15,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 0 10px; }
 .topbar h1 { font-size: 20px; margin: 0; flex: 1; }
 .iconbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; min-width: 40px; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; cursor: pointer; }
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; height: var(--tabbar); text-decoration: none; color: var(--muted); font-size: 13px; gap: 2px; }
 .tabbar a[aria-current="page"] { color: var(--fg); font-weight: 600; }
 .tabbar .ico { font-size: 20px; line-height: 1; }
@@ -224,3 +224,12 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .navbar-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000; background: #FF8046; transform-origin: left; animation: navp 1.5s ease-out forwards; }
 @keyframes navp { 0% { transform: scaleX(.05); } 60% { transform: scaleX(.7); } 100% { transform: scaleX(.92); } }
 @media (prefers-reduced-motion: reduce) { .sk, .navbar-progress { animation: none; } }
+/* Játékadatbázis */
+a.chip2 { text-decoration: none; color: var(--fg); padding: 6px 12px; font-size: 13px; min-height: 32px; display: inline-flex; align-items: center; }
+.chip2.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.b-muted { color: var(--muted); }
+.gcard { display: block; }
+.fact { border-bottom: 1px solid var(--line); padding: 6px 0; } .fact:last-child { border-bottom: 0; }
+.fact .old { text-decoration: line-through; color: var(--muted); }
+.tl { border-left: 2px solid var(--line); padding-left: 10px; margin-left: 4px; }
+.tl > div { margin-bottom: 8px; }

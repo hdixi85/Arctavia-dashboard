@@ -1,0 +1,138 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { api } from '@/components/api';
+import type { gameDetail } from '@/lib/games';
+import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
+
+type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
+const KIND: Record<string, string> = { teny: 'TÉNY', allitas: 'ÁLLÍTÁS', becsles: 'BECSLÉS', belso: 'BELSŐ' };
+const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pitch deck', kezi: 'kézi', csv: 'CSV', ai: 'AI', belso: 'belső', scout: 'felderítés' };
+const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
+const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
+const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
+
+export function GameView({ d }: { d: D }) {
+  const router = useRouter();
+  const g = d.game;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [stage, setStage] = useState<Stage>(g.stage);
+  const [ball, setBall] = useState(g.ball);
+  const [next, setNext] = useState(g.next_step);
+  const act = async (url: string, b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string }>(url, 'POST', b); setBusy(false); setMsg(r.ok ? ok : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
+  const fields = [...new Set(d.facts.map((f) => f.field))];
+  const internal = d.events.filter((e) => e.kind === 'belso');
+  return (
+    <div className="stack" data-testid="game">
+      {msg && <div className="card small" role="status">{msg}</div>}
+      <div className="card stack" style={{ gap: 6 }}>
+        <div className="tiny muted">{[g.platforms.join(', ') || g.platform_group, g.genre, g.developer && `Fejlesztő: ${g.developer}`, g.release_state].filter(Boolean).join(' · ')}</div>
+        {g.aliases.length > 0 && <div className="tiny muted">Más néven: {g.aliases.join(', ')}</div>}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className="badge b-info" data-testid="game-stage">{STAGE_LABEL[g.stage]}</span>
+          {g.ball && <span className={`badge ${g.ball === 'nalunk' ? 'b-warn' : 'b-muted'}`} data-testid="game-ball">{BALL_LABEL[g.ball as keyof typeof BALL_LABEL]}</span>}
+          {g.has_demo && <span className="badge">van demó</span>}
+          <span className="tiny muted">{g.stage_by === 'kezi' ? 'kézzel beállítva' : 'a levelezésből'}</span>
+        </div>
+        {g.next_step && <div className="small"><b>Következő lépés:</b> {g.next_step}</div>}
+        {g.stage_reason && <div className="tiny muted">{g.stage_reason}{g.stage_quote ? <> – „<i>{g.stage_quote}</i>”</> : null}</div>}
+        <div className="tiny muted">Első kapcsolat: {day(g.first_contact_at)} · Utolsó: {day(g.last_contact_at)}</div>
+      </div>
+
+      {d.merges.length > 0 && d.merges.map((m) => (
+        <div key={m.id} className="alert warn small" data-testid="game-merge">Lehet, hogy ugyanaz, mint <Link href={`/jatekok/${m.other_id}`}><b>{m.other_name}</b></Link>: {m.reason}
+          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+            <button className="btn small" disabled={busy} onClick={() => confirm(`Összevonod? „${m.other_name}” adatai ide kerülnek.`) && act('/api/games/merge', { action: 'merge', keep: g.id, drop: m.other_id }, 'Összevonva.')}>Összevonás ide</button>
+            <button className="btn ghost small" disabled={busy} onClick={() => act('/api/games/merge', { action: 'reject', id: m.id }, 'Külön maradnak.')}>Nem ugyanaz</button>
+          </div></div>
+      ))}
+
+      <div className="sec">Pontszám</div>
+      <div className="card stack" style={{ gap: 6 }} data-testid="game-score">
+        {d.score ? <>
+          <div className="row" style={{ gap: 8 }}><b style={{ fontSize: 22 }}>{d.score.score ?? '–'}<span className="tiny muted">/100</span></b>
+            <span className="badge">{VERDICT_LABEL[d.score.verdict as keyof typeof VERDICT_LABEL]}</span>
+            <span className="tiny muted">lefedettség {d.score.coverage}% · bizalom: {CONF[d.score.confidence]}</span></div>
+          {d.score.parts.map((p) => (
+            <div key={p.key} data-testid="score-part">
+              <div className="row" style={{ gap: 6 }}><span style={{ flex: 1 }}>{p.label} <span className="tiny muted">({p.weight})</span></span><span className="tiny muted">{p.basis}</span><b style={{ minWidth: 40, textAlign: 'right' }}>{p.score ?? '–'}</b></div>
+              <div className="sbar"><i style={{ width: `${p.score ?? 0}%` }} /></div>
+              <div className="tiny muted">{p.reason}</div>
+            </div>
+          ))}
+          <div className="tiny muted">Súlyok: kereslet 25, build és játékosadat 20, megkülönböztethetőség 15, Arctavia-fit 15, üzleti feltételek 25. Hiányzó adat nem nulla: kimarad, és csökkenti a lefedettséget. Alap: {d.score.basis}.</div>
+        </> : <div className="tiny muted">Még nincs pontszám.</div>}
+      </div>
+
+      <div className="sec">Adatok forrással</div>
+      <div className="card" data-testid="game-facts">
+        {fields.length === 0 && <div className="tiny muted">Még nincs adat.</div>}
+        {fields.map((f) => {
+          const all = d.facts.filter((x) => x.field === f);
+          const cur = all.filter((x) => !x.superseded_at), old = all.filter((x) => x.superseded_at);
+          return (
+            <div key={f} className="fact">
+              <div className="tiny muted">{FIELD_LABEL[f] ?? f}</div>
+              {cur.map((x) => <div key={x.id}><b>{x.value}</b> <span className="ktag">{KIND[x.kind]}</span> <span className="tiny muted">{SRC[x.source_type]} · {day(x.source_at)}</span>{x.quote ? <div className="tiny muted">„{x.quote}”</div> : null}</div>)}
+              {old.map((x) => <div key={x.id} className="tiny" data-testid="fact-old"><span className="old">{x.value}</span> <span className="muted">korábban ({SRC[x.source_type]}, {day(x.source_at)})</span></div>)}
+            </div>
+          );
+        })}
+      </div>
+
+      {d.links.length > 0 && <>
+        <div className="sec">Linkek</div>
+        <div className="card stack" style={{ gap: 4 }}>
+          {d.links.map((l) => <div key={l.id} className="small"><a className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{LINK[l.kind] ?? l.kind}</a> <span className="tiny muted">{SRC[l.source_type] ?? l.source_type}{l.checked_at ? ` · ellenőrizve ${day(l.checked_at)}` : l.source_at ? ` · ${day(l.source_at)}` : ''}</span></div>)}
+        </div>
+      </>}
+
+      {d.metrics.length > 0 && <>
+        <div className="sec">Nyilvános bolti mutatók időben</div>
+        <div className="card small" data-testid="game-metrics">
+          {d.metrics.map((m) => <div key={m.store + m.day} className="row" style={{ gap: 8 }}><span className="tiny muted" style={{ minWidth: 86 }}>{m.day}</span><span>{m.store === 'steam'
+            ? `Steam: ${m.reviews_total ?? '–'} értékelés${m.positive_pct ? `, ${Number(m.positive_pct)}% pozitív` : ''}${m.ccu_avg ? ` · átl. ${Number(m.ccu_avg)} egyidejű játékos` : ''}`
+            : `Quest: ${m.rating ?? '–'} ★ (${m.rating_count ?? '–'} értékelés)`}</span></div>)}
+          <div className="tiny muted">Az értékelések száma nem eladás, a letöltés nem egyedi játékos.</div>
+        </div>
+      </>}
+
+      {internal.length > 0 && <>
+        <div className="sec">Márk és a csapat visszajelzései</div>
+        <div className="card stack" style={{ gap: 6 }} data-testid="game-internal">{internal.map((e) => <div key={e.id} className="small"><span className="tiny muted">{day(e.at)}</span> {e.text}</div>)}</div>
+      </>}
+
+      {d.contacts.length > 0 && <>
+        <div className="sec">Kapcsolattartók</div>
+        <div className="card stack" style={{ gap: 4 }}>{d.contacts.map((c) => <div key={c.email} className="small">{c.name || c.email} <span className="tiny muted">{c.name ? c.email : ''} · utoljára {day(c.last_at)}</span></div>)}</div>
+      </>}
+
+      <div className="sec">Levelezés és projektek</div>
+      <div className="card stack" style={{ gap: 4 }}>
+        {d.threads.length === 0 && d.projects.length === 0 && <div className="tiny muted">Még nincs kapcsolódó levél vagy projekt.</div>}
+        {d.threads.map((t) => <Link key={t.id} href={`/levelek/${t.id}`} className="lnk small">{t.internal ? 'Belső: ' : ''}{t.subject} <span className="tiny muted">{day(t.last_message_at)}</span></Link>)}
+        {d.projects.map((p) => <Link key={p.id} href={`/${p.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${p.id}`} className="lnk small">Projekt: {p.name}</Link>)}
+      </div>
+
+      <div className="sec">Idővonal</div>
+      <div className="tl" data-testid="game-timeline">
+        {d.events.length === 0 && <div className="tiny muted">Még nincs esemény.</div>}
+        {d.events.map((e) => <div key={e.id} className="small"><div className="tiny muted">{day(e.at)}</div>{e.text}</div>)}
+      </div>
+
+      <details className="card small" data-testid="game-manage"><summary>Állapot kézzel</summary>
+        <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+          <select value={stage} onChange={(e) => setStage(e.target.value as Stage)} aria-label="Állapot">{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>
+          <select value={ball} onChange={(e) => setBall(e.target.value)} aria-label="Kinél a labda">{Object.entries(BALL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <input value={next} onChange={(e) => setNext(e.target.value)} placeholder="Következő lépés" aria-label="Következő lépés" />
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn" disabled={busy} onClick={() => act(`/api/games/${g.id}/stage`, { stage, ball, nextStep: next }, 'Mentve. Amíg nem jön új levél, az AI nem írja felül.')} data-testid="stage-save">Mentés</button>
+            <button className="btn ghost" disabled={busy} onClick={() => act(`/api/games/${g.id}/rebuild`, {}, 'Adatlap frissítve.')}>↻ Frissítés a levelekből</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+}

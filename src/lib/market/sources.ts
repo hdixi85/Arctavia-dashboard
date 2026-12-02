@@ -27,7 +27,7 @@ async function get(url: string, accept = 'application/json'): Promise<{ ok: bool
     return { ok: false, status: 0, text: '' };
   } finally { clearTimeout(t); }
 }
-async function getJson<T>(url: string): Promise<T | null> {
+export async function getJson<T>(url: string): Promise<T | null> {
   const r = await get(url);
   if (!r.ok) return null;
   try { return JSON.parse(r.text) as T; } catch { return null; }

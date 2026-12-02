@@ -7,6 +7,7 @@ const TABS = [
   { href: '/ma', label: 'Ma', ico: '◉' },
   { href: '/levelek', label: 'Levelek', ico: '✉' },
   { href: '/projektek', label: 'Projektek', ico: '▤' },
+  { href: '/jatekok', label: 'Játékok', ico: '◈' },
   { href: '/asztalon', label: 'Asztalon', ico: '◇' },
 ];
 
