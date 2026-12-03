@@ -1,5 +1,5 @@
 'use client';
-export async function api<T = unknown>(url: string, method: 'GET' | 'POST' | 'PUT' = 'GET', body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
+export async function api<T = unknown>(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
   const r = await fetch(url, {
     method, credentials: 'same-origin', cache: 'no-store',
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },

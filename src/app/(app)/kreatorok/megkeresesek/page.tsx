@@ -1,0 +1,24 @@
+import { TopBar } from '@/components/TopBar';
+import { creatorTabs } from '@/components/HubTabs';
+import { q } from '@/lib/db';
+import { listOutreach, outreachStats } from '@/lib/outreach';
+import { getSendConfig } from '@/lib/settings';
+import { OutreachBoard } from './OutreachBoard';
+
+export const dynamic = 'force-dynamic';
+const ALLOWED = ['piszkozat', 'jovahagyva', 'sorban', 'elkuldve', 'valaszolt', 'gond', 'kezi_atvetel'];
+
+/** Megkeresések: piszkozat → jóváhagyás → küldés (e-mail: sorban, napi limittel; más csatorna: kézzel) → válasz. */
+export default async function Page({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
+  const sp = await searchParams;
+  const s = ALLOWED.includes(sp.s ?? '') ? sp.s! : '';
+  const [all, stats, cfg, games] = await Promise.all([listOutreach(s && s !== 'gond' ? { status: s } : {}), outreachStats(), getSendConfig(),
+    q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100`)]);
+  const items = s === 'gond' ? all.filter((d) => d.status === 'sikertelen' || d.status === 'ellenorizendo') : all;
+  return (
+    <>
+      <TopBar title="Megkeresések" tabs={creatorTabs('megkeresesek')} />
+      <OutreachBoard items={JSON.parse(JSON.stringify(items))} games={games} stats={JSON.parse(JSON.stringify(stats))} from={cfg.fromAddress} filter={s} />
+    </>
+  );
+}

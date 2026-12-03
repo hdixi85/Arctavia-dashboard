@@ -1,6 +1,12 @@
-/** A „Játékok” fül alnézetei: Játékok, Creatorok, Kampányok. */
-export const hubTabs = (active: 'jatekok' | 'kreatorok' | 'kampanyok') => [
+/** A „Játékok” fül alnézetei: Játékok, Asztalon (a korábbi külön fül – az adatai változatlanok). */
+export const hubTabs = (active: 'jatekok' | 'asztalon') => [
   { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
-  { href: '/kreatorok', label: 'Creatorok', active: active === 'kreatorok', testid: 'tab-kreatorok' },
+  { href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' },
+];
+/** A „Creatorok” fül alnézetei: Lista (keresés, rangsor), Megkeresések, Sablonok, Kampányok. */
+export const creatorTabs = (active: 'kreatorok' | 'megkeresesek' | 'sablonok' | 'kampanyok') => [
+  { href: '/kreatorok', label: 'Lista', active: active === 'kreatorok', testid: 'tab-kreatorok' },
+  { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
+  { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },
   { href: '/kampanyok', label: 'Kampányok', active: active === 'kampanyok', testid: 'tab-kampanyok' },
 ];

@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '@/components/api';
 import type { CreatorListItem } from '@/lib/creators';
 import { FORMAT_LABEL, PLATFORM_LABEL, PROFILE_LABEL, type Profile } from '@/lib/creators/util';
@@ -10,15 +10,21 @@ type SP = Record<string, string | undefined>;
 const n = (x: number | string | null | undefined) => (x === null || x === undefined ? 'nem ismert' : Number(x).toLocaleString('hu-HU'));
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : '—');
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
+const CK: Record<string, string> = { x: 'X', instagram: 'Instagram DM', discord: 'Discord', tiktok: 'TikTok DM', egyeb: 'egyéb kontakt' };
 
-export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { items: CreatorListItem[]; profile: Profile; game: { name: string } | null }; games: { id: string; name: string }[]; youtube: boolean }) {
+export function CreatorsBoard({ sp, data, games, youtube, templates }: { sp: SP; data: { items: CreatorListItem[]; profile: Profile; game: { name: string } | null; truncated?: boolean }; games: { id: string; name: string }[]; youtube: boolean;
+  templates: { id: string; name: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [f, setF] = useState({ url: '', name: '', followers: '', country: '', languages: '', focus: '', email: '', emailSource: '' });
   const [yq, setYq] = useState('');
   const [sel, setSel] = useState<string[]>([]);
-  const [o, setO] = useState({ goal: 'bemutatkozas', brand: 'arctavia', embargo: '' });
+  const [o, setO] = useState({ goal: 'bemutatkozas', brand: 'arctavia', embargo: '', channel: 'email', tpl: '', mode: 'ai', cc: true });
+  const selectable = data.items.filter((c) => !c.blocked).map((c) => c.id);
+  // szűrésváltáskor a kijelölés csak a látható creatorokra vonatkozhat
+  useEffect(() => { setSel((x) => x.filter((id) => selectable.includes(id))); }, [data.items]); // eslint-disable-line react-hooks/exhaustive-deps
+  const qs = Object.entries(sp).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
   const [yres, setYres] = useState<{ id: string; title: string; description: string; url: string; known: boolean }[]>([]);
   const href = (patch: SP) => { const x = { ...sp, ...patch }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/kreatorok${qs ? '?' + qs : ''}`; };
   const run = async (p: Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => {
@@ -46,13 +52,38 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
           <option value="">Minden platform</option>{Object.entries(PLATFORM_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </div>
-      <form className="row" style={{ gap: 6, flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); router.push(href({ q: (fd.get('q') as string) || undefined, c: (fd.get('c') as string) || undefined, l: (fd.get('l') as string) || undefined })); }}>
-        <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Név, csatorna vagy téma (pl. quest, horror)" aria-label="Keresés" style={{ flex: 2, minWidth: 160 }} />
-        <input type="text" name="c" defaultValue={sp.c ?? ''} placeholder="Ország (HU)" aria-label="Ország" style={{ width: 90 }} />
-        <input type="text" name="l" defaultValue={sp.l ?? ''} placeholder="Nyelv (en)" aria-label="Nyelv" style={{ width: 90 }} />
-        <button className="btn ghost">Szűrés</button>
+      <form className="stack" style={{ gap: 6 }} data-testid="c-filter" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); const v = (k: string) => (fd.get(k) as string)?.trim() || undefined;
+        router.push(href({ q: v('q'), c: v('c'), l: v('l'), mu: v('mu'), fmin: v('fmin'), fmax: v('fmax'), med: v('med'), rel: fd.get('rel') ? '1' : undefined, akt: fd.get('akt') ? '1' : undefined })); }}>
+        <div className="row" style={{ gap: 6 }}>
+          <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Név, csatorna vagy téma" aria-label="Keresés" style={{ flex: 1, minWidth: 0 }} />
+          <button className="btn ghost" data-testid="c-filter-go">Szűrés</button>
+        </div>
+        <details open={!!(sp.mu || sp.c || sp.l || sp.fmin || sp.fmax || sp.med || sp.rel || sp.akt)}>
+          <summary className="small muted">További szűrők (műfaj, méret, ország, aktivitás)</summary>
+          <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+            <input type="text" name="mu" defaultValue={sp.mu ?? ''} placeholder="Műfaj (pl. shooter, horror)" aria-label="Műfaj" data-testid="c-genre" />
+            <div className="grid2">
+              <input type="text" name="fmin" defaultValue={sp.fmin ?? ''} placeholder="Követő legalább" aria-label="Követők legalább" inputMode="numeric" data-testid="c-fmin" />
+              <input type="text" name="fmax" defaultValue={sp.fmax ?? ''} placeholder="Követő legfeljebb" aria-label="Követők legfeljebb" inputMode="numeric" data-testid="c-fmax" />
+              <input type="text" name="med" defaultValue={sp.med ?? ''} placeholder="Medián nézés legalább" aria-label="Medián nézettség legalább" inputMode="numeric" data-testid="c-med" />
+              <div className="grid2" style={{ gap: 6 }}>
+                <input type="text" name="c" defaultValue={sp.c ?? ''} placeholder="Ország" aria-label="Ország" />
+                <input type="text" name="l" defaultValue={sp.l ?? ''} placeholder="Nyelv" aria-label="Nyelv" />
+              </div>
+            </div>
+            <label className="row small" style={{ gap: 6 }}><input type="checkbox" name="rel" defaultChecked={sp.rel === '1'} data-testid="c-rel" />Csak releváns videóval (a kiválasztott játék / műfaj)</label>
+            <label className="row small" style={{ gap: 6 }}><input type="checkbox" name="akt" defaultChecked={sp.akt === '1'} data-testid="c-akt" />Aktív az utolsó 30 napban</label>
+            <div className="tiny muted">A méretsáv csatornánként számít (a platformok követőszámát nem adjuk össze). Ország és nyelv: a csatorna saját megadása.</div>
+          </div>
+        </details>
       </form>
-      <div className="tiny muted">{data.game ? `Fit a(z) „${data.game.name}” játékhoz, ` : ''}{PROFILE_LABEL[data.profile]} profillal. A követőszámokat platformonként mutatjuk, nem adjuk össze. A fit-pont nem írja felül a nyers rendezést.</div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <b className="small" data-testid="c-count">{data.items.length} creator a szűrésben</b>
+        {data.truncated && <span className="tiny b-warn">A keresés a legutóbb felvett 300 creatoron fut – szűkíts névvel / témával, hogy a többi is látsszon.</span>}
+        <a className="btn ghost small" href={`/api/creators/export${qs ? '?' + qs : ''}`} download data-testid="c-export">Lista letöltése (CSV / Excel)</a>
+        {selectable.length > 0 && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={selectable.every((id) => sel.includes(id))} onChange={(e) => setSel(e.target.checked ? selectable : [])} data-testid="c-select-all" />Mind kijelölése ({selectable.length} szűrt)</label>}
+      </div>
+      <div className="tiny muted">{data.game ? `Fit a(z) „${data.game.name}” játékhoz, ` : ''}{PROFILE_LABEL[data.profile]} profillal. Az ország és a nyelv a csatorna saját megadása – a nézők összetételét egyik platform sem adja ki. A követőszámokat platformonként mutatjuk, nem adjuk össze. A fit-pont nem írja felül a nyers rendezést.</div>
 
       <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {data.items.length === 0 && <p className="empty">Nincs a szűrésnek megfelelő creator.</p>}
@@ -75,7 +106,7 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
                   {ch.examples.length > 0 && <div className="muted">Példa: {ch.examples.map((v, i) => <span key={v.url}>{i ? ' · ' : ''}<a className="lnk" href={v.url} target="_blank" rel="noopener noreferrer">{v.title.slice(0, 50) || 'videó'}</a></span>)}</div>}
                 </div>
               ))}
-              <div className="tiny muted">{c.business_email ? 'Van nyilvános üzleti kontakt' : 'Nincs nyilvános üzleti kontakt'} · utolsó megkeresés: {c.lastOutreach ? `${day(c.lastOutreach.at)} (${c.lastOutreach.status})` : 'még nem'}</div>
+              <div className="tiny muted">{c.business_email ? 'Van nyilvános üzleti e-mail' : 'Nincs nyilvános üzleti e-mail'}{c.contacts.length ? ` · ${c.contacts.map((k) => CK[k.kind] ?? k.kind).join(', ')}` : ''}{data.game || sp.mu ? ` · releváns videó: ${c.relevant}` : ''} · utolsó megkeresés: {c.lastOutreach ? `${day(c.lastOutreach.at)} (${c.lastOutreach.status})` : 'még nem'}</div>
             </div>
           </li>
         ))}
@@ -83,18 +114,28 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
 
       {sel.length > 0 && (
         <div className="card stack" style={{ gap: 6 }} data-testid="outreach-bar">
-          <b className="small">Megkeresés {sel.length} creatornak – mindenki külön, szerkeszthető piszkozatot kap</b>
+          <b className="small">Megkeresés {sel.length} creatornak – mindenki külön, szerkeszthető piszkozatot kap (semmi nem megy ki)</b>
           {!sp.g && <div className="tiny b-warn">Előbb válaszd ki fent a játékot („Játékhoz illesztés”).</div>}
           <div className="grid2">
             <select value={o.goal} onChange={(e) => setO({ ...o, goal: e.target.value })} aria-label="Cél" data-testid="o-goal">
               <option value="bemutatkozas">Bemutatkozás</option><option value="tesztkulcs">Tesztkulcs</option><option value="preview">Preview</option><option value="launch">Launch coverage</option><option value="fizetett">Fizetett együttműködés (árígéret nélkül)</option></select>
             <select value={o.brand} onChange={(e) => setO({ ...o, brand: e.target.value })} aria-label="Márka"><option value="arctavia">Arctavia</option><option value="xreal">XREAL Games</option></select>
+            <select value={o.channel} onChange={(e) => setO({ ...o, channel: e.target.value })} aria-label="Csatorna" data-testid="o-channel">
+              <option value="email">E-mail (az appból küldhető)</option><option value="x">X – kézi küldés</option><option value="instagram">Instagram – kézi küldés</option><option value="discord">Discord – kézi küldés</option><option value="tiktok">TikTok – kézi küldés</option><option value="egyeb">Egyéb – kézi küldés</option></select>
+            <select value={o.tpl ? `${o.mode}|${o.tpl}` : 'ai'} onChange={(e) => { const [m, id] = e.target.value.split('|'); setO({ ...o, mode: m, tpl: id ?? '' }); }} aria-label="Szöveg" data-testid="o-text">
+              <option value="ai">Szöveg: AI-tervezet</option>
+              {templates.map((t) => <option key={`s${t.id}`} value={`sablon|${t.id}`}>Sablon szó szerint: {t.name}</option>)}
+              {templates.map((t) => <option key={`a${t.id}`} value={`sablon_ai|${t.id}`}>Sablon + AI személyre szabás: {t.name}</option>)}
+            </select>
           </div>
+          {o.channel === 'email' && <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={o.cc} onChange={(e) => setO({ ...o, cc: e.target.checked })} data-testid="o-cc" />Márk másolatban (CC) – levelenként levehető</label>}
           <input type="datetime-local" value={o.embargo} onChange={(e) => setO({ ...o, embargo: e.target.value })} aria-label="Embargo (nem kötelező)" />
-          <button className="btn" disabled={busy || !sp.g} data-testid="o-create" onClick={async () => {
-            const ok = await run(api('/api/outreach', 'POST', { creatorIds: sel, gameId: sp.g, goal: o.goal, brand: o.brand, embargoAt: o.embargo ? new Date(o.embargo).toISOString() : null }),
+          {o.mode !== 'sablon' && sel.length > 20 && <div className="tiny b-warn">AI-val egyszerre legfeljebb 20 készülhet – válassz kevesebbet, vagy „Sablon szó szerint” módot (max. 200).</div>}
+          <button className="btn" disabled={busy || !sp.g || (o.mode !== 'sablon' && sel.length > 20)} data-testid="o-create" onClick={async () => {
+            const ok = await run(api('/api/outreach', 'POST', { creatorIds: sel, gameId: sp.g, goal: o.goal, brand: o.brand, embargoAt: o.embargo ? new Date(o.embargo).toISOString() : null,
+              channel: o.channel, templateId: o.tpl || null, mode: o.tpl ? o.mode : 'ai', ccMark: o.cc }),
               (d) => `${(d.created as unknown[]).length} piszkozat készült${(d.skipped as { reason: string }[]).length ? `; kihagyva: ${(d.skipped as { reason: string }[]).map((x) => x.reason).join(' ')}` : ''}. Semmi nem ment ki.`);
-            if (ok) router.push('/kampanyok'); }}>Piszkozatok készítése</button>
+            if (ok) router.push('/kreatorok/megkeresesek'); }}>Piszkozatok készítése ({sel.length})</button>
         </div>
       )}
       {youtube ? (
@@ -127,7 +168,7 @@ export function CreatorsBoard({ sp, data, games, youtube }: { sp: SP; data: { it
           <label className="btn ghost" style={{ cursor: 'pointer' }}>CSV-import<input type="file" accept=".csv,text/csv" hidden data-testid="c-csv"
             onChange={async (e) => { const file = e.target.files?.[0]; if (file) await run(api('/api/creators/csv', 'POST', { text: await file.text() }), (d) => `CSV: ${d.created} új creator, ${d.existing} már megvolt, ${d.videos} videó${(d.errors as unknown[]).length ? `, ${(d.errors as unknown[]).length} hibás sor` : ''}.`); }} /></label>
         </div>
-        <div className="tiny muted">Csak nyilvánosan megadott üzleti kontaktot tárolunk, a forrásával; privát címet nem. CSV: name, url, followers, country, languages, focus, business_email, email_source – vagy videóminta: channel_url, video_url, published, views, format (short / long / live / reel / tiktok).</div>
+        <div className="tiny muted">Csak nyilvánosan megadott üzleti kontaktot tárolunk, a forrásával; privát címet nem. CSV: name, url, followers, country, languages, focus, business_email, email_source, x, discord, instagram_dm, contact_source – vagy videóminta: channel_url, video_url, published, views, format (short / long / live / reel / tiktok).</div>
       </form>
       <Link className="lnk small" href={href({ blk: sp.blk === '1' ? undefined : '1' })}>{sp.blk === '1' ? 'Tiltólistások elrejtése' : 'Tiltólistán lévők mutatása'}</Link>
     </div>

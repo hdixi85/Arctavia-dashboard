@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
+import { hubTabs } from '@/components/HubTabs';
 import { deskList, projectCounts, type ProjectFilter } from '@/lib/projects';
 import { NewProjectButton } from '../projektek/NewProjectButton';
 import { DeskBoard } from './DeskBoard';
@@ -13,7 +14,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const [items, counts] = await Promise.all([deskList(filter), projectCounts()]);
   return (
     <>
-      <TopBar title="Asztalon"><NewProjectButton kind="asztalon" /></TopBar>
+      <TopBar title="Asztalon" tabs={hubTabs('asztalon')}><NewProjectButton kind="asztalon" /></TopBar>
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/asztalon?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_asztalon ? ` (${counts.kuka_asztalon})` : ''}</Link>)}
       </nav>

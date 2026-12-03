@@ -78,6 +78,10 @@ async function setSettingValue(key: string, value: unknown) {
 export async function ingestThread(providerName: string, t: ProviderThread, opts: { imported?: boolean } = {}): Promise<{ newMessages: number; draftCreated: boolean; invalidated: number; skipped: boolean }> {
   const none = { newMessages: 0, draftCreated: false, invalidated: 0, skipped: true };
   if (isOwnDigestThread(t)) { ignoredThreads.set(t.providerThreadId, t.historyId ?? null); return none; }   // saját csapat-összefoglalónk
+  // saját creator-megkeresésünk, amíg nem jött rá válasz: nem kerül a Levelek közé (a Megkeresések fülön látszik)
+  if (t.messages.length && t.messages.every((m) => m.direction === 'out') && await q1(`SELECT 1 FROM outreach_drafts WHERE provider_thread_id = $1`, [t.providerThreadId])) {
+    ignoredThreads.set(t.providerThreadId, t.historyId ?? null); return none;
+  }
   if (!t.messages.length) {
     await q(`UPDATE mail_threads SET hidden_at = coalesce(hidden_at, now()) WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId]);
     return none;

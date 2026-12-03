@@ -671,8 +671,12 @@ try {
 
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
-  await page.click('[data-testid=tab-kreatorok]');
+  const tabs = await page.locator('nav.tabbar a').allTextContents();
+  check('alsó menü: 5 fül, köztük Creatorok; az Asztalon a Játékok alnézete', tabs.length === 5 && tabs.some((t) => t.includes('Creatorok')) && !tabs.some((t) => t.includes('Asztalon')) && await page.isVisible('[data-testid=tab-asztalon]'), tabs.join(' | '));
+  check('fő fülön nincs vissza gomb', !(await page.isVisible('[data-testid=back]')));
+  await page.locator('nav.tabbar a[href="/kreatorok"]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=creators]');
+  check('Creatorok fül: Lista / Megkeresések / Sablonok / Kampányok', await page.isVisible('[data-testid=tab-megkeresesek]') && await page.isVisible('[data-testid=tab-sablonok]') && await page.isVisible('[data-testid=tab-kampanyok]'));
   const addC = async (url, name, followers, focus) => {
     await page.fill('[data-testid=c-url]', url); await page.fill('[data-testid=c-name]', name); await page.fill('[data-testid=c-followers]', followers); await page.fill('[data-testid=c-focus]', focus);
     await page.press('[data-testid=c-focus]', 'Enter'); await page.waitForSelector('[data-testid=creators-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(600);
@@ -712,7 +716,7 @@ try {
   check('kijelölt creatorok: megkeresési sáv', await page.isVisible('[data-testid=outreach-bar]'));
   await page.selectOption('[data-testid=o-goal]', 'tesztkulcs');
   await page.locator('[data-testid=o-create]').dispatchEvent('click');
-  await page.waitForURL('**/kampanyok', { timeout: 15000 }).catch(() => null);
+  await page.waitForURL('**/kreatorok/megkeresesek', { timeout: 15000 }).catch(() => null);
   await page.waitForSelector('[data-testid=outreach-card]', { timeout: 10000 }).catch(() => null);
   const oc = await page.locator('[data-testid=outreach-card]').count();
   check('egyenként látható piszkozat minden creatornak', oc === 2, String(oc));
@@ -727,8 +731,16 @@ try {
   await biz2.locator('[data-testid=outreach-save]').dispatchEvent('click');
   await page.waitForTimeout(1200);
   check('módosítás után a jóváhagyás elvész (új verzió)', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'piszkozat' AND d.version = 2 AND d.approved_version IS NULL`)));
+  check('előnézet: Márk másolatban (CC), levehető', (await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-cc]').inputValue()).includes('mark.ablonczy@arctavia.games'));
+  await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-approve]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-send]', { timeout: 10000 }).catch(() => null);
+  await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-send]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-status]:has-text("Sorban")', { timeout: 10000 }).catch(() => null);
+  check('küldés megerősítés után: sorba kerül (a worker egyesével, napi limittel küldi)', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'sorban' AND d.approved_version = 2`)));
+  check('napi számláló látszik (x / 25)', ((await page.textContent('[data-testid=outreach-stats]')) ?? '').includes('/ 25'));
   check('mobilon nincs vízszintes túlcsordulás (megkeresések)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p18-megkeresesek.png`, fullPage: true });
+  await page.goto(BASE + '/kampanyok');
   await page.selectOption('[data-testid=camp-game]', grId);
   await page.fill('[data-testid=camp-usp]', 'VR endless runner on ice');
   await page.fill('[data-testid=camp-cta]', 'Wishlist now');
@@ -742,7 +754,7 @@ try {
   await page.locator('[data-testid=content-approve] >> nth=0').dispatchEvent('click');
   await page.waitForTimeout(1000);
   check('csatornatartalom jóváhagyható', !!(await one(`SELECT 1 AS x FROM campaign_contents WHERE status = 'jovahagyva'`)));
-  check('semmi nem ment ki (levél / poszt)', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
+  check('semmi nem ment ki magától (levél / poszt)', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   check('mobilon nincs vízszintes túlcsordulás (kampány)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p19-kampany.png`, fullPage: true });
 
@@ -780,6 +792,59 @@ try {
     await page.waitForSelector('text=levél elküldve', { timeout: 30000 }).catch(() => null);
     check('egy gombbal kiment, és a Luminids-levél megválaszolt lett', !!(await one(`SELECT 1 AS x FROM mail_threads WHERE subject LIKE 'Pitch: Luminids%' AND state = 'megvalaszolva'`)) && !!(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Luminids%'`)));
   } else check('van kiküldhető válasz az összefoglalóban', false);
+
+  // 20) Creatorok: levélsablon, kontakt, szűrők, mind kijelölése, CSV-export, kézi csatorna (X), vissza gomb
+  await page.goto(BASE + '/kreatorok/sablonok');
+  await page.fill('[data-testid=tpl-name]', 'E2E intro');
+  await page.fill('[data-testid=tpl-subject]', '{jatek} – for {nev}');
+  await page.fill('[data-testid=tpl-body]', 'Hi ');
+  await page.locator('[data-testid=tpl-field-nev]').dispatchEvent('click');
+  await page.waitForTimeout(200);
+  check('levélíró: mező beszúrása és előnézet mintaadattal', (await page.inputValue('[data-testid=tpl-body]')).includes('{nev}') && ((await page.textContent('[data-testid=tpl-preview]')) ?? '').includes('Hi Alex'));
+  await page.fill('[data-testid=tpl-body]', 'Hi {nev}, we would love to show you {jatek}.\n\n{alairas}');
+  await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=tpl-card]', { timeout: 10000 }).catch(() => null);
+  check('sablon mentve', (await page.locator('[data-testid=tpl-card]').count()) === 1);
+  check('al-oldalon van vissza gomb', await page.isVisible('[data-testid=back]'));
+  const qq = (await one(`SELECT id FROM creators WHERE name = 'Quest Queen'`)).id;
+  await page.goto(BASE + '/kreatorok/' + qq);
+  await page.fill('[data-testid=contact-value]', '@questqueen');
+  await page.locator('[data-testid=contact-add]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=contact-row]', { timeout: 10000 }).catch(() => null);
+  check('X-kontakt felvehető (megnyitható profil-linkkel)', ((await page.textContent('[data-testid=contact-row]').catch(() => '')) ?? '').includes('@questqueen'));
+  const tg = await one(`SELECT id, name FROM games WHERE name = 'Rustwood Tactics' AND merged_into IS NULL AND deleted_at IS NULL LIMIT 1`);
+  const ldId = tg.id;
+  await page.goto(BASE + `/kreatorok?g=${ldId}&fmin=10000&fmax=30000`);
+  const cnt = ((await page.textContent('[data-testid=c-count]')) ?? '');
+  const names = await page.locator('[data-testid=creator-card] a b').allTextContents();
+  check('méretsáv-szűrő (10–30 ezer követő)', names.includes('Quest Queen') && names.includes('VR Biz') && cnt.startsWith(String(names.length)), names.join(' | '));
+  const csv = await page.evaluate(async (u) => { const b = new Uint8Array(await (await fetch(u)).arrayBuffer()); return { bom: [...b.slice(0, 3)].join(','), text: new TextDecoder().decode(b) }; }, `/api/creators/export?g=${ldId}&fmin=10000&fmax=30000`);
+  check('CSV-export: Excel-barát (UTF-8 BOM, pontosvessző), a szűrt lista', csv.bom === '239,187,191' && csv.text.startsWith('Rang;Név;') && csv.text.includes('Quest Queen') && !csv.text.includes('Big Gamer'), csv.text.slice(0, 40));
+  await page.locator('[data-testid=c-select-all]').check();
+  check('mind kijelölése a szűrt listából', (await page.locator('[data-testid=c-select]:checked').count()) === names.length);
+  await page.selectOption('[data-testid=o-channel]', 'x');
+  const tplOpt = await page.locator('[data-testid=o-text] option', { hasText: 'Sablon szó szerint: E2E intro' }).getAttribute('value');
+  await page.selectOption('[data-testid=o-text]', tplOpt);
+  await page.locator('[data-testid=o-create]').dispatchEvent('click');
+  await page.waitForURL('**/kreatorok/megkeresesek', { timeout: 15000 }).catch(() => null);
+  const xCard = page.locator('[data-testid=outreach-card]:has-text("Quest Queen"):has-text("X (Twitter)")');
+  await xCard.first().waitFor({ timeout: 10000 }).catch(() => null);
+  check('X-csatorna: sablonból kitöltve, kontakt nélküli creator kimarad', (await xCard.count()) === 1 && (await xCard.locator('[data-testid=outreach-body]').inputValue()).includes(`Hi Quest Queen, we would love to show you ${tg.name}`)
+    && !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.channel = 'x'`)) === false);
+  await xCard.locator('[data-testid=outreach-approve]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=outreach-card]:has-text("Quest Queen") [data-testid=outreach-manual]', { timeout: 10000 }).catch(() => null);
+  check('kézi küldés: szöveg másolása és profil megnyitása gomb', await page.isVisible('[data-testid=outreach-card]:has-text("Quest Queen") [data-testid=outreach-copy]'));
+  await page.locator('[data-testid=outreach-card]:has-text("Quest Queen") [data-testid=outreach-manual]').dispatchEvent('click');
+  await page.waitForTimeout(1200);
+  check('„Elküldtem kézzel” rögzítve', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'Quest Queen' AND d.channel = 'x' AND d.status = 'elkuldve' AND d.sent_manually`)));
+  check('mobilon nincs vízszintes túlcsordulás (megkeresések, sablon)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p21-creator-megkeresesek.png`, fullPage: true });
+  await page.goto(BASE + '/kreatorok');
+  await page.locator('[data-testid=tab-sablonok]').dispatchEvent('click');
+  await page.waitForURL('**/kreatorok/sablonok', { timeout: 10000 }).catch(() => null);
+  await page.locator('[data-testid=back]').dispatchEvent('click');
+  await page.waitForURL((u) => u.pathname === '/kreatorok', { timeout: 10000 }).catch(() => null);
+  check('vissza gomb: oda lép vissza, ahonnan jöttél', new URL(page.url()).pathname === '/kreatorok', page.url());
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

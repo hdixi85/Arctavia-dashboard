@@ -7,8 +7,8 @@ const TABS: { href: string; label: string; ico: string; also?: string[] }[] = [
   { href: '/ma', label: 'Ma', ico: '◉' },
   { href: '/levelek', label: 'Levelek', ico: '✉' },
   { href: '/projektek', label: 'Projektek', ico: '▤' },
-  { href: '/jatekok', label: 'Játékok', ico: '◈', also: ['/kreatorok', '/kampanyok'] },
-  { href: '/asztalon', label: 'Asztalon', ico: '◇' },
+  { href: '/jatekok', label: 'Játékok', ico: '◈', also: ['/asztalon'] },
+  { href: '/kreatorok', label: 'Creatorok', ico: '◇', also: ['/kampanyok'] },
 ];
 
 /** Alsó menü. Koppintásra azonnal átvált az aktív fül (nem várja meg a szervert), és a vékony csík jelzi a töltést. */

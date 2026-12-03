@@ -1,0 +1,348 @@
+import { createHash } from 'node:crypto';
+import { runOutreach } from './ai/index';
+import { guardInventedFigures } from './ai/guard';
+import { audit } from './audit';
+import { q, q1 } from './db';
+import { isValidEmail, normEmail, teamDomains } from './email';
+import { ConflictError } from './errors';
+import { FIELD_LABEL } from './games/util';
+import { mailProvider } from './mail';
+import { hasMissing, renderTemplate, type TemplateField } from './outreach-template';
+import { getSendConfig } from './settings';
+
+/**
+ * Creator-megkeresések. Alapállapot a piszkozat; jóváhagyni csak az aktuális verziót lehet, minden módosítás új jóváhagyást kér.
+ * E-mail: a jóváhagyott verzió a te külön indításodra kerül sorba, és a worker egyesével küldi el (napi limit, szünetekkel),
+ * minden creatornak külön levélben (nincs közös címzettlista, nincs BCC). Bizonytalan kimenetnél visszaellenőrzés, nem újraküldés.
+ * X / Instagram / Discord / TikTok: automatikus küldés nincs (ezek API-ja nem enged hideg üzenetet, ill. fizetős) –
+ * a szöveg kimásolható, a profil megnyitható, és te jelölöd „Elküldtem kézzel”-ként.
+ * Árat / együttműködési összeget az AI nem ígérhet. Leiratkozási mondat nincs (kézi gyűjtés, nem hírlevél); tiltólista van.
+ */
+export const GOAL_LABEL = { bemutatkozas: 'Bemutatkozás', tesztkulcs: 'Tesztkulcs', preview: 'Preview', launch: 'Launch coverage', fizetett: 'Fizetett együttműködés' } as const;
+export type Goal = keyof typeof GOAL_LABEL;
+export const BRAND_LABEL = { arctavia: 'Arctavia', xreal: 'XREAL Games' } as const;
+export type Brand = keyof typeof BRAND_LABEL;
+export const CHANNEL_KINDS = ['email', 'x', 'instagram', 'discord', 'tiktok', 'egyeb'] as const;
+export type OutreachChannel = (typeof CHANNEL_KINDS)[number];
+export const OUTREACH_CHANNEL_LABEL: Record<OutreachChannel, string> = { email: 'E-mail', x: 'X (Twitter)', instagram: 'Instagram', discord: 'Discord', tiktok: 'TikTok', egyeb: 'Egyéb' };
+export type Mode = 'ai' | 'sablon' | 'sablon_ai';
+export const SIGNATURE: Record<Brand, string> = { arctavia: 'Best regards,\nThe Arctavia Team', xreal: 'Best regards,\nThe XREAL Games Team' };
+const PRICE = /(\$|€|£|usd|eur|huf|ft\b|\bfee\b.*\d|\d+\s?(k|ezer)\b)/i;
+/** AI-val egyszerre ennyi készülhet (idő és költség); szó szerinti sablonnal ennyi. */
+export const MAX_AI_BATCH = 20, MAX_TEMPLATE_BATCH = 200;
+export const RECENT_DAYS = 30, REMINDER_DAYS = 7;
+export const dailyLimit = () => Math.max(1, Number(process.env.OUTREACH_DAILY_LIMIT ?? 25) || 25);
+
+export type OutreachDraft = { id: string; creator_id: string; creator_name: string; game_id: string; game_name: string; goal: Goal; brand: Brand; to_email: string | null;
+  subject: string; body: string; example_url: string | null; example_title: string; key_note: string; embargo_at: string | null; version: number; status: string;
+  approved_version: number | null; approved_at: string | null; recent_outreach: number; channel: OutreachChannel; to_contact: string | null; contact_url: string | null; cc: string[];
+  mode: Mode; template_id: string | null; queued_at: string | null; sent_at: string | null; sent_manually: boolean; last_error: string | null; replied_at: string | null;
+  reply_thread_id: string | null; provider_thread_id: string | null; reminder_due: boolean; creator_blocked: boolean };
+
+export async function gameContext(gameId: string) {
+  const g = await q1<{ name: string; genre: string; platforms: string[]; developer: string; release_state: string }>(`SELECT name, genre, platforms, developer, release_state FROM games WHERE id = $1`, [gameId]);
+  if (!g) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
+  const facts = await q<{ field: string; value: string }>(`SELECT field, value FROM game_facts WHERE game_id = $1 AND superseded_at IS NULL AND kind IN ('teny', 'allitas') AND field IN ('megjelenes', 'ar', 'fejlesztesi_allapot')`, [gameId]);
+  const link = await q1<{ url: string }>(`SELECT url FROM game_links WHERE game_id = $1 AND kind IN ('steam', 'quest', 'store') ORDER BY kind LIMIT 1`, [gameId]);
+  const about = [g.genre, g.platforms.join(', ') && `for ${g.platforms.join(', ')}`].filter(Boolean).join(' ');
+  return { g, facts, link: link?.url ?? '', about, sources: [g.name, g.genre, g.platforms.join(' '), ...facts.map((f) => f.value)] };
+}
+
+/** Választott videó a csatornapéldához: a játék műfajához / platformjához illő, különben a legfrissebb. */
+async function exampleVideo(creatorId: string, terms: string[]) {
+  const vids = await q<{ title: string; url: string }>(`SELECT v.title, v.url FROM channel_videos v JOIN creator_channels ch ON ch.id = v.channel_id WHERE ch.creator_id = $1 AND v.title <> '' ORDER BY v.published_at DESC NULLS LAST LIMIT 50`, [creatorId]);
+  return vids.find((v) => terms.some((t) => t.length >= 3 && v.title.toLowerCase().includes(t))) ?? vids[0] ?? null;
+}
+
+const ensureSignature = (body: string, brand: Brand) => {
+  const sigName = SIGNATURE[brand].split('\n').pop()!;
+  return body.includes(sigName) ? body : `${body.trimEnd()}\n\n${SIGNATURE[brand]}`;
+};
+
+export async function draftText(creatorId: string, gameId: string, goal: Goal, brand: Brand, embargo: string | null,
+  tpl?: { subject: string; body: string } | null, mode: Mode = 'ai'): Promise<{ subject: string; body: string; ex: { title: string; url: string } | null; mode: Mode }> {
+  const c = await q1<{ name: string; languages: string[] }>(`SELECT name, languages FROM creators WHERE id = $1`, [creatorId]);
+  const ctx = await gameContext(gameId);
+  const ex = await exampleVideo(creatorId, [ctx.g.name, ...ctx.g.genre.toLowerCase().split(/[,/ ]+/), ...(ctx.g.platforms.some((p) => /vr|quest/i.test(p)) ? ['vr', 'quest'] : [])].map((x) => x.toLowerCase()));
+  if (tpl && mode !== 'ai') {
+    const ch = await q1<{ handle: string; url: string }>(`SELECT handle, url FROM creator_channels WHERE creator_id = $1 ORDER BY followers DESC NULLS LAST LIMIT 1`, [creatorId]);
+    const data: Partial<Record<TemplateField, string | null>> = { nev: c!.name, csatorna: ch?.handle || null, peldavideo: ex?.title ?? null, peldavideo_link: ex?.url ?? null,
+      jatek: ctx.g.name, store_link: ctx.link || null, alairas: SIGNATURE[brand] };
+    const subj = renderTemplate(tpl.subject, data), body = renderTemplate(tpl.body, data);
+    const verbatim = { subject: subj.text.slice(0, 140), body: ensureSignature(body.text, brand), ex, mode: 'sablon' as Mode };
+    // hiányzó adatnál nincs AI: a jelölés látható marad, és jóváhagyás előtt kézzel kell pótolni
+    if (mode === 'sablon' || subj.missing.length || body.missing.length) return verbatim;
+    const ai = await runOutreach(`<data>\nGame: ${ctx.g.name}\nAbout: ${ctx.about}\nCreator: ${c!.name}\nExample video title: ${ex?.title ?? '(none – do not reference a video)'}\nGoal: ${goal} (${GOAL_LABEL[goal]})\nSignature: ${SIGNATURE[brand]}\n</data>\n<template>\nSubject: ${verbatim.subject}\n${verbatim.body}\n</template>`);
+    if (!ai) throw new Error('Az AI most nem érhető el – próbáld újra, vagy válaszd a „szó szerint” módot.');
+    let b = guardInventedFigures(ai.body, [...ctx.sources, ex?.title ?? '', embargo ?? '', verbatim.body], 'en').body;
+    if (goal === 'fizetett' && PRICE.test(b) && !PRICE.test(verbatim.body)) b = b.split('\n').filter((l) => !PRICE.test(l)).join('\n');
+    return { subject: (ai.subject || verbatim.subject).slice(0, 140), body: ensureSignature(b, brand), ex, mode: 'sablon_ai' };
+  }
+  const data = [`Game: ${ctx.g.name}`, `About: ${ctx.about}`, ...ctx.facts.map((f) => `${FIELD_LABEL[f.field] ?? f.field}: ${f.value}`), `Store link: ${ctx.link}`,
+    `Creator: ${c!.name}`, `Creator language: ${c!.languages.join(', ') || 'unknown'}`, `Example video title: ${ex?.title ?? '(none – do not reference a video)'}`,
+    `Goal: ${goal} (${GOAL_LABEL[goal]})`, `Embargo: ${embargo ? new Date(embargo).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : ''}`, `Signature: ${SIGNATURE[brand]}`].join('\n');
+  const ai = await runOutreach(`<data>\n${data}\n</data>`);
+  if (!ai) throw new Error('Az AI most nem érhető el – próbáld újra.');
+  // videó nélkül nem hivatkozhat videóra (az utasítás szövege sem kerülhet bele); kitalált szám / ár nem maradhat benne
+  ai.body = ai.body.split('\n').filter((l) => !/\(none – do not reference/i.test(l)).join('\n');
+  let body = guardInventedFigures(ai.body, [...ctx.sources, ex?.title ?? '', embargo ?? ''], 'en').body;
+  if (goal === 'fizetett' && PRICE.test(body)) body = body.split('\n').filter((l) => !PRICE.test(l)).join('\n');
+  return { subject: ai.subject.slice(0, 140), body: ensureSignature(body, brand), ex, mode: 'ai' };
+}
+
+export type CreateOpts = { channel?: OutreachChannel; templateId?: string | null; mode?: Mode; ccMark?: boolean };
+
+/**
+ * Egyenként látható piszkozat minden kijelölt creatornak (nincs vak tömegküldés). Kihagyjuk: tiltólistás; ehhez a játékhoz nyitott
+ * megkeresése van; az elmúlt 30 napban már ment neki megkeresés; a választott csatornán nincs kontaktja (e-mailnél: kézi átvétel).
+ */
+export async function createOutreachDrafts(creatorIds: string[], gameId: string, goal: Goal, brand: Brand, embargo: string | null, userId: string, opts: CreateOpts = {}) {
+  const channel = opts.channel ?? 'email';
+  let mode: Mode = opts.mode ?? 'ai';
+  const tpl = opts.templateId ? await q1<{ id: string; subject: string; body: string }>(`SELECT id, subject, body FROM outreach_templates WHERE id = $1 AND deleted_at IS NULL`, [opts.templateId]) : null;
+  if (opts.templateId && !tpl) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
+  if (!tpl) mode = 'ai';
+  const ids = [...new Set(creatorIds)];
+  const max = mode === 'sablon' ? MAX_TEMPLATE_BATCH : MAX_AI_BATCH;
+  if (ids.length > max) throw new ConflictError('TOO_MANY', mode === 'sablon' ? `Egyszerre legfeljebb ${max} megkeresés készülhet.` : `AI-val egyszerre legfeljebb ${max} megkeresés készülhet – szűkíts, vagy válaszd a „sablon szó szerint” módot.`);
+  const cfg = channel === 'email' && opts.ccMark !== false ? await getSendConfig() : null;
+  const cc = cfg && isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+  const created: string[] = [];
+  const skipped: { creatorId: string; reason: string }[] = [];
+  for (const cid of ids) {
+    const c = await q1<{ blocked: boolean; business_email: string | null; name: string }>(`SELECT blocked, business_email, name FROM creators WHERE id = $1 AND deleted_at IS NULL`, [cid]);
+    if (!c) { skipped.push({ creatorId: cid, reason: 'Nincs ilyen creator.' }); continue; }
+    if (c.blocked) { skipped.push({ creatorId: cid, reason: `${c.name}: tiltólistán.` }); continue; }
+    const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'kezi_atvetel', 'sorban', 'kuldes_alatt', 'ellenorizendo')`, [cid, gameId]);
+    if (open) { skipped.push({ creatorId: cid, reason: `${c.name}: ehhez a játékhoz már van nyitott megkeresése.` }); continue; }
+    const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);
+    if (recent) { skipped.push({ creatorId: cid, reason: `${c.name}: ${RECENT_DAYS} napon belül már megkerestük (${new Date(recent.sent_at).toLocaleDateString('hu-HU')}).` }); continue; }
+    let toContact: string | null = null, contactUrl: string | null = null;
+    if (channel !== 'email') {
+      const k = await q1<{ value: string; url: string | null }>(`SELECT value, url FROM creator_contacts WHERE creator_id = $1 AND kind = $2 ORDER BY created_at LIMIT 1`, [cid, channel]);
+      if (!k) { skipped.push({ creatorId: cid, reason: `${c.name}: nincs ${OUTREACH_CHANNEL_LABEL[channel]}-kontaktja.` }); continue; }
+      toContact = k.value; contactUrl = k.url;
+    }
+    const t = await draftText(cid, gameId, goal, brand, embargo, tpl, mode);
+    const toEmail = channel === 'email' ? c.business_email : null;
+    const status = channel === 'email' && !toEmail ? 'kezi_atvetel' : 'piszkozat';
+    const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, example_url, example_title, embargo_at, status, created_by,
+        channel, to_contact, contact_url, cc, template_id, mode)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+    [cid, gameId, goal, brand, toEmail, t.subject, t.body, t.ex?.url ?? null, t.ex?.title ?? '', embargo, status, userId, channel, toContact, contactUrl, channel === 'email' ? cc : [], tpl?.id ?? null, t.mode]);
+    await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note, created_by) VALUES ($1,$2,'piszkozat',$3,$4)`, [cid, gameId, `${GOAL_LABEL[goal]} (${BRAND_LABEL[brand]}, ${OUTREACH_CHANNEL_LABEL[channel]})`, userId]);
+    created.push(r!.id);
+  }
+  await audit({ userId, action: 'outreach_drafts_created', entityType: 'game', entityId: gameId, details: { created: created.length, skipped: skipped.length, channel, mode } });
+  return { created, skipped };
+}
+
+const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt'];
+
+/** Szerkesztés: új verzió, a jóváhagyás elvész. Játékcserénél a szöveg újra készül az új játékkal. */
+export async function updateOutreach(id: string, expectedVersion: number, p: { subject?: string; body?: string; keyNote?: string; embargoAt?: string | null; gameId?: string; cc?: string[] }, userId: string) {
+  const d = await q1<{ version: number; status: string; game_id: string; creator_id: string; goal: Goal; brand: Brand; embargo_at: string | null; template_id: string | null; mode: Mode }>(
+    `SELECT version, status, game_id, creator_id, goal, brand, embargo_at, template_id, mode FROM outreach_drafts WHERE id = $1`, [id]);
+  if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
+  if (d.version !== expectedVersion) throw new ConflictError('VERSION_CONFLICT', 'Közben módosult – frissítsd az oldalt.');
+  if (LOCKED.includes(d.status)) throw new ConflictError('LOCKED', 'Sorban álló vagy elküldött megkeresés nem módosítható.');
+  const cc = p.cc === undefined ? null : [...new Set(p.cc.map(normEmail))];
+  if (cc?.some((x) => !isValidEmail(x))) throw new ConflictError('CC_INVALID', 'Érvénytelen másolat-cím.');
+  let subject = p.subject, body = p.body;
+  let ex: { url: string; title: string } | null = null;
+  const embargo = p.embargoAt === undefined ? d.embargo_at : p.embargoAt;
+  if (p.gameId && p.gameId !== d.game_id) {
+    const tpl = d.template_id ? await q1<{ subject: string; body: string }>(`SELECT subject, body FROM outreach_templates WHERE id = $1`, [d.template_id]) : null;
+    const t = await draftText(d.creator_id, p.gameId, d.goal, d.brand, embargo, tpl, tpl ? d.mode : 'ai'); subject = t.subject; body = t.body; ex = t.ex;
+  }
+  const r = await q(`UPDATE outreach_drafts SET subject = coalesce($3, subject), body = coalesce($4, body), key_note = coalesce($5, key_note), embargo_at = $6,
+      game_id = coalesce($7, game_id), example_url = CASE WHEN $8::text IS NOT NULL THEN $8 ELSE example_url END, example_title = CASE WHEN $8::text IS NOT NULL THEN $9 ELSE example_title END,
+      cc = coalesce($10, cc), version = version + 1,
+      status = CASE WHEN channel = 'email' AND to_email IS NULL THEN 'kezi_atvetel' ELSE 'piszkozat' END, approved_version = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL, updated_at = now()
+    WHERE id = $1 AND version = $2 RETURNING version`,
+  [id, expectedVersion, subject?.slice(0, 140) ?? null, body?.slice(0, 5000) ?? null, p.keyNote?.slice(0, 300) ?? null, embargo, p.gameId ?? null, ex?.url ?? null, ex?.title ?? '', cc]);
+  if (!r.length) throw new ConflictError('VERSION_CONFLICT', 'Közben módosult – frissítsd az oldalt.');
+  await audit({ userId, action: 'outreach_edited', entityType: 'outreach', entityId: id, details: { gameChanged: !!p.gameId && p.gameId !== d.game_id, cc } });
+  return (r[0] as { version: number }).version;
+}
+
+/** Jóváhagyás – csak a megtekintett verzióra; kétszeri kattintás nem hoz létre második jóváhagyást. Kontakt nélkül és hiányzó adattal nem hagyható jóvá. */
+export async function approveOutreach(id: string, version: number, userId: string) {
+  const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean }>(
+    `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
+  if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
+  if (d.status === 'jovahagyva' && d.version === version) return { already: true };
+  if (d.version !== version) throw new ConflictError('VERSION_CONFLICT', 'A szöveg közben változott – nézd át újra, és az új verziót hagyd jóvá.');
+  if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
+  if (d.channel === 'email' ? !d.to_email : !d.to_contact) throw new ConflictError('NO_CONTACT', 'Nincs hiteles, nyilvános kontakt – kézi átvétel kell.');
+  if (hasMissing(d.subject) || hasMissing(d.body)) throw new ConflictError('MISSING_DATA', 'A szövegben hiányzó adat van ([[HIÁNYZIK: …]]) – pótold vagy töröld, és mentsd.');
+  const r = await q(`UPDATE outreach_drafts SET status = 'jovahagyva', approved_version = version, approved_by = $3, approved_at = now(), updated_at = now()
+    WHERE id = $1 AND version = $2 AND status = 'piszkozat' RETURNING id`, [id, version, userId]);
+  if (!r.length) throw new ConflictError('VERSION_CONFLICT', 'Ez a megkeresés most nem hagyható jóvá – frissítsd az oldalt.');
+  await q(`UPDATE creator_outreach SET status = 'jóváhagyva' WHERE id = (SELECT id FROM creator_outreach WHERE creator_id = (SELECT creator_id FROM outreach_drafts WHERE id = $1) ORDER BY at DESC LIMIT 1)`, [id]);
+  await audit({ userId, action: 'outreach_approved', entityType: 'outreach', entityId: id, details: { version } });
+  return { already: false };
+}
+
+export async function discardOutreach(id: string, userId: string) {
+  await q(`UPDATE outreach_drafts SET status = 'elvetve', updated_at = now() WHERE id = $1 AND status NOT IN ('sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt')`, [id]);
+  await audit({ userId, action: 'outreach_discarded', entityType: 'outreach', entityId: id });
+}
+
+/**
+ * Küldés indítása (csak e-mail): a megtekintett verziók jóváhagyása (ha még nem) és sorba állítása. Minden tétel a saját
+ * verziójával jön a kliensről – ha közben változott, kimarad. A worker egyesével küldi, napi limittel és szünetekkel.
+ */
+export async function queueOutreach(items: { id: string; version: number }[], userId: string) {
+  const queued: string[] = [];
+  const skipped: { id: string; reason: string }[] = [];
+  for (const it of items.slice(0, MAX_TEMPLATE_BATCH)) {
+    const d = await q1<{ status: string; version: number; channel: string; name: string }>(`SELECT d.status, d.version, d.channel, c.name FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [it.id]);
+    if (!d) { skipped.push({ id: it.id, reason: 'Nincs ilyen megkeresés.' }); continue; }
+    if (d.channel !== 'email') { skipped.push({ id: it.id, reason: `${d.name}: nem e-mail – kézzel kell elküldeni.` }); continue; }
+    try { if (d.status === 'piszkozat') await approveOutreach(it.id, it.version, userId); }
+    catch (e) { skipped.push({ id: it.id, reason: `${d.name}: ${(e as Error).message}` }); continue; }
+    const marker = `outreach-${it.id}-v${it.version}`;
+    const r = await q(`UPDATE outreach_drafts SET status = 'sorban', queued_at = clock_timestamp(), queued_by = $3, marker = $4, last_error = NULL, updated_at = now()
+      WHERE id = $1 AND version = $2 AND approved_version = version AND status IN ('jovahagyva', 'sikertelen') RETURNING id`, [it.id, it.version, userId, marker]);
+    if (r.length) queued.push(it.id); else skipped.push({ id: it.id, reason: `${d.name}: ${d.status === 'sorban' ? 'már sorban van.' : 'közben változott vagy nem küldhető – frissítsd az oldalt.'}` });
+  }
+  if (queued.length) await audit({ userId, action: 'outreach_queued', entityType: 'outreach', entityId: queued[0], details: { count: queued.length } });
+  return { queued, skipped };
+}
+
+/** Sorból kivétel (még nem ment el): vissza jóváhagyott állapotba. */
+export async function unqueueOutreach(id: string, userId: string) {
+  const r = await q(`UPDATE outreach_drafts SET status = 'jovahagyva', queued_at = NULL, updated_at = now() WHERE id = $1 AND status = 'sorban' RETURNING id`, [id]);
+  if (!r.length) throw new ConflictError('NOT_QUEUED', 'Ez már nincs sorban (lehet, hogy épp elment).');
+  await audit({ userId, action: 'outreach_unqueued', entityType: 'outreach', entityId: id });
+}
+
+/** Nem e-mail csatorna: te küldöd el kézzel, utána itt jelölöd. Csak jóváhagyott verzióra. */
+export async function markManualSent(id: string, version: number, userId: string) {
+  const r = await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = now(), sent_manually = true, updated_at = now()
+    WHERE id = $1 AND version = $2 AND approved_version = version AND status = 'jovahagyva' AND channel <> 'email' RETURNING creator_id, game_id`, [id, version]);
+  if (!r.length) throw new ConflictError('NOT_APPROVED', 'Előbb hagyd jóvá ezt a verziót (csak nem e-mail csatornánál jelölhető kézi küldésnek).');
+  const row = r[0] as { creator_id: string; game_id: string };
+  await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note, created_by) VALUES ($1,$2,'elküldve','kézzel',$3)`, [row.creator_id, row.game_id, userId]);
+  await audit({ userId, action: 'outreach_sent_manually', entityType: 'outreach', entityId: id, details: { version } });
+}
+
+/** A következő küldés legkorábbi ideje: az előző után 2–4 perc (tételenként rögzített, nem véletlenszerűen ugráló). */
+export function gapSeconds(id: string): number {
+  const h = createHash('sha256').update(id).digest()[0];
+  return 120 + Math.round((h / 255) * 120);
+}
+
+/** Worker: egy sorban álló e-mail kiküldése, ha a napi limit és a szünet engedi. Visszaadja, küldött-e. */
+export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'nincs' | 'limit' | 'szunet' | 'hiba'> {
+  const used = await q1<{ n: number; last: string | null }>(`SELECT count(*)::int AS n, max(sent_at) AS last FROM outreach_drafts
+    WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))`, [now.toISOString()]);
+  const next = await q1<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'sorban' ORDER BY queued_at, id LIMIT 1`);
+  if (!next) return 'nincs';
+  if ((used?.n ?? 0) >= dailyLimit()) return 'limit';
+  if (used?.last && now.getTime() - new Date(used.last).getTime() < gapSeconds(next.id) * 1000) return 'szunet';
+  const claimed = await q1<{ id: string; to_email: string | null; cc: string[]; subject: string; body: string; marker: string; version: number; approved_version: number | null; creator_id: string; game_id: string; blocked: boolean }>(
+    `UPDATE outreach_drafts d SET status = 'kuldes_alatt', updated_at = now() FROM creators c
+     WHERE d.id = $1 AND d.status = 'sorban' AND c.id = d.creator_id RETURNING d.id, d.to_email, d.cc, d.subject, d.body, d.marker, d.version, d.approved_version, d.creator_id, d.game_id, c.blocked`, [next.id]);
+  if (!claimed) return 'nincs';
+  const fail = async (msg: string, status = 'sikertelen') => { await q(`UPDATE outreach_drafts SET status = $2, last_error = $3, updated_at = now() WHERE id = $1`, [claimed.id, status, msg]); return 'hiba' as const; };
+  if (claimed.blocked) return fail('Közben tiltólistára került – nem küldtük el.');
+  if (claimed.approved_version !== claimed.version || !claimed.to_email || !isValidEmail(claimed.to_email)) return fail('A jóváhagyott verzió vagy a cím nem érvényes – nem küldtük el.');
+  if (hasMissing(claimed.subject) || hasMissing(claimed.body)) return fail('Hiányzó adat a szövegben – nem küldtük el.');
+  const cfg = await getSendConfig();
+  try {
+    const r = await mailProvider().send({ providerThreadId: '', inReplyTo: { providerMessageId: '', rfc822MessageId: null }, from: normEmail(cfg.fromAddress),
+      to: [claimed.to_email], cc: claimed.cc.filter((x) => normEmail(x) !== normEmail(claimed.to_email!)), bcc: [], subject: claimed.subject, body: claimed.body, marker: claimed.marker });
+    await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = $2, provider_message_id = $3, provider_thread_id = $4, last_error = NULL, updated_at = now() WHERE id = $1`,
+      [claimed.id, now.toISOString(), r.providerMessageId, r.providerThreadId || null]);
+    await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note) VALUES ($1,$2,'elküldve','e-mail')`, [claimed.creator_id, claimed.game_id]);
+    await audit({ userId: null, action: 'outreach_sent', entityType: 'outreach', entityId: claimed.id, details: { to: claimed.to_email, cc: claimed.cc } });
+    return 'kuldve';
+  } catch (e) {
+    const err = e as Error;
+    if (err?.name === 'ProviderTimeoutError') return fail('A szolgáltató nem válaszolt időben – visszaellenőrzés kell, nem küldjük újra automatikusan.', 'ellenorizendo');
+    return fail(err.message.slice(0, 300));
+  }
+}
+
+/** Bizonytalan küldés visszaellenőrzése az elküldött levelek között. */
+export async function reconcileOutreach(id: string, userId: string) {
+  const d = await q1<{ status: string; marker: string; to_email: string; subject: string }>(`SELECT status, marker, to_email, subject FROM outreach_drafts WHERE id = $1`, [id]);
+  if (d?.status !== 'ellenorizendo') throw new ConflictError('NOT_UNCERTAIN', 'Ez a megkeresés nem ellenőrzés alatt áll.');
+  const found = await mailProvider().findSentByMarker(d.marker, { to: [d.to_email], subject: d.subject });
+  if (found) await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = coalesce(sent_at, now()), provider_message_id = $2, last_error = NULL, updated_at = now() WHERE id = $1`, [id, found.providerMessageId]);
+  else await q(`UPDATE outreach_drafts SET status = 'sikertelen', last_error = 'Visszaellenőrizve: nem ment el. Újra sorba állítható.', updated_at = now() WHERE id = $1`, [id]);
+  await audit({ userId, action: 'outreach_reconciled', entityType: 'outreach', entityId: id, details: { found: !!found } });
+  return { sent: !!found };
+}
+
+/** Válaszfelismerés: az elküldött megkeresés szálában (vagy a címzettől) a küldés után érkezett levél → „válaszolt”. */
+export async function detectOutreachReplies(): Promise<number> {
+  const r = await q<{ id: string }>(`UPDATE outreach_drafts d SET status = 'valaszolt', replied_at = x.at, reply_thread_id = x.thread_id, updated_at = now()
+    FROM (SELECT DISTINCT ON (d2.id) d2.id, m.sent_at AS at, m.thread_id FROM outreach_drafts d2
+          JOIN mail_messages m ON m.direction = 'in' AND m.sent_at > d2.sent_at
+          JOIN mail_threads t ON t.id = m.thread_id
+          WHERE d2.status = 'elkuldve' AND d2.channel = 'email' AND (t.provider_thread_id = d2.provider_thread_id OR lower(m.from_addr) = lower(d2.to_email))
+            AND NOT (split_part(lower(m.from_addr), '@', 2) = ANY($1::text[]))
+          ORDER BY d2.id, m.sent_at) x
+    WHERE d.id = x.id RETURNING d.id`, [teamDomains()]);
+  return r.length;
+}
+
+/** Emlékeztető-piszkozat egy elküldött, válasz nélküli megkereséshez (ugyanazon a csatornán; csak piszkozat). */
+export async function createReminderDraft(id: string, userId: string) {
+  const d = await q1<{ creator_id: string; game_id: string; goal: Goal; brand: Brand; to_email: string | null; channel: OutreachChannel; to_contact: string | null; contact_url: string | null;
+    cc: string[]; subject: string; status: string; creator_name: string; game_name: string }>(`SELECT d.*, c.name AS creator_name, g.name AS game_name FROM outreach_drafts d
+    JOIN creators c ON c.id = d.creator_id JOIN games g ON g.id = d.game_id WHERE d.id = $1`, [id]);
+  if (!d || d.status !== 'elkuldve') throw new ConflictError('NOT_SENT', 'Emlékeztető csak elküldött, válasz nélküli megkereséshez készíthető.');
+  const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'sorban', 'kuldes_alatt')`, [d.creator_id, d.game_id]);
+  if (open) throw new ConflictError('OPEN_EXISTS', 'Ehhez a creatorhoz és játékhoz már van nyitott megkeresés.');
+  const body = `Hi ${d.creator_name},\n\nJust a short follow-up on my previous message about ${d.game_name} – happy to send more details if it sounds interesting.\n\n${SIGNATURE[d.brand]}`;
+  const subject = (/^re:/i.test(d.subject) ? d.subject : `Re: ${d.subject}`).slice(0, 140);
+  const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, status, created_by, channel, to_contact, contact_url, cc, mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sablon') RETURNING id`,
+  [d.creator_id, d.game_id, d.goal, d.brand, d.to_email, subject, body, d.channel === 'email' && !d.to_email ? 'kezi_atvetel' : 'piszkozat', userId, d.channel, d.to_contact, d.contact_url, d.cc]);
+  await audit({ userId, action: 'outreach_reminder_draft', entityType: 'outreach', entityId: r!.id, details: { of: id } });
+  return r!.id;
+}
+
+export async function listOutreach(f: { gameId?: string; status?: string; channel?: string } = {}): Promise<OutreachDraft[]> {
+  return q<OutreachDraft>(`SELECT d.*, c.name AS creator_name, g.name AS game_name, c.blocked AS creator_blocked,
+      (SELECT count(*)::int FROM outreach_drafts o WHERE o.creator_id = d.creator_id AND o.sent_at > now() - make_interval(days => ${RECENT_DAYS})) AS recent_outreach,
+      (d.status = 'elkuldve' AND d.sent_at < now() - make_interval(days => ${REMINDER_DAYS})
+        AND NOT EXISTS (SELECT 1 FROM outreach_drafts n WHERE n.id <> d.id AND n.creator_id = d.creator_id AND n.game_id = d.game_id AND n.created_at > d.sent_at AND n.status <> 'elvetve')) AS reminder_due
+    FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id JOIN games g ON g.id = d.game_id
+    WHERE d.status <> 'elvetve' AND ($1::uuid IS NULL OR d.game_id = $1) AND ($2::text IS NULL OR d.status = $2) AND ($3::text IS NULL OR d.channel = $3)
+    ORDER BY CASE d.status WHEN 'ellenorizendo' THEN 0 WHEN 'sikertelen' THEN 1 WHEN 'valaszolt' THEN 2 WHEN 'piszkozat' THEN 3 WHEN 'kezi_atvetel' THEN 4 WHEN 'jovahagyva' THEN 5 WHEN 'sorban' THEN 6 ELSE 7 END,
+      d.updated_at DESC LIMIT 300`, [f.gameId ?? null, f.status ?? null, f.channel ?? null]);
+}
+
+export async function outreachStats() {
+  const r = await q1<{ sent24: number; queued: number; last: string | null }>(`SELECT
+      (SELECT count(*)::int FROM outreach_drafts WHERE NOT sent_manually AND (sent_at > now() - interval '24 hours' OR status IN ('kuldes_alatt', 'ellenorizendo'))) AS sent24,
+      (SELECT count(*)::int FROM outreach_drafts WHERE status = 'sorban') AS queued,
+      (SELECT max(sent_at) FROM outreach_drafts WHERE NOT sent_manually) AS last`);
+  return { sent24: r?.sent24 ?? 0, queued: r?.queued ?? 0, last: r?.last ?? null, limit: dailyLimit() };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sablonok
+export type OutreachTemplate = { id: string; name: string; goal: Goal | null; language: string; subject: string; body: string; updated_at: string };
+export async function listTemplates(): Promise<OutreachTemplate[]> {
+  return q<OutreachTemplate>(`SELECT id, name, goal, language, subject, body, updated_at FROM outreach_templates WHERE deleted_at IS NULL ORDER BY updated_at DESC`);
+}
+export async function saveTemplate(t: { id?: string; name: string; goal?: Goal | null; language?: string; subject: string; body: string }, userId: string): Promise<string> {
+  if (!t.name.trim() || !t.body.trim()) throw new ConflictError('EMPTY', 'Adj nevet és szöveget a sablonnak.');
+  const args = [t.name.trim().slice(0, 120), t.goal ?? null, (t.language || 'en').slice(0, 10), t.subject.slice(0, 200), t.body.slice(0, 5000)];
+  const r = t.id
+    ? await q1<{ id: string }>(`UPDATE outreach_templates SET name = $2, goal = $3, language = $4, subject = $5, body = $6, updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`, [t.id, ...args])
+    : await q1<{ id: string }>(`INSERT INTO outreach_templates (name, goal, language, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [...args, userId]);
+  if (!r) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
+  await audit({ userId, action: t.id ? 'template_updated' : 'template_created', entityType: 'outreach_template', entityId: r.id });
+  return r.id;
+}
+export async function deleteTemplate(id: string, userId: string) {
+  await q(`UPDATE outreach_templates SET deleted_at = now() WHERE id = $1`, [id]);
+  await audit({ userId, action: 'template_deleted', entityType: 'outreach_template', entityId: id });
+}

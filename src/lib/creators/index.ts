@@ -1,6 +1,7 @@
 import { audit } from '../audit';
 import { q, q1, tx } from '../db';
 import { isValidEmail, normEmail } from '../email';
+import { ConflictError } from '../errors';
 import { parseCsv } from '../games/scout';
 import { normName } from '../games/util';
 import { fitScores, measure, normHandleUrl, platformOf, type FitResult, type Profile, type Video } from './util';
@@ -86,7 +87,8 @@ export async function recomputeStats(channelId: string, now = new Date()) {
 }
 
 /**
- * CSV-import. Creatorok: name, url, platform, followers, country, language(s), focus, business_email, email_source.
+ * CSV-import. Creatorok: name, url, platform, followers, country, language(s), focus, business_email, email_source,
+ * és üzenetküldő kontaktok: x, discord, instagram_dm (+ contact_source: hol tette közzé).
  * Videóminta (pl. TikTok / Instagram kézi méréshez): channel_url, video_url, published (YYYY-MM-DD), views, format.
  */
 export async function importCreatorsCsv(text: string, userId: string) {
@@ -114,6 +116,8 @@ export async function importCreatorsCsv(text: string, userId: string) {
       const x = await addCreator({ url: r.url || r.channel_url || '', name: r.name, followers, country: r.country ?? '', languages: (r.languages || r.language || '').split(/[|/;]/).map((s) => s.trim()).filter(Boolean),
         focus: (r.focus || '').split(/[|/;]/).map((s) => s.trim()).filter(Boolean), businessEmail: r.business_email, emailSource: r.email_source, origin: 'csv' }, userId);
       if (x.existed) existing++; else created++;
+      for (const [col, kind] of [['x', 'x'], ['discord', 'discord'], ['instagram_dm', 'instagram']] as const)
+        if (r[col]?.trim()) await addContact(x.id, { kind, value: r[col], source: r.contact_source ?? '' }, userId);
     } catch (e) { errors.push({ row: i + 2, error: (e as Error).message.slice(0, 160) }); }
   }
   for (const id of touched) await recomputeStats(id);
@@ -137,10 +141,13 @@ export async function youtubeSearch(query: string) {
 // ---------------------------------------------------------------------------------------------
 export type CreatorListItem = CreatorRow & {
   channels: (ChannelRow & { stats: StatRow[]; examples: { title: string; url: string; views: number | null }[]; lastVideoAt: string | null })[];
-  lastOutreach: { at: string; status: string } | null; fit: FitResult | null;
+  lastOutreach: { at: string; status: string } | null; fit: FitResult | null; contacts: ContactRow[]; relevant: number;
 };
+export type ContactRow = { id: string; creator_id: string; kind: string; value: string; url: string | null; source: string };
+export type CreatorFilter = { q?: string; platform?: string; country?: string; language?: string; profile?: Profile; gameId?: string; sort?: string; showBlocked?: boolean;
+  genre?: string; minFollowers?: number | null; maxFollowers?: number | null; minMedian?: number | null; active?: boolean; relevant?: boolean };
 
-export async function listCreators(f: { q?: string; platform?: string; country?: string; language?: string; profile?: Profile; gameId?: string; sort?: string; showBlocked?: boolean }) {
+export async function listCreators(f: CreatorFilter, now = new Date()) {
   const where = ['c.deleted_at IS NULL'];
   const p: unknown[] = [];
   if (!f.showBlocked) where.push('NOT c.blocked');
@@ -150,24 +157,37 @@ export async function listCreators(f: { q?: string; platform?: string; country?:
   if (f.language) { p.push(f.language.toLowerCase()); where.push(`$${p.length} = ANY(SELECT lower(l) FROM unnest(c.languages) l)`); }
   const creators = await q<CreatorRow>(`SELECT c.* FROM creators c WHERE ${where.join(' AND ')} ORDER BY c.created_at DESC LIMIT 300`, p);
   const ids = creators.map((c) => c.id);
-  const [channels, stats, vids, outreach] = await Promise.all([
+  const [channels, stats, vids, outreach, contacts] = await Promise.all([
     q<ChannelRow>(`SELECT * FROM creator_channels WHERE creator_id = ANY($1) ORDER BY platform`, [ids]),
     q<StatRow>(`SELECT s.* FROM channel_stats s JOIN creator_channels ch ON ch.id = s.channel_id WHERE ch.creator_id = ANY($1)`, [ids]),
     q<{ channel_id: string; title: string; url: string; views: number | null; published_at: string | null }>(`SELECT v.channel_id, v.title, v.url, v.views, v.published_at FROM channel_videos v
       JOIN creator_channels ch ON ch.id = v.channel_id WHERE ch.creator_id = ANY($1) ORDER BY v.published_at DESC NULLS LAST`, [ids]),
     q<{ creator_id: string; at: string; status: string }>(`SELECT DISTINCT ON (creator_id) creator_id, at, status FROM creator_outreach WHERE creator_id = ANY($1) ORDER BY creator_id, at DESC`, [ids]),
+    q<ContactRow>(`SELECT id, creator_id, kind, value, url, source FROM creator_contacts WHERE creator_id = ANY($1) ORDER BY kind, created_at`, [ids]),
   ]);
   const game = f.gameId ? await q1<{ name: string; genre: string; platform_group: Profile }>(`SELECT name, genre, platform_group FROM games WHERE id = $1`, [f.gameId]) : null;
   const profile: Profile = f.profile ?? game?.platform_group ?? 'egyeb';
-  const terms = [game?.name, ...(game?.genre ?? '').split(/[,/]/)].map((x) => (x ?? '').trim().toLowerCase()).filter((x) => x.length >= 3);
-  const items: CreatorListItem[] = creators.map((c) => ({
-    ...c, fit: null, lastOutreach: outreach.find((o) => o.creator_id === c.id) ?? null,
-    channels: channels.filter((ch) => ch.creator_id === c.id).map((ch) => {
+  const genreTerms = (f.genre ?? '').split(/[,/;]/).map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 3);
+  const terms = [game?.name, ...(game?.genre ?? '').split(/[,/]/), ...genreTerms].map((x) => (x ?? '').trim().toLowerCase()).filter((x) => x.length >= 3);
+  const isRel = (title: string) => terms.some((t) => title.toLowerCase().includes(t)) || (profile === 'vr' && /\b(vr|quest|oculus)\b/i.test(title));
+  let items: CreatorListItem[] = creators.map((c) => {
+    let relevant = 0;
+    const chs = channels.filter((ch) => ch.creator_id === c.id).map((ch) => {
       const vs = vids.filter((v) => v.channel_id === ch.id);
-      const rel = vs.filter((v) => terms.some((t) => v.title.toLowerCase().includes(t)) || (profile === 'vr' && /\b(vr|quest|oculus)\b/i.test(v.title)));
+      const rel = vs.filter((v) => isRel(v.title));
+      relevant += rel.length;
       return { ...ch, stats: stats.filter((s) => s.channel_id === ch.id), examples: (rel.length ? rel : vs).slice(0, 3).map((v) => ({ title: v.title, url: v.url, views: v.views })), lastVideoAt: vs[0]?.published_at ?? null };
-    }),
-  }));
+    });
+    // a téma (focus) is számít relevánsnak, ha a műfaj / játék neve benne van
+    if (!relevant && terms.some((t) => c.focus.some((x) => x.includes(t)))) relevant = 1;
+    return { ...c, fit: null, lastOutreach: outreach.find((o) => o.creator_id === c.id) ?? null, contacts: contacts.filter((k) => k.creator_id === c.id), relevant, channels: chs };
+  });
+  // szűrők: méretsáv és medián csatornánként (platformok nincsenek összeadva – elég, ha egy csatornája megfelel)
+  const inBand = (v: number | null) => v !== null && (f.minFollowers == null || v >= f.minFollowers) && (f.maxFollowers == null || v <= f.maxFollowers);
+  if (f.minFollowers != null || f.maxFollowers != null) items = items.filter((c) => c.channels.some((ch) => inBand(ch.followers)));
+  if (f.minMedian != null) items = items.filter((c) => c.channels.some((ch) => ch.stats.some((s) => s.median_views !== null && Number(s.median_views) >= f.minMedian!)));
+  if (f.active) items = items.filter((c) => c.channels.some((ch) => ch.lastVideoAt && now.getTime() - new Date(ch.lastVideoAt).getTime() <= 30 * 86400_000));
+  if (f.relevant && (terms.length || profile === 'vr')) items = items.filter((c) => c.relevant > 0);
   // fit: csatornánként (azonos platform + formátum összevetésével); a creator fit-pontja a legjobb csatornájáé
   const fitIn = items.flatMap((c) => c.channels.map((ch) => {
     const primary = [...ch.stats].sort((a, b) => b.sample_n - a.sample_n)[0];
@@ -184,7 +204,7 @@ export async function listCreators(f: { q?: string; platform?: string; country?:
   if (f.sort === 'kovetok') items.sort((a, b) => maxOf(b, 'followers') - maxOf(a, 'followers'));
   else if (f.sort === 'nezettseg') items.sort((a, b) => maxOf(b, 'avg') - maxOf(a, 'avg'));
   else items.sort((a, b) => (b.fit?.score ?? -1) - (a.fit?.score ?? -1));
-  return { items, profile, game };
+  return { items, profile, game, terms, truncated: creators.length >= 300 };
 }
 
 export async function creatorDetail(id: string) {
@@ -196,7 +216,8 @@ export async function creatorDetail(id: string) {
     `SELECT channel_id, title, url, format, published_at, views, source FROM channel_videos WHERE channel_id = ANY($1) ORDER BY published_at DESC NULLS LAST LIMIT 100`, [channels.map((x) => x.id)]);
   const outreach = await q<{ id: string; at: string; status: string; note: string; game_name: string | null }>(`SELECT o.id, o.at, o.status, o.note, g.name AS game_name FROM creator_outreach o
     LEFT JOIN games g ON g.id = o.game_id WHERE o.creator_id = $1 ORDER BY o.at DESC LIMIT 30`, [id]);
-  return { creator: c, channels: channels.map((ch) => ({ ...ch, stats: stats.filter((s) => s.channel_id === ch.id), videos: videos.filter((v) => v.channel_id === ch.id) })), outreach };
+  const contacts = await q<ContactRow>(`SELECT id, creator_id, kind, value, url, source FROM creator_contacts WHERE creator_id = $1 ORDER BY kind, created_at`, [id]);
+  return { creator: c, channels: channels.map((ch) => ({ ...ch, stats: stats.filter((s) => s.channel_id === ch.id), videos: videos.filter((v) => v.channel_id === ch.id) })), outreach, contacts };
 }
 
 /** A worker hívja: a YouTube-csatornák hetente újramérve (API-kulccsal), kis adagokban. */
@@ -205,4 +226,49 @@ export async function remeasurePending(limit = 5): Promise<number> {
   const rows = await q<{ id: string }>(`SELECT id FROM creator_channels WHERE platform = 'youtube' AND external_id IS NOT NULL AND (measured_at IS NULL OR measured_at < now() - interval '7 days') ORDER BY measured_at NULLS FIRST LIMIT $1`, [limit]);
   for (const r of rows) await measureYoutube(r.id).catch(() => {});
   return rows.length;
+}
+
+/** Üzenetküldő kontakt (X, Instagram, Discord, TikTok, egyéb) – csak nyilvánosan megadott, forrással. */
+export async function addContact(creatorId: string, k: { kind: string; value: string; url?: string; source?: string }, userId: string) {
+  const kind = ['x', 'instagram', 'discord', 'tiktok', 'egyeb'].includes(k.kind) ? k.kind : null;
+  if (!kind) throw new ConflictError('BAD_KIND', 'Ismeretlen csatorna.');
+  const value = k.value.trim().slice(0, 200);
+  if (!value) throw new ConflictError('EMPTY', 'Add meg a felhasználónevet vagy a profil linkjét.');
+  const url = (k.url?.trim() || (/^https?:\/\//i.test(value) ? value : kind === 'x' ? `https://x.com/${value.replace(/^@/, '')}` : kind === 'instagram' ? `https://www.instagram.com/${value.replace(/^@/, '')}/`
+    : kind === 'tiktok' ? `https://www.tiktok.com/@${value.replace(/^@/, '')}` : '')) || null;
+  const r = await q1<{ id: string }>(`INSERT INTO creator_contacts (creator_id, kind, value, url, source) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (creator_id, kind, lower(value)) DO UPDATE SET url = coalesce(EXCLUDED.url, creator_contacts.url), source = CASE WHEN EXCLUDED.source <> '' THEN EXCLUDED.source ELSE creator_contacts.source END
+    RETURNING id`, [creatorId, kind, value, url, (k.source ?? '').trim().slice(0, 300)]);
+  await audit({ userId, action: 'creator_contact_added', entityType: 'creator', entityId: creatorId, details: { kind } });
+  return r!.id;
+}
+export async function removeContact(creatorId: string, contactId: string, userId: string) {
+  await q(`DELETE FROM creator_contacts WHERE id = $1 AND creator_id = $2`, [contactId, creatorId]);
+  await audit({ userId, action: 'creator_contact_removed', entityType: 'creator', entityId: creatorId });
+}
+
+/**
+ * A szűrt, rangsorolt lista CSV-ben (Excelhez: pontosvessző, UTF-8 BOM). Csatornánként egy sor – a követőszámok platformonként
+ * külön maradnak. A hiányzó érték üres cella, nem nulla.
+ */
+export function creatorsCsv(items: CreatorListItem[]): string {
+  const cell = (v: unknown) => { const t = v === null || v === undefined ? '' : String(v); return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ['Rang', 'Név', 'Fit (0–100)', 'Adatbiztonság', 'Miért', 'Platform', 'Csatorna', 'Csatorna link', 'Követők / feliratkozók', 'Követőszám forrása', 'Követőszám dátuma',
+    'Formátum', 'Átlagos nézettség', 'Medián nézettség', 'Minta (videó)', 'Időszak eleje', 'Időszak vége', 'Releváns videók', 'Példavideó', 'Példavideó link', 'Ország', 'Nyelvek', 'Témák',
+    'Üzleti e-mail', 'E-mail forrása', 'Egyéb kontakt', 'Utolsó megkeresés', 'Tiltólistán'];
+  const d = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : '');
+  const rows: unknown[][] = [];
+  items.forEach((c, i) => {
+    const base = (ch: CreatorListItem['channels'][number] | null, st: StatRow | null) => [i + 1, c.name, c.fit?.score ?? '', c.fit?.confidence ?? '', c.fit?.why ?? '',
+      ch?.platform ?? '', ch?.handle ?? '', ch?.url ?? '', ch?.followers ?? '', ch?.source ?? '', d(ch?.followers_at ?? null),
+      st?.format ?? '', st?.avg_views ?? '', st?.median_views ?? '', st?.sample_n ?? '', d(st?.period_from ?? null), d(st?.period_to ?? null), c.relevant,
+      ch?.examples[0]?.title ?? '', ch?.examples[0]?.url ?? '', c.country, c.languages.join(', '), c.focus.join(', '), c.business_email ?? '', c.email_source ?? '',
+      c.contacts.map((k) => `${k.kind}: ${k.value}`).join(' | '), c.lastOutreach ? `${d(c.lastOutreach.at)} ${c.lastOutreach.status}` : '', c.blocked ? 'igen' : ''];
+    if (!c.channels.length) { rows.push(base(null, null)); return; }
+    for (const ch of c.channels) {
+      if (!ch.stats.length) rows.push(base(ch, null));
+      for (const st of ch.stats) rows.push(base(ch, st));
+    }
+  });
+  return '\uFEFF' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }
