@@ -78,6 +78,8 @@ services:
         value: anthropic
       - key: SYNC_INTERVAL_MINUTES
         value: "5"
+      - key: OUTREACH_DAILY_LIMIT
+        value: "25"
 
 databases:
   - name: arctavia-desk-db

@@ -1,12 +1,43 @@
 'use client';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 
-/** Vissza oda, ahonnan jöttél (pl. a Lezárt nézetbe), és csak ha nincs előzmény, akkor a megadott listára. */
+/**
+ * Vissza gomb. Telepített appban (PWA) nincs böngésző-vissza, ezért minden aloldalon saját gomb van.
+ * Az appon belüli lépéseket számoljuk (a document.referrer kliensoldali navigációnál nem frissül):
+ * ha jöttél valahonnan az appon belül, oda lép vissza; ha az oldalt közvetlenül nyitottad meg, a szülőoldalra.
+ */
+let steps = 0;
+export function NavTracker() {
+  const path = usePathname();
+  useEffect(() => { steps += 1; }, [path]);
+  return null;
+}
+
 export function BackButton({ href }: { href: string }) {
   const router = useRouter();
   return (
-    <a className="iconbtn" href={href} aria-label="Vissza" onClick={(e) => {
-      if (typeof window !== 'undefined' && window.history.length > 1 && document.referrer.startsWith(window.location.origin)) { e.preventDefault(); router.back(); }
+    <a className="iconbtn" href={href} aria-label="Vissza" data-testid="back" onClick={(e) => {
+      e.preventDefault();
+      if (steps > 1 && typeof window !== 'undefined' && window.history.length > 1) { steps -= 2; router.back(); } else router.push(href);
     }}>‹</a>
   );
+}
+
+/** A fő fülek gyökéroldalain nincs vissza gomb – máshol a szülő a tartalék cél. */
+export const ROOTS = ['/ma', '/levelek', '/projektek', '/jatekok', '/kreatorok'];
+const PARENT: [RegExp, string][] = [
+  [/^\/asztalon$/, '/jatekok'], [/^\/kreatorok\/(megkeresesek|sablonok)$/, '/kreatorok'], [/^\/kampanyok$/, '/kreatorok'],
+];
+export function parentOf(path: string): string | null {
+  const p = path.replace(/\/+$/, '') || '/';
+  if (ROOTS.includes(p) || p === '/') return null;
+  for (const [re, to] of PARENT) if (re.test(p)) return to;
+  const up = p.slice(0, p.lastIndexOf('/'));
+  return up && up !== '' ? up : '/ma';
+}
+export function AutoBack() {
+  const path = usePathname();
+  const to = parentOf(path ?? '/');
+  return to ? <BackButton href={to} /> : null;
 }

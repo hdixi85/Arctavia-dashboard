@@ -315,6 +315,13 @@ export class DemoAI implements AIProvider {
   }
   /** Demó-megkeresés sablonból (a valódi AI egyedi szöveget ír). */
   async outreach(context: string): Promise<import('./types').OutreachAI> {
+    const tpl = /<template>\n([\s\S]*?)\n<\/template>/.exec(context)?.[1];
+    if (tpl) {   // sablon + AI: a demó a kitöltött sablont adja vissza, egy személyes mondattal
+      const [first, ...rest] = tpl.split('\n');
+      const video = /Example video title: ([^\n]*)/.exec(context)?.[1]?.trim() ?? '';
+      const lines = rest.join('\n');
+      return { subject: first.replace(/^Subject: /, ''), body: video && !video.startsWith('(none') ? lines.replace(/\n\n/, `\n\n(Personal note: we liked "${video}".)\n\n`) : lines };
+    }
     const g = (k: string) => new RegExp(`${k}: ([^\\n]*)`).exec(context)?.[1]?.trim() ?? '';
     const game = g('Game'), creator = g('Creator'), video = g('Example video title'), goal = g('Goal'), embargo = g('Embargo'), sig = g('Signature');
     const offer = goal.includes('fizetett') ? 'We would love to explore a paid collaboration – could you share your media kit and rates?' : goal.includes('tesztkulcs') ? 'We would be happy to send you a test key.' : goal.includes('preview') ? 'We can share a preview build ahead of release.' : goal.includes('launch') ? 'We would love to have you cover the launch.' : 'We wanted to introduce the game to you.';

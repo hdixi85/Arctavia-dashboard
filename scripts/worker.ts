@@ -19,6 +19,7 @@ import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
+import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
@@ -107,6 +108,20 @@ async function oneTime() {
     if (b) console.log(new Date().toISOString(), 'egyszeri projektkövetés a meglévő projektekre:', JSON.stringify(b));
   } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
 }
+let outreachBusy = false;
+/** Creator-megkeresések: a TE indításodra sorba állított e-mailek egyesével, napi limittel és 2–4 perc szünettel; válaszfelismerés. */
+async function outreach() {
+  if (outreachBusy) return;
+  outreachBusy = true;
+  try {
+    const r = await outreachSendTick();
+    if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
+    const n = await detectOutreachReplies();
+    if (n) console.log(new Date().toISOString(), 'creator-megkeresés: válasz érkezett:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'creator-megkeresés hiba:', (e as Error).message); }
+  finally { outreachBusy = false; }
+}
+
 let importBusy = false;
 /** Teljes előzmény-import: egyszer magától elindul, percenként egy adag; a „tiszta lap” a határidő után egyszer lefut. */
 async function historyImport() {
@@ -138,6 +153,7 @@ reminders();
 setInterval(syncTick, minutes * 60_000);
 setInterval(tick, 5 * 60_000);
 setInterval(reminders, 60_000);
+setInterval(outreach, 30_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);
 setTimeout(historyImport, 15_000);

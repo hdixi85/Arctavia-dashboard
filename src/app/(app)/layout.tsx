@@ -1,6 +1,7 @@
 import { requirePageUser } from '@/lib/auth';
 import { TabBar } from '@/components/TabBar';
 import { LiveRefresh } from '@/components/LiveRefresh';
+import { NavTracker } from '@/components/BackButton';
 import { counts } from '@/lib/inbox';
 import { q1 } from '@/lib/db';
 
@@ -15,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <main className="shell">{children}</main>
       <LiveRefresh />
+      <NavTracker />
       <TabBar badges={{ '/levelek': c.uj ?? 0, '/projektek': late?.n ?? 0 }} />
     </>
   );

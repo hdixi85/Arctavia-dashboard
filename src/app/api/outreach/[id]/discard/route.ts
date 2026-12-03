@@ -1,4 +1,4 @@
-import { discardOutreach } from '@/lib/marketing';
+import { discardOutreach } from '@/lib/outreach';
 import { badId, route } from '@/lib/http';
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (_req, u, { params }) => {

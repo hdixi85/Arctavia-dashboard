@@ -7,6 +7,7 @@ import { FORMAT_LABEL, PLATFORM_LABEL } from '@/lib/creators/util';
 
 type D = NonNullable<Awaited<ReturnType<typeof creatorDetail>>>;
 const n = (x: number | string | null | undefined) => (x === null || x === undefined ? 'nem ismert' : Number(x).toLocaleString('hu-HU'));
+const CK: Record<string, string> = { x: 'X (Twitter)', instagram: 'Instagram', discord: 'Discord', tiktok: 'TikTok', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : '—');
 
 export function CreatorView({ d }: { d: D }) {
@@ -14,6 +15,7 @@ export function CreatorView({ d }: { d: D }) {
   const c = d.creator;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [k, setK] = useState({ kind: 'x', value: '', source: '' });
   const act = async (url: string, b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string }>(url, 'POST', b); setBusy(false); setMsg(r.ok ? ok : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
   return (
     <div className="stack" data-testid="creator">
@@ -29,6 +31,24 @@ export function CreatorView({ d }: { d: D }) {
             {c.blocked ? 'Levétel a tiltólistáról' : 'Tiltólista / leiratkozott'}</button>
         </div>
       </div>
+      <section className="card stack" style={{ gap: 6 }} data-testid="creator-contacts">
+        <b className="small">Üzenetküldő kontaktok (X, Instagram, Discord…)</b>
+        {d.contacts.length === 0 && <div className="tiny muted">Nincs megadva. Csak nyilvánosan megadott kontaktot vegyél fel, forrással.</div>}
+        {d.contacts.map((x) => (
+          <div key={x.id} className="row tiny" style={{ gap: 6 }} data-testid="contact-row">
+            <span style={{ flex: 1, overflowWrap: 'anywhere' }}><b>{CK[x.kind] ?? x.kind}</b>: {x.url ? <a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.value}</a> : x.value}{x.source ? <span className="muted"> · forrás: {x.source}</span> : ''}</span>
+            <button className="btn ghost small" disabled={busy} onClick={async () => { setBusy(true); await api(`/api/creators/${c.id}/contacts`, 'DELETE', { contactId: x.id }); setBusy(false); router.refresh(); }}>Törlés</button>
+          </div>
+        ))}
+        <form className="row" style={{ gap: 6, flexWrap: 'wrap' }} onSubmit={async (e) => { e.preventDefault(); setBusy(true);
+          const r = await api<{ error?: string }>(`/api/creators/${c.id}/contacts`, 'POST', k); setBusy(false); setMsg(r.ok ? 'Kontakt felvéve.' : r.data?.error ?? 'Nem sikerült.'); if (r.ok) { setK({ ...k, value: '', source: '' }); router.refresh(); } }}>
+          <select value={k.kind} onChange={(e) => setK({ ...k, kind: e.target.value })} aria-label="Csatorna" style={{ width: 'auto' }} data-testid="contact-kind">
+            {Object.entries(CK).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <input type="text" value={k.value} onChange={(e) => setK({ ...k, value: e.target.value })} placeholder="@felhasználó vagy profil-link" aria-label="Felhasználónév vagy link" required style={{ flex: 1, minWidth: 140 }} data-testid="contact-value" />
+          <input type="text" value={k.source} onChange={(e) => setK({ ...k, source: e.target.value })} placeholder="Hol tette közzé? (link)" aria-label="Forrás" style={{ flex: 1, minWidth: 140 }} />
+          <button className="btn ghost small" disabled={busy} data-testid="contact-add">Felvétel</button>
+        </form>
+      </section>
       {d.channels.map((ch) => (
         <section key={ch.id} className="card stack" style={{ gap: 6 }} data-testid="creator-channel">
           <div className="row"><b>{PLATFORM_LABEL[ch.platform]}</b><span className="spacer" /><a className="lnk small" href={ch.url} target="_blank" rel="noopener noreferrer">Csatorna ›</a></div>
