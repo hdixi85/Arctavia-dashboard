@@ -1,0 +1,50 @@
+-- Influencer-kereső: a megadott célhardverhez (VR / PC) és csatornákhoz a netről gyűjtött, forrással ellenőrzött, rangsorolt lista
+CREATE TABLE influencer_searches (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  hardware     text NOT NULL CHECK (hardware IN ('vr', 'pc')),
+  channels     text[] NOT NULL,                 -- youtube, tiktok, instagram, x, twitch, sajto, egyeb
+  language     text NOT NULL DEFAULT 'en',
+  per_channel  int NOT NULL DEFAULT 30,
+  status       text NOT NULL DEFAULT 'sorban' CHECK (status IN ('sorban', 'fut', 'kesz', 'hiba')),
+  progress     jsonb NOT NULL DEFAULT '{}',     -- { done: [...], current, notes: {csatorna: szöveg} }
+  error        text,
+  demo         boolean NOT NULL DEFAULT false,
+  searches     int NOT NULL DEFAULT 0,
+  cost_usd     numeric(10,4) NOT NULL DEFAULT 0,
+  created_by   uuid REFERENCES users(id),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  started_at   timestamptz,
+  finished_at  timestamptz
+);
+CREATE INDEX influencer_searches_queue_idx ON influencer_searches(created_at) WHERE status = 'sorban';
+
+CREATE TABLE influencer_results (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  search_id          uuid NOT NULL REFERENCES influencer_searches(id) ON DELETE CASCADE,
+  channel            text NOT NULL,
+  name               text NOT NULL,
+  url                text,                      -- profil / oldal linkje
+  url_checked        boolean NOT NULL DEFAULT false,   -- forrásban szerepelt vagy hivatalos API igazolta (különben a névből képezve)
+  norm_key           text NOT NULL,
+  followers          bigint,                    -- null = nem ismert (nem nulla)
+  followers_official boolean NOT NULL DEFAULT false,   -- hivatalos API (YouTube / Twitch) – különben forrásban talált, idézett szám
+  followers_source   text,
+  followers_quote    text,
+  followers_at       timestamptz,
+  avg_views          int,
+  median_views       int,
+  sample_n           int,
+  views_note         text NOT NULL DEFAULT '',
+  last_activity      date,
+  relevance          jsonb NOT NULL DEFAULT '[]',   -- [{title, url, date}] friss, a célhardverhez kapcsolódó tartalom forrással
+  contacts           jsonb NOT NULL DEFAULT '[]',   -- [{kind, value, source}] csak nyilvános, forrással
+  sources            jsonb NOT NULL DEFAULT '[]',   -- [{title, url}] ahol a jelöltet találtuk
+  language           text NOT NULL DEFAULT '',
+  score              int,
+  confidence         text NOT NULL DEFAULT 'alacsony',
+  parts              jsonb NOT NULL DEFAULT '[]',
+  why                text NOT NULL DEFAULT '',
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (search_id, channel, norm_key)
+);
+CREATE INDEX influencer_results_search_idx ON influencer_results(search_id, channel, score DESC NULLS LAST);

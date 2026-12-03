@@ -67,7 +67,7 @@ const STRUCTURE_SYSTEM = `You convert research notes into structured JSON for a 
 - Write summary (3–5 sentences), whySimilar, text and missing in Hungarian. "missing": what the research could not find (Hungarian, short).
 - Do not mention sales or revenue estimates.`;
 
-type Block = { type: string; text?: string; citations?: { type: string; url?: string; title?: string }[]; content?: unknown; [k: string]: unknown };
+export type Block = { type: string; text?: string; citations?: { type: string; url?: string; title?: string; cited_text?: string }[]; content?: unknown; [k: string]: unknown };
 type ApiResp = { content?: Block[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; server_tool_use?: { web_search_requests?: number } }; error?: { message?: string } };
 
 function headers(key: string) {
@@ -76,7 +76,7 @@ function headers(key: string) {
   return h;
 }
 
-async function post(key: string, body: object, timeoutMs: number): Promise<{ status: number; j: ApiResp | null }> {
+export async function post(key: string, body: object, timeoutMs: number): Promise<{ status: number; j: ApiResp | null }> {
   for (let attempt = 0; ; attempt++) {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), timeoutMs);
@@ -92,7 +92,7 @@ async function post(key: string, body: object, timeoutMs: number): Promise<{ sta
   }
 }
 
-function usageOf(j: ApiResp | null) {
+export function usageOf(j: ApiResp | null) {
   const u = j?.usage ?? {};
   // a gyorsítótárazott tokeneket is teljes bemeneti áron számoljuk (felső becslés)
   return { inTok: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0), outTok: u.output_tokens ?? 0, searches: u.server_tool_use?.web_search_requests ?? 0 };

@@ -171,3 +171,13 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Más csatornák (X, Instagram, Discord, TikTok):** automatikus küldés nincs – az Instagram üzenet-API csak annak enged írni, aki előbb írt (24 órás ablak), az X üzenetküldő API-ja fizetős. Ezért: szöveg másolása + profil megnyitása gomb, utána „Elküldtem kézzel” (ugyanabban a nyilvántartásban).
 - **Válasz:** a creator válasza (a megkeresés szálában vagy a címzett címéről) „válaszolt”-ra állítja, linkkel a levélre; a csapat saját levele (pl. Márk a CC-ben) nem számít. Csak kimenő, válasz nélküli megkeresés-szál nem kerül a Levelek közé. 7 nap válasz nélkül → „Emlékeztető-piszkozat” gomb (csak piszkozat).
 - Leiratkozási mondat nincs (kézi gyűjtés, nem hírlevél); a tiltólista megmarad.
+
+## Influencer-kereső (elkészült)
+
+- **Creatorok → Keresés:** célhardver (VR / PC) + csatornák (YouTube, TikTok, Instagram, X, Twitch, sajtó / újságíró, egyéb: blog, podcast, kurátor) + nyelv (alap: angol) + találat csatornánként (alap: 30). Senkit nem keres meg, semmit nem küld.
+- **Felderítés:** webes keresés csatornánként (max. 8 keresés), mint a piacelemzésnél; csak forrással igazolt jelölt marad (a forrás nélküliek számát kiírja). Két lépés: kutatás (citations + szó szerinti idézetek) → strukturálás → utólagos ellenőrzés.
+- **Számok:** YouTube – hivatalos API (`YOUTUBE_API_KEY`): feliratkozók, utolsó 90 nap max. 20 videó átlag / medián nézettség, a csatornaleírásban közzétett e-mail; Twitch – hivatalos API (`TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`): követők, VOD-nézettség. Kulcs nélkül és TikTok / Instagram / X esetén: csak ha egy forrás szó szerint kiírja (az idézetben a név is szerepel, az érték egyezik) – „nem hivatalos” jelöléssel, forrás-linkkel, dátummal; különben „nem ismert” (nem nulla). Sajtó: olvasottság nem mérhető.
+- **Elérhetőség:** csak a forrásban szereplő üzleti / sajtó kontakt (e-mail, kapcsolati oldal, közösségi profil), forrással; különben „nincs nyilvános elérhetőség”. Profil-link csak a csatorna saját domainjén; ha csak a névből képezhető: „nem ellenőrzött”.
+- **Fontossági sorrend (0–100), csatornán belül:** relevancia 40 (forrással igazolt friss célhardveres tartalom; YouTube / Twitch mérésnél a címek aránya), elérés 35 (követő + nézettség log-skálán, csak azonos csatornán belül), aktivitás 15, nyelv 10; hiányzó adat nem nulla, adatbiztonság jelölve.
+- **Kimenet:** rangsorolt lista csatornánként (Mind / csatorna), rendezés pontszám / követők / nézettség szerint, CSV-letöltés (Excel). Minden keresés dátummal mentve. Egyszerre egy keresés fut (háttérfolyamat, néhány perc); költség kb. 0,3–1 USD csatornánként (becslés; webes keresés $10 / 1000).
+- Demó (nincs AI-kulcs): csak „DEMÓ” feliratú mintaadat a felület kipróbálásához.

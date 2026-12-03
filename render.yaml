@@ -34,6 +34,12 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false
 
   - type: worker
     name: arctavia-desk-worker
@@ -80,6 +86,12 @@ services:
         value: "5"
       - key: OUTREACH_DAILY_LIMIT
         value: "25"
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false
 
 databases:
   - name: arctavia-desk-db

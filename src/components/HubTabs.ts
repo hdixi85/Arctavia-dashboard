@@ -3,8 +3,9 @@ export const hubTabs = (active: 'jatekok' | 'asztalon') => [
   { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
   { href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' },
 ];
-/** A „Creatorok” fül alnézetei: Lista (keresés, rangsor), Megkeresések, Sablonok, Kampányok. */
-export const creatorTabs = (active: 'kreatorok' | 'megkeresesek' | 'sablonok' | 'kampanyok') => [
+/** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok, Kampányok. */
+export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok' | 'kampanyok') => [
+  { href: '/kreatorok/kereses', label: 'Keresés', active: active === 'kereses', testid: 'tab-kereses' },
   { href: '/kreatorok', label: 'Lista', active: active === 'kreatorok', testid: 'tab-kreatorok' },
   { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
   { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },

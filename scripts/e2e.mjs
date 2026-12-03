@@ -846,6 +846,30 @@ try {
   await page.waitForURL((u) => u.pathname === '/kreatorok', { timeout: 10000 }).catch(() => null);
   check('vissza gomb: oda lép vissza, ahonnan jöttél', new URL(page.url()).pathname === '/kreatorok', page.url());
 
+  // 22) Influencer-kereső: célhardver + csatornák → rangsorolt lista (demóban jelölt mintaadat), senkit nem keres meg
+  const outInf = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+  await page.goto(BASE + '/kreatorok');
+  await page.locator('[data-testid=tab-kereses]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inf-search]', { timeout: 10000 }).catch(() => null);
+  check('Keresés fül: célhardver és csatornák (YouTube, TikTok, Instagram, X, Twitch, sajtó, egyéb)', (await page.locator('[data-testid^=inf-ch-]').count()) === 7 && await page.isVisible('[data-testid=inf-hw-vr]'));
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
+  check('találatok: DEMÓ jelöléssel, csatornánként (5 × 3)', await page.isVisible('[data-testid=inf-demo]') && (await page.locator('[data-testid=inf-row]').count()) === 15);
+  const firstRow = (await page.textContent('[data-testid=inf-row] >> nth=0')) ?? '';
+  check('sorban: pontszám, követőszám forrással, nézettség, elérhetőség', /pont/.test(firstRow) && /nem hivatalos|hivatalos|nem ismert/.test(firstRow) && /Nézettség/.test(firstRow) && /Elérhetőség/.test(firstRow));
+  await page.locator('[data-testid=inf-tab-youtube]').dispatchEvent('click');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=inf-row]').length === 3, null, { timeout: 10000 }).catch(() => null);
+  const ytScores = await page.locator('[data-testid=inf-score]').allTextContents();
+  check('csatornánkénti fontossági sorrend (pontszám szerint csökkenő)', ytScores.length === 3 && ytScores.map((x) => parseInt(x)).every((v, i, a) => !i || a[i - 1] >= v), ytScores.join(' | '));
+  const infCsv = await page.evaluate(async () => { const a = document.querySelector('[data-testid=inf-export]'); const b = new Uint8Array(await (await fetch(a.getAttribute('href'))).arrayBuffer()); return { bom: [...b.slice(0, 3)].join(','), text: new TextDecoder().decode(b) }; });
+  check('letöltés Excelbe (CSV, pontosvessző), a kiválasztott csatorna', infCsv.bom === '239,187,191' && infCsv.text.startsWith('Rang;Csatorna;Név') && infCsv.text.trim().split('\r\n').length === 4);
+  check('mobilon nincs vízszintes túlcsordulás (influencer-lista)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p22-influencer-kereso.png`, fullPage: true });
+  check('a kereső senkinek nem küldött semmit', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outInf);
+  await page.goto(BASE + '/kreatorok/kereses');
+  check('korábbi keresések listája', (await page.locator('[data-testid=inf-past]').count()) >= 1);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
