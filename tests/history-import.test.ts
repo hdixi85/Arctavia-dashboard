@@ -96,6 +96,21 @@ describe('teljes előzmény-import', () => {
   });
 });
 
+describe('törlés az appból', () => {
+  it('régebbi levél (pl. importból) nem hozza vissza a törölt szálat, a törlés utáni új levél igen; a Gmailben nem töröl', async () => {
+    const th = (await q1<{ id: string; provider_thread_id: string }>(`SELECT id, provider_thread_id FROM mail_threads WHERE subject LIKE 'Publishing pitch: Lantern%'`))!;
+    const { threadAction } = await import('@/lib/inbox');
+    await threadAction(th.id, { type: 'torles' }, userId);
+    await mail('old-x', th.provider_thread_id, 'in', 'mira@brightmoth.example', ['info@arctavia.games'], 'Re: older', 'An older message found by the import.', ago(20));
+    await syncInbox();
+    expect((await q1<{ hidden: boolean }>(`SELECT hidden_at IS NOT NULL AS hidden FROM mail_threads WHERE id = $1`, [th.id]))!.hidden).toBe(true);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE provider_thread_id = $1`, [th.provider_thread_id]))!.n).toBeGreaterThan(1);   // a postafiókban megvan
+    await mail('new-x', th.provider_thread_id, 'in', 'mira@brightmoth.example', ['info@arctavia.games'], 'Re: new', 'A new reply after deletion.', ago(-0.001));
+    await syncInbox();
+    expect((await q1<{ hidden: boolean }>(`SELECT hidden_at IS NOT NULL AS hidden FROM mail_threads WHERE id = $1`, [th.id]))!.hidden).toBe(false);
+  });
+});
+
 describe('olvasottság', () => {
   it('megnyitás nem változtat; kézi jelölés kétirányú; a Gmailben olvasott itt is olvasott lesz', async () => {
     const th = (await q1<{ id: string; provider_thread_id: string; unread: boolean }>(`SELECT id, provider_thread_id, unread FROM mail_threads WHERE subject LIKE 'Publishing pitch: Lantern%'`))!;

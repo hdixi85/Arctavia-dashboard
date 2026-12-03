@@ -21,12 +21,19 @@ import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
-const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
-async function tick() {
+const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
+let syncBusy = false;
+async function syncTick() {
+  if (syncBusy) return;
+  syncBusy = true;
   try {
     const r = await syncInbox();
-    console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
+    if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  finally { syncBusy = false; }
+}
+/** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */
+async function tick() {
   try {
     const sp = await scanSpam();
     if (sp?.flagged) console.log(new Date().toISOString(), 'spam-ellenőrzés: lehet fontos', sp.flagged);
@@ -126,9 +133,10 @@ async function market() {
   finally { marketBusy = false; }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
-oneTime().then(tick);
+oneTime().then(syncTick).then(tick);
 reminders();
-setInterval(tick, minutes * 60_000);
+setInterval(syncTick, minutes * 60_000);
+setInterval(tick, 5 * 60_000);
 setInterval(reminders, 60_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);

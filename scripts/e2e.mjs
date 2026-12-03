@@ -744,6 +744,18 @@ try {
   check('mobilon nincs vízszintes túlcsordulás (kampány)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p19-kampany.png`, fullPage: true });
 
+  // 18) Törlés a listából (csak az appból) és élő frissítés
+  await page.goto(BASE + '/levelek?f=lezart');
+  await page.waitForSelector('[data-testid=mail-card]', { timeout: 10000 }).catch(() => null);
+  const delSubj = ((await page.locator('[data-testid=mail-card] a.subj').first().textContent()) ?? '').trim();
+  const v0 = await page.evaluate(async () => (await (await fetch('/api/changes')).json()).v);
+  await page.locator('[data-testid=list-delete]').first().dispatchEvent('click');
+  await page.waitForTimeout(1200);
+  const delRow = await one(`SELECT t.hidden_at IS NOT NULL AS hidden, (SELECT count(*)::int FROM demo_mailbox d WHERE d.provider_thread_id = t.provider_thread_id) AS inbox FROM mail_threads t WHERE t.subject = $1 LIMIT 1`, [delSubj.replace(/^\s*•?\s*/, '')]);
+  check('megválaszolt levelezés törölhető a listából (csak az appból, a postafiókban megmarad)', !!delRow && delRow.hidden && delRow.inbox > 0, delSubj);
+  const v1 = await page.evaluate(async () => (await (await fetch('/api/changes')).json()).v);
+  check('élő frissítés: a változás-jelző változik', v0 !== v1);
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
