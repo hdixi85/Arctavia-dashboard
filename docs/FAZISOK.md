@@ -151,3 +151,11 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Törlés az appból** a lista minden kártyáján és a levél fejlécében (megerősítéssel). A Gmailben NEM törlődik. Hiba javítva: a teljes import által behozott régebbi levél már nem hozza vissza a törölt levelezést – csak a törlés UTÁN érkezett új levél.
 - **Élő frissítés:** a Gmail-szinkron percenként fut (History API – olcsó), a megnyitott oldal 30 mp-enként (és amikor az app előtérbe kerül) megnézi, jött-e változás, és frissül. Gépelés közben nem frissít.
 - A lista sorrendje marad prioritás szerinti.
+
+## „Van új?” – összefoglaló és egygombos kiküldés (elkészült)
+
+- A Ma oldal „Van új?” gombja (csak erre fut, automatikusan nem): szinkron, majd az olvasatlan, válaszra váró levelekről (max. 12) összefoglaló **projektenként**: prioritás (Nagyon magas / Magas / Közepes / Alacsony), javasolt teendő vagy mire várunk (pl. Márk tesztjére); új játéknál kulcsszámok (wishlist, demó-játékidő, megjelenés, finanszírozási igény) – **csak szó szerinti idézettel ellenőrizve** a levelekből / deckből –, figyelmeztetések (pl. tőkeigény a deckben), linkek (Steam/demó, weboldal, eredeti levél).
+- **Erősebb modell** (Claude Opus 5.5, `AI_MODEL_STRONG`; listaár $4 / $20 per millió token) a **teljes előzményből**: a játék összes levele, a pitch deck, Márk belső jegyzetei, az adatlap. Szabály: nem ígér pénzt / fundingot / feltételt, nem kér be olyat, amit már megkaptunk. A megírt válasz a szál tervezete lesz (új verzió); kézzel szerkesztett tervezetet nem ír felül. Kitalált összeg kiszűrve.
+- Ugyanarra a levélre nem fut újra (költség); ha közben új levél jött, jelzi.
+- **„OK – mindet elküldöm (N)”**: egy megerősítő lista a címzettekkel (Márk alapból BCC) → kiküldés a meglévő biztonságos úton, olvasottra állítás; a táblázatban „Válasz elküldve”.
+- Az AI-költség a Beállításokban modellenként számolva.

@@ -332,4 +332,23 @@ export class DemoAI implements AIProvider {
       instagram: { reelCaption: `${usp}\n${cta}`, carousel: [`${game}`, usp, cta] },
     };
   }
+  /** Demó „Van új?”: szabályalapú (a valódi az erősebb modellel fut). */
+  async briefingItem(context: string): Promise<import('./types').BriefingItemAI> {
+    const last = context.split('<email ').pop() ?? '';
+    const body = last.replace(/^[^>]*>/, '').replace(/<\/email>[\s\S]*$/, '').trim();
+    const pitch = /(pitch|wishlist|playable build|our (vr )?game)/i.test(context);
+    const mails = context.split('THREAD TO ANSWER').pop() ?? context;
+    const wl = /^.*wishlists?\s*:?\s*[\d][\d,. ]*.*$/im.exec(mails)?.[0]?.trim();
+    const deckFund = /^.*(budget needed|raising|funding)[^\n]*\d[^\n]*$/im.exec(context.split('<deck').slice(1).join(''))?.[0]?.trim();
+    const name = /Game: ([^\n]+)/.exec(context)?.[1] ?? 'the game';
+    const first = (/from="[^"]*"/.exec(last)?.[0] ?? '').replace(/from="|@.*$|"/g, '');
+    return {
+      priority: pitch && /build|demo/i.test(context) ? 'magas' : 'kozepes', summary: `${name}: ${body.replace(/\s+/g, ' ').slice(0, 140)}`,
+      suggestedAction: pitch ? 'Köszönjük meg, és kérjük be a hiányzó adatokat.' : 'Válaszoljunk röviden.', needsReply: !/no reply needed|nem kell válasz/i.test(body), waitingFor: '',
+      reply: `Hi${first ? ' ' + first : ''},\n\nThank you for your message about ${name}. We are reviewing the details and will get back to you shortly.\n\nBest regards,\nThe Arctavia Team`,
+      replyLang: 'en', isNewGame: pitch && !/direction="Arctavia"/.test(context),
+      metrics: wl ? [{ label: 'Wishlist', value: /([\d][\d,. ]*\d)/.exec(wl.split(/wishlists?/i)[1] ?? '')?.[1] ?? '', quote: wl }] : [],
+      warnings: deckFund ? [{ text: 'A deck finanszírozási igényt tartalmaz.', quote: deckFund }] : [],
+    };
+  }
 }

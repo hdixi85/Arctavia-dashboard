@@ -26,6 +26,8 @@ const page = await ctx.newPage();
 // a betöltési váz (loading.tsx) után a tartalom streamelve érkezik: minden oldalváltás után megvárjuk, hogy a váz eltűnjön
 const rawGoto = page.goto.bind(page);
 page.goto = async (u, o) => { const r = await rawGoto(u, o); await page.waitForFunction(() => !document.querySelector(".skeleton"), null, { timeout: 15000 }).catch(() => {}); return r; };
+const rawReload = page.reload.bind(page);
+page.reload = async (o) => { const r = await rawReload(o); await page.waitForFunction(() => !document.querySelector(".skeleton"), null, { timeout: 15000 }).catch(() => {}); return r; };
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const noOverflow = async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -755,6 +757,29 @@ try {
   check('megválaszolt levelezés törölhető a listából (csak az appból, a postafiókban megmarad)', !!delRow && delRow.hidden && delRow.inbox > 0, delSubj);
   const v1 = await page.evaluate(async () => (await (await fetch('/api/changes')).json()).v);
   check('élő frissítés: a változás-jelző változik', v0 !== v1);
+
+  // 19) „Van új?” – összefoglaló projektenként, egy gombbal kiküldés (mint a GPT-nél)
+  await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread) VALUES
+    ('e2e-vu1', 't-e2e-vu', 'in', 'ana@luminids.example', 'Ana', '{info@arctavia.games}', '{}', 'Pitch: Luminids (cozy colony builder)', 'Hi Arctavia, we are pitching Luminids, a cozy colony builder for PC. Wishlists: 2,700. Our public demo is on Steam. Looking for a publishing partner.', '{}', now(), true)`);
+  await page.goto(BASE + '/ma');
+  await page.click('[data-testid=ov-sync]');
+  await page.waitForSelector('[data-testid=briefing]', { timeout: 60000 }).catch(() => null);
+  await page.waitForFunction(() => !document.querySelector('[data-testid=ov-sync]')?.hasAttribute('disabled'), null, { timeout: 60000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=briefing-row]:has-text("Luminids")', { timeout: 20000 }).catch(() => null);
+  const brief = (await page.textContent('[data-testid=briefing]').catch(() => '')) ?? '';
+  check('„Van új?”: összefoglaló projektenként prioritással és javasolt teendővel', brief.includes('új olvasatlan levél') && (await page.locator('[data-testid=briefing-row]').count()) > 0 && brief.includes('Luminids'), brief.slice(0, 120));
+  check('„Van új?”: új játéknál kulcsszám idézettel ellenőrizve', ((await page.textContent('[data-testid=briefing-game]:has-text("Luminids")').catch(() => '')) ?? '').includes('2,700'));
+  check('mobilon nincs vízszintes túlcsordulás (Van új?)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p20-van-uj.png`, fullPage: true });
+  const sendCount = await page.locator('[data-testid=briefing-send-all]').count();
+  if (sendCount) {
+    await page.locator('[data-testid=briefing-send-all]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=batch-item]', { timeout: 15000 }).catch(() => null);
+    check('„OK – mindet elküldöm”: egy megerősítő lista a címzettekkel', (await page.locator('[data-testid=batch-item]').count()) > 0);
+    await page.locator('[data-testid=batch-send]').dispatchEvent('click');
+    await page.waitForSelector('text=levél elküldve', { timeout: 30000 }).catch(() => null);
+    check('egy gombbal kiment, és a Luminids-levél megválaszolt lett', !!(await one(`SELECT 1 AS x FROM mail_threads WHERE subject LIKE 'Pitch: Luminids%' AND state = 'megvalaszolva'`)) && !!(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Luminids%'`)));
+  } else check('van kiküldhető válasz az összefoglalóban', false);
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

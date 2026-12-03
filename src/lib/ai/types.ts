@@ -146,3 +146,13 @@ export const CampaignContentSchema = z.object({
   instagram: z.object({ reelCaption: z.string().max(1500), carousel: z.array(z.string().max(300)).max(8) }),
 });
 export type CampaignContentAI = z.infer<typeof CampaignContentSchema>;
+
+/** „Van új?” összefoglaló egy levélszálra, a játék teljes előzményével (erősebb modell). */
+export const BRIEF_PRIORITY = ['nagyon_magas', 'magas', 'kozepes', 'alacsony'] as const;
+export const BriefingItemSchema = z.object({
+  priority: z.enum(BRIEF_PRIORITY), summary: z.string().max(500), suggestedAction: z.string().max(400), needsReply: z.boolean(), waitingFor: z.string().max(200),
+  reply: z.string().max(5000), replyLang: z.string().max(5), isNewGame: z.boolean(),
+  metrics: z.array(z.object({ label: z.string().max(60), value: z.string().max(80), quote: z.string().max(400) })).max(6),
+  warnings: z.array(z.object({ text: z.string().max(300), quote: z.string().max(400) })).max(4),
+});
+export type BriefingItemAI = z.infer<typeof BriefingItemSchema>;
