@@ -8,9 +8,9 @@ import { CHANNEL_LABEL, FOLLOWER_WORD, HARDWARE_LABEL, type Channel } from '@/li
 const n = (x: number | null | undefined) => (x === null || x === undefined ? null : Number(x).toLocaleString('hu-HU'));
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : null);
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
-const KIND: Record<string, string> = { email: 'E-mail', contact_page: 'Kapcsolati oldal', x: 'X', instagram: 'Instagram', discord: 'Discord', website: 'Weboldal' };
+const KIND: Record<string, string> = { reszleges: 'Részleges (maszkolt)', email: 'E-mail', contact_page: 'Kapcsolati oldal', x: 'X', instagram: 'Instagram', discord: 'Discord', website: 'Weboldal' };
 
-function Row({ r, rank }: { r: ResultRow; rank: number }) {
+export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string }; rank: number; extra?: React.ReactNode }) {
   return (
     <article className="card small stack" style={{ gap: 4 }} data-testid="inf-row">
       <div className="row" style={{ gap: 6, alignItems: 'baseline' }}>
@@ -27,6 +27,7 @@ function Row({ r, rank }: { r: ResultRow; rank: number }) {
         <dt>Nézettség</dt>
         <dd>{r.avg_views !== null ? <>átlag <b>{n(r.avg_views)}</b> · medián <b>{n(r.median_views)}</b> · {r.sample_n} tartalom <span className="tiny muted">({r.views_note})</span></> : <span className="muted">{r.views_note || 'nem mért'}</span>}</dd>
         <dt>Utolsó aktivitás</dt><dd>{day(r.last_activity) ?? <span className="muted">nem ismert</span>}</dd>
+        {r.topics && <><dt>Témák</dt><dd className="small">{r.topics}</dd></>}
         <dt>Elérhetőség</dt>
         <dd data-testid="inf-contacts">{r.contacts.length ? r.contacts.map((c, i) => <div key={i}>{KIND[c.kind] ?? c.kind}: <b style={{ overflowWrap: 'anywhere' }}>{c.value}</b> <span className="tiny muted">(forrás: {c.source.startsWith('http') ? <a className="lnk" href={c.source.split(' ')[0]} target="_blank" rel="noopener noreferrer">{c.source.includes('(') ? c.source.slice(c.source.indexOf('(') + 1, -1) : new URL(c.source).hostname}</a> : c.source})</span></div>)
           : <span className="muted">nincs nyilvános elérhetőség</span>}</dd>
@@ -36,6 +37,7 @@ function Row({ r, rank }: { r: ResultRow; rank: number }) {
         {r.sources.map((x, i) => <div key={i}><a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a></div>)}
         <div className="muted" style={{ marginTop: 4 }}>{r.parts.map((p) => `${p.label} (${p.weight}): ${p.value === null ? 'nincs adat' : Math.round(p.value * 100) + '%'}`).join(' · ')}</div>
       </details>
+      {extra}
     </article>
   );
 }

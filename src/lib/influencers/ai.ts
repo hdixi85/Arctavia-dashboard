@@ -19,7 +19,8 @@ const CH_TEXT: Record<Channel, string> = {
   twitch: 'Twitch streamers', sajto: 'games press: news sites, magazines and individual games journalists / editors', egyeb: 'other influential voices: blogs, podcasts, Steam curators, newsletters, solo influencers',
 };
 const HW_TEXT: Record<Hardware, string> = {
-  vr: 'VR games (Meta Quest, PC VR / SteamVR, PS VR2)',
+  vr: 'VR games (Meta Quest, PC VR / SteamVR)',
+  psvr: 'PlayStation VR2 (PS VR2) games',
   pc: 'PC games (Steam / PC gaming)',
 };
 
@@ -29,7 +30,7 @@ Include the biggest, most influential ones AND active mid-size specialists. Pref
 For each one report, citing the sources you used:
 - name and the exact profile / site URL on ${ch === 'sajto' || ch === 'egyeb' ? 'their own site' : CHANNEL_LABEL[ch]} (only URLs you saw in the search results), and the handle;
 - the follower / subscriber count EXACTLY as a source states it (copy the phrase, e.g. "1.2M subscribers"), or "not found";
-- 1–3 recent pieces of content about ${hw === 'vr' ? 'VR' : 'PC'} games (title, date if shown);
+- 1–3 recent pieces of content about ${hw === 'vr' ? 'VR' : hw === 'psvr' ? 'PS VR2' : 'PC'} games (title, date if shown);
 - date of the latest activity if a source shows it;
 - publicly listed business contact (business email, tips email, contact page) ONLY if a source shows it.
 Never estimate or invent numbers, emails or URLs. If something is not in the sources, write "not found".${exclude.length ? `\nAlready known – do NOT report these again, find others instead: ${exclude.slice(0, 120).join(', ')}.` : ''}`;

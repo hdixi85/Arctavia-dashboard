@@ -183,3 +183,11 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Ismétlődés:** alapból csak új jelöltek – akit egy korábbi keresésben már megtaláltunk (ugyanarra a csatornára és célhardverre), azt az AI-tól sem kérjük újra, a helyére újat keres; a kihagyottak száma látszik. Kapcsolóval („a korábban már megtaláltakat is mutassa”) ők is megjelennek, frissített számokkal, „már ismert · első találat dátuma” jelöléssel; az újak „ÚJ” jelölést kapnak. CSV-ben is.
 - Tapasztalat a próbakeresésből (TikTok, VR, 2026-12-03): a TikTok-profiloldalak automatikusan nem tölthetők le (robots tiltás), a követőszám a keresőmotoros kivonatból és listaoldalakból (pl. Feedspot) idézhető; nézettség és aktivitás TikTokon nem mérhető.
 - Demó (nincs AI-kulcs): csak „DEMÓ” feliratú mintaadat a felület kipróbálásához.
+
+## Influencer-adatbázis: piacok, betöltés, ingyenes frissítés (elkészült)
+
+- **Piacok:** VR (Meta Quest, PC VR), PS VR2, PC (nem VR) – kereséskor választható; az adatbázisban egy profil egyszer szerepel, az összes piac címkéjével.
+- **Influencer-adatbázis** (Creatorok → Keresés → Influencer-adatbázis): minden keresés és betöltés egy listában, csatorna + profil szerint a legfrissebb adattal; szűrés piacra, csatornára, szövegre; rendezés pontszám / követők / nézettség / követő-növekedés szerint; CSV (Excel). A kapcsolat a profil korábbi soraiból is látszik.
+- **Betöltés (admin):** a chatben gyűjtött, forrással ellenőrzött JSON – egy lista vagy több csatornás csomag (`{"csomag":[{hardware, channel, label, data}]}`). Csak forrással igazolt sor kerül be; link csak a csatorna saját domainjén, különben a felhasználónévből („nem ellenőrzött”); maszkolt e-mail „részleges” kapcsolatként.
+- **Ingyenes frissítés** (gombnyomásra, háttérben, adagokban): YouTube és Twitch – hivatalos API (kulccsal); sajtó / podcast / hírlevél – a weboldal hírfolyama (RSS / Atom), AI nélkül: utolsó cikk / epizód dátuma. TikTok / Instagram / X: nincs ingyenes adatforrás – megjegyzés; frissítés a chatben gyűjtve, betöltéssel. A követőszám-változás látszik.
+- **Felvétel a Creator-listába:** egyenként vagy mind; a forrással igazolt üzleti e-mail és az X / Instagram / Discord kontakt is átkerül; egy profil csak egyszer.

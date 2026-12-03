@@ -6,7 +6,7 @@
 export const CHANNELS = ['youtube', 'tiktok', 'instagram', 'x', 'twitch', 'sajto', 'egyeb'] as const;
 export type Channel = (typeof CHANNELS)[number];
 export const CHANNEL_LABEL: Record<Channel, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X (Twitter)', twitch: 'Twitch', sajto: 'Sajtó / újságíró', egyeb: 'Egyéb (blog, podcast, kurátor)' };
-export const HARDWARE_LABEL = { vr: 'VR (Meta Quest, PC VR, PS VR2)', pc: 'PC' } as const;
+export const HARDWARE_LABEL = { vr: 'VR (Meta Quest, PC VR)', psvr: 'PS VR2 (PlayStation VR)', pc: 'PC (nem VR)' } as const;
 export type Hardware = keyof typeof HARDWARE_LABEL;
 export const FOLLOWER_WORD: Record<Channel, string> = { youtube: 'feliratkozó', tiktok: 'követő', instagram: 'követő', x: 'követő', twitch: 'követő', sajto: 'olvasó', egyeb: 'követő' };
 const DOMAIN: Partial<Record<Channel, RegExp>> = {
@@ -32,7 +32,10 @@ export function normKey(ch: Channel, url: string | null, name: string): string {
     try {
       const u = new URL(url);
       const path = u.pathname.replace(/\/+$/, '').toLowerCase();
-      return `${ch}:${u.hostname.replace(/^(www|m)\./, '').toLowerCase()}${ch === 'sajto' || ch === 'egyeb' ? (path.split('/').slice(0, 3).join('/')) : path}`;
+      const hostKey = u.hostname.replace(/^(www|m)\./, '').toLowerCase();
+      // sajtó / egyéb: egy oldalon több újságíró / műsor is lehet (közös „rólunk” oldal) → a név is a kulcs része
+      if (ch === 'sajto' || ch === 'egyeb') return `${ch}:${hostKey}|${name.toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g, '')}`;
+      return `${ch}:${hostKey}${path}`;
     } catch { /* lent a névből */ }
   }
   return `${ch}:name:${name.toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g, '')}`;
@@ -83,7 +86,8 @@ export type ScoreInput = { key: string; channel: Channel; relevanceCount: number
   lastActivity: Date | null; language: string };
 export type ScoreOut = { key: string; score: number | null; confidence: 'magas' | 'kozepes' | 'alacsony'; parts: { key: string; label: string; weight: number; value: number | null }[]; why: string };
 export const HW_TERMS: Record<Hardware, RegExp> = {
-  vr: /\b(vr|quest|oculus|pcvr|steamvr|psvr ?2?|virtual reality|meta quest)\b/i,
+  vr: /\b(vr|quest|oculus|pcvr|steamvr|virtual reality|meta quest)\b/i,
+  psvr: /\b(psvr ?2?|ps ?vr ?2|playstation vr)\b/i,
   pc: /\b(pc|steam|pc gaming|indie|strategy|simulation|fps|rpg)\b/i,
 };
 

@@ -21,6 +21,7 @@ import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
+import { refreshPending } from '../src/lib/influencers/database';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
@@ -132,6 +133,8 @@ async function influencers() {
     await failStaleSearches();
     const id = await runNextInfluencerSearch();
     if (id) console.log(new Date().toISOString(), 'influencer-keresés kész:', id);
+    const n = await refreshPending(15);
+    if (n) console.log(new Date().toISOString(), 'influencer-adatbázis frissítve:', n);
   } catch (e) { console.error(new Date().toISOString(), 'influencer-keresés hiba:', (e as Error).message); }
   finally { infBusy = false; }
 }

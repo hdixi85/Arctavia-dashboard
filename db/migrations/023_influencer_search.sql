@@ -1,7 +1,9 @@
 -- Influencer-kereső: a megadott célhardverhez (VR / PC) és csatornákhoz a netről gyűjtött, forrással ellenőrzött, rangsorolt lista
 CREATE TABLE influencer_searches (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  hardware     text NOT NULL CHECK (hardware IN ('vr', 'pc')),
+  hardware     text NOT NULL CHECK (hardware IN ('vr', 'psvr', 'pc')),   -- vr = Meta Quest / PC VR; psvr = PS VR2; pc = sima PC-s játékpiac
+  kind         text NOT NULL DEFAULT 'kereses' CHECK (kind IN ('kereses', 'import')),
+  label        text NOT NULL DEFAULT '',
   channels     text[] NOT NULL,                 -- youtube, tiktok, instagram, x, twitch, sajto, egyeb
   language     text NOT NULL DEFAULT 'en',
   per_channel  int NOT NULL DEFAULT 30,
@@ -46,8 +48,17 @@ CREATE TABLE influencer_results (
   parts              jsonb NOT NULL DEFAULT '[]',
   why                text NOT NULL DEFAULT '',
   known              boolean NOT NULL DEFAULT false,  -- egy korábbi keresésben már megtaláltuk
+  topics             text NOT NULL DEFAULT '',         -- témák / játékok a forrásokból
+  tags               text[] NOT NULL DEFAULT '{}',     -- pl. loves (lövöldözős / akció tartalom), tipus
+  prev_followers     bigint,                           -- frissítés előtti érték (változás kijelzéséhez)
+  refresh_requested_at timestamptz,
+  refreshed_at       timestamptz,
+  refresh_note       text NOT NULL DEFAULT '',
+  feed_url           text,                             -- sajtó / podcast: hírfolyam (RSS / Atom) az ingyenes frissítéshez
+  creator_id         uuid REFERENCES creators(id) ON DELETE SET NULL,   -- felvéve a Creator-listába
   first_seen_at      timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
   UNIQUE (search_id, channel, norm_key)
 );
 CREATE INDEX influencer_results_search_idx ON influencer_results(search_id, channel, score DESC NULLS LAST);
+CREATE INDEX influencer_results_refresh_idx ON influencer_results(refresh_requested_at) WHERE refresh_requested_at IS NOT NULL;

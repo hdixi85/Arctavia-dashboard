@@ -881,6 +881,37 @@ try {
   await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
   check('„frissítéssel”: az ismertek is megjelennek, „már ismert” jelöléssel', (await page.locator('[data-testid=inf-known]').count()) === 15 && (await page.locator('[data-testid=inf-new]').count()) === 0);
 
+  // 23) Influencer-adatbázis: csomag betöltése (admin), piac-címkék, felvétel a Creator-listába, ingyenes frissítés, Excel
+  const bundle = { csomag: [
+    { hardware: 'vr', channel: 'tiktok', label: 'e2e-tiktok', data: { lekeres: '2026-12-03', forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/virtual_reality_tiktok_influencers/' } },
+      sorok: [{ nev: 'E2E Toast', handle: 'e2etoast', kovetok: 640000, szoveg: '640K', forras: 'FS', nyelv: 'en', temak: 'Ghosts of Tabor', email: 'biz@e2etoast.example', email_forras: 'FS', rel: ['FS'], loves: true }] } },
+    { hardware: 'psvr', channel: 'tiktok', label: 'e2e-tiktok-psvr', data: { forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/x/' } }, sorok: [{ nev: 'E2E Toast', handle: 'e2etoast', kovetok: 650000, szoveg: '650K', forras: 'FS', rel: ['FS'] }] } },
+    { hardware: 'vr', channel: 'sajto', label: 'e2e-sajto', data: { forrasok: { R: { cim: 'Road to VR', url: 'https://www.roadtovr.com/contact-send-a-tip/' } }, sorok: [{ nev: 'E2E Road', url: 'https://www.roadtovr.com/', email: 'tips@roadtovr.com', email_forras: 'R', rel: ['R'], nyelv: 'en' }] } },
+  ] };
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.locator('[data-testid=inf-import] summary').click();
+  await page.setInputFiles('[data-testid=imp-file]', { name: 'csomag.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bundle)) });
+  await page.waitForSelector('[data-testid=imp-msg]', { timeout: 15000 }).catch(() => null);
+  check('csomag betöltése (admin): több csatorna és piac egy fájlban', ((await page.textContent('[data-testid=imp-msg]')) ?? '').includes('Betöltve: 3 profil'), (await page.textContent('[data-testid=imp-msg]').catch(() => '')) ?? '');
+  await page.locator('[data-testid=inf-db-link]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inf-db]', { timeout: 10000 }).catch(() => null);
+  const toast = page.locator('[data-testid=inf-row]:has-text("E2E Toast")');
+  check('adatbázis: ugyanaz a profil egyszer, VR + PS VR2 címkével, a legfrissebb számmal', (await toast.count()) === 1 && ((await toast.textContent()) ?? '').includes('PS VR2') && ((await toast.textContent()) ?? '').includes('650'));
+  await page.locator('[data-testid=db-hw-psvr]').dispatchEvent('click');
+  await page.waitForFunction(() => !document.body.innerText.includes('E2E Road'), null, { timeout: 10000 }).catch(() => null);
+  check('piac-szűrő (PS VR2)', (await page.locator('[data-testid=inf-row]:has-text("E2E Toast")').count()) === 1 && (await page.locator('[data-testid=inf-row]:has-text("E2E Road")').count()) === 0);
+  await page.goto(BASE + '/kreatorok/kereses/adatbazis');
+  await page.locator('[data-testid=inf-row]:has-text("E2E Toast") [data-testid=db-add]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=db-msg]', { timeout: 10000 }).catch(() => null);
+  check('felvétel a Creator-listába (forrással igazolt üzleti e-maillel)', !!(await one(`SELECT 1 AS x FROM creators WHERE name = 'E2E Toast' AND business_email = 'biz@e2etoast.example'`)));
+  await page.locator('[data-testid=db-refresh]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=db-msg]:has-text("frissítése elindult")', { timeout: 10000 }).catch(() => null);
+  check('ingyenes frissítés elindítható (háttérben, adagokban)', ((await page.textContent('[data-testid=db-msg]')) ?? '').includes('frissítése elindult') && (await one(`SELECT count(*)::int AS n FROM influencer_results WHERE refresh_requested_at IS NOT NULL`)).n > 0);
+  const dbCsv = await page.evaluate(async () => { const b = new Uint8Array(await (await fetch('/api/influencers/db/export')).arrayBuffer()); return [...b.slice(0, 3)].join(','); });
+  check('adatbázis letöltése Excelbe (CSV)', dbCsv === '239,187,191');
+  check('mobilon nincs vízszintes túlcsordulás (adatbázis)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p23-influencer-adatbazis.png`, fullPage: true });
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
