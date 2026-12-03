@@ -1,4 +1,4 @@
-import { q1 } from '../db';
+import { q, q1 } from '../db';
 import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
 import type { AIProvider, EvaluationAI, FollowUp, FollowUpInput, MeetingTime, SpamCheck, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
@@ -84,6 +84,7 @@ export async function runEvaluate(context: string, threadId?: string): Promise<E
 export const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
   'claude-sonnet-5-5': { in: 2, out: 10 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5 },   // 100 000 token alatti promptokra
+  'claude-opus-5-5': { in: 4, out: 20 },       // „Van új?” összefoglaló és válaszok (platform.claude.com/docs/en/about-claude/pricing, 2026-12-03)
 };
 /** Webes keresés díja: 10 USD / 1000 keresés (ugyanott, 2026-12-01). */
 export const WEB_SEARCH_USD = 0.01;
@@ -94,9 +95,10 @@ export async function aiStatus(): Promise<{ provider: string; model: string | nu
       coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest'`).catch(() => null);
   const last = await q1<{ error: string; at: string }>(`SELECT error, at FROM ai_calls WHERE NOT ok ORDER BY at DESC LIMIT 1`).catch(() => null);
   const inTok = Number(m?.i ?? 0), outTok = Number(m?.o ?? 0);
-  const price = model ? PRICE_PER_MTOK[model] : undefined;
   const searches = m?.s ?? 0;
-  const usd = price ? (inTok * price.in + outTok * price.out) / 1e6 + searches * WEB_SEARCH_USD : null;
+  // modellenként számolva (a „Van új?” az erősebb modellel fut, a többi a beállított modellel)
+  const start = await q1<{ d: Date }>(`SELECT date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' AS d`).catch(() => null);
+  const usd = model && start ? await aiCostByModel(new Date(start.d)).catch(() => null) : null;
   const month = { calls: m?.calls ?? 0, failed: m?.failed ?? 0, inTok, outTok, searches, usd };
   if (wanted() !== 'anthropic') return { provider: 'demo', model: null, detail: 'Szabályalapú demó-AI (nem hív külső szolgáltatást).', month, lastError: null };
   if (!process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model, detail: 'Hiányzik az ANTHROPIC_API_KEY – a demó-szabályok dolgoznak helyette.', month, lastError: last?.error ?? null };
@@ -106,10 +108,7 @@ export async function aiStatus(): Promise<{ provider: string; model: string | nu
 /** AI-költség (USD) egy időpont óta – az import költségkeretéhez. Demó módban 0; ismeretlen modellárnál null. */
 export async function aiCostSince(since: Date): Promise<number | null> {
   if (wanted() !== 'anthropic') return 0;
-  const price = PRICE_PER_MTOK[process.env.AI_MODEL || DEFAULT_MODEL];
-  if (!price) return null;
-  const m = await q1<{ i: string; o: string; s: number }>(`SELECT coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= $1`, [since]);
-  return (Number(m?.i ?? 0) * price.in + Number(m?.o ?? 0) * price.out) / 1e6 + (m?.s ?? 0) * WEB_SEARCH_USD;
+  return aiCostByModel(since);
 }
 
 export async function runGameExtract(context: string, threadId?: string): Promise<import('./types').GameExtract | null> {
@@ -119,4 +118,25 @@ export async function runGameExtract(context: string, threadId?: string): Promis
 export async function runGameStage(context: string): Promise<import('./types').GameStage | null> {
   const p = aiProvider();
   try { return p.name === 'demo' ? await demo().gameStage(context) : await (p as AnthropicAI).gameStage(context); } catch { return null; }
+}
+
+export async function runOutreach(context: string): Promise<import('./types').OutreachAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().outreach(context) : await (p as AnthropicAI).outreach(context); } catch { return null; }
+}
+export async function runCampaignContent(context: string): Promise<import('./types').CampaignContentAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().campaignContent(context) : await (p as AnthropicAI).campaignContent(context); } catch { return null; }
+}
+
+export async function runBriefingItem(context: string, threadId?: string): Promise<import('./types').BriefingItemAI | null> {
+  const p = aiProvider();
+  try { return p.name === 'demo' ? await demo().briefingItem(context) : await (p as AnthropicAI).briefingItem(context, threadId); } catch { return null; }
+}
+/** Költség modellenként összesítve (vegyes modellhasználatnál is pontos). */
+export async function aiCostByModel(since: Date): Promise<number | null> {
+  const rows = await q<{ model: string; i: string; o: string; s: number }>(`SELECT model, coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o, coalesce(sum(web_searches),0)::int AS s FROM ai_calls WHERE at >= $1 GROUP BY model`, [since]);
+  let usd = 0;
+  for (const r of rows) { const p = PRICE_PER_MTOK[r.model]; if (!p) { if (Number(r.i) + Number(r.o) > 0 && r.model !== 'demo') return null; continue; } usd += (Number(r.i) * p.in + Number(r.o) * p.out) / 1e6 + r.s * WEB_SEARCH_USD; }
+  return usd;
 }

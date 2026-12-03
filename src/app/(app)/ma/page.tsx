@@ -1,6 +1,7 @@
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
 import { overview, refreshSummary } from '@/lib/overview';
+import { latestBriefing } from '@/lib/briefing';
 import { OverviewBoard } from './OverviewBoard';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export default async function Page() {
   return (
     <>
       <TopBar title={`Ma · ${day}`} />
-      <OverviewBoard data={JSON.parse(JSON.stringify(o))} />
+      <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} />
     </>
   );
 }

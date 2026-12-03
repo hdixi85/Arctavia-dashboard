@@ -24,7 +24,14 @@ export type FinanceInputs = {
   platformFeePct?: number | null;      // üres → beállítás (alapérték 30%)
   refundPct?: number | null;
   otherDeductionPct?: number | null;   // szerződés szerinti egyéb levonás
-  dealStructure: 'fix_plus_pct' | 'min_guarantee_recoup';
+  /**
+   * fix_plus_pct: fix díjas launch-pilot (+ opcionális %), összeadódik
+   * min_guarantee_recoup: revshare garantált minimummal – a garantált díj a részesedésbe beszámít (a kettő közül a nagyobb)
+   * funded_recoup: finanszírozott kiadás – az Arctavia előleget ad, ami a nettó bevételből térül meg (recoup), utána revshare
+   */
+  dealStructure: 'fix_plus_pct' | 'min_guarantee_recoup' | 'funded_recoup';
+  advanceHuf?: number | null;          // finanszírozott kiadás: az Arctavia által adott előleg / finanszírozás
+  recoupSharePct?: number | null;      // a nettó bevétel ekkora része megy a megtérülésig az Arctaviához (alap: 100%)
   guaranteedFeeHuf?: number | null;    // garantált díj
   commissionPct?: number | null;       // változó jutalék / bevételrészesedés a nettó bevételi alapból
   revenueBaseUncertain?: boolean;      // bizonytalan szerződéses bevételi alap
@@ -46,6 +53,7 @@ export type FinanceDefaults = {
 export type ScenarioResult = {
   grossConsumer: number; grossConsumerHuf: number; netBaseHuf: number;
   guaranteedHuf: number; variableHuf: number; arctaviaTotalHuf: number;
+  recoupHuf: number; recouped: boolean | null; advanceHuf: number; developerNetHuf: number;
   directCostHuf: number; marginHuf: number; marginPct: number | null;
 };
 
@@ -92,7 +100,17 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
   if (commission !== null && (commission < 0 || commission > 100)) errors.push('Jutalék: 0 és 100 közötti százalék kell.');
   const guaranteed = num(inp.guaranteedFeeHuf);
   if (guaranteed !== null && guaranteed < 0) errors.push('A garantált díj nem lehet negatív.');
-  if (guaranteed === null && commission === null) missing.push('Arctavia díjazása (garantált díj vagy jutalék)');
+  const funded = inp.dealStructure === 'funded_recoup';
+  const advance = funded ? num(inp.advanceHuf) : null;
+  const recoupShare = funded ? (num(inp.recoupSharePct) ?? 100) : 100;
+  if (funded) {
+    if (advance === null) missing.push('Finanszírozás / előleg összege');
+    else if (advance < 0) errors.push('Az előleg nem lehet negatív.');
+    if (num(inp.recoupSharePct) === null) assumptions.push('Megtérülésig a nettó bevétel 100%-a az Arctaviáé (recoup-arány nincs megadva).');
+    else if (recoupShare <= 0 || recoupShare > 100) errors.push('A recoup-arány 0-nál nagyobb és legfeljebb 100% legyen.');
+    if (commission === null) missing.push('Arctavia részesedése a megtérülés után (%)');
+    if (guaranteed) assumptions.push('A garantált díj itt külön szolgáltatási díj: nem számít bele a megtérülésbe, és a megtérülés sem csökkenti (nincs kétszeres elszámolás).');
+  } else if (guaranteed === null && commission === null) missing.push('Arctavia díjazása (garantált díj vagy jutalék)');
 
   const hours = num(inp.plannedHours);
   if (hours === null) missing.push('Tervezett órák');
@@ -139,23 +157,51 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     if (fx === null || platform === null) { scen[name] = null; continue; }
     const grossHuf = gross * fx;
     const netBase = grossHuf * netFactor;
-    const variable = commission !== null ? netBase * (commission / 100) : 0;
     const g = guaranteed ?? 0;
-    // fix + %: összeadódik; garantált minimum: a jutalékba beszámít (a kettő közül a nagyobb)
-    const total = inp.dealStructure === 'fix_plus_pct' ? g + variable : Math.max(g, variable);
-    const direct = baseCost ?? 0;
+    let total: number, variableShown: number, recoup = 0, recouped: boolean | null = null, shareBase = netBase;
+    if (funded) {
+      // recoup-sorrend: a nettó bevétel recoup-aránya az előleg megtérüléséig az Arctaviáé, utána a részesedés a maradékból
+      const adv = advance ?? 0, rs = recoupShare / 100;
+      const consumed = rs > 0 ? Math.min(netBase, adv / rs) : netBase;
+      recoup = Math.min(adv, netBase * rs);
+      recouped = adv === 0 || netBase * rs >= adv;
+      shareBase = Math.max(0, netBase - consumed);
+      variableShown = commission !== null ? shareBase * (commission / 100) : 0;
+      total = recoup + variableShown + g;
+    } else {
+      const variable = commission !== null ? netBase * (commission / 100) : 0;
+      // fix + %: összeadódik; garantált minimum: a jutalékba beszámít (a kettő közül a nagyobb)
+      total = inp.dealStructure === 'fix_plus_pct' ? g + variable : Math.max(g, variable);
+      variableShown = inp.dealStructure === 'fix_plus_pct' ? variable : Math.max(0, total - g);
+    }
+    const adv = funded ? (advance ?? 0) : 0;
+    const direct = (baseCost ?? 0) + adv;                 // a finanszírozás kiadás, a megtérülés bevétel
     const margin = total - direct;
+    // a fejlesztőnél marad: a nettó alap mínusz az Arctavia részesedése (a külön díjat a fejlesztő a saját zsebéből fizeti, nem a bevételből)
+    const developerNet = netBase - (total - g) + (funded ? adv : 0);
     scen[name] = {
-      grossConsumer: gross, grossConsumerHuf: grossHuf, netBaseHuf: netBase, guaranteedHuf: g,
-      variableHuf: inp.dealStructure === 'fix_plus_pct' ? variable : Math.max(0, total - g),
+      grossConsumer: gross, grossConsumerHuf: grossHuf, netBaseHuf: netBase, guaranteedHuf: g, variableHuf: variableShown,
       arctaviaTotalHuf: total, directCostHuf: direct, marginHuf: margin, marginPct: total > 0 ? margin / total : null,
+      recoupHuf: recoup, recouped, advanceHuf: adv, developerNetHuf: developerNet,
     };
   }
 
   // Nullszalda az alap forgatókönyv átlagárával (prémium, ha van jutalék)
   let breakEvenUnits: number | null = null;
   const alapIn = inp.scenarios?.alap ?? {};
-  if (inp.model === 'premium' && baseCost !== null && commission && fx !== null && platform !== null && num(alapIn.avgPrice)) {
+  if (funded) {
+    // darabonként: megtérülésig rs × nettó/db az Arctaviáé, utána commission × nettó/db
+    if (inp.model === 'premium' && baseCost !== null && fx !== null && platform !== null && num(alapIn.avgPrice) && advance !== null) {
+      const perUnit = num(alapIn.avgPrice)! * fx * netFactor, rs = recoupShare / 100;
+      const need = advance + baseCost - (guaranteed ?? 0);
+      if (need <= 0) breakEvenUnits = 0;
+      else if (perUnit > 0 && rs > 0) {
+        const recoupUnits = advance / (rs * perUnit);
+        if (need <= advance) breakEvenUnits = Math.ceil(need / (rs * perUnit));
+        else if (commission) breakEvenUnits = Math.ceil(recoupUnits + (need - advance) / ((commission / 100) * perUnit));
+      }
+    }
+  } else if (inp.model === 'premium' && baseCost !== null && commission && fx !== null && platform !== null && num(alapIn.avgPrice)) {
     const perUnit = num(alapIn.avgPrice)! * fx * netFactor * (commission / 100);
     const g = guaranteed ?? 0;
     const need = inp.dealStructure === 'fix_plus_pct' ? baseCost - g : baseCost;
@@ -172,12 +218,16 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     if (breakEvenUnits !== null) conditions.push(`Az alap átlagárral legalább ${breakEvenUnits.toLocaleString('hu-HU')} eladott példány kell a nullszaldóhoz.`);
   }
   // a nem garantált részesedés nem fedezheti a garantált minimumot
-  if (minFee !== null) {
+  if (minFee !== null && !funded) {
     const g = guaranteed ?? 0;
     if (g < minFee) {
       reasons.push(`A garantált díj (${fmtHuf(g)}) a minimum ügynöki díj (${fmtHuf(minFee)}) alatt van; a nem garantált részesedés ezt nem pótolja.`);
       conditions.push(`Garantált díj legalább ${fmtHuf(recommended ?? minFee)}${basis === 'ceges_minimum' ? ' (céges minimum)' : ''}.`);
     }
+  }
+  if (funded && base && base.recouped === false) {
+    reasons.push(`Az alap forgatókönyvben nem térül meg a finanszírozás (megtérül: ${fmtHuf(base.recoupHuf)} / ${fmtHuf(base.advanceHuf)}).`);
+    if (breakEvenUnits !== null) conditions.push(`Az alap átlagárral legalább ${breakEvenUnits.toLocaleString('hu-HU')} eladott példány kell a nullszaldóhoz (előleg + költség).`);
   }
   if (marketEvidence === 'nincs' || marketEvidence === 'gyenge') {
     reasons.push(marketEvidence === 'nincs' ? 'Nincs piaci bizonyíték.' : 'Gyenge a piaci bizonyíték.');

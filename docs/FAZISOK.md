@@ -121,3 +121,41 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Szűrés:** PC, VR/Quest, mobil, egyéb; állapot, verdikt, demó, keresés; rendezés pontszám, utolsó kapcsolat, értékelések száma szerint. Nyilvános bolti mutatók időben (az értékelés nem eladás).
 - A források listája mutatja, mi aktív: a Quest-hez és a fesztivállistákhoz nincs engedélyezett automatikus lista-forrás → kézi link / CSV.
 - Egyszeri futtatás: `npx tsx scripts/games.ts` (a worker percenként magától is csinálja).
+
+## Üzleti kalkulátor – 1b kör (elkészült)
+
+- A játékadatlapon („Üzleti elemzés”) ugyanaz a determinisztikus kalkulátor, mint a projekteknél – az AI nem számol pénzügyi értéket. Verziózva mentődik.
+- Három modell: **fix díjas launch-pilot** (+ opcionális %), **revshare garantált minimummal** (a minimum beszámít – nincs kétszeres elszámolás), **finanszírozott kiadás** (előleg; megtérülésig a nettó bevétel megadott része – alap 100% – az Arctaviáé, utána részesedés a maradékból; külön szolgáltatási díj nem számít bele a megtérülésbe).
+- Alsó / alap / felső forgatókönyv csak a megadott bemenetből: prémiumnál példány × realizált átlagár, F2P-nél MAU × fizetői arány × havi költés. Amit nem adsz meg, arra nincs szám (nem talál ki sávot).
+- Levonások: platformdíj (alap 30%, beállítás), visszatérítés, ÁFA, egyéb levonás. Külön sorban **a játék bevétele** (bruttó, nettó alap, a fejlesztőnél marad) és **az Arctavia eredménye** (finanszírozás, megtérülés, díj, részesedés, közvetlen költség, hozzájárulási eredmény).
+- Nullszalda (alap átlagárral, a recoup-sorrendet követve), kockázati jelzés, ha az alap forgatókönyvben nem térül meg a finanszírozás. Piaci bizonyíték a nyilvános értékelések számából.
+
+## Creator Network – 1c kör (elkészült)
+
+- „Játékok” fül → „Creatorok”: keresés név, csatorna, téma, platform, ország, nyelv szerint; profil: VR/Quest, PC, mobil, egyéb; játékhoz illesztés.
+- Egy creatorhoz több csatorna; a követőszám platformonként, **nem összeadva**, forrással és mérési idővel.
+- **Mérés:** az utolsó 90 napból legfeljebb 20, legalább 7 napja megjelent videó; formátumonként külön (Shorts/rövid, hosszú, live/VOD, Reels, TikTok). Átlag (számtani) és medián, minta mérete, időszak; jelölve: kevés minta (<5), kiugró videó (a medián >3×), a 7 napnál frissebb videók, a nem nyilvános nézettség (nem nulla – kimarad).
+- **Kampány-fit (0–100):** platform- és műfajilleszkedés 40, releváns videók friss nézettsége 35, követőszám 15, friss aktivitás és nyelv 10. Normalizálás azonos platformon és formátumon belül (log-arány a lista legjobbjához). VR-profilon egy aktív Quest-specialista megelőzheti a nagyobb általános csatornát; a feliratkozók / átlagos nézettség szerinti rendezést ez nem írja felül. Minden fit-pont mellett magyarázat és adatbiztonság.
+- **Források:** YouTube Data API (hivatalos, csak olvasás – `YOUTUBE_API_KEY` kell; hetente újramér, kulcsszavas csatornakeresés); kézi felvétel; CSV (creatorok, illetve videóminta TikTok / Instagram kézi méréséhez). TikTok-hoz nincs kereskedelmi célra engedélyezett adat-API.
+- **Kontakt:** csak nyilvánosan megadott üzleti e-mail, a forrás linkjével; privát címet nem tárolunk. Duplikációszűrés csatorna-link / azonosító szerint, tiltólista / leiratkozás, utolsó megkeresés oszlop.
+
+## Megkeresés-piszkozat és Marketing Studio – 1d kör (elkészült)
+
+- **Megkeresés:** a Creatorok listában kijelölöd a creatorokat + játék, cél (bemutatkozás, tesztkulcs, preview, launch coverage, fizetett együttműködés), márka (Arctavia / XREAL), opcionális embargo → mindenki **külön, szerkeszthető piszkozatot** kap (nincs vak tömegküldés). A levél a creator valódi, mért videójára hivatkozik (ha nincs mért videó, nem hivatkozik). Fizetett együttműködésnél nincs árígéret (kitalált összeg kiszűrve). Az aláírás mindig a választott márkáé.
+- **Előnézet:** feladó, címzett, játék, hivatkozott videó, embargo, tárgy, teljes szöveg, kulcs-megjegyzés (a kulcsot az admin adja ki külön).
+- **Állapot:** piszkozat → jóváhagyva (a megtekintett verzióra; kétszeri kattintás nem duplikál) / kézi átvétel (ha nincs nyilvános üzleti cím). Minden módosítás új verzió, és új jóváhagyást kér. Játékcsere újraírja a piszkozatot. Tiltólistás creatornak nem készül; ugyanarra a játékra nyitott megkeresés nem duplikálódik; 30 napon belüli korábbi megkeresés jelölve. **Kiküldés a 2. körben** (info@, külön megerősítéssel) – addig másolás kézi küldéshez.
+- **Marketing Studio** (Kampányok): kampánybrief (USP, célközönség, CTA, időzóna, határidő, embargo, anyagok, jóváhagyó, KPI, nyelv, store-link), kéthetes pilotnaptár feladatokkal és felelősökkel, tartalomtervezet az öt csatornára (Discord – tömeges ping nélkül; Reddit – subredditenként eltérő, disclosure-rel, a szabályok kézi ellenőrzésére figyelmeztetve; TikTok – két hook, képernyőszöveg, caption, CTA; YouTube – Shorts és előzetes; Instagram – Reels és carousel). Előnézet, szerkesztés (új verzió), jóváhagyás verzióra, másolás / .txt export. Márkánként és csatornánként látszik a fiók integrációs állapota (most mind „nincs összekötve → kézi export”). A kampány indítása nem külső közzététel; publikálás csatornánként a 2. körben, támogatott integrációval.
+
+## Javítások: törlés, élő frissítés (elkészült)
+
+- **Törlés az appból** a lista minden kártyáján és a levél fejlécében (megerősítéssel). A Gmailben NEM törlődik. Hiba javítva: a teljes import által behozott régebbi levél már nem hozza vissza a törölt levelezést – csak a törlés UTÁN érkezett új levél.
+- **Élő frissítés:** a Gmail-szinkron percenként fut (History API – olcsó), a megnyitott oldal 30 mp-enként (és amikor az app előtérbe kerül) megnézi, jött-e változás, és frissül. Gépelés közben nem frissít.
+- A lista sorrendje marad prioritás szerinti.
+
+## „Van új?” – összefoglaló és egygombos kiküldés (elkészült)
+
+- A Ma oldal „Van új?” gombja (csak erre fut, automatikusan nem): szinkron, majd az olvasatlan, válaszra váró levelekről (max. 12) összefoglaló **projektenként**: prioritás (Nagyon magas / Magas / Közepes / Alacsony), javasolt teendő vagy mire várunk (pl. Márk tesztjére); új játéknál kulcsszámok (wishlist, demó-játékidő, megjelenés, finanszírozási igény) – **csak szó szerinti idézettel ellenőrizve** a levelekből / deckből –, figyelmeztetések (pl. tőkeigény a deckben), linkek (Steam/demó, weboldal, eredeti levél).
+- **Erősebb modell** (Claude Opus 5.5, `AI_MODEL_STRONG`; listaár $4 / $20 per millió token) a **teljes előzményből**: a játék összes levele, a pitch deck, Márk belső jegyzetei, az adatlap. Szabály: nem ígér pénzt / fundingot / feltételt, nem kér be olyat, amit már megkaptunk. A megírt válasz a szál tervezete lesz (új verzió); kézzel szerkesztett tervezetet nem ír felül. Kitalált összeg kiszűrve.
+- Ugyanarra a levélre nem fut újra (költség); ha közben új levél jött, jelzi.
+- **„OK – mindet elküldöm (N)”**: egy megerősítő lista a címzettekkel (Márk alapból BCC) → kiküldés a meglévő biztonságos úton, olvasottra állítás; a táblázatban „Válasz elküldve”.
+- Az AI-költség a Beállításokban modellenként számolva.

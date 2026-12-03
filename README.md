@@ -30,7 +30,7 @@ Telefonról a helyi hálózaton: `http://<gép-IP>:3000` – ehhez HTTPS hiány�
 ```bash
 npm run typecheck      # TypeScript
 npm test               # 55 teszt (+ élesítés: első admin, felhasználók, titkosítás, Gmail-csatlakoztatás): küldés/BCC/idempotencia (16), pénzügy és rangsor (14), projektek/emlékeztetők/kuka (8), AI/utánkövetés/összefoglaló (10)
-npm run e2e            # 148 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
+npm run e2e            # 177 ellenőrzés keskeny mobilkijelzőn (iPhone 13), futó szerver ellen; playwright kell
 npm run followups      # utánkövetés-tervezetek egyszeri készítése (a worker magától is futtatja)
 npm run reminders      # esedékes emlékeztetők egyszeri kiküldése (a worker ezt percenként magától futtatja)
 npm run vapid          # push-kulcspár generálása (a kimenet a szerver titkai közé kerül, nem a repóba)

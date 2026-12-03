@@ -193,7 +193,7 @@ async function upsertThread(provider: string, t: ProviderThread, imported = fals
       );
       newMessages += r.rowCount ?? 0;
       // új bejövő levél egy „Törlés innen” szálba → újra megjelenik (új fejlemény)
-      if (r.rowCount && m.direction === 'in') await c.query(`UPDATE mail_threads SET hidden_at = NULL WHERE id = $1 AND hidden_at IS NOT NULL`, [threadId]);
+      if (r.rowCount && m.direction === 'in') await c.query(`UPDATE mail_threads SET hidden_at = NULL WHERE id = $1 AND hidden_at IS NOT NULL AND hidden_at < $2`, [threadId, m.sentAt]);
       // olvasottság a postafiókból (a Gmailben elolvasott levél itt is olvasott)
       if (m.unread !== undefined) await c.query(`UPDATE mail_messages SET unread = $3 WHERE thread_id = $1 AND provider_message_id = $2 AND unread IS DISTINCT FROM $3`, [threadId, m.providerMessageId, m.unread]);
     }

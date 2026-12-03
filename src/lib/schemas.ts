@@ -19,7 +19,7 @@ export const FinanceInputSchema = z.object({
   model: z.enum(['premium', 'f2p']), currency: z.string().regex(/^[A-Za-z]{3}$/), fxRateToHuf: n, fxDate: date.nullable().optional(),
   scenarios: z.object({ pesszimista: scen, alap: scen, optimista: scen }),
   vatPct: n, platformFeePct: n, refundPct: n, otherDeductionPct: n,
-  dealStructure: z.enum(['fix_plus_pct', 'min_guarantee_recoup']), guaranteedFeeHuf: n, commissionPct: n, revenueBaseUncertain: z.boolean().optional(),
+  dealStructure: z.enum(['fix_plus_pct', 'min_guarantee_recoup', 'funded_recoup']), advanceHuf: n.optional(), recoupSharePct: n.optional(), guaranteedFeeHuf: n, commissionPct: n, revenueBaseUncertain: z.boolean().optional(),
   plannedHours: n, hourlyCostHuf: n, externalCostHuf: n, reserveHuf: n, targetMarginPct: n, companyMinFeeHuf: n,
 });
 

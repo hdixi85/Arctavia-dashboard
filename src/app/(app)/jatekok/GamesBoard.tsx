@@ -44,7 +44,7 @@ export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: Game
         <Link className={`chip2 ${sp.demo === '1' ? 'on' : ''}`} href={href({ demo: sp.demo === '1' ? undefined : '1' })}>Van demó</Link>
       </div>
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
-        <input name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
+        <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
         <button className="btn ghost">Keresés</button>
       </form>
 
@@ -89,8 +89,8 @@ export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: Game
 
       <div className="sec">Játék felvétele</div>
       <form className="card stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam-linknél nem kell)" aria-label="Játék neve" />
+        <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam-linknél nem kell)" aria-label="Játék neve" />
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <button className="btn" disabled={busy} data-testid="add-game">Felvétel</button>
           <label className="btn ghost" style={{ cursor: 'pointer' }}>CSV-import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && csv(e.target.files[0])} data-testid="csv-file" /></label>

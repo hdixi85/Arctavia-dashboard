@@ -233,3 +233,8 @@ a.chip2 { text-decoration: none; color: var(--fg); padding: 6px 12px; font-size:
 .fact .old { text-decoration: line-through; color: var(--muted); }
 .tl { border-left: 2px solid var(--line); padding-left: 10px; margin-left: 4px; }
 .tl > div { margin-bottom: 8px; }
+[data-testid=creators] select, [data-testid=games] select, [data-testid=game] select { max-width: 100%; min-width: 0; }
+[data-testid=creators] .row > input, [data-testid=games] .row > input { min-width: 0; }
+/* „Van új?” összefoglaló */
+.brief td { vertical-align: top; } .brief td:first-child { min-width: 90px; }
+.bmetrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; } .bmetrics b { font-size: 20px; }

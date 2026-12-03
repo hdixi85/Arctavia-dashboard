@@ -108,6 +108,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         {c.state === 'valaszra_var' && !c.no_reply_suggested && (
           <button className="tbtn sub" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
         )}
+        <span className="spacer" />
+        <button className="tbtn sub danger" disabled={busyId === c.id} aria-label={`Törlés az appból: ${c.subject}`} data-testid="list-delete"
+          onClick={async () => { if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
+            setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'torles' }); setBusyId(null); router.refresh(); }}>Törlés</button>
       </div>}
     </li>
   );

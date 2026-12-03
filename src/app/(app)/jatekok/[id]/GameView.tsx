@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import type { gameDetail } from '@/lib/games';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
@@ -13,7 +14,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d }: { d: D }) {
+export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -82,6 +83,9 @@ export function GameView({ d }: { d: D }) {
         })}
       </div>
 
+      <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
+      <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
+
       {d.links.length > 0 && <>
         <div className="sec">Linkek</div>
         <div className="card stack" style={{ gap: 4 }}>
@@ -126,7 +130,7 @@ export function GameView({ d }: { d: D }) {
         <div className="stack" style={{ gap: 6, marginTop: 8 }}>
           <select value={stage} onChange={(e) => setStage(e.target.value as Stage)} aria-label="Állapot">{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>
           <select value={ball} onChange={(e) => setBall(e.target.value)} aria-label="Kinél a labda">{Object.entries(BALL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <input value={next} onChange={(e) => setNext(e.target.value)} placeholder="Következő lépés" aria-label="Következő lépés" />
+          <input type="text" value={next} onChange={(e) => setNext(e.target.value)} placeholder="Következő lépés" aria-label="Következő lépés" />
           <div className="row" style={{ gap: 6 }}>
             <button className="btn" disabled={busy} onClick={() => act(`/api/games/${g.id}/stage`, { stage, ball, nextStep: next }, 'Mentve. Amíg nem jön új levél, az AI nem írja felül.')} data-testid="stage-save">Mentés</button>
             <button className="btn ghost" disabled={busy} onClick={() => act(`/api/games/${g.id}/rebuild`, {}, 'Adatlap frissítve.')}>↻ Frissítés a levelekből</button>

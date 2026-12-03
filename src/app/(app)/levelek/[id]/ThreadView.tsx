@@ -117,6 +117,10 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         <div className="row" style={{ gap: 8 }}>
           <span className={`tiny ${c.unread ? '' : 'muted'}`} data-testid="read-state">{c.unread ? '● Olvasatlan' : 'Olvasott'}</span>
           <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={toggleRead} data-testid="toggle-read">{c.unread ? 'Olvasottnak jelölöm' : 'Olvasatlannak jelölöm'}</button>
+          <span className="spacer" />
+          <button className="tbtn sub danger" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} data-testid="header-delete" onClick={async () => {
+            if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
+            await act({ type: 'torles' }, 'Törölve az appból (a Gmailben megmaradt).'); router.push('/levelek'); }}>Törlés az appból</button>
         </div>
         <details className="small" data-testid="thread-manage"><summary className="muted">Kezelés (prioritás, projekt, szabály)</summary>
         <div className="stack" style={{ marginTop: 8 }}>

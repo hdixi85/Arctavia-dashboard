@@ -17,15 +17,23 @@ import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
+import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
-const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 5);
-async function tick() {
+const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
+let syncBusy = false;
+async function syncTick() {
+  if (syncBusy) return;
+  syncBusy = true;
   try {
     const r = await syncInbox();
-    console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
+    if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  finally { syncBusy = false; }
+}
+/** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */
+async function tick() {
   try {
     const sp = await scanSpam();
     if (sp?.flagged) console.log(new Date().toISOString(), 'spam-ellenőrzés: lehet fontos', sp.flagged);
@@ -43,6 +51,10 @@ async function tick() {
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { console.error(new Date().toISOString(), 'felderítés hiba:', (e as Error).message); }
+  try {
+    const m = await remeasurePending(5);
+    if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
+  } catch (e) { console.error(new Date().toISOString(), 'creator-mérés hiba:', (e as Error).message); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);
@@ -121,9 +133,10 @@ async function market() {
   finally { marketBusy = false; }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
-oneTime().then(tick);
+oneTime().then(syncTick).then(tick);
 reminders();
-setInterval(tick, minutes * 60_000);
+setInterval(syncTick, minutes * 60_000);
+setInterval(tick, 5 * 60_000);
 setInterval(reminders, 60_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);

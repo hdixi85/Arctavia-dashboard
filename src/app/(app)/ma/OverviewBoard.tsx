@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { BriefingCard } from '@/components/BriefingCard';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/components/api';
@@ -13,7 +14,7 @@ import { fmtShort } from '@/lib/time';
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
-export function OverviewBoard({ data }: { data: Overview }) {
+export function OverviewBoard({ data, briefing }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -29,11 +30,12 @@ export function OverviewBoard({ data }: { data: Overview }) {
     return () => clearTimeout(t);
   }, [data.stale, router]);
 
+  // „Van új?”: szinkron + összefoglaló az új levelekről (erősebb AI, a teljes előzményből) – csak erre a gombra fut
   const sync = async () => {
-    setSyncing(true); setMsg('');
-    const r = await api<{ error?: string; busy?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
+    setSyncing(true); setMsg('Átnézem az új leveleket a teljes előzménnyel… (kb. 20–60 mp)');
+    const r = await api<{ error?: string; items?: unknown[]; skipped?: number }>('/api/briefing', 'POST', {});
     setSyncing(false);
-    setMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés – pár másodperc.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
+    setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.') : r.data.skipped ? `Kész. ${r.data.skipped} további levél a Levelekben.` : '');
     router.refresh();
   };
 
@@ -45,8 +47,9 @@ export function OverviewBoard({ data }: { data: Overview }) {
   return (
     <div className="stack" data-testid="overview">
       <div className="row"><span className="tiny muted">Utolsó 24 óra</span><span className="spacer" />
-        <button className="tbtn sub" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? 'Ellenőrzés…' : '↻ Van új?'}</button></div>
+        <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {msg && <div className="tiny muted" role="status">{msg}</div>}
+      {briefing && <BriefingCard b={briefing} />}
       <div className="kpis" data-testid="kpis">
         {kpi(k.newEmails, 'olvasatlan levél', '', '/levelek')}
         {kpi(k.newPitches, 'új játék-megkeresés', k.newPitches ? 'g' : '')}

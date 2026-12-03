@@ -3,11 +3,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-const TABS = [
+const TABS: { href: string; label: string; ico: string; also?: string[] }[] = [
   { href: '/ma', label: 'Ma', ico: '◉' },
   { href: '/levelek', label: 'Levelek', ico: '✉' },
   { href: '/projektek', label: 'Projektek', ico: '▤' },
-  { href: '/jatekok', label: 'Játékok', ico: '◈' },
+  { href: '/jatekok', label: 'Játékok', ico: '◈', also: ['/kreatorok', '/kampanyok'] },
   { href: '/asztalon', label: 'Asztalon', ico: '◇' },
 ];
 
@@ -22,7 +22,7 @@ export function TabBar({ badges = {} }: { badges?: Record<string, number> }) {
       {pending && <div className="navbar-progress" aria-hidden />}
       <nav className="tabbar" aria-label="Fő nézetek">
         {TABS.map((t) => (
-          <Link key={t.href} href={t.href} prefetch aria-current={active.startsWith(t.href) ? 'page' : undefined}
+          <Link key={t.href} href={t.href} prefetch aria-current={[t.href, ...(t.also ?? [])].some((h) => active.startsWith(h)) ? 'page' : undefined}
             onClick={() => { if (path !== t.href) setPending(t.href); }}>
             <span className="ico" aria-hidden>{t.ico}{(badges[t.href] ?? 0) > 0 && <span className="tbadge" data-testid={`badge-${t.href.slice(1)}`}>{badges[t.href] > 99 ? '99+' : badges[t.href]}</span>}</span>{t.label}
           </Link>
