@@ -19,7 +19,7 @@ export async function seed(log = true) {
   const hash = await bcrypt.hash(pw, 10);
   await p.query(`INSERT INTO users (email, name, password_hash, role) VALUES
     ('dani@arctavia.games', 'Dani', $1, 'admin'),
-    ('mark.ablonczy@arctavia.games', 'Márk', $1, 'member')
+    ('mark.ablonczy@arctavia.games', 'Márk', $1, 'csapattag')
     ON CONFLICT (email) DO NOTHING`, [hash]);
 
   const hasProjects = (await p.query('SELECT 1 FROM projects LIMIT 1')).rowCount;

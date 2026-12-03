@@ -46,7 +46,7 @@ const disp = (k: string, v: unknown) => k === 'ball' ? (BALL_LABEL as Record<str
   : Array.isArray(v) ? v.join(', ') : v === null || v === '' ? '—' : String(v);
 
 async function notifyAll(title: string, body: string, url: string) {
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active`, [title, body, url]).catch(() => {});
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active AND role IN ('admin', 'csapattag')`, [title, body, url]).catch(() => {});
   await pushToAll({ title, body, url }).catch(() => {});
 }
 const projectUrl = (p: { id: string; kind: string }) => `/${p.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${p.id}`;

@@ -6,7 +6,7 @@ import { LoginForm } from './LoginForm';
 export const dynamic = 'force-dynamic';
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ kesz?: string }> }) {
-  if (await currentUser()) redirect('/levelek');
+  if (await currentUser()) redirect('/');
   if ((await userCount()) === 0) redirect('/elso-inditas');
   const sp = await searchParams;
   return (

@@ -1,0 +1,71 @@
+/**
+ * Szerepek és jogosultságok – tiszta függvények (kliensen és szerveren is használható).
+ *  Admin: mindent lát és csinál (beállítások, felhasználók, tesztkulcsok, bizalmas anyagok).
+ *  Csapattag: Ma, Levelek, Projektek, Játékok, Creatorok; válaszol, küld, szerkeszt; beállítást és tesztkulcsot nem lát.
+ *  Közreműködő: csak Játékok és Creatorok; szerkeszt, piszkozatot ír, e-mailt NEM küld; leveleket nem lát.
+ *  Olvasó: csak a neki engedélyezett fülek (Projektek / Játékok / Creatorok); semmit nem módosít, nem küld.
+ */
+export type Role = 'admin' | 'csapattag' | 'kozremukodo' | 'olvaso';
+export type Area = 'ma' | 'levelek' | 'projektek' | 'jatekok' | 'kreatorok';
+export type Who = { role: Role; tabs?: string[] | null };
+
+export const ROLES: Role[] = ['admin', 'csapattag', 'kozremukodo', 'olvaso'];
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', csapattag: 'Csapattag', kozremukodo: 'Közreműködő', olvaso: 'Olvasó' };
+export const ROLE_DESC: Record<Role, string> = {
+  admin: 'mindent lát és csinál, beállítások és felhasználók is',
+  csapattag: 'levelek, projektek, játékok, creatorok; válaszol és küld; beállítást és tesztkulcsot nem lát',
+  kozremukodo: 'csak Játékok és Creatorok; szerkeszt, piszkozatot ír; e-mailt nem küld, leveleket nem lát',
+  olvaso: 'csak a kiválasztott füleket látja; semmit nem módosít',
+};
+export const AREA_LABEL: Record<Area, string> = { ma: 'Ma', levelek: 'Levelek', projektek: 'Projektek', jatekok: 'Játékok', kreatorok: 'Creatorok' };
+export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok', kreatorok: '/kreatorok' };
+/** Olvasónak választható fülek (levelek nem: a levelezés csak Adminnak és Csapattagnak látszik). */
+export const READER_TABS: Area[] = ['projektek', 'jatekok', 'kreatorok'];
+const ALL: Area[] = ['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok'];
+
+export function areasOf(u: Who): Area[] {
+  if (u.role === 'admin' || u.role === 'csapattag') return ALL;
+  if (u.role === 'kozremukodo') return ['jatekok', 'kreatorok'];
+  return READER_TABS.filter((a) => (u.tabs ?? []).includes(a));
+}
+export const hasArea = (u: Who, a: Area) => areasOf(u).includes(a);
+export const canEdit = (u: Who) => u.role !== 'olvaso';
+export const canSendMail = (u: Who) => u.role === 'admin' || u.role === 'csapattag';
+export const isAdmin = (u: Who) => u.role === 'admin';
+/** Kezdőoldal: akinek van levél-joga, annak a Levelek (mint eddig); máshol az első engedélyezett fül. */
+export function homeOf(u: Who): string {
+  if (hasArea(u, 'levelek')) return '/levelek';
+  const a = areasOf(u)[0];
+  return a ? AREA_HOME[a] : '/beallitasok';
+}
+
+/** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
+export function pageArea(pathname: string): Area | null {
+  const seg = pathname.split('/')[1] ?? '';
+  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok' };
+  return map[seg] ?? null;
+}
+
+/** API-útvonal → terület; 'altalanos' = bármely bejelentkezett felhasználó (értesítések, saját jelszó, élő frissítés). */
+export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
+  const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
+  const map: Record<string, Area | 'altalanos' | 'admin'> = {
+    threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
+    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', gmail: 'admin', import: 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
+    projects: 'projektek', decisions: 'projektek', todos: 'projektek', reminders: 'projektek', jobs: 'projektek',
+    games: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok',
+    changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',
+  };
+  return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)
+}
+
+/** null = engedélyezett; különben a hibaüzenet. */
+export function apiDenied(u: Who, method: string, pathname: string): string | null {
+  const area = apiArea(pathname);
+  if (area === 'admin') return isAdmin(u) ? null : 'Ehhez admin jogosultság kell.';
+  if (area !== 'altalanos' && !hasArea(u, area)) return 'Ehhez a részhez nincs hozzáférésed.';
+  if (method !== 'GET' && area !== 'altalanos' && !canEdit(u)) return 'Olvasó szerepkörrel nem módosíthatsz.';
+  // e-mail küldés a Creatorok fülről: csak Admin és Csapattag
+  if (method !== 'GET' && /^\/api\/outreach\/queue\/?$/.test(pathname) && !canSendMail(u)) return 'E-mailt csak Admin vagy Csapattag küldhet.';
+  return null;
+}

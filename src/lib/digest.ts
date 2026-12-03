@@ -200,7 +200,7 @@ export async function digestAuto(now = new Date(), at = process.env.DIGEST_TIME 
   const row = cur?.edited ? cur : await refreshDigest(null, now);   // kézzel szerkesztett tervezetet nem írunk felül
   if (!row.items.length) return true;          // nincs új játék: tervezet van, de nem zavarunk értesítéssel
   const body = `${row.items.length} játék – nézd át, és ha jó, küldd el Márknak és az info@ címre.`;
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/ma/osszefoglalo' FROM users WHERE active`, ['Csapat-összefoglaló jóváhagyásra vár', body]);
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/ma/osszefoglalo' FROM users WHERE active AND role IN ('admin', 'csapattag')`, ['Csapat-összefoglaló jóváhagyásra vár', body]);
   await pushToAll({ title: 'Csapat-összefoglaló jóváhagyásra vár', body, url: '/ma/osszefoglalo' });
   return true;
 }

@@ -112,7 +112,7 @@ export async function createMeeting(threadId: string, m: MeetingInput, userId: s
   const when = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(start);
   if (t.project_id) await addEvent(null, { projectId: t.project_id, userId, kind: 'meeting', text: `Meeting: ${m.title} – ${when} (budapesti idő)${ev.meetLink ? `\n${ev.meetLink}` : ''}\nMeghívva: ${guests.join(', ')}`, data: { meetingId: ins.id, threadId } });
   const body = brief ? [`${when} · ${guests.join(', ')}`, ...brief.points.slice(0, 3).map((p) => '• ' + p), ...brief.open.slice(0, 2).map((p) => '? ' + p)].join('\n') : `${when} · ${guests.join(', ')}`;
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active`, [`Meeting: ${m.title}`, body.slice(0, 900), `/levelek/${threadId}#meeting`]).catch(() => {});
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active AND role IN ('admin', 'csapattag')`, [`Meeting: ${m.title}`, body.slice(0, 900), `/levelek/${threadId}#meeting`]).catch(() => {});
   await pushToAll({ title: `Meeting: ${m.title}`, body: `${when} – felkészítő a levelezésnél`, url: `/levelek/${threadId}#meeting` }).catch(() => {});
   await audit({ userId, action: 'meeting_created', entityType: 'thread', entityId: threadId, details: { meetingId: ins.id, attendees: guests, start: start.toISOString(), demo: ev.eventId.startsWith('demo-') } });
   const row = (await listMeetings(threadId)).find((x) => x.id === ins.id)!;

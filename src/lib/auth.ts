@@ -4,8 +4,9 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { audit } from './audit';
 import { q, q1 } from './db';
+import { apiDenied, hasArea, homeOf, type Area, type Role } from './permissions';
 
-export type User = { id: string; email: string; name: string; role: 'admin' | 'member' };
+export type User = { id: string; email: string; name: string; role: Role; tabs: string[] };
 const COOKIE = 'ad_session';
 const TTL_DAYS = 30;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -32,14 +33,19 @@ export async function verifyCredentials(email: string, password: string): Promis
 export async function login(email: string, password: string): Promise<User | null> {
   const u = await verifyCredentials(email, password);
   if (!u) return null;
+  await startSession(u.id);
+  await audit({ userId: u!.id, action: 'login', entityType: 'user', entityId: u!.id });
+  return { id: u!.id, email: u!.email, name: u!.name, role: u!.role, tabs: u!.tabs ?? [] };
+}
+
+/** Munkamenet-süti egy már ellenőrzött felhasználónak (belépés, elfogadott meghívó). */
+export async function startSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString('base64url');
-  await q(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '${TTL_DAYS} days')`, [hash(token), u!.id]);
+  await q(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '${TTL_DAYS} days')`, [hash(token), userId]);
   (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: 'lax', path: '/', maxAge: TTL_DAYS * 86400,
     secure: process.env.NODE_ENV === 'production' && process.env.INSECURE_COOKIES !== '1',
   });
-  await audit({ userId: u!.id, action: 'login', entityType: 'user', entityId: u!.id });
-  return { id: u!.id, email: u!.email, name: u!.name, role: u!.role };
 }
 
 export async function logout(): Promise<void> {
@@ -53,7 +59,7 @@ export async function currentUser(): Promise<User | null> {
   const t = (await cookies()).get(COOKIE)?.value;
   if (!t) return null;
   return q1<User>(
-    `SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.role, u.tabs FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [hash(t)]);
 }
 
@@ -61,6 +67,13 @@ export async function currentUser(): Promise<User | null> {
 export async function requirePageUser(): Promise<User> {
   const u = await currentUser();
   if (!u) redirect('/belepes');
+  return u;
+}
+
+/** Oldalrészhez: ha a szerepe nem engedi, a saját kezdőoldalára kerül (közvetlen linkkel sem látja). */
+export async function requireArea(area: Area): Promise<User> {
+  const u = await requirePageUser();
+  if (!hasArea(u, area)) redirect(homeOf(u));
   return u;
 }
 
@@ -76,6 +89,9 @@ export async function requireApiUser(req: Request, opts: { admin?: boolean } = {
   const u = await currentUser();
   if (!u) return Response.json({ error: 'Bejelentkezés szükséges.' }, { status: 401 });
   if (opts.admin && u.role !== 'admin') return Response.json({ error: 'Ehhez admin jogosultság kell.' }, { status: 403 });
+  // szerep szerinti hozzáférés minden végponton (terület, olvasó = csak olvasás, e-mail küldés)
+  const denied = apiDenied(u, req.method, new URL(req.url).pathname);
+  if (denied) return Response.json({ error: denied }, { status: 403 });
   return u;
 }
 

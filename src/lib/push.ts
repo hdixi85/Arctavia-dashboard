@@ -42,7 +42,7 @@ export function setPushSenderForTests(s: Sender | null) { sender = s; }
 export async function pushToAll(p: PushPayload): Promise<{ sent: number; failed: number }> {
   if (!sender && !(await init())) return { sent: 0, failed: 0 };
   const subs = await q<{ id: string; endpoint: string; p256dh: string; auth: string }>(
-    `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.active`);
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.active AND u.role IN ('admin', 'csapattag')`);
   let sent = 0, failed = 0;
   for (const s of subs) {
     try {
