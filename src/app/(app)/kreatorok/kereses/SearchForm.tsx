@@ -15,6 +15,7 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
   const [chs, setChs] = useState<Channel[]>(['youtube', 'tiktok', 'x', 'twitch', 'sajto']);
   const [lang, setLang] = useState('en');
   const [n, setN] = useState(30);
+  const [refresh, setRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const running = items.some((s) => s.status === 'sorban' || s.status === 'fut');
@@ -22,7 +23,7 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
     <div className="stack" data-testid="inf-search">
       <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
-        const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n });
+        const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n, refreshKnown: refresh });
         setBusy(false);
         if (r.ok && r.data.id) router.push(`/kreatorok/kereses/${r.data.id}`); else setErr(r.data?.error ?? 'Nem sikerült.');
       }}>
@@ -39,6 +40,8 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
           <label className="small stack" style={{ gap: 2 }}>Nyelv<select value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Nyelv">{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <label className="small stack" style={{ gap: 2 }}>Találat csatornánként (max.)<input type="number" min={5} max={50} value={n} onChange={(e) => setN(Number(e.target.value) || 30)} aria-label="Találat csatornánként" /></label>
         </div>
+        <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} data-testid="inf-refresh" />A korábban már megtaláltakat is mutassa, frissített számokkal</label>
+        <div className="tiny muted">Alapból csak új jelölteket keres: akit egy korábbi keresésben már megtalált (ugyanerre a csatornára és célhardverre), azt kihagyja, és a helyére újat keres.</div>
         {err && <div className="alert bad small" role="alert">{err}</div>}
         <button className="btn" disabled={busy || running || !chs.length} data-testid="inf-start">{running ? 'Már fut egy keresés…' : busy ? 'Indítás…' : 'Keresés indítása'}</button>
         <div className="tiny muted">

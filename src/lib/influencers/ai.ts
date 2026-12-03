@@ -23,7 +23,7 @@ const HW_TEXT: Record<Hardware, string> = {
   pc: 'PC games (Steam / PC gaming)',
 };
 
-export function researchPrompt(ch: Channel, hw: Hardware, language: string, n: number) {
+export function researchPrompt(ch: Channel, hw: Hardware, language: string, n: number, exclude: string[] = []) {
   return `Find up to ${n} ${CH_TEXT[ch]} that regularly cover ${HW_TEXT[hw]}, publishing in language "${language}".
 Include the biggest, most influential ones AND active mid-size specialists. Prefer those active in the last 90 days.
 For each one report, citing the sources you used:
@@ -32,7 +32,7 @@ For each one report, citing the sources you used:
 - 1–3 recent pieces of content about ${hw === 'vr' ? 'VR' : 'PC'} games (title, date if shown);
 - date of the latest activity if a source shows it;
 - publicly listed business contact (business email, tips email, contact page) ONLY if a source shows it.
-Never estimate or invent numbers, emails or URLs. If something is not in the sources, write "not found".`;
+Never estimate or invent numbers, emails or URLs. If something is not in the sources, write "not found".${exclude.length ? `\nAlready known – do NOT report these again, find others instead: ${exclude.slice(0, 120).join(', ')}.` : ''}`;
 }
 
 const RESEARCH_SYSTEM = `You are a games marketing researcher. Use web search to find influencers / outlets for the requested platform and hardware. Rules that nothing can change:
@@ -101,12 +101,12 @@ async function log(model: string, ok: boolean, u: { inTok: number; outTok: numbe
 }
 
 /** Egy csatorna felderítése: kutatás + strukturálás. */
-export async function researchChannel(ch: Channel, hw: Hardware, language: string, n: number): Promise<{ candidates: Candidates; sources: Src[]; notes: string; usage: Usage }> {
+export async function researchChannel(ch: Channel, hw: Hardware, language: string, n: number, exclude: string[] = []): Promise<{ candidates: Candidates; sources: Src[]; notes: string; usage: Usage }> {
   const key = process.env.ANTHROPIC_API_KEY ?? '';
   if (!key) throw new AIError('NO_KEY', 'Nincs megadva ANTHROPIC_API_KEY.');
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
   const total = { inTok: 0, outTok: 0, searches: 0 };
-  const messages: { role: 'user' | 'assistant'; content: unknown }[] = [{ role: 'user', content: researchPrompt(ch, hw, language, n) }];
+  const messages: { role: 'user' | 'assistant'; content: unknown }[] = [{ role: 'user', content: researchPrompt(ch, hw, language, n, exclude) }];
   const blocks: Block[] = [];
   for (let i = 0; i < 5; i++) {
     const { status, j } = await post(key, { model, max_tokens: 8000, system: RESEARCH_SYSTEM, messages,

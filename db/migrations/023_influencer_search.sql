@@ -5,6 +5,7 @@ CREATE TABLE influencer_searches (
   channels     text[] NOT NULL,                 -- youtube, tiktok, instagram, x, twitch, sajto, egyeb
   language     text NOT NULL DEFAULT 'en',
   per_channel  int NOT NULL DEFAULT 30,
+  refresh_known boolean NOT NULL DEFAULT false,  -- false: a korábban már megtaláltakat kihagyja (csak újak); true: őket is mutatja frissített számokkal
   status       text NOT NULL DEFAULT 'sorban' CHECK (status IN ('sorban', 'fut', 'kesz', 'hiba')),
   progress     jsonb NOT NULL DEFAULT '{}',     -- { done: [...], current, notes: {csatorna: szöveg} }
   error        text,
@@ -44,6 +45,8 @@ CREATE TABLE influencer_results (
   confidence         text NOT NULL DEFAULT 'alacsony',
   parts              jsonb NOT NULL DEFAULT '[]',
   why                text NOT NULL DEFAULT '',
+  known              boolean NOT NULL DEFAULT false,  -- egy korábbi keresésben már megtaláltuk
+  first_seen_at      timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
   UNIQUE (search_id, channel, norm_key)
 );

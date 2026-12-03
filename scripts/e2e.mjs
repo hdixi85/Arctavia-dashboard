@@ -863,12 +863,23 @@ try {
   const ytScores = await page.locator('[data-testid=inf-score]').allTextContents();
   check('csatornánkénti fontossági sorrend (pontszám szerint csökkenő)', ytScores.length === 3 && ytScores.map((x) => parseInt(x)).every((v, i, a) => !i || a[i - 1] >= v), ytScores.join(' | '));
   const infCsv = await page.evaluate(async () => { const a = document.querySelector('[data-testid=inf-export]'); const b = new Uint8Array(await (await fetch(a.getAttribute('href'))).arrayBuffer()); return { bom: [...b.slice(0, 3)].join(','), text: new TextDecoder().decode(b) }; });
-  check('letöltés Excelbe (CSV, pontosvessző), a kiválasztott csatorna', infCsv.bom === '239,187,191' && infCsv.text.startsWith('Rang;Csatorna;Név') && infCsv.text.trim().split('\r\n').length === 4);
+  check('letöltés Excelbe (CSV, pontosvessző), a kiválasztott csatorna', infCsv.bom === '239,187,191' && infCsv.text.startsWith('Rang;Új / ismert;Csatorna;Név') && infCsv.text.trim().split('\r\n').length === 4);
   check('mobilon nincs vízszintes túlcsordulás (influencer-lista)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p22-influencer-kereso.png`, fullPage: true });
   check('a kereső senkinek nem küldött semmit', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outInf);
+  check('első keresésnél minden jelölt „ÚJ”', (await page.locator('[data-testid=inf-new]').count()) === 3);
   await page.goto(BASE + '/kreatorok/kereses');
   check('korábbi keresések listája', (await page.locator('[data-testid=inf-past]').count()) >= 1);
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-mode]', { timeout: 15000 }).catch(() => null);
+  check('második keresés: a már megtaláltakat kihagyja (csak újak)', (await page.locator('[data-testid=inf-row]').count()) === 0 && ((await page.textContent('[data-testid=inf-mode]')) ?? '').includes('már ismert kihagyva'));
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.locator('[data-testid=inf-refresh]').check();
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
+  check('„frissítéssel”: az ismertek is megjelennek, „már ismert” jelöléssel', (await page.locator('[data-testid=inf-known]').count()) === 15 && (await page.locator('[data-testid=inf-new]').count()) === 0);
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

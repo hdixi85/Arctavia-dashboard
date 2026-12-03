@@ -17,22 +17,22 @@ import {
  * (YouTube / Twitch: hivatalos API, ha van kulcs; máshol csak forrásban szó szerint idézett szám), és csatornánként rangsorol.
  * Senkit nem keres meg, semmit nem küld. Kulcs nélkül (demó) csak jelölt mintaadat készül, „DEMÓ” felirattal.
  */
-export type SearchRow = { id: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; status: 'sorban' | 'fut' | 'kesz' | 'hiba';
-  progress: { done?: Channel[]; current?: Channel | null; errors?: Partial<Record<Channel, string>>; counts?: Partial<Record<Channel, number>>; filtered?: Partial<Record<Channel, number>> };
+export type SearchRow = { id: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; refresh_known: boolean; status: 'sorban' | 'fut' | 'kesz' | 'hiba';
+  progress: { done?: Channel[]; current?: Channel | null; errors?: Partial<Record<Channel, string>>; counts?: Partial<Record<Channel, number>>; filtered?: Partial<Record<Channel, number>>; known?: Partial<Record<Channel, number>> };
   error: string | null; demo: boolean; searches: number; cost_usd: string; created_at: string; started_at: string | null; finished_at: string | null; results?: number };
 export type ResultRow = { id: string; search_id: string; channel: Channel; name: string; url: string | null; url_checked: boolean; followers: number | null; followers_official: boolean;
   followers_source: string | null; followers_quote: string | null; followers_at: string | null; avg_views: number | null; median_views: number | null; sample_n: number | null; views_note: string;
   last_activity: string | null; relevance: { title: string; url: string; date: string }[]; contacts: { kind: string; value: string; source: string }[]; sources: { title: string; url: string }[];
-  language: string; score: number | null; confidence: string; parts: { key: string; label: string; weight: number; value: number | null }[]; why: string };
+  language: string; score: number | null; confidence: string; parts: { key: string; label: string; weight: number; value: number | null }[]; why: string; known: boolean; first_seen_at: string | null };
 
-export async function requestSearch(input: { hardware: Hardware; channels: Channel[]; language: string; perChannel: number }, userId: string): Promise<string> {
+export async function requestSearch(input: { hardware: Hardware; channels: Channel[]; language: string; perChannel: number; refreshKnown?: boolean }, userId: string): Promise<string> {
   const channels = CHANNELS.filter((c) => input.channels.includes(c));
   if (!channels.length) throw new ConflictError('NO_CHANNEL', 'Válassz legalább egy csatornát.');
   const busy = await q1(`SELECT 1 FROM influencer_searches WHERE status IN ('sorban', 'fut') AND created_at > now() - interval '1 hour'`);
   if (busy) throw new ConflictError('BUSY', 'Már fut egy keresés – várd meg, amíg elkészül.');
   const demo = aiProvider().name !== 'anthropic';
-  const r = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, demo, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(50, Math.max(5, Math.round(input.perChannel || 30))), demo, userId]);
+  const r = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, refresh_known, demo, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(50, Math.max(5, Math.round(input.perChannel || 30))), !!input.refreshKnown, demo, userId]);
   await audit({ userId, action: 'influencer_search_requested', entityType: 'influencer_search', entityId: r!.id, details: { hardware: input.hardware, channels } });
   if (demo) await runNextInfluencerSearch();   // demóban azonnal (nincs webes keresés); élesben a háttérfolyamat futtatja
   return r!.id;
@@ -43,22 +43,32 @@ export async function runNextInfluencerSearch(): Promise<string | null> {
   const s = await q1<SearchRow>(`UPDATE influencer_searches SET status = 'fut', started_at = now(), progress = '{}'
     WHERE id = (SELECT id FROM influencer_searches WHERE status = 'sorban' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`);
   if (!s) return null;
-  const progress: SearchRow['progress'] = { done: [], errors: {}, counts: {}, filtered: {} };
+  const progress: SearchRow['progress'] = { done: [], errors: {}, counts: {}, filtered: {}, known: {} };
   let searches = 0, usd = 0;
   for (const ch of s.channels) {
     progress.current = ch;
     await q(`UPDATE influencer_searches SET progress = $2 WHERE id = $1`, [s.id, JSON.stringify(progress)]);
     try {
-      let rows: Omit<ResultRow, 'id' | 'search_id' | 'score' | 'confidence' | 'parts' | 'why'>[];
+      let rows: Draft[];
       let filtered = 0;
       const extra = new Map<string, { titleShare: number | null }>();
+      // akit egy korábbi keresésben már megtaláltunk (ugyanerre a csatornára és célhardverre)
+      const prev = await q<{ norm_key: string; name: string; first: string }>(`SELECT r.norm_key, min(r.name) AS name, min(r.created_at) AS first FROM influencer_results r
+        JOIN influencer_searches x ON x.id = r.search_id WHERE r.channel = $1 AND x.hardware = $2 AND r.search_id <> $3 GROUP BY r.norm_key`, [ch, s.hardware, s.id]);
+      const firstSeen = new Map<string, string>();
+      for (const p of prev) { firstSeen.set(p.norm_key, p.first); firstSeen.set(normKey(ch, null, p.name), p.first); }
       if (s.demo) rows = demoRows(ch, s.hardware);
       else {
-        const r = await researchChannel(ch, s.hardware, s.language, s.per_channel);
+        // „csak újak” módban az ismerteket ki sem kérjük, hogy a helyükre újakat találjon
+        const r = await researchChannel(ch, s.hardware, s.language, s.per_channel, s.refresh_known ? [] : [...new Set(prev.map((p) => p.name))]);
         searches += r.usage.searches; usd += r.usage.usd;
         const b = buildRows(ch, r.candidates, r.sources);
         rows = b.rows; filtered = b.filtered;
       }
+      const knownAt = (row: { url: string | null; name: string }) => firstSeen.get(normKey(ch, row.url, row.name)) ?? firstSeen.get(normKey(ch, null, row.name)) ?? null;
+      const before = rows.length;
+      if (!s.refresh_known) rows = rows.filter((row) => !knownAt(row));
+      progress.known![ch] = s.refresh_known ? rows.filter((row) => knownAt(row)).length : before - rows.length;
       rows = rows.slice(0, s.per_channel);
       for (const row of rows) extra.set(normKey(ch, row.url, row.name), await verifyOfficial(ch, s.hardware, row));
       const scores = scoreResults(rows.map((row) => ({
@@ -69,11 +79,11 @@ export async function runNextInfluencerSearch(): Promise<string | null> {
         const key = normKey(ch, row.url, row.name);
         const sc = scores.find((x) => x.key === key)!;
         await q(`INSERT INTO influencer_results (search_id, channel, name, url, url_checked, norm_key, followers, followers_official, followers_source, followers_quote, followers_at,
-            avg_views, median_views, sample_n, views_note, last_activity, relevance, contacts, sources, language, score, confidence, parts, why)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) ON CONFLICT (search_id, channel, norm_key) DO NOTHING`,
+            avg_views, median_views, sample_n, views_note, last_activity, relevance, contacts, sources, language, score, confidence, parts, why, known, first_seen_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) ON CONFLICT (search_id, channel, norm_key) DO NOTHING`,
         [s.id, ch, row.name.slice(0, 200), row.url, row.url_checked, key, row.followers, row.followers_official, row.followers_source, row.followers_quote, row.followers_at,
           row.avg_views, row.median_views, row.sample_n, row.views_note, row.last_activity, JSON.stringify(row.relevance), JSON.stringify(row.contacts), JSON.stringify(row.sources),
-          row.language, sc.score, sc.confidence, JSON.stringify(sc.parts), sc.why]);
+          row.language, sc.score, sc.confidence, JSON.stringify(sc.parts), sc.why, !!knownAt(row), knownAt(row)]);
       }
       progress.counts![ch] = rows.length; progress.filtered![ch] = filtered;
     } catch (e) {
@@ -94,7 +104,7 @@ export async function failStaleSearches(): Promise<number> {
     WHERE status = 'fut' AND started_at < now() - interval '45 minutes' RETURNING id`)).length;
 }
 
-type Draft = Omit<ResultRow, 'id' | 'search_id' | 'score' | 'confidence' | 'parts' | 'why'>;
+type Draft = Omit<ResultRow, 'id' | 'search_id' | 'score' | 'confidence' | 'parts' | 'why' | 'known' | 'first_seen_at'>;
 const dateOk = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(d).getTime()) && new Date(d) <= new Date(Date.now() + 86400_000) ? d : null);
 
 /** A strukturált jelöltek ellenőrzése a forrásokhoz: forrás nélkül kimarad; szám / kontakt / link csak forrásban igazolva. */
@@ -197,9 +207,9 @@ export async function searchDetail(id: string, f: { channel?: string; sort?: str
 /** Excel-barát CSV (UTF-8 BOM, pontosvessző); a hiányzó érték üres cella, nem 0. */
 export function resultsCsv(rows: ResultRow[]): string {
   const cell = (v: unknown) => { const t = v === null || v === undefined ? '' : String(v); return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const head = ['Rang', 'Csatorna', 'Név', 'Link', 'Link ellenőrizve', 'Pontszám', 'Adatbiztonság', 'Miért', 'Követők', 'Követőszám hivatalos', 'Követőszám forrása', 'Idézet', 'Átlagos nézettség',
+  const head = ['Rang', 'Új / ismert', 'Csatorna', 'Név', 'Link', 'Link ellenőrizve', 'Pontszám', 'Adatbiztonság', 'Miért', 'Követők', 'Követőszám hivatalos', 'Követőszám forrása', 'Idézet', 'Átlagos nézettség',
     'Medián nézettség', 'Minta', 'Nézettség megjegyzés', 'Utolsó aktivitás', 'Elérhetőség', 'Releváns tartalom', 'Források', 'Nyelv'];
-  const lines = rows.map((r, i) => [i + 1, CHANNEL_LABEL[r.channel] ?? r.channel, r.name, r.url, r.url_checked ? 'igen' : 'nem', r.score, r.confidence, r.why, r.followers, r.followers_official ? 'igen' : 'nem',
+  const lines = rows.map((r, i) => [i + 1, r.known ? `már ismert (${String(r.first_seen_at ?? '').slice(0, 10)})` : 'új', CHANNEL_LABEL[r.channel] ?? r.channel, r.name, r.url, r.url_checked ? 'igen' : 'nem', r.score, r.confidence, r.why, r.followers, r.followers_official ? 'igen' : 'nem',
     r.followers_source, r.followers_quote, r.avg_views, r.median_views, r.sample_n, r.views_note, r.last_activity ? String(r.last_activity).slice(0, 10) : '',
     r.contacts.map((c) => `${c.kind}: ${c.value} (${c.source})`).join(' | '), r.relevance.map((x) => `${x.title} ${x.url}`).join(' | '), r.sources.map((x) => x.url).join(' | '), r.language]);
   return '﻿' + [head, ...lines].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';

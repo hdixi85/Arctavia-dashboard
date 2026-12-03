@@ -16,6 +16,7 @@ function Row({ r, rank }: { r: ResultRow; rank: number }) {
       <div className="row" style={{ gap: 6, alignItems: 'baseline' }}>
         <span className="muted">#{rank}</span>
         <b style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{r.url ? <a className="lnk" href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a> : r.name}</b>
+        {r.known ? <span className="badge b-muted" data-testid="inf-known" title="Egy korábbi keresésben már megtaláltuk">már ismert · {day(r.first_seen_at)}</span> : <span className="badge b-ok" data-testid="inf-new">ÚJ</span>}
         {r.score !== null ? <span className="badge" title={r.why} data-testid="inf-score">{r.score} pont</span> : <span className="badge b-muted">nincs pont</span>}
       </div>
       <div className="tiny muted">{CHANNEL_LABEL[r.channel]}{r.url && !r.url_checked ? ' · a link a névből képezve, nem ellenőrzött' : ''} · adatbiztonság: {CONF[r.confidence] ?? r.confidence}{r.why ? ` · ${r.why}` : ''}</div>
@@ -56,6 +57,7 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
         {running && <div className="tiny b-info" data-testid="inf-running">Fut… {s.progress.current ? `most: ${CHANNEL_LABEL[s.progress.current]}` : 'indul'} · kész: {(s.progress.done ?? []).length} / {s.channels.length} csatorna. Az oldal magától frissül.</div>}
         {s.status === 'hiba' && <div className="alert bad small">{s.error}</div>}
         {Object.entries(s.progress.errors ?? {}).map(([c, e]) => <div key={c} className="tiny b-bad">{CHANNEL_LABEL[c as Channel]}: {e}</div>)}
+        <div className="tiny muted" data-testid="inf-mode">{s.refresh_known ? 'Mód: a már ismerteket is mutatja, frissített számokkal.' : 'Mód: csak új jelöltek.'}{Object.entries(s.progress.known ?? {}).filter(([, v]) => v).map(([c, v]) => ` ${CHANNEL_LABEL[c as Channel]}: ${v} már ismert ${s.refresh_known ? 'frissítve' : 'kihagyva'}.`).join('')}</div>
         {Object.entries(s.progress.filtered ?? {}).filter(([, v]) => v).map(([c, v]) => <div key={c} className="tiny muted">{CHANNEL_LABEL[c as Channel]}: {v} jelölt kimaradt, mert nem volt hozzá forrás.</div>)}
       </div>
       <nav className="chips2" aria-label="Csatorna">

@@ -107,7 +107,20 @@ describe('teljes futás', () => {
     expect(d.rows.every((r) => r.name.startsWith('DEMÓ'))).toBe(true);
     const yt = (await searchDetail(id, { channel: 'youtube' }))!.rows;
     expect(yt.map((r) => r.followers)).toEqual([250000, 40000, 9000]);
-    expect(resultsCsv(yt).split('\r\n')[0]).toContain('Rang;Csatorna;Név');
+    expect(resultsCsv(yt).split('\r\n')[0]).toContain('Rang;Új / ismert;Csatorna;Név');
+    expect(yt.every((r) => !r.known)).toBe(true);
+    // második keresés: alapból csak újak – az ismertek kimaradnak; „frissítéssel” megjelennek „már ismert” jelöléssel
+    const id2 = await requestSearch({ hardware: 'vr', channels: ['youtube'], language: 'en', perChannel: 30 }, uid);
+    const d2 = (await searchDetail(id2))!;
+    expect(d2.rows).toHaveLength(0);
+    expect(d2.search.progress.known?.youtube).toBe(3);
+    const id3 = await requestSearch({ hardware: 'vr', channels: ['youtube'], language: 'en', perChannel: 30, refreshKnown: true }, uid);
+    const d3 = (await searchDetail(id3))!;
+    expect(d3.rows).toHaveLength(3);
+    expect(d3.rows.every((r) => r.known && r.first_seen_at)).toBe(true);
+    // más célhardvernél (PC) nem számít ismertnek
+    const id4 = await requestSearch({ hardware: 'pc', channels: ['youtube'], language: 'en', perChannel: 30 }, uid);
+    expect((await searchDetail(id4))!.rows).toHaveLength(3);
     await expect(requestSearch({ hardware: 'vr', channels: [], language: 'en', perChannel: 30 }, uid)).rejects.toThrow(/legalább egy/);
   });
 
