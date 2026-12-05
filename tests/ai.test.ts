@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resumeAi } from '@/lib/ai/budget';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { runTriage, setAIProviderForTests } from '@/lib/ai';
@@ -97,6 +98,7 @@ describe('Anthropic-adapter', () => {
     mockAnthropic(() => ({ status: 401, json: { error: { message: 'invalid x-api-key' } } }));
     expect((await runTriage(input)).fallback).toBe(true);
     expect(calls.length).toBe(1);
+    await resumeAi();                                  // rossz kulcs → vészfék (30 perc szünet); a teszt kézzel feloldja
     mockAnthropic(() => ({ status: 529, json: { error: { message: 'overloaded' } } }));
     expect((await runTriage(input)).fallback).toBe(true);
     expect(calls.length).toBe(2);

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withBackoff } from '../ai/budget';
 import { runGameExtract, runGameStage } from '../ai/index';
 import { audit } from '../audit';
 import { q, q1, tx } from '../db';
@@ -114,12 +115,13 @@ type ThreadInfo = { id: string; subject: string; topic: string | null; project_i
 
 /** A worker hívja: a még meg nem vizsgált (vagy azóta új levelet kapott) üzleti szálak hozzárendelése játékhoz. */
 export async function linkThreadsPending(limit = 10): Promise<number> {
-  const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t
+  const rows = await q<{ id: string; last_message_id: string }>(`SELECT t.id, t.last_message_id FROM mail_threads t
     WHERE t.last_message_id IS NOT NULL AND t.game_checked_message_id IS DISTINCT FROM t.last_message_id AND t.hidden_at IS NULL
       AND (t.internal OR (t.category = 'normal' AND NOT (t.state = 'nem_igenyel' AND t.no_reply_suggested AND NOT t.state_overridden)))
+      AND NOT EXISTS (SELECT 1 FROM ai_backoff b WHERE b.key = 'game:' || t.id || ':' || t.last_message_id AND (b.fails >= 5 OR b.retry_at > now()))
     ORDER BY t.internal, t.last_message_at LIMIT $1`, [limit]);
   let n = 0;
-  for (const r of rows) { if (await linkThread(r.id)) n++; }
+  for (const r of rows) { if (await withBackoff(`game:${r.id}:${r.last_message_id}`, () => linkThread(r.id))) n++; }
   return n;
 }
 
@@ -223,8 +225,8 @@ export async function linkThread(threadId: string): Promise<string | null> {
 // Adatlap újraépítése: idővonal, kapcsolat-dátumok, mutatók, állapot (AI), pontszám
 // ---------------------------------------------------------------------------------------------
 export async function rebuildPending(limit = 5): Promise<number> {
-  const rows = await q<{ id: string }>(`SELECT id FROM games WHERE merged_into IS NULL AND deleted_at IS NULL AND rebuilt_key IS NULL ORDER BY updated_at LIMIT $1`, [limit]);
-  for (const r of rows) await rebuildGame(r.id);
+  const rows = await q<{ id: string }>(`SELECT id FROM games g WHERE merged_into IS NULL AND deleted_at IS NULL AND rebuilt_key IS NULL AND NOT EXISTS (SELECT 1 FROM ai_backoff b WHERE b.key = 'rebuild:' || g.id AND (b.fails >= 5 OR b.retry_at > now())) ORDER BY updated_at LIMIT $1`, [limit]);
+  for (const r of rows) await withBackoff(`rebuild:${r.id}`, () => rebuildGame(r.id));
   return rows.length;
 }
 

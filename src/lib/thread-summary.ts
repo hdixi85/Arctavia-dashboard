@@ -1,4 +1,5 @@
 import { q, q1 } from './db';
+import { withBackoff } from './ai/budget';
 import { runSummary } from './ai/index';
 import type { MessageRow, ThreadSummary } from './inbox';
 
@@ -22,12 +23,13 @@ export async function summarizeThread(threadId: string, force = false): Promise<
 
 /** A worker hívja: a legalább 3 levelű, az utóbbi 60 napban mozgott, nem tájékoztató szálak összefoglalója (ami elavult). */
 export async function summarizePending(limit = 5): Promise<number> {
-  const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t
+  const rows = await q<{ id: string; last_message_id: string }>(`SELECT t.id, t.last_message_id FROM mail_threads t
     WHERE t.category = 'normal' AND t.last_message_at > now() - interval '60 days'
       AND (t.summary IS NULL OR t.summary->>'messageId' IS DISTINCT FROM t.last_message_id::text)
       AND (SELECT count(*) FROM mail_messages m WHERE m.thread_id = t.id) >= $2
+      AND NOT EXISTS (SELECT 1 FROM ai_backoff b WHERE b.key = 'summary:' || t.id || ':' || t.last_message_id AND (b.fails >= 5 OR b.retry_at > now()))
     ORDER BY t.last_message_at DESC LIMIT $1`, [limit, SUMMARY_MIN_MESSAGES]);
   let n = 0;
-  for (const r of rows) if (await summarizeThread(r.id)) n++;
+  for (const r of rows) if (await withBackoff(`summary:${r.id}:${r.last_message_id}`, () => summarizeThread(r.id))) n++;
   return n;
 }

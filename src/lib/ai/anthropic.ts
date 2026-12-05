@@ -1,4 +1,5 @@
 import { maskKeys } from '../keys';
+import { aiGate, aiHttpFailure, noteAiFailure } from './budget';
 import { type CampaignContentAI, CampaignContentSchema, type OutreachAI, OutreachSchema, FACT_FIELDS, GAME_STAGES_AI, type GameExtract, GameExtractSchema, type GameStage, GameStageSchema } from './types';
 import { q } from '../db';
 import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, ThreadSummarySchema, type MeetingTime, MeetingTimeSchema, type StoreVerdict, StoreVerdictSchema, type SpamCheck, SpamCheckSchema, type EvaluationAI, EvaluationSchema, CRITERIA, BASIS, type Triage, type TriageInput, TriageSchema } from './types';
@@ -18,7 +19,7 @@ export function setAnthropicFetchForTests(f: Fetch | null) { fetchImpl = f; }
 export function anthropicFetch(): Fetch { return fetchImpl ?? fetch; }
 
 export class AIError extends Error {
-  constructor(public code: 'NO_KEY' | 'HTTP' | 'TIMEOUT' | 'BAD_OUTPUT' | 'REFUSAL', msg: string) { super(msg); this.name = 'AIError'; }
+  constructor(public code: 'NO_KEY' | 'HTTP' | 'TIMEOUT' | 'BAD_OUTPUT' | 'REFUSAL' | 'PAUSED' | 'BUDGET', msg: string) { super(msg); this.name = 'AIError'; noteAiFailure(); }   // minden AI-hiba számít (a háttér-ciklusok visszaléptetéséhez)
 }
 
 const S = { type: 'string' } as const;
@@ -321,6 +322,9 @@ metrics: up to 6 key numbers about the game exactly as written in the emails/dec
   private async call(content: string, schema: object, purpose: string, threadId: string | undefined, maxTokens: number, system = RULES, modelOverride?: string): Promise<unknown> {
     const model = modelOverride || this.model;
     if (!this.key) throw new AIError('NO_KEY', 'Nincs megadva ANTHROPIC_API_KEY.');
+    // költségvédelem: vészfék (elfogyott kredit) és havi keret – hívás nélkül áll meg
+    const gate = await aiGate(purpose);
+    if (!gate.ok) { noteAiFailure(); throw new AIError(gate.code, gate.message); }
     const headers: Record<string, string> = { 'content-type': 'application/json', 'x-api-key': this.key, 'anthropic-version': API_VERSION };
     if (process.env.ANTHROPIC_WORKSPACE_ID) headers['anthropic-workspace-id'] = process.env.ANTHROPIC_WORKSPACE_ID;
     // a Steam/Quest kulcsok nem mennek ki az AI-szolgáltatónak (adattakarékosság) – a felismerés az appban történik
@@ -336,19 +340,22 @@ metrics: up to 6 key numbers about the game exactly as written in the emails/dec
         if (!r.ok) {
           lastErr = new AIError('HTTP', `Anthropic API ${r.status}: ${j?.error?.message ?? 'ismeretlen hiba'}`.slice(0, 300));
           await this.log(model, purpose, threadId, false, usage, lastErr.message);
+          await aiHttpFailure(r.status, lastErr.message);
+          if (/credit balance|billing/i.test(lastErr.message)) break;
           if (r.status === 429 || r.status >= 500) { await new Promise((res) => setTimeout(res, 1500)); continue; }
           break;                                                   // 4xx (pl. rossz kulcs): nincs értelme újrapróbálni
         }
-        if (j?.stop_reason === 'refusal') { await this.log(model, purpose, threadId, false, usage, 'refusal'); throw new AIError('REFUSAL', 'A modell elutasította a kérést.'); }
-        if (j?.stop_reason === 'max_tokens') { await this.log(model, purpose, threadId, false, usage, 'max_tokens'); throw new AIError('BAD_OUTPUT', 'A válasz túl hosszú lett (max_tokens).'); }
+        if (j?.stop_reason === 'refusal') { noteAiFailure(); await this.log(model, purpose, threadId, false, usage, 'refusal'); throw new AIError('REFUSAL', 'A modell elutasította a kérést.'); }
+        if (j?.stop_reason === 'max_tokens') { noteAiFailure(); await this.log(model, purpose, threadId, false, usage, 'max_tokens'); throw new AIError('BAD_OUTPUT', 'A válasz túl hosszú lett (max_tokens).'); }
         const text = j?.content?.find((c) => c.type === 'text')?.text ?? '';
         let parsed: unknown;
-        try { parsed = JSON.parse(text); } catch { await this.log(model, purpose, threadId, false, usage, 'nem JSON'); throw new AIError('BAD_OUTPUT', 'A modell válasza nem érvényes JSON.'); }
+        try { parsed = JSON.parse(text); } catch { noteAiFailure(); await this.log(model, purpose, threadId, false, usage, 'nem JSON'); throw new AIError('BAD_OUTPUT', 'A modell válasza nem érvényes JSON.'); }
         await this.log(model, purpose, threadId, true, usage, null);
         return parsed;
       } catch (e) {
         if (e instanceof AIError) throw e;
         lastErr = new AIError((e as Error).name === 'AbortError' ? 'TIMEOUT' : 'HTTP', (e as Error).name === 'AbortError' ? 'Időtúllépés (60 s).' : 'Hálózati hiba: ' + (e as Error).message);
+        noteAiFailure();
         await this.log(model, purpose, threadId, false, { i: 0, o: 0 }, lastErr.message);
       } finally { clearTimeout(timer); }
     }

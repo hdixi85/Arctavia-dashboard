@@ -191,3 +191,11 @@ Mérés (300 levélszálas demóadat, iPhone 13 emuláció, 4× lassított CPU, 
 - **Betöltés (admin):** a chatben gyűjtött, forrással ellenőrzött JSON – egy lista vagy több csatornás csomag (`{"csomag":[{hardware, channel, label, data}]}`). Csak forrással igazolt sor kerül be; link csak a csatorna saját domainjén, különben a felhasználónévből („nem ellenőrzött”); maszkolt e-mail „részleges” kapcsolatként.
 - **Ingyenes frissítés** (gombnyomásra, háttérben, adagokban): YouTube és Twitch – hivatalos API (kulccsal); sajtó / podcast / hírlevél – a weboldal hírfolyama (RSS / Atom), AI nélkül: utolsó cikk / epizód dátuma. TikTok / Instagram / X: nincs ingyenes adatforrás – megjegyzés; frissítés a chatben gyűjtve, betöltéssel. A követőszám-változás látszik.
 - **Felvétel a Creator-listába:** egyenként vagy mind; a forrással igazolt üzleti e-mail és az X / Instagram / Discord kontakt is átkerül; egy profil csak egyszer.
+
+## AI-költségvédelem (javítás, 2026-12-05)
+
+- **Ok:** decemberben a becsültnél jóval több AI-költség keletkezett (≈ 137 USD 5 nap alatt, 17 ezer sikertelen hívás). A háttérfeladatok (játékadatlap, összefoglaló, értékelés, követés, store-értékelés) AI-hiba után percenként újrapróbálták ugyanazokat a tételeket – rossz kimenetnél ez fizetős hívás volt –, és az elfogyott kredit után is ostromolták az API-t; az egyszeri előzmény-import utáni feldolgozásra nem volt összesített keret.
+- **Havi AI-keret** (alap 80 USD; Beállítások → AI-költség és keret, csak admin): 100%-nál a háttérfeladatok, 120%-nál a kézzel indított funkciók is leállnak a hónap végéig vagy a keret emeléséig.
+- **Vészfék:** elfogyott kredit / rossz kulcs / fizetési hiba után 30 percre minden AI-hívás szünetel, az adminok egyszer értesítést kapnak; „Feltöltöttem – indítás most” gomb.
+- **Tételenkénti visszalépés:** hibás tételt 5, 10, 20… percenként (max. 12 óra) próbál újra, 5 hiba után feladja; új levél a szálban új próbát indít.
+- **Költés feladatonként** (e hónap) a Beállításokban.

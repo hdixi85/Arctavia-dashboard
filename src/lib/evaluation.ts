@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withBackoff } from './ai/budget';
 import { q, q1 } from './db';
 import { runEvaluate } from './ai/index';
 import { CRITERIA, type EvaluationAI } from './ai/types';
@@ -116,7 +117,7 @@ export async function evaluatePending(limit = 3): Promise<number> {
   let n = 0;
   for (const r of rows) {
     if (n >= limit) break;
-    if (await evaluateThread(r.id)) n++;
+    if (await withBackoff(`eval:${r.id}`, () => evaluateThread(r.id))) n++;
   }
   return n;
 }

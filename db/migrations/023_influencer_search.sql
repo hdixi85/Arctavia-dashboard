@@ -62,3 +62,11 @@ CREATE TABLE influencer_results (
 );
 CREATE INDEX influencer_results_search_idx ON influencer_results(search_id, channel, score DESC NULLS LAST);
 CREATE INDEX influencer_results_refresh_idx ON influencer_results(refresh_requested_at) WHERE refresh_requested_at IS NOT NULL;
+
+-- AI-költségvédelem: tételenkénti visszalépés (hiba után egyre ritkábban próbálja újra, 5 hiba után feladja)
+CREATE TABLE ai_backoff (
+  key        text PRIMARY KEY,
+  fails      int NOT NULL DEFAULT 0,
+  retry_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

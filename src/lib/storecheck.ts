@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { backoffActive, withBackoff } from './ai/budget';
 import { q, q1 } from './db';
 import { runStoreVerdict } from './ai/index';
 import { audit } from './audit';
@@ -59,7 +60,8 @@ export async function storeCheckPending(limit = 5): Promise<number> {
     const links = storeLinks(r.text);
     if (!links.length) continue;
     if (r.store_check?.key === keyOf(links)) continue;
-    await checkThread(r.id, links);
+    if (await backoffActive(`store:${r.id}`)) continue;
+    await withBackoff(`store:${r.id}`, () => checkThread(r.id, links));
     done++;
   }
   return done;

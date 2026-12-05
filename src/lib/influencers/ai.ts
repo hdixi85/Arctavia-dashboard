@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiGate } from '../ai/budget';
 import { q } from '../db';
 import { AIError, DEFAULT_MODEL } from '../ai/anthropic';
 import { costUsd, post, usageOf, type Block } from '../market/ai';
@@ -105,6 +106,8 @@ async function log(model: string, ok: boolean, u: { inTok: number; outTok: numbe
 export async function researchChannel(ch: Channel, hw: Hardware, language: string, n: number, exclude: string[] = []): Promise<{ candidates: Candidates; sources: Src[]; notes: string; usage: Usage }> {
   const key = process.env.ANTHROPIC_API_KEY ?? '';
   if (!key) throw new AIError('NO_KEY', 'Nincs megadva ANTHROPIC_API_KEY.');
+  const gate = await aiGate('influencer_kereses');
+  if (!gate.ok) throw new AIError(gate.code, gate.message);
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
   const total = { inTok: 0, outTok: 0, searches: 0 };
   const messages: { role: 'user' | 'assistant'; content: unknown }[] = [{ role: 'user', content: researchPrompt(ch, hw, language, n, exclude) }];

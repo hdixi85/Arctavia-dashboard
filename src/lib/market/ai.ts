@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiGate, aiHttpFailure } from '../ai/budget';
 import { q } from '../db';
 import { API_URL, API_VERSION, AIError, DEFAULT_MODEL, anthropicFetch } from '../ai/anthropic';
 import { PRICE_PER_MTOK, WEB_SEARCH_USD } from '../ai/index';
@@ -83,6 +84,7 @@ export async function post(key: string, body: object, timeoutMs: number): Promis
     try {
       const r = await anthropicFetch()(API_URL, { method: 'POST', headers: headers(key), body: JSON.stringify(body), signal: ac.signal });
       const j = (await r.json().catch(() => null)) as ApiResp | null;
+      if (!r.ok) await aiHttpFailure(r.status, j?.error?.message ?? '');
       if ((r.status === 429 || r.status >= 500) && attempt === 0) { await new Promise((res) => setTimeout(res, 5000)); continue; }
       return { status: r.status, j };
     } catch (e) {
@@ -143,6 +145,8 @@ export function collectNotes(blocks: Block[]): { notes: string; sources: Source[
 export async function runMarketAI(projectId: string, p: ProjectSnapshot, scope: Scope): Promise<{ result: MarketResult; sources: Source[]; usage: Usage; filtered: number }> {
   const key = process.env.ANTHROPIC_API_KEY ?? '';
   if (!key) throw new AIError('NO_KEY', 'Nincs megadva ANTHROPIC_API_KEY.');
+  const gate = await aiGate('piacelemzes');
+  if (!gate.ok) throw new AIError(gate.code, gate.message);
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
   const total = { inTok: 0, outTok: 0, searches: 0 };
 
