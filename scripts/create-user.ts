@@ -6,7 +6,7 @@ import { isValidEmail, normEmail } from '../src/lib/email';
 
 /**
  * Éles felhasználó létrehozása (demóadat nélkül):
- *   npm run user:create -- --email nev@arctavia.games --name "Név" [--role member|admin]
+ *   npm run user:create -- --email nev@arctavia.games --name "Név" [--role csapattag|admin|kozremukodo]
  * Az ideiglenes jelszót egyszer kiírja; belépés után a Beállításokban kell megváltoztatni.
  * Létező címnél nem ír felül semmit.
  */
@@ -14,9 +14,9 @@ const arg = (k: string) => { const i = process.argv.indexOf('--' + k); return i 
 (async () => {
   const email = normEmail(arg('email') ?? '');
   const name = (arg('name') ?? '').trim();
-  const role = arg('role') ?? 'member';
-  if (!isValidEmail(email) || !name || !['member', 'admin'].includes(role)) {
-    console.error('Használat: npm run user:create -- --email nev@arctavia.games --name "Név" [--role member|admin]');
+  const role = arg('role') ?? 'csapattag';
+  if (!isValidEmail(email) || !name || !['csapattag', 'admin', 'kozremukodo'].includes(role)) {
+    console.error('Használat: npm run user:create -- --email nev@arctavia.games --name "Név" [--role csapattag|admin|kozremukodo]');
     process.exit(1);
   }
   const pw = randomBytes(9).toString('base64url');

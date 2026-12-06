@@ -31,10 +31,10 @@ describe('első indítás és felhasználók', () => {
   });
   it('admin felhasználót ad hozzá ideiglenes jelszóval, letiltott nem léphet be', async () => {
     const adminId = await firstAdmin({ email: 'dani@arctavia.games', name: 'Dani', password: 'eleg-hosszu-jelszo', code: process.env.SETUP_CODE! });
-    const m = await addUser({ email: 'Mark.Ablonczy@arctavia.games', name: 'Márk', role: 'member' }, adminId);
+    const m = await addUser({ email: 'Mark.Ablonczy@arctavia.games', name: 'Márk', role: 'csapattag' }, adminId);
     expect(m.tempPassword.length).toBeGreaterThanOrEqual(12);
     expect(await login('mark.ablonczy@arctavia.games', m.tempPassword)).not.toBeNull();
-    await expect(addUser({ email: 'mark.ablonczy@arctavia.games', name: 'X', role: 'member' }, adminId)).rejects.toThrow('már van');
+    await expect(addUser({ email: 'mark.ablonczy@arctavia.games', name: 'X', role: 'csapattag' }, adminId)).rejects.toThrow('már van');
     await setUserActive(m.id, false, adminId);
     expect(await login('mark.ablonczy@arctavia.games', m.tempPassword)).toBeNull();
     await expect(setUserActive(adminId, false, adminId)).rejects.toThrow('Saját');

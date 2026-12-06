@@ -83,7 +83,7 @@ export async function measure(comps: MarketResult['comparables']): Promise<Measu
 }
 
 async function notifyAll(title: string, body: string, url: string) {
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active`, [title, body, url]).catch(() => {});
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active AND role IN ('admin', 'csapattag')`, [title, body, url]).catch(() => {});
   await pushToAll({ title, body, url }).catch(() => {});
 }
 

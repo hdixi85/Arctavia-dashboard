@@ -9,7 +9,7 @@ import { CHANNEL_LABEL, CHANNELS, HARDWARE_LABEL, type Channel, type Hardware } 
 const ST: Record<string, [string, string]> = { sorban: ['Sorban', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'] };
 const LANGS: [string, string][] = [['en', 'Angol'], ['hu', 'Magyar'], ['de', 'Német'], ['fr', 'Francia'], ['es', 'Spanyol'], ['ja', 'Japán']];
 
-export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean } }) {
+export function SearchForm({ items, keys, canSearch = true }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean }; canSearch?: boolean }) {
   const router = useRouter();
   const [hw, setHw] = useState<Hardware>('vr');
   const [chs, setChs] = useState<Channel[]>(['youtube', 'tiktok', 'x', 'twitch', 'sajto']);
@@ -21,7 +21,8 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
   const running = items.some((s) => s.status === 'sorban' || s.status === 'fut');
   return (
     <div className="stack" data-testid="inf-search">
-      <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
+      {!canSearch && <div className="alert info small" data-testid="inf-no-start">Új keresést (AI-költség) csak Admin vagy Csapattag indíthat – a korábbi találatokat és az adatbázist látod.</div>}
+      {canSearch && <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
         const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n, refreshKnown: refresh });
         setBusy(false);
@@ -49,7 +50,7 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
           TikTok / Instagram / X – csak ha egy forrás szó szerint kiírja („nem hivatalos”); sajtó: olvasottság nem mérhető. Elérhetőség csak nyilvános, forrással. Senkit nem keres meg.
           {keys.ai ? ' Költség: kb. 0,3–1 USD csatornánként (becslés); egy keresés néhány perc.' : ' Demó mód (nincs AI-kulcs): csak „DEMÓ” mintaadat készül.'}
         </div>
-      </form>
+      </form>}
       <div className="sec">Korábbi keresések</div>
       {items.length === 0 && <p className="empty">Még nem volt keresés.</p>}
       {items.map((s) => {

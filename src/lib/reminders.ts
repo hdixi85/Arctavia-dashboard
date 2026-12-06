@@ -59,7 +59,7 @@ export async function fireDueReminders(now = new Date()): Promise<{ fired: numbe
       const next = nextOccurrence(new Date(r.next_at), r.recurrence, now);
       await c.query(`UPDATE reminders SET last_fired_at = $2, fire_count = fire_count + 1, next_at = coalesce($3, next_at),
                      status = CASE WHEN $3::timestamptz IS NULL THEN 'lefutott' ELSE 'aktiv' END, updated_at = now() WHERE id = $1`, [r.id, now, next]);
-      await c.query(`INSERT INTO notifications (user_id, reminder_id, title, body, url) SELECT id, $1, $2, $3, $4 FROM users WHERE active`,
+      await c.query(`INSERT INTO notifications (user_id, reminder_id, title, body, url) SELECT id, $1, $2, $3, $4 FROM users WHERE active AND role IN ('admin', 'csapattag')`,
         [r.id, r.title, t.label !== r.title ? t.label : 'Emlékeztető', t.url]);
       out.push({ r, url: t.url, label: t.label });
     }

@@ -34,7 +34,7 @@ export async function dailySummary(now = new Date(), at = process.env.DAILY_SUMM
   const data = { counts: c, surgos: x?.surgos ?? 0, followups: x?.followups ?? 0, today, overdueDecisions: due.overdueDecisions, overdueTodos: due.overdueTodos, suggestions: x?.suggestions ?? 0 };
   const ins = await q(`INSERT INTO daily_summaries (day, data) VALUES ($1, $2) ON CONFLICT (day) DO NOTHING RETURNING day`, [day, JSON.stringify(data)]);
   if (!ins.length) return { sent: false };      // párhuzamos futás: más már elküldte
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek' FROM users WHERE active`, ['Napi összefoglaló', body]);
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek' FROM users WHERE active AND role IN ('admin', 'csapattag')`, ['Napi összefoglaló', body]);
   await pushToAll({ title: 'Napi összefoglaló', body, url: '/levelek' });
   return { sent: true, body };
 }

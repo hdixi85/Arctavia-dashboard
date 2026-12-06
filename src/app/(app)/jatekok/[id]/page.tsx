@@ -1,6 +1,8 @@
 import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
 import { gameDetail } from '@/lib/games';
+import { hasArea } from '@/lib/permissions';
 import { gameFinanceProps } from '@/lib/games/finance';
 import { GameView } from './GameView';
 
@@ -12,6 +14,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const d = await gameDetail(id);
   if (!d) notFound();
   if (d.game.merged_into) redirect(`/jatekok/${d.game.merged_into}`);
+  // levél- / projekt-jog nélkül a kapcsolódó levelek és projektek nem látszanak (a linkjeik sem)
+  const u = await requirePageUser();
+  if (!hasArea(u, 'levelek')) d.threads = [];
+  if (!hasArea(u, 'projektek')) d.projects = [];
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />

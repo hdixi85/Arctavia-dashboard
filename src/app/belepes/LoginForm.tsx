@@ -12,7 +12,7 @@ export function LoginForm() {
       e.preventDefault(); setBusy(true); setErr('');
       const r = await api<{ error?: string }>('/api/auth/login', 'POST', { email, password });
       setBusy(false);
-      if (r.ok) location.href = '/levelek'; else setErr(r.data?.error ?? 'Sikertelen belépés.');
+      if (r.ok) location.href = '/'; else setErr(r.data?.error ?? 'Sikertelen belépés.');
     }}>
       <div className="field"><label htmlFor="email">E-mail</label>
         <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
