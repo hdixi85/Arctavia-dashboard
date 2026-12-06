@@ -73,6 +73,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
   if (!d.body.trim()) blockers.push('Üres a levél szövege.');
   const ph = placeholders(d.body);
   if (ph.length) blockers.push('Kitöltendő rész maradt a szövegben: ' + ph.join(', '));
+  if ((d as DraftRow & { ai_fallback?: boolean }).ai_fallback && !d.edited) blockers.push('Ez csak sablon (az AI nem volt elérhető) – az AI-tervezet magától elkészül, amint az AI újra fut, vagy kérj újat.');
 
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));

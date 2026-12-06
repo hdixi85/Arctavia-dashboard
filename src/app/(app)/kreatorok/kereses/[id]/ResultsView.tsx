@@ -1,0 +1,79 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import type { ResultRow, SearchRow } from '@/lib/influencers';
+import { CHANNEL_LABEL, FOLLOWER_WORD, HARDWARE_LABEL, type Channel } from '@/lib/influencers/util';
+
+const n = (x: number | null | undefined) => (x === null || x === undefined ? null : Number(x).toLocaleString('hu-HU'));
+const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : null);
+const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
+const KIND: Record<string, string> = { reszleges: 'Részleges (maszkolt)', email: 'E-mail', contact_page: 'Kapcsolati oldal', x: 'X', instagram: 'Instagram', discord: 'Discord', website: 'Weboldal' };
+
+export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string }; rank: number; extra?: React.ReactNode }) {
+  return (
+    <article className="card small stack" style={{ gap: 4 }} data-testid="inf-row">
+      <div className="row" style={{ gap: 6, alignItems: 'baseline' }}>
+        <span className="muted">#{rank}</span>
+        <b style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{r.url ? <a className="lnk" href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a> : r.name}</b>
+        {r.known ? <span className="badge b-muted" data-testid="inf-known" title="Egy korábbi keresésben már megtaláltuk">már ismert · {day(r.first_seen_at)}</span> : <span className="badge b-ok" data-testid="inf-new">ÚJ</span>}
+        {r.score !== null ? <span className="badge" title={r.why} data-testid="inf-score">{r.score} pont</span> : <span className="badge b-muted">nincs pont</span>}
+      </div>
+      <div className="tiny muted">{CHANNEL_LABEL[r.channel]}{r.url && !r.url_checked ? ' · a link a névből képezve, nem ellenőrzött' : ''} · adatbiztonság: {CONF[r.confidence] ?? r.confidence}{r.why ? ` · ${r.why}` : ''}</div>
+      <dl className="kv small">
+        <dt>{FOLLOWER_WORD[r.channel] === 'olvasó' ? 'Olvasottság' : FOLLOWER_WORD[r.channel] === 'feliratkozó' ? 'Feliratkozók' : 'Követők'}</dt>
+        <dd data-testid="inf-followers">{r.followers !== null ? <><b>{n(r.followers)}</b> <span className="tiny muted">{r.followers_official ? `hivatalos (${r.followers_quote})` : <>nem hivatalos – forrás: {r.followers_source ? <a className="lnk" href={r.followers_source} target="_blank" rel="noopener noreferrer">„{r.followers_quote}”</a> : '—'}</>}{r.followers_at ? `, ${day(r.followers_at)}` : ''}</span></>
+          : <span className="muted">{r.channel === 'sajto' ? 'nem mérhető' : 'nem ismert (nem nulla – nem találtunk ellenőrizhető számot)'}</span>}</dd>
+        <dt>Nézettség</dt>
+        <dd>{r.avg_views !== null ? <>átlag <b>{n(r.avg_views)}</b> · medián <b>{n(r.median_views)}</b> · {r.sample_n} tartalom <span className="tiny muted">({r.views_note})</span></> : <span className="muted">{r.views_note || 'nem mért'}</span>}</dd>
+        <dt>Utolsó aktivitás</dt><dd>{day(r.last_activity) ?? <span className="muted">nem ismert</span>}</dd>
+        {r.topics && <><dt>Témák</dt><dd className="small">{r.topics}</dd></>}
+        <dt>Elérhetőség</dt>
+        <dd data-testid="inf-contacts">{r.contacts.length ? r.contacts.map((c, i) => <div key={i}>{KIND[c.kind] ?? c.kind}: <b style={{ overflowWrap: 'anywhere' }}>{c.value}</b> <span className="tiny muted">(forrás: {c.source.startsWith('http') ? <a className="lnk" href={c.source.split(' ')[0]} target="_blank" rel="noopener noreferrer">{c.source.includes('(') ? c.source.slice(c.source.indexOf('(') + 1, -1) : new URL(c.source).hostname}</a> : c.source})</span></div>)
+          : <span className="muted">nincs nyilvános elérhetőség</span>}</dd>
+      </dl>
+      {r.relevance.length > 0 && <div className="tiny">Releváns tartalom: {r.relevance.map((x, i) => <span key={i}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a>{x.date ? ` (${day(x.date)})` : ''}</span>)}</div>}
+      <details className="tiny"><summary className="muted">Források ({r.sources.length}) és pontozás</summary>
+        {r.sources.map((x, i) => <div key={i}><a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a></div>)}
+        <div className="muted" style={{ marginTop: 4 }}>{r.parts.map((p) => `${p.label} (${p.weight}): ${p.value === null ? 'nincs adat' : Math.round(p.value * 100) + '%'}`).join(' · ')}</div>
+      </details>
+      {extra}
+    </article>
+  );
+}
+
+export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow[]; counts: { channel: Channel; n: number }[] }; sp: { ch?: string; sort?: string } }) {
+  const router = useRouter();
+  const s = d.search;
+  const running = s.status === 'sorban' || s.status === 'fut';
+  useEffect(() => { if (!running) return; const t = setInterval(() => router.refresh(), 5000); return () => clearInterval(t); }, [running, router]);
+  const href = (p: Record<string, string | undefined>) => { const x = { ...sp, ...p }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/kreatorok/kereses/${s.id}${qs ? '?' + qs : ''}`; };
+  const total = d.counts.reduce((a, c) => a + c.n, 0);
+  const qs = Object.entries(sp).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
+  return (
+    <div className="stack" data-testid="inf-results">
+      {s.demo && <div className="alert warn small" data-testid="inf-demo">DEMÓ – nincs AI-kulcs, ezek nem valódi influencerek, csak a felület kipróbálásához.</div>}
+      <div className="card small">
+        <b>{HARDWARE_LABEL[s.hardware]}</b> · {s.channels.map((c) => CHANNEL_LABEL[c] ?? c).join(', ')} · nyelv: {s.language}
+        <div className="tiny muted">{new Date(s.created_at).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' })} · {total} találat{s.searches ? ` · ${s.searches} webes keresés` : ''}{Number(s.cost_usd) ? ` · költség ≈ $${Number(s.cost_usd).toFixed(2)}` : ''}</div>
+        {running && <div className="tiny b-info" data-testid="inf-running">Fut… {s.progress.current ? `most: ${CHANNEL_LABEL[s.progress.current]}` : 'indul'} · kész: {(s.progress.done ?? []).length} / {s.channels.length} csatorna. Az oldal magától frissül.</div>}
+        {s.status === 'hiba' && <div className="alert bad small">{s.error}</div>}
+        {Object.entries(s.progress.errors ?? {}).map(([c, e]) => <div key={c} className="tiny b-bad">{CHANNEL_LABEL[c as Channel]}: {e}</div>)}
+        <div className="tiny muted" data-testid="inf-mode">{s.refresh_known ? 'Mód: a már ismerteket is mutatja, frissített számokkal.' : 'Mód: csak új jelöltek.'}{Object.entries(s.progress.known ?? {}).filter(([, v]) => v).map(([c, v]) => ` ${CHANNEL_LABEL[c as Channel]}: ${v} már ismert ${s.refresh_known ? 'frissítve' : 'kihagyva'}.`).join('')}</div>
+        {Object.entries(s.progress.filtered ?? {}).filter(([, v]) => v).map(([c, v]) => <div key={c} className="tiny muted">{CHANNEL_LABEL[c as Channel]}: {v} jelölt kimaradt, mert nem volt hozzá forrás.</div>)}
+      </div>
+      <nav className="chips2" aria-label="Csatorna">
+        <Link href={href({ ch: undefined })} className={`chip2 ${!sp.ch ? 'on' : ''}`} data-testid="inf-ch-all">Mind ({total})</Link>
+        {s.channels.map((c) => <Link key={c} href={href({ ch: c })} className={`chip2 ${sp.ch === c ? 'on' : ''}`} data-testid={`inf-tab-${c}`}>{CHANNEL_LABEL[c]} ({d.counts.find((x) => x.channel === c)?.n ?? 0})</Link>)}
+      </nav>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto' }} data-testid="inf-sort">
+          <option value="">Fontossági sorrend (pontszám)</option><option value="kovetok">Követők szerint</option><option value="nezettseg">Átlagos nézettség szerint</option></select>
+        <a className="btn ghost small" href={`/api/influencers/${s.id}/export${qs ? '?' + qs : ''}`} download data-testid="inf-export">Letöltés (CSV / Excel)</a>
+      </div>
+      {!sp.ch && <div className="tiny muted">A pontszám csatornán belül számol (a különböző platformok követőszámát nem hasonlítjuk össze); csatornánkénti rangsorhoz válassz fent csatornát.</div>}
+      {d.rows.length === 0 && !running && <p className="empty">Nincs találat.</p>}
+      {d.rows.map((r, i) => <Row key={r.id} r={r} rank={i + 1} />)}
+    </div>
+  );
+}

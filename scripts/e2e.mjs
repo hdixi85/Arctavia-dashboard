@@ -105,6 +105,13 @@ try {
   await page.waitForSelector('[data-testid=batch-item]');
   check('a köteg mutatja a darabszámot', /levél<\/b> kijelölve|levél kijelölve/.test(await page.innerHTML('[data-testid=batch-count]')));
   check('a kockázatos levél kimarad, külön megnyitásra utal', await page.isVisible('text=Megnyitás és külön jóváhagyás'));
+  {
+    const sb = await page.locator('[data-testid=sheet-back]').boundingBox();
+    const vw = page.viewportSize().width;
+    check('OK mindegyik: van látható Vissza gomb', !!sb && sb.x >= 0 && sb.x + sb.width <= vw, JSON.stringify(sb));
+    const ov = await page.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth - s.clientWidth; });
+    check('OK mindegyik: nem lóg ki oldalra', ov <= 1, `${ov}px`);
+  }
   // egy kijelölt levél kivétele
   const box = page.locator('[data-testid=batch-item] input[type=checkbox][aria-label*="Free Steam key"]');
   const firstSubj = await box.getAttribute('aria-label');
@@ -497,7 +504,7 @@ try {
   const ex = (await page.textContent('[data-testid=exec-summary]')) ?? '';
   check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
   const nItems = await page.locator('[data-testid=ov-item]').count();
-  check('Ma: teendők prioritás szerint', nItems > 0, `${nItems} tétel`);
+  check('Ma: teendők, legfrissebb elöl', nItems > 0, `${nItems} tétel`);
   await page.locator('[data-testid=ov-item] >> nth=0').locator('.row >> nth=0').click();
   check('lenyitva: teljes levél és szerkeszthető válasz', await page.isVisible('[data-testid=ov-expanded] .mailbody'));
   check('mobilon nincs vízszintes túlcsordulás (Ma)', await noOverflow());
@@ -845,6 +852,72 @@ try {
   await page.locator('[data-testid=back]').dispatchEvent('click');
   await page.waitForURL((u) => u.pathname === '/kreatorok', { timeout: 10000 }).catch(() => null);
   check('vissza gomb: oda lép vissza, ahonnan jöttél', new URL(page.url()).pathname === '/kreatorok', page.url());
+
+  // 22) Influencer-kereső: célhardver + csatornák → rangsorolt lista (demóban jelölt mintaadat), senkit nem keres meg
+  const outInf = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+  await page.goto(BASE + '/kreatorok');
+  await page.locator('[data-testid=tab-kereses]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inf-search]', { timeout: 10000 }).catch(() => null);
+  check('Keresés fül: célhardver és csatornák (YouTube, TikTok, Instagram, X, Twitch, sajtó, egyéb)', (await page.locator('[data-testid^=inf-ch-]').count()) === 7 && await page.isVisible('[data-testid=inf-hw-vr]'));
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
+  check('találatok: DEMÓ jelöléssel, csatornánként (5 × 3)', await page.isVisible('[data-testid=inf-demo]') && (await page.locator('[data-testid=inf-row]').count()) === 15);
+  const firstRow = (await page.textContent('[data-testid=inf-row] >> nth=0')) ?? '';
+  check('sorban: pontszám, követőszám forrással, nézettség, elérhetőség', /pont/.test(firstRow) && /nem hivatalos|hivatalos|nem ismert/.test(firstRow) && /Nézettség/.test(firstRow) && /Elérhetőség/.test(firstRow));
+  await page.locator('[data-testid=inf-tab-youtube]').dispatchEvent('click');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=inf-row]').length === 3, null, { timeout: 10000 }).catch(() => null);
+  const ytScores = await page.locator('[data-testid=inf-score]').allTextContents();
+  check('csatornánkénti fontossági sorrend (pontszám szerint csökkenő)', ytScores.length === 3 && ytScores.map((x) => parseInt(x)).every((v, i, a) => !i || a[i - 1] >= v), ytScores.join(' | '));
+  const infCsv = await page.evaluate(async () => { const a = document.querySelector('[data-testid=inf-export]'); const b = new Uint8Array(await (await fetch(a.getAttribute('href'))).arrayBuffer()); return { bom: [...b.slice(0, 3)].join(','), text: new TextDecoder().decode(b) }; });
+  check('letöltés Excelbe (CSV, pontosvessző), a kiválasztott csatorna', infCsv.bom === '239,187,191' && infCsv.text.startsWith('Rang;Új / ismert;Csatorna;Név') && infCsv.text.trim().split('\r\n').length === 4);
+  check('mobilon nincs vízszintes túlcsordulás (influencer-lista)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p22-influencer-kereso.png`, fullPage: true });
+  check('a kereső senkinek nem küldött semmit', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outInf);
+  check('első keresésnél minden jelölt „ÚJ”', (await page.locator('[data-testid=inf-new]').count()) === 3);
+  await page.goto(BASE + '/kreatorok/kereses');
+  check('korábbi keresések listája', (await page.locator('[data-testid=inf-past]').count()) >= 1);
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-mode]', { timeout: 15000 }).catch(() => null);
+  check('második keresés: a már megtaláltakat kihagyja (csak újak)', (await page.locator('[data-testid=inf-row]').count()) === 0 && ((await page.textContent('[data-testid=inf-mode]')) ?? '').includes('már ismert kihagyva'));
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.locator('[data-testid=inf-refresh]').check();
+  await page.locator('[data-testid=inf-start]').dispatchEvent('click');
+  await page.waitForURL(/\/kreatorok\/kereses\/[0-9a-f-]{36}/, { timeout: 15000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
+  check('„frissítéssel”: az ismertek is megjelennek, „már ismert” jelöléssel', (await page.locator('[data-testid=inf-known]').count()) === 15 && (await page.locator('[data-testid=inf-new]').count()) === 0);
+
+  // 23) Influencer-adatbázis: csomag betöltése (admin), piac-címkék, felvétel a Creator-listába, ingyenes frissítés, Excel
+  const bundle = { csomag: [
+    { hardware: 'vr', channel: 'tiktok', label: 'e2e-tiktok', data: { lekeres: '2026-12-03', forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/virtual_reality_tiktok_influencers/' } },
+      sorok: [{ nev: 'E2E Toast', handle: 'e2etoast', kovetok: 640000, szoveg: '640K', forras: 'FS', nyelv: 'en', temak: 'Ghosts of Tabor', email: 'biz@e2etoast.example', email_forras: 'FS', rel: ['FS'], loves: true }] } },
+    { hardware: 'psvr', channel: 'tiktok', label: 'e2e-tiktok-psvr', data: { forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/x/' } }, sorok: [{ nev: 'E2E Toast', handle: 'e2etoast', kovetok: 650000, szoveg: '650K', forras: 'FS', rel: ['FS'] }] } },
+    { hardware: 'vr', channel: 'sajto', label: 'e2e-sajto', data: { forrasok: { R: { cim: 'Road to VR', url: 'https://www.roadtovr.com/contact-send-a-tip/' } }, sorok: [{ nev: 'E2E Road', url: 'https://www.roadtovr.com/', email: 'tips@roadtovr.com', email_forras: 'R', rel: ['R'], nyelv: 'en' }] } },
+  ] };
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.locator('[data-testid=inf-import] summary').click();
+  await page.setInputFiles('[data-testid=imp-file]', { name: 'csomag.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bundle)) });
+  await page.waitForSelector('[data-testid=imp-msg]', { timeout: 15000 }).catch(() => null);
+  check('csomag betöltése (admin): több csatorna és piac egy fájlban', ((await page.textContent('[data-testid=imp-msg]')) ?? '').includes('Betöltve: 3 profil'), (await page.textContent('[data-testid=imp-msg]').catch(() => '')) ?? '');
+  await page.locator('[data-testid=inf-db-link]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inf-db]', { timeout: 10000 }).catch(() => null);
+  const toast = page.locator('[data-testid=inf-row]:has-text("E2E Toast")');
+  check('adatbázis: ugyanaz a profil egyszer, VR + PS VR2 címkével, a legfrissebb számmal', (await toast.count()) === 1 && ((await toast.textContent()) ?? '').includes('PS VR2') && ((await toast.textContent()) ?? '').includes('650'));
+  await page.locator('[data-testid=db-hw-psvr]').dispatchEvent('click');
+  await page.waitForFunction(() => !document.body.innerText.includes('E2E Road'), null, { timeout: 10000 }).catch(() => null);
+  check('piac-szűrő (PS VR2)', (await page.locator('[data-testid=inf-row]:has-text("E2E Toast")').count()) === 1 && (await page.locator('[data-testid=inf-row]:has-text("E2E Road")').count()) === 0);
+  await page.goto(BASE + '/kreatorok/kereses/adatbazis');
+  await page.locator('[data-testid=inf-row]:has-text("E2E Toast") [data-testid=db-add]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=db-msg]', { timeout: 10000 }).catch(() => null);
+  check('felvétel a Creator-listába (forrással igazolt üzleti e-maillel)', !!(await one(`SELECT 1 AS x FROM creators WHERE name = 'E2E Toast' AND business_email = 'biz@e2etoast.example'`)));
+  await page.locator('[data-testid=db-refresh]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=db-msg]:has-text("frissítése elindult")', { timeout: 10000 }).catch(() => null);
+  check('ingyenes frissítés elindítható (háttérben, adagokban)', ((await page.textContent('[data-testid=db-msg]')) ?? '').includes('frissítése elindult') && (await one(`SELECT count(*)::int AS n FROM influencer_results WHERE refresh_requested_at IS NOT NULL`)).n > 0);
+  const dbCsv = await page.evaluate(async () => { const b = new Uint8Array(await (await fetch('/api/influencers/db/export')).arrayBuffer()); return [...b.slice(0, 3)].join(','); });
+  check('adatbázis letöltése Excelbe (CSV)', dbCsv === '239,187,191');
+  check('mobilon nincs vízszintes túlcsordulás (adatbázis)', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p23-influencer-adatbazis.png`, fullPage: true });
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

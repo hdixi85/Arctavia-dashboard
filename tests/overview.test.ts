@@ -19,15 +19,16 @@ afterAll(closePool);
 const tid = async (s: string) => (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE subject LIKE $1 LIMIT 1`, [s]))!.id;
 
 describe('Áttekintés', () => {
-  it('számok, játékmegkeresés felismerése, teendők prioritás szerint', async () => {
+  it('számok, játékmegkeresés felismerése, teendők: a legfrissebb levél elöl', async () => {
     const k = await kpis();
     expect(k.newEmails).toBe((await counts()).uj);
     expect(k.newPitches).toBeGreaterThan(0);                     // a demóadatban van pitch (Lantern Drift)
     expect((await q1<{ is_pitch: boolean }>(`SELECT is_pitch FROM mail_threads WHERE subject LIKE 'Publishing pitch: Lantern Drift%'`))!.is_pitch).toBe(true);
     const its = await items();
-    const rank = (p: string) => ({ surgos: 0, fontos: 1, alacsony: 2 }[p] ?? 3);
-    const plain = its.filter((c) => !(c.store_check?.verdict === 'erdemes' || (c.is_pitch && c.priority === 'surgos')));
-    for (let i = 1; i < plain.length; i++) expect(rank(plain[i].priority)).toBeGreaterThanOrEqual(rank(plain[i - 1].priority));
+    const ts = its.map((c) => new Date(c.last_message_at as unknown as string).getTime());
+    expect(ts.length).toBeGreaterThan(1);
+    expect(ts.every(Number.isFinite)).toBe(true);
+    expect(ts).toEqual([...ts].sort((a, b) => b - a));
     expect(its[0].last_in_body).toBeTruthy();
   });
   it('vezetői összefoglaló: elkészül, és ha az alap nem változott, nem kér újat', async () => {

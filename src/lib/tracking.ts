@@ -1,4 +1,5 @@
 import { historyCutoff } from './history';
+import { withBackoff } from './ai/budget';
 import { pool, q, q1, tx, type Tx } from './db';
 import { runTrack } from './ai/index';
 import type { Track } from './ai/types';
@@ -69,11 +70,12 @@ async function trackPendingInner(limit: number): Promise<TrackOutcome[]> {
   // (a projektek felépítése az előzményekből külön lépés); csak a határidő utáni új levélnél kezdődik a követés
   await q(`UPDATE mail_threads t SET tracked_message_id = t.last_message_id FROM mail_messages m
     WHERE m.id = t.last_message_id AND t.imported AND m.sent_at < $1 AND t.tracked_message_id IS DISTINCT FROM t.last_message_id`, [await historyCutoff()]);
-  const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+  const rows = await q<{ id: string; last_message_id: string }>(`SELECT t.id, t.last_message_id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
     WHERE t.tracked_message_id IS DISTINCT FROM t.last_message_id AND (t.project_id IS NOT NULL OR m.direction = 'out')
+      AND NOT EXISTS (SELECT 1 FROM ai_backoff b WHERE b.key = 'track:' || t.id || ':' || t.last_message_id AND (b.fails >= 5 OR b.retry_at > now()))
     ORDER BY t.last_message_at LIMIT $1`, [limit]);
   const out: TrackOutcome[] = [];
-  for (const r of rows) out.push(await trackThread(r.id));
+  for (const r of rows) { const o = await withBackoff(`track:${r.id}:${r.last_message_id}`, () => trackThread(r.id)); if (o) out.push(o); }
   return out;
 }
 

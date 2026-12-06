@@ -18,6 +18,8 @@ import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
 import { recentDecisions } from '@/lib/learning';
 import { SettingsForm } from './SettingsForm';
+import { AiBudget } from './AiBudget';
+import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +40,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
   const decisions = await recentDecisions(20).catch(() => []);
   const ai = await aiStatus();
+  const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
   const users = user.role === 'admin' ? await listUsers() : [];
   const h = await headers();
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
@@ -63,6 +66,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.searches ? `, ${ai.month.searches} webes keresés` : ''}{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
+        <div className="section-title" id="ai-keret">AI-költség és keret</div>
+        <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
 
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}

@@ -1,5 +1,5 @@
 import './env';
-import { syncInbox } from '../src/lib/inbox';
+import { regenerateFallbackDrafts, syncInbox } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
@@ -20,6 +20,8 @@ import { scoutSteamLists } from '../src/lib/games/scout';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
+import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
+import { refreshPending } from '../src/lib/influencers/database';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
@@ -56,6 +58,10 @@ async function tick() {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
   } catch (e) { console.error(new Date().toISOString(), 'creator-mérés hiba:', (e as Error).message); }
+  try {
+    const n = await regenerateFallbackDrafts(5);
+    if (n) console.log(new Date().toISOString(), 'tartalék-tervezet AI-ra cserélve:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'tartalék-tervezet hiba:', (e as Error).message); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);
@@ -122,6 +128,21 @@ async function outreach() {
   finally { outreachBusy = false; }
 }
 
+let infBusy = false;
+/** Influencer-kereső: a sorban álló keresés (webes kutatás csatornánként, néhány perc). */
+async function influencers() {
+  if (infBusy) return;
+  infBusy = true;
+  try {
+    await failStaleSearches();
+    const id = await runNextInfluencerSearch();
+    if (id) console.log(new Date().toISOString(), 'influencer-keresés kész:', id);
+    const n = await refreshPending(15);
+    if (n) console.log(new Date().toISOString(), 'influencer-adatbázis frissítve:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'influencer-keresés hiba:', (e as Error).message); }
+  finally { infBusy = false; }
+}
+
 let importBusy = false;
 /** Teljes előzmény-import: egyszer magától elindul, percenként egy adag; a „tiszta lap” a határidő után egyszer lefut. */
 async function historyImport() {
@@ -154,6 +175,7 @@ setInterval(syncTick, minutes * 60_000);
 setInterval(tick, 5 * 60_000);
 setInterval(reminders, 60_000);
 setInterval(outreach, 30_000);
+setInterval(influencers, 20_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);
 setTimeout(historyImport, 15_000);

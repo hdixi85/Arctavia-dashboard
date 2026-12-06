@@ -23,7 +23,7 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
             <tr key={x.threadId} data-testid="briefing-row">
               <td><Link className="lnk" href={x.gameId ? `/jatekok/${x.gameId}` : `/levelek/${x.threadId}`}>{x.gameName ?? x.subject}</Link></td>
               <td style={{ color: PRIO[x.priority][1], fontWeight: 600 }}>{PRIO[x.priority][0]}</td>
-              <td>{x.waitingFor === 'Elküldve' ? <b className="b-ok">Válasz elküldve</b> : x.needsReply ? x.suggestedAction : <span className="muted">{x.waitingFor || 'Most nem kell válasz.'}</span>}
+              <td>{x.waitingFor === 'Elküldve' ? <b className="b-ok">Megválaszolva / továbbítva</b> : x.needsReply ? x.suggestedAction : <span className="muted">{x.waitingFor || 'Most nem kell válasz.'}</span>}
                 {x.stale && <div className="tiny b-warn">Közben új levél jött – nyomd meg újra a „Van új?”-at.</div>}
                 {x.draftEdited && <div className="tiny muted">A kézzel szerkesztett tervezeted maradt meg.</div>}</td>
             </tr>))}</tbody></table></div>}
@@ -37,9 +37,9 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
             <Link className="lnk" href={`/levelek/${x.threadId}`}>Eredeti levél</Link></div>
         </article>
       ))}
-      {b.items.some((x) => x.needsReply && x.reply) && (
-        <details className="small"><summary className="muted">A megírt válaszok ({b.items.filter((x) => x.needsReply && x.reply).length})</summary>
-          {b.items.filter((x) => x.needsReply && x.reply).map((x) => <div key={x.threadId} className="card small" style={{ marginTop: 6 }}><b>{x.gameName ?? x.subject}</b>
+      {b.items.some((x) => x.needsReply && x.reply && x.waitingFor !== 'Elküldve') && (
+        <details className="small"><summary className="muted">A megírt válaszok ({b.items.filter((x) => x.needsReply && x.reply && x.waitingFor !== 'Elküldve').length})</summary>
+          {b.items.filter((x) => x.needsReply && x.reply && x.waitingFor !== 'Elküldve').map((x) => <div key={x.threadId} className="card small" style={{ marginTop: 6 }}><b>{x.gameName ?? x.subject}</b>
             <pre className="digest-pre">{x.reply}</pre><Link className="lnk tiny" href={`/levelek/${x.threadId}`}>Szerkesztés a levélnél ›</Link></div>)}
         </details>
       )}

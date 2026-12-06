@@ -12,6 +12,7 @@ import { GameFacts } from '@/components/GameFacts';
 import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
+import { placeholders } from '@/lib/placeholders';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
@@ -23,7 +24,6 @@ type Data = {
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
-const PH = /\[[^\]\n]{2,}\]/g;
 
 function presets() {
   const d = (days: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(h, 0, 0, 0); return x; };
@@ -53,7 +53,7 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
   useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
   const [busy, setBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
-  const ph = useMemo(() => body.match(PH) ?? [], [body]);
+  const ph = useMemo(() => placeholders(body), [body]);
   // olvasottság: a megnyitás NEM változtat rajta (mint a kérés: csak kézzel vagy jóváhagyott, elküldött válasz után)
   const toggleRead = async () => { setBusy(true); await api(`/api/threads/${c.id}/read`, 'POST', { unread: !c.unread }); setBusy(false); router.refresh(); };
 
