@@ -54,8 +54,7 @@ export function defaultRecipients(replyTo: Pick<MessageRow, 'from_addr' | 'reply
   return { to, cc };
 }
 
-export const PLACEHOLDER_RE = /\[[^\]\n]{2,}\]/g;
-export function placeholders(body: string): string[] { return body.match(PLACEHOLDER_RE) ?? []; }
+export { PLACEHOLDER_RE, placeholders } from './placeholders';
 
 // ---------------------------------------------------------------------------------------------
 // Szinkronizálás: szolgáltató → adatbázis, majd háttérfeldolgozás (rangsor, tervezet, társítás)
@@ -609,4 +608,37 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
     if (t) await recordDecision({ name: t.pname || t.topic || t.subject, outcome: 'elutasit', source: 'nincs_valasz', threadId, projectId: t.project_id }).catch(() => {});
   }
   return { closedProject };
+}
+
+/**
+ * Tartalék-tervezetek pótlása: amíg az AI nem volt elérhető (pl. elfogyott a kredit), szabályalapú sablon készült
+ * „[ide írd…]” résszel. Amint az AI újra fut, ezeket (ha nem szerkesztetted őket) automatikusan lecseréli valódi AI-tervezetre.
+ * Költségvédelem: csak ha a kapu nyitva van, és tételenként visszalép, ha újra hibázik.
+ */
+export async function regenerateFallbackDrafts(limit = 5): Promise<number> {
+  const { aiProvider } = await import('./ai');
+  if (aiProvider().name === 'demo') return 0;
+  const { aiGate, withBackoff } = await import('./ai/budget');
+  if (!(await aiGate('triage')).ok) return 0;
+  const rows = await q<{ id: string; thread_id: string; reply_to_message_id: string }>(
+    `SELECT d.id, d.thread_id, d.reply_to_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+      WHERE d.status = 'aktiv' AND d.ai_fallback AND NOT d.edited AND t.hidden_at IS NULL AND t.state = 'valaszra_var' AND t.last_inbound_id = d.reply_to_message_id AND d.created_at > now() - interval '30 days'
+      ORDER BY t.last_message_at DESC LIMIT $1`, [limit]);
+  let n = 0;
+  for (const r of rows) {
+    const out = await withBackoff(`regen:${r.thread_id}:${r.reply_to_message_id}`, async () => {
+      await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1 AND status = 'aktiv'`, [r.id]);
+      let res: { draftCreated: boolean } = { draftCreated: false };
+      try { res = await processThread(r.thread_id, { ignoreHistory: true }); }
+      finally {
+        // ha nem lett új tervezet, a régi marad meg (ne tűnjön el a válasz lehetősége)
+        if (!res.draftCreated) await q(`UPDATE drafts SET status = 'aktiv', updated_at = now() WHERE id = $1
+          AND NOT EXISTS (SELECT 1 FROM drafts x WHERE x.thread_id = $2 AND x.status = 'aktiv')
+          AND EXISTS (SELECT 1 FROM mail_threads t WHERE t.id = $2 AND t.state = 'valaszra_var' AND t.last_inbound_id = $3)`, [r.id, r.thread_id, r.reply_to_message_id]);
+      }
+      return res.draftCreated;
+    });
+    if (out) n++;
+  }
+  return n;
 }

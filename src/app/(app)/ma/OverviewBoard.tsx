@@ -80,7 +80,7 @@ export function OverviewBoard({ data, briefing }: { data: Overview; briefing?: P
         </section>
       )}
 
-      <div className="sec">Teendők prioritás szerint ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
+      <div className="sec">Teendők – legfrissebb elöl ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
       {data.items.length === 0 && <p className="empty">Nincs válaszra váró levél.</p>}
       {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}

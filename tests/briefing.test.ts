@@ -49,6 +49,24 @@ describe('„Van új?” összefoglaló', () => {
     expect((await latestBriefing())!.items.find((x) => x.threadId === lantern)!.stale).toBe(true);
   });
 
+  it('a legfrissebb levél elöl; ha a Gmailben válaszolsz/továbbítasz, a Ma-n is megválaszoltként látszik és nem megy ki újra', async () => {
+    await buildBriefing(userId);
+    const b = (await latestBriefing())!;
+    const at = await q<{ id: string; at: string }>(`SELECT id, last_message_at AS at FROM mail_threads WHERE id = ANY($1)`, [b.items.map((x) => x.threadId)]);
+    const ts = b.items.map((x) => new Date(at.find((r) => r.id === x.threadId)!.at).getTime());
+    expect(ts).toEqual([...ts].sort((x, y) => y - x));
+    const target = b.items.find((x) => x.draftId)!;
+    const pt = (await q1<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM mail_threads WHERE id = $1`, [target.threadId]))!.provider_thread_id;
+    // közvetlenül a Gmailből elküldött válasz (nem az appból)
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at) VALUES ('gmail-reply', $1, 'out', 'info@arctavia.games', 'Arctavia', '{someone@x.example}', '{}', 'Fwd: x', 'Továbbítva.', '{}', now())`, [pt]);
+    await syncInbox();
+    const it2 = (await latestBriefing())!.items.find((x) => x.threadId === target.threadId)!;
+    expect(it2.waitingFor).toBe('Elküldve');
+    expect(it2.draftId).toBeNull();
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE id = $1`, [target.threadId]))!.state).toBe('megvalaszolva');
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [target.threadId]))!.n).toBe(0);
+  });
+
   it('valódi AI: az erősebb modellel fut, a nem ellenőrizhető szám és figyelmeztetés kiesik, a kitalált összeg nem marad a válaszban', async () => {
     process.env.ANTHROPIC_API_KEY = 'teszt';
     setAIProviderForTests(new AnthropicAI('teszt'));

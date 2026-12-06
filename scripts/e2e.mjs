@@ -105,6 +105,13 @@ try {
   await page.waitForSelector('[data-testid=batch-item]');
   check('a köteg mutatja a darabszámot', /levél<\/b> kijelölve|levél kijelölve/.test(await page.innerHTML('[data-testid=batch-count]')));
   check('a kockázatos levél kimarad, külön megnyitásra utal', await page.isVisible('text=Megnyitás és külön jóváhagyás'));
+  {
+    const sb = await page.locator('[data-testid=sheet-back]').boundingBox();
+    const vw = page.viewportSize().width;
+    check('OK mindegyik: van látható Vissza gomb', !!sb && sb.x >= 0 && sb.x + sb.width <= vw, JSON.stringify(sb));
+    const ov = await page.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth - s.clientWidth; });
+    check('OK mindegyik: nem lóg ki oldalra', ov <= 1, `${ov}px`);
+  }
   // egy kijelölt levél kivétele
   const box = page.locator('[data-testid=batch-item] input[type=checkbox][aria-label*="Free Steam key"]');
   const firstSubj = await box.getAttribute('aria-label');
@@ -497,7 +504,7 @@ try {
   const ex = (await page.textContent('[data-testid=exec-summary]')) ?? '';
   check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
   const nItems = await page.locator('[data-testid=ov-item]').count();
-  check('Ma: teendők prioritás szerint', nItems > 0, `${nItems} tétel`);
+  check('Ma: teendők, legfrissebb elöl', nItems > 0, `${nItems} tétel`);
   await page.locator('[data-testid=ov-item] >> nth=0').locator('.row >> nth=0').click();
   check('lenyitva: teljes levél és szerkeszthető válasz', await page.isVisible('[data-testid=ov-expanded] .mailbody'));
   check('mobilon nincs vízszintes túlcsordulás (Ma)', await noOverflow());

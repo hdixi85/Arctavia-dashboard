@@ -65,6 +65,14 @@ textarea { min-height: 220px; line-height: 1.5; resize: vertical; }
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--bg); width: 100%; max-width: 760px; max-height: 92dvh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; }
 .sheet h2 { margin: 0; font-size: 18px; }
+/* a lap ne lógjon ki oldalra (hosszú tárgy / címlista / <pre>) – a fejléc gombjai mindig láthatók */
+.sheet { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }
+.sheet > *, .sheet .card, .sheet .row > * { min-width: 0; }
+.sheet pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.sheet .stack { grid-template-columns: minmax(0, 1fr); }
+.sheet .card, .sheet .alert, .sheet .rcpt, .sheet .small { overflow-wrap: anywhere; max-width: 100%; }
+.sheet .sheet-head { position: sticky; top: -16px; z-index: 2; background: var(--bg); padding: 6px 0; margin-top: -6px; flex-wrap: nowrap; }
+.sheet .sheet-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rcpt { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .rcpt b { font-weight: 600; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; font-size: 14px; }

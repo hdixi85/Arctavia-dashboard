@@ -19,7 +19,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
   useEffect(() => {
     api<{ items: Item[]; error?: string }>('/api/batch/prepare', 'POST', { draftIds }).then((r) => {
       if (!r.ok) { setErr(r.data?.error ?? 'Hiba'); return; }
-      setItems(r.data.items);
+      setItems([...r.data.items].sort((x, y) => Number(y.eligible) - Number(x.eligible)));   // a kimaradók (kitöltendő/kockázatos) a lista végén
       setSel(Object.fromEntries(r.data.items.map((i) => [i.draftId, i.eligible])));
     });
   }, [draftIds]);
@@ -46,7 +46,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
   return (
     <div className="sheet-bg" role="dialog" aria-modal="true" aria-label="OK mindegyik">
       <div className="sheet">
-        <div className="row"><h2>OK mindegyik</h2><span className="spacer" /><button className="btn ghost small" disabled={busy} onClick={() => { if (done) onDone(); onClose(); }}>Bezár</button></div>
+        <div className="row sheet-head"><button className="btn ghost small" disabled={busy} aria-label="Vissza" data-testid="sheet-back" onClick={() => { if (done) onDone(); onClose(); }}>‹ Vissza</button><h2>OK mindegyik</h2><span className="spacer" /><button className="btn ghost small" disabled={busy} onClick={() => { if (done) onDone(); onClose(); }}>Bezár</button></div>
         {err && <div className="alert bad">{err}</div>}
         {!items && !err && <p className="muted">Kijelölés előkészítése…</p>}
         {items && !done && (

@@ -29,11 +29,10 @@ export async function kpis(): Promise<Kpis> {
   return { newEmails: c.uj ?? 0, newPitches: r?.pitches ?? 0, projectUpdates: r?.updates ?? 0, opportunities: r?.opps ?? 0, negatives: r?.neg ?? 0, decisions: r?.dec ?? 0 };
 }
 
-/** Teendők: a válaszra váró levelek – elöl a kiemelt lehetőségek, aztán prioritás és frissesség szerint. */
+/** Teendők: a válaszra váró levelek, a legfrissebb elöl (a prioritás a kártyán látszik). */
 export async function items(limit = 20): Promise<OverviewItem[]> {
   const rows = await q<Card>(`SELECT * FROM (${CARD_SQL_PUBLIC} WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') x
-     ORDER BY (x.store_check->>'verdict' = 'erdemes' OR (x.is_pitch AND x.priority = 'surgos')) DESC NULLS LAST,
-              CASE x.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END, x.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);
+     ORDER BY x.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);   // a legfrissebb levél elöl (mint a postafiókban)
   if (!rows.length) return [];
   // a lenyitott kártyán a teljes (utolsó bejövő) levél is látszik
   const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev

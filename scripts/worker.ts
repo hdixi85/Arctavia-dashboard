@@ -1,5 +1,5 @@
 import './env';
-import { syncInbox } from '../src/lib/inbox';
+import { regenerateFallbackDrafts, syncInbox } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
@@ -58,6 +58,10 @@ async function tick() {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
   } catch (e) { console.error(new Date().toISOString(), 'creator-mérés hiba:', (e as Error).message); }
+  try {
+    const n = await regenerateFallbackDrafts(5);
+    if (n) console.log(new Date().toISOString(), 'tartalék-tervezet AI-ra cserélve:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'tartalék-tervezet hiba:', (e as Error).message); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);

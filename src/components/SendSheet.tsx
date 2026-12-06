@@ -64,7 +64,7 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
   return (
     <div className="sheet-bg" role="dialog" aria-modal="true" aria-label="Küldés jóváhagyása" onClick={(e) => { if (e.target === e.currentTarget && !busy) { if (out) onDone(); onClose(); } }}>
       <div className="sheet">
-        <div className="row"><h2>OK és küldés</h2><span className="spacer" /><button className="btn ghost small" onClick={() => { if (out) onDone(); onClose(); }}>Bezár</button></div>
+        <div className="row sheet-head"><button className="btn ghost small" aria-label="Vissza" onClick={() => { if (out) onDone(); onClose(); }}>‹ Vissza</button><h2>OK és küldés</h2><span className="spacer" /><button className="btn ghost small" onClick={() => { if (out) onDone(); onClose(); }}>Bezár</button></div>
         {err && <div className="alert bad">{err}</div>}
         {!pv && !err && <p className="muted">Előnézet betöltése…</p>}
         {pv && (

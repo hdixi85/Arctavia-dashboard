@@ -6,7 +6,7 @@ import { OverviewBoard } from './OverviewBoard';
 
 export const dynamic = 'force-dynamic';
 
-/** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők prioritás szerint – 2–5 perc alatt átnézhető. */
+/** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők (legfrissebb levél elöl) – 2–5 perc alatt átnézhető. */
 export default async function Page() {
   const u = await requirePageUser();
   const o = await overview({ admin: u.role === 'admin' });
