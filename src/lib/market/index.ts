@@ -1,5 +1,5 @@
 import { pool, q, q1 } from '../db';
-import { aiProvider } from '../ai/index';
+import { aiProvider, externalActive } from '../ai/index';
 import { AIError } from '../ai/anthropic';
 import { addEvent } from '../projects';
 import { pushToAll } from '../push';
@@ -111,7 +111,7 @@ export async function runNextMarketJob(): Promise<string | null> {
     let sources: Source[] = [];
     let cost: Usage = { inTok: 0, outTok: 0, searches: 0, usd: 0 };
     if (aiProvider().name !== 'anthropic') {
-      result = { summary: 'Demó mód: a piacelemzéshez az Anthropic AI (webes keresés) kell, ezért most nem készült valódi elemzés.', comparables: [], trends: [], risks: [], positioning: [], missing: ['Minden adat – demó módban nincs webes keresés.'], demo: true };
+      result = { summary: externalActive() ? 'Külső AI mód: az app nem hív AI-t. A piacelemzést kérd a chatben (Claude) – ott forrásokkal elkészül.' : 'Demó mód: a piacelemzéshez az Anthropic AI (webes keresés) kell, ezért most nem készült valódi elemzés.', comparables: [], trends: [], risks: [], positioning: [], missing: ['Minden adat – demó módban nincs webes keresés.'], demo: true };
     } else {
       const r = await runMarketAI(job.project_id, s.snap, s.scope);
       result = { ...r.result, filtered: r.filtered };

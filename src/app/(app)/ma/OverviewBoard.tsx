@@ -35,11 +35,12 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   // „Van új?”: szinkron + összefoglaló az új levelekről (erősebb AI, a teljes előzményből) – csak erre a gombra fut
   const sync = async () => {
     setSyncing(true); setMsg('Átnézem az új leveleket a teljes előzménnyel… (kb. 20–60 mp)');
-    const r = await api<{ error?: string; items?: unknown[]; skipped?: number; aiPaused?: string; syncError?: string }>('/api/briefing', 'POST', {});
+    const r = await api<{ error?: string; items?: unknown[]; skipped?: number; aiPaused?: string; syncError?: string; external?: boolean }>('/api/briefing', 'POST', {});
     setSyncing(false);
     setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.')
       : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : '',
          r.data.aiPaused ? `A táblázat a postafiók szerint frissült, de AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
+         r.data.external ? 'A postafiók frissült. Az összefoglalót és a választerveket a chat (Claude) írja: reggelente magától, vagy azonnal, ha a chatben azt írod: „Van új?”.' : '',
          r.data.skipped ? `${r.data.skipped} további levél a Levelekben.` : ''].filter(Boolean).join(' '));
     router.refresh();
   };

@@ -49,6 +49,10 @@ export function resetBudgetCacheForTests() { cache = null; }
 export type Gate = { ok: true } | { ok: false; code: 'PAUSED' | 'BUDGET'; message: string };
 /** Hívás előtt: szünetel-e az AI (vészfék), és belefér-e a havi keretbe. */
 export async function aiGate(purpose: string): Promise<Gate> {
+  // külső AI mód: az app semmilyen célra nem hívja az API-t (a web-keresős funkciók is ide futnak be)
+  const mode = await q1<{ value: unknown }>(`SELECT value FROM app_settings WHERE key = 'ai.mode'`).catch(() => null);
+  if ((mode?.value ?? (process.env.AI_MODE === 'api' ? 'api' : 'kulso')) === 'kulso')
+    return { ok: false, code: 'PAUSED', message: 'Külső AI mód: az app nem hívja az AI-t – ezt a chat készíti (kérd a chatben, vagy a reggeli futás elvégzi).' };
   const until = await setting<string>('ai.paused_until');
   if (until && new Date(until) > new Date()) return { ok: false, code: 'PAUSED', message: `Az AI szünetel ${new Date(until).toLocaleTimeString('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' })}-ig (elfogyott kredit vagy fizetési hiba).` };
   const [spent, budget] = [await monthSpend(), await monthlyBudget()];

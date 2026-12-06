@@ -938,6 +938,17 @@ try {
   check('mobilon nincs vízszintes túlcsordulás (adatbázis)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p23-influencer-adatbazis.png`, fullPage: true });
 
+  // 24) Külső AI mód: betöltési kulcs (csak egyszer látszik, csak a hash tárolódik), a chat-végpont csak kulccsal
+  await page.goto(BASE + '/beallitasok');
+  await page.locator('[data-testid=ingest-key-new]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=ingest-key]', { timeout: 10000 }).catch(() => null);
+  const ik = ((await page.textContent('[data-testid=ingest-key]').catch(() => '')) ?? '').trim();
+  const ikOk = /^ak_[A-Za-z0-9_-]{43}$/.test(ik);
+  const withKey = ikOk ? (await fetch(BASE + '/api/ingest/pending', { headers: { authorization: `Bearer ${ik}` } })).status : 0;
+  const noKey = (await fetch(BASE + '/api/ingest/pending')).status;
+  check('betöltési kulcs: egyszer látszik, kulccsal elérhető a chat-végpont, nélküle nem', ikOk && withKey === 200 && noKey === 401, `${withKey}/${noKey}`);
+  check('mobilon nincs vízszintes túlcsordulás (Beállítások, kulcs)', await noOverflow());
+
   // 21) Meghívó link és szerepek: Közreműködő (csak Játékok + Creatorok, leveleket nem lát, e-mailt nem küld), Olvasó (csak olvas)
   await page.goto(BASE + '/beallitasok');
   check('Márk szerepe: Csapattag', ((await page.textContent('[data-testid=user-row]:has-text("Márk") [data-testid=user-role]')) ?? '').includes('Csapattag'));

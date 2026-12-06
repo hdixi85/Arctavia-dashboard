@@ -20,6 +20,9 @@ import { LogoutButton } from './LogoutButton';
 import { recentDecisions } from '@/lib/learning';
 import { SettingsForm } from './SettingsForm';
 import { AiBudget } from './AiBudget';
+import { ExternalAi } from './ExternalAi';
+import { listIngestKeys } from '@/lib/ingest';
+import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 
 export const dynamic = 'force-dynamic';
@@ -54,6 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const decisions = await recentDecisions(20).catch(() => []);
   const ai = await aiStatus();
   const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
+  const [aiMode, ingestKeys] = user.role === 'admin' ? await Promise.all([refreshAiMode(), listIngestKeys()]) : ['kulso' as const, []];
   const [users, invitations] = user.role === 'admin' ? await Promise.all([listUsers(), listInvitations()]) : [[], []];
   const h = await headers();
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
@@ -80,6 +84,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
         <div className="section-title" id="ai-keret">AI-költség és keret</div>
+        {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
         <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
 
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>

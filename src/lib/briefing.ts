@@ -49,7 +49,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
     if (d) {
       const v = d.version + 1;
-      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = 'ai', updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
+      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = 'ai', ai_fallback = false, updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, d.to_addrs, d.cc_addrs, d.reply_all]);
       return { draftId: d.id, edited: false };
     }
@@ -75,6 +75,11 @@ async function briefThread(threadId: string): Promise<BriefItem | null> {
   }
   const ai = await runBriefingItem(ctx.text, threadId);
   if (!ai) return null;
+  return storeBriefItem(threadId, ctx, ai, 'app');
+}
+
+/** Az AI (az app vagy a chat) eredményének ellenőrzött tárolása – ugyanazok a szabályok, bárhonnan jön. */
+async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnType<typeof contextFor>>>, ai: BriefingItemAI, source: 'app' | 'chat'): Promise<BriefItem> {
   // csak ellenőrizhető szám / figyelmeztetés marad (szó szerinti idézet a levelekben vagy a deckben)
   const texts = [...ctx.msgs.map((m) => m.body_text), ...ctx.decks.map((d) => d.text)];
   const metrics = ai.metrics.filter((m) => m.quote && quoteFound(m.quote, texts));
@@ -84,20 +89,44 @@ async function briefThread(threadId: string): Promise<BriefItem | null> {
   const links = (await q<{ kind: string; url: string }>(`SELECT kind, url FROM game_links WHERE game_id = $1 ORDER BY kind LIMIT 6`, [ctx.t.game_id])).map((l) => ({ label: l.kind, url: l.url }));
   const item: BriefItem = { ...ai, reply, metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
     draftId: applied.draftId, draftEdited: applied.edited, links };
-  await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, draft_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [threadId, ctx.t.last_message_id, JSON.stringify(item), applied.draftId]);
+  await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, draft_id, source) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (thread_id, last_message_id) DO UPDATE SET data = EXCLUDED.data, draft_id = EXCLUDED.draft_id, source = EXCLUDED.source, created_at = now()`,
+    [threadId, ctx.t.last_message_id, JSON.stringify(item), applied.draftId, source]);
   return item;
+}
+
+/**
+ * Külső AI mód: a chat által írt összefoglaló + választerv betöltése egy szálhoz (Gmail-szál azonosító szerint).
+ * Ugyanazok az ellenőrzések, mint az appban: a kulcsszám / figyelmeztetés csak szó szerinti idézettel marad, a kitalált összeg
+ * kitöltendőre cserélődik, a címzettet a rendszer adja, kézzel szerkesztett tervezetet nem ír felül. Ha közben új levél jött, kihagyja.
+ */
+export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string }> {
+  const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
+      (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
+  if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
+  if (t.hidden_at) return { ok: false, reason: 'A szál el van rejtve az appban.', threadId: t.id };
+  if (expectLastInbound && t.last_inbound_provider && expectLastInbound !== t.last_inbound_provider) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
+  const ctx = await contextFor(t.id);
+  if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
+  await storeBriefItem(t.id, ctx, ai, 'chat');
+  return { ok: true, threadId: t.id };
 }
 
 
 /** „Van új?”: előbb szinkron, aztán az olvasatlan, válaszra váró szálak (legfeljebb 12) – párhuzamosan, 3-asával. */
-export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string }> {
+export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string; external?: boolean }> {
   let syncError: string | undefined;
   try { await syncInbox(); } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
   const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.unread AND t.state = 'valaszra_var' AND NOT t.internal
     ORDER BY t.last_message_at DESC LIMIT $1`, [MAX_ITEMS + 1]);
   const ids = rows.slice(0, MAX_ITEMS).map((r) => r.id);
   // AI nélkül (keret / elfogyott kredit) nem próbálkozik levelenként – a táblázat ettől még a postafiók szerint frissül
-  const { aiProvider } = await import('./ai');
+  const { aiProvider, externalActive } = await import('./ai');
+  if (externalActive()) {
+    // külső AI mód: az összefoglalót a chat írja (reggel magától, vagy ha a chatben szólsz) – itt csak a postafiók frissül
+    const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'Postafiók frissítve', ids]);
+    return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), external: true, syncError };
+  }
   if (aiProvider().name !== 'demo') {
     const gate = await aiGate('van_uj');
     if (!gate.ok) {

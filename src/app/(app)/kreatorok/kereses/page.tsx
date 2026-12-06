@@ -3,7 +3,7 @@ import { creatorTabs } from '@/components/HubTabs';
 import { listSearches } from '@/lib/influencers';
 import { youtubeKey } from '@/lib/creators/youtube';
 import { twitchConfigured } from '@/lib/creators/twitch';
-import { aiProvider } from '@/lib/ai';
+import { aiProvider, externalActive } from '@/lib/ai';
 import { SearchForm } from './SearchForm';
 import { ImportForm } from './ImportForm';
 import Link from 'next/link';
@@ -22,7 +22,7 @@ export default async function Page() {
       <Link href="/kreatorok/kereses/adatbazis" className="card small dlink" data-testid="inf-db-link"><b>Influencer-adatbázis: {total} profil</b>
         <div className="tiny muted">Minden keresés és betöltés egy listában, piac-címkékkel (VR / PS VR2 / PC), ingyenes frissítéssel, Excel-letöltéssel ›</div></Link>
       {user?.role === 'admin' && <ImportForm />}
-      <SearchForm items={JSON.parse(JSON.stringify(items))} keys={{ ai: aiProvider().name === 'anthropic', youtube: !!youtubeKey(), twitch: twitchConfigured() }} canSearch={!!user && canSendMail(user)} />
+      <SearchForm items={JSON.parse(JSON.stringify(items))} keys={{ ai: aiProvider().name === 'anthropic', youtube: !!youtubeKey(), twitch: twitchConfigured() }} canSearch={!!user && canSendMail(user)} external={externalActive()} />
     </>
   );
 }
