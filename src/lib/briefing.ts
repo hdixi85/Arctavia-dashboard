@@ -7,6 +7,7 @@ import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
 import { defaultRecipients, type MessageRow, syncInbox } from './inbox';
 import { getSendConfig } from './settings';
+import { aiGate } from './ai/budget';
 import { quoteFound } from './tracking';
 
 /**
@@ -89,11 +90,21 @@ async function briefThread(threadId: string): Promise<BriefItem | null> {
 
 
 /** „Van új?”: előbb szinkron, aztán az olvasatlan, válaszra váró szálak (legfeljebb 12) – párhuzamosan, 3-asával. */
-export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number }> {
-  try { await syncInbox(); } catch { /* a szinkron hibája ne akadályozza az összefoglalót */ }
+export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string }> {
+  let syncError: string | undefined;
+  try { await syncInbox(); } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
   const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.unread AND t.state = 'valaszra_var' AND NOT t.internal
     ORDER BY t.last_message_at DESC LIMIT $1`, [MAX_ITEMS + 1]);
   const ids = rows.slice(0, MAX_ITEMS).map((r) => r.id);
+  // AI nélkül (keret / elfogyott kredit) nem próbálkozik levelenként – a táblázat ettől még a postafiók szerint frissül
+  const { aiProvider } = await import('./ai');
+  if (aiProvider().name !== 'demo') {
+    const gate = await aiGate('van_uj');
+    if (!gate.ok) {
+      const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'AI nélkül frissítve', ids]);
+      return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), aiPaused: gate.message, syncError };
+    }
+  }
   const items: BriefItem[] = [];
   for (let i = 0; i < ids.length; i += 3) {
     const part = await Promise.all(ids.slice(i, i + 3).map((id) => briefThread(id).catch(() => null)));
@@ -105,28 +116,48 @@ export async function buildBriefing(userId: string): Promise<{ id: string; items
   const headline = items.length ? `${items.length} új olvasatlan levél, ${projects} projektről.` : 'Nincs új, válaszra váró olvasatlan levél.';
   const b = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, headline, items.map((x) => x.threadId)]);
   await audit({ userId, action: 'briefing_built', entityType: 'briefing', entityId: b!.id, details: { items: items.length } });
-  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS) };
+  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS), syncError };
 }
 
-/** A legutóbbi összefoglaló a Ma oldalhoz – jelölve, ha közben új levél jött egy szálba (frissíteni kell). */
+/** A Ma oldal „Van új?” táblázata – ÉLŐ, a postafiók aktuális állapota szerint (nem csak a gombnyomáskori pillanatkép):
+ *  - minden olvasatlan, válaszra váró levél benne van, a legfrissebb elöl – az is, ami a gombnyomás után jött (akkor még AI-összefoglaló nélkül);
+ *  - ami közben megválaszolva / továbbítva lett (az appból vagy közvetlenül a Gmailből), az „Megválaszolva / továbbítva” jelölést kap;
+ *  - az AI-összefoglalót (prioritás, teendő, kulcsszámok) csak akkor mutatja, ha ugyanarra a levélre készült. */
+const PRIO_MAP = { surgos: 'nagyon_magas', fontos: 'magas', alacsony: 'alacsony' } as const;
+export const LIVE_MAX = 15;
 export async function latestBriefing(): Promise<{ id: string; created_at: string; headline: string; items: BriefItem[] } | null> {
-  const b = await q1<{ id: string; created_at: string; headline: string; thread_ids: string[] }>(`SELECT id, created_at, headline, thread_ids FROM briefings ORDER BY created_at DESC LIMIT 1`);
-  if (!b) return null;
-  const items: (BriefItem & { _at: number })[] = [];
-  for (const tid of b.thread_ids) {
-    const it = await q1<{ data: BriefItem }>(`SELECT data FROM briefing_items WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [tid]);
-    if (!it) continue;
-    const t = await q1<{ last_message_id: string; state: string; hidden_at: string | null; last_message_at: string; last_dir: string | null }>(`SELECT t.last_message_id, t.state, t.hidden_at, t.last_message_at,
-        (SELECT m.direction FROM mail_messages m WHERE m.id = t.last_message_id) AS last_dir FROM mail_threads t WHERE t.id = $1`, [tid]);
-    const d = await q1<{ id: string; edited: boolean }>(`SELECT id, edited FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [tid]);
-    if (!t || t.hidden_at) continue;
-    // „közben új levél érkezett”: csak ha a partnertől jött újabb levél (a saját elküldött válaszunk nem számít)
-    const newer = await q1(`SELECT 1 FROM mail_messages WHERE thread_id = $1 AND direction = 'in' AND sent_at > (SELECT sent_at FROM mail_messages WHERE id = $2)`, [tid, it.data.lastMessageId]);
-    // összhang a postafiókkal: ha a szál utolsó levele a miénk (válasz vagy továbbítás – az appból vagy közvetlenül a Gmailből), kész
-    const handled = t.last_dir === 'out' && t.last_message_id !== it.data.lastMessageId;
-    items.push({ ...it.data, draftId: handled ? null : d?.id ?? null, draftEdited: !!d?.edited, stale: !!newer, _at: new Date(t.last_message_at).getTime(),
-      waitingFor: handled || t.state === 'megvalaszolva' ? 'Elküldve' : it.data.waitingFor });
+  const b = await q1<{ id: string; created_at: string; thread_ids: string[] }>(`SELECT id, created_at, thread_ids FROM briefings ORDER BY created_at DESC LIMIT 1`);
+  const anchor = b?.thread_ids ?? [];
+  const rows = await q<{ id: string; subject: string; priority: 'surgos' | 'fontos' | 'alacsony'; gist: string; topic: string | null; state: string; unread: boolean; game_id: string | null; game_name: string | null;
+      last_message_id: string; last_inbound_id: string | null; last_message_at: string; last_dir: string | null; draft_id: string | null; draft_edited: boolean | null }>(
+    `SELECT t.id, t.subject, t.priority, t.gist, t.topic, t.state, t.unread, t.game_id, g.name AS game_name, t.last_message_id, t.last_inbound_id, t.last_message_at,
+        (SELECT m.direction FROM mail_messages m WHERE m.id = t.last_message_id) AS last_dir, d.id AS draft_id, d.edited AS draft_edited
+       FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
+      WHERE t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
+        AND ((t.state = 'valaszra_var' AND t.unread) OR t.id = ANY($1::uuid[]))
+      ORDER BY t.last_message_at DESC NULLS LAST LIMIT $2`, [anchor, LIVE_MAX]);
+  if (!rows.length && !b) return null;
+  const items: BriefItem[] = [];
+  for (const t of rows) {
+    const it = (await q1<{ data: BriefItem }>(`SELECT data FROM briefing_items WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [t.id]))?.data ?? null;
+    const handled = t.last_dir === 'out' && (!it || t.last_message_id !== it.lastMessageId);
+    const done = handled || t.state === 'megvalaszolva';
+    // az AI-összefoglaló a mostani utolsó bejövő levélre készült-e (ha nem: közben új levél jött → nincs róla összefoglaló)
+    const fresh = !!it && (it.lastMessageId === t.last_message_id || it.lastMessageId === t.last_inbound_id);
+    if (it && (fresh || done)) {
+      items.push({ ...it, subject: t.subject, gameName: t.game_name ?? it.gameName, draftId: done ? null : t.draft_id, draftEdited: !!t.draft_edited, stale: false,
+        waitingFor: done ? 'Elküldve' : it.waitingFor });
+      continue;
+    }
+    items.push({
+      threadId: t.id, lastMessageId: t.last_message_id, subject: t.subject, gameId: t.game_id, gameName: t.game_name, draftId: done ? null : t.draft_id, draftEdited: !!t.draft_edited, links: [],
+      priority: PRIO_MAP[t.priority] ?? 'kozepes', summary: t.gist || '', isNewGame: false, metrics: [], warnings: [], reply: '', replyLang: '',
+      needsReply: !done && t.state === 'valaszra_var', waitingFor: done ? 'Elküldve' : t.state === 'valaszra_var' ? '' : 'Most nem kell válasz.',
+      suggestedAction: 'Új levél – még nincs róla AI-összefoglaló.', stale: !!it && !done,
+    });
   }
-  items.sort((a, b) => b._at - a._at);     // a legfrissebb levél elöl
-  return { id: b.id, created_at: b.created_at, headline: b.headline, items: items.map(({ _at, ...x }) => x) };
+  const open = items.filter((x) => x.needsReply && x.waitingFor !== 'Elküldve').length;
+  const answered = items.filter((x) => x.waitingFor === 'Elküldve').length;
+  const headline = open ? `${open} válaszra váró olvasatlan levél${answered ? `, ${answered} már megválaszolva` : ''}.` : answered ? `Minden megválaszolva (${answered}).` : 'Nincs új, válaszra váró olvasatlan levél.';
+  return { id: b?.id ?? 'elo', created_at: b?.created_at ?? new Date().toISOString(), headline, items };
 }

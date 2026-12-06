@@ -795,9 +795,19 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=ov-sync]')?.hasAttribute('disabled'), null, { timeout: 60000 }).catch(() => null);
   await page.waitForSelector('[data-testid=briefing-row]:has-text("Luminids")', { timeout: 20000 }).catch(() => null);
   const brief = (await page.textContent('[data-testid=briefing]').catch(() => '')) ?? '';
-  check('„Van új?”: összefoglaló projektenként prioritással és javasolt teendővel', brief.includes('új olvasatlan levél') && (await page.locator('[data-testid=briefing-row]').count()) > 0 && brief.includes('Luminids'), brief.slice(0, 120));
+  check('„Van új?”: összefoglaló projektenként prioritással és javasolt teendővel', (brief.includes('válaszra váró olvasatlan levél') || brief.includes('megválaszolva')) && (await page.locator('[data-testid=briefing-row]').count()) > 0 && brief.includes('Luminids'), brief.slice(0, 120));
   check('„Van új?”: új játéknál kulcsszám idézettel ellenőrizve', ((await page.textContent('[data-testid=briefing-game]:has-text("Luminids")').catch(() => '')) ?? '').includes('2,700'));
   check('mobilon nincs vízszintes túlcsordulás (Van új?)', await noOverflow());
+  check('Ma: látszik, mikor frissült utoljára a postafiók', /Postafiók szinkron|Utolsó szinkron|nem frissül|nem fut/.test((await page.textContent('[data-testid=sync-status]').catch(() => '')) ?? ''));
+  {
+    // élő táblázat: a gombnyomás után érkezett levél újratöltéskor magától megjelenik (összefoglaló nélkül), a legfrissebb elöl
+    await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread) VALUES
+      ('e2e-live1', 't-e2e-live', 'in', 'bo@starfall.example', 'Bo', '{info@arctavia.games}', '{}', 'Starfall Arena – quick question', 'Hi, do you publish on Quest?', '{}', now(), true)`);
+    await page.locator('[data-testid=sync-now]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=briefing-row]:has-text("Starfall")', { timeout: 15000 }).catch(() => null);
+    const first = (await page.locator('[data-testid=briefing-row]').first().textContent().catch(() => '')) ?? '';
+    check('Ma: „Frissítés most” után az új levél a táblázat elején (Van új? nélkül is)', first.includes('Starfall'), first.slice(0, 80));
+  }
   await page.screenshot({ path: `${SHOTS}/p20-van-uj.png`, fullPage: true });
   const sendCount = await page.locator('[data-testid=briefing-send-all]').count();
   if (sendCount) {
@@ -942,6 +952,7 @@ try {
   await page.waitForSelector('[data-testid=inv-send]:has-text("Elküldve")', { timeout: 10000 }).catch(() => null);
   const invMail = await one(`SELECT to_addrs, cc_addrs, bcc_addrs, body_text FROM demo_mailbox WHERE direction = 'out' AND subject = 'Meghívó az Arctavia Desk appba'`);
   check('meghívó e-mailben az info@-ról (csak a meghívottnak, másolat nélkül)', !!invMail && invMail.to_addrs.join() === 'kata@arctavia.games' && !invMail.cc_addrs.length && !invMail.bcc_addrs.length && invMail.body_text.includes(link));
+  await page.waitForSelector('[data-testid=invite-row]:has-text("Kata E2E")', { timeout: 10000 }).catch(() => null);   // a lista a háttérben frissül
   check('függő meghívó látszik', await page.isVisible('[data-testid=invite-row]:has-text("Kata E2E")'));
   const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
   const p2 = await ctx2.newPage();
