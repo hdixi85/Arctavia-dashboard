@@ -93,7 +93,7 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
         <section className="stack" style={{ gap: 6 }} data-testid="ov-competitor-alerts">
           <div className="sec">Versenytársak – fontos változás (7 nap)</div>
           {data.competitorAlerts!.map((a, i) => (
-            <Link key={i} href={`/jatekok/${a.gameId}#versenytarsak`} className="card small" data-testid="ov-competitor-alert">
+            <Link key={i} href={`/jatekok/${a.gameId}#versenytarsak`} className="card small dlink" data-testid="ov-competitor-alert">
               <b>{a.game}</b> · {a.title.replace(/^Versenytárs: /, '')}<div className="tiny muted">{a.body}</div></Link>
           ))}
         </section>
