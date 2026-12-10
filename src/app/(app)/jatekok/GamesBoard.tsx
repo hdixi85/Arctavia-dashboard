@@ -8,7 +8,7 @@ import { STAGE_LABEL, STAGES, VERDICT_LABEL } from '@/lib/games/util';
 
 type SP = Record<string, string | undefined>;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
-const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV' };
+const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
 const VCLS: Record<string, string> = { teszteld: 'b-ok', kerj_adatot: 'b-warn', parkold: 'b-muted' };
 
 export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: GameListItem[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];

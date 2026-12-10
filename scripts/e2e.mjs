@@ -696,6 +696,57 @@ try {
   await page.waitForTimeout(1200);
   check('kalkuláció mentve verzióként', !!(await one(`SELECT 1 AS x FROM game_finance_versions WHERE game_id = $1 AND version = 1`, [grId])));
   check('mobilon nincs vízszintes túlcsordulás (kalkulátor)', await noOverflow());
+  // 7.1 Versenytársak: kézi lista, Steam pozitív/negatív külön, Meta csillag külön, elavult jelzés, archiválás
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=competitors]');
+  check('Versenytársak: üres állapotban felvételre biztat (nem vesz fel magától)', ((await page.textContent('[data-testid=comp-summary]')) ?? '').includes('Még nincs versenytárs')
+    && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  await page.fill('[data-testid=comp-input]', 'Zzqx Frost Rival E2E');
+  await page.click('[data-testid=comp-add]');
+  await page.waitForSelector('[data-testid=comp-candidates]', { timeout: 20000 });
+  check('cím alapján találatlista / választás, nem automatikus felvétel', !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  await page.click('[data-testid=comp-add-name]');
+  await page.waitForSelector('[data-testid=comp-card]:has-text("Zzqx Frost Rival E2E")', { timeout: 10000 }).catch(() => null);
+  const rival = await one(`SELECT id, origin FROM games WHERE name = 'Zzqx Frost Rival E2E'`);
+  check('versenytárs felvéve csak névvel (versenytárs-adatlap)', rival?.origin === 'versenytars' && await page.isVisible('[data-testid=comp-card]:has-text("nincs Steam-link")'));
+  // bolti pillanatképek (a valódi lekérést a vitest fedi; itt a megjelenítés)
+  const rival2 = (await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('Quest Rival E2E', 'quest rival e2e', 'versenytars', 'felderitve') RETURNING id`)).id;
+  await db.query(`INSERT INTO game_competitors (game_id, competitor_id, position) VALUES ($1, $2, 2)`, [grId, rival2]);
+  await db.query(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive, negative) VALUES ($1, 'steam', current_date - 8, 1100, 1000, 100), ($1, 'steam', current_date, 1240, 1120, 120)`, [rival.id]);
+  await db.query(`INSERT INTO game_store_checks (game_id, store, last_try_at, last_ok_at, last_error) VALUES ($1, 'steam', now(), now() - interval '3 days', 'A Steam most nem adott értékelési adatot.')`, [rival.id]);
+  await db.query(`INSERT INTO game_metrics (game_id, store, day, rating, rating_count) VALUES ($1, 'quest', current_date, 4.4, 820)`, [rival2]);
+  await db.query(`INSERT INTO game_store_checks (game_id, store, last_try_at, last_ok_at) VALUES ($1, 'quest', now(), now())`, [rival2]);
+  await db.query(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive, negative) VALUES ($1, 'steam', current_date, 300, 270, 30) ON CONFLICT (game_id, store, day) DO UPDATE SET reviews_total = 300, positive = 270, negative = 30`, [grId]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=competitors]');
+  const r1 = (await page.textContent('[data-testid=comp-card]:has-text("Zzqx Frost Rival E2E")')) ?? '';
+  check('Steam: pozitív és negatív darabszám külön, %, 7 napos változás', /1\s?240 értékelés/.test(r1) && /1\s?120 pozitív \/ 120 negatív/.test(r1) && r1.includes('90,3% pozitív') && r1.includes('+140 (7 nap)'), r1.slice(0, 200));
+  check('sikertelen frissítés: az előző adat elavultként látszik, nem nulla', r1.includes('elavult') && r1.includes('nem sikerült'));
+  const r2 = (await page.textContent('[data-testid=comp-card]:has-text("Quest Rival E2E")')) ?? '';
+  check('Meta: csillag (1–5) és értékelésszám külön, nem Steam %', r2.includes('4,4 ★ (1–5)') && /820 értékelés/.test(r2) && !r2.includes('% pozitív'), r2.slice(0, 160));
+  const sum = (await page.textContent('[data-testid=comp-summary]')) ?? '';
+  check('„Hol állunk?” a saját és a versenytársak mediánjával', sum.includes('nálunk 300 értékelés') && /mediánja 1\s?240 értékelés/.test(sum), sum.slice(0, 220));
+  check('összesítés: Steam és Meta külön skálán', ((await page.textContent('[data-testid=comp-bench]')) ?? '').includes('külön skála'));
+  await page.click('[data-testid=comp-filter-steam]');
+  check('platformszűrő: Steam nézetben nincs Meta-sor', (await page.locator('[data-testid=comp-meta]').count()) === 0 && (await page.locator('[data-testid=comp-steam]').count()) >= 3);
+  await page.click('[data-testid=comp-filter-mind]');
+  for (const w of [360, 390]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    check(`Versenytársak: ${w} px-en nincs vízszintes görgetés`, await noOverflow());
+  }
+  await page.setViewportSize(devices['iPhone 13'].viewport);
+  await page.locator('[data-testid=competitors]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/p16b-versenytarsak.png`, fullPage: true });
+  await page.click('[data-testid=comp-card]:has-text("Quest Rival E2E") [data-testid=comp-archive]');
+  await page.waitForSelector('[data-testid=comp-archived]', { timeout: 10000 }).catch(() => null);
+  check('archiválás: kikerül az aktív listából, az archívumban megmarad', !(await page.isVisible('[data-testid=comp-card]:has-text("Quest Rival E2E")')) && ((await page.textContent('[data-testid=comp-archived]')) ?? '').includes('Quest Rival E2E'));
+  await page.click('[data-testid=comp-archived] > summary');
+  await page.click('[data-testid=comp-reactivate]');
+  await page.waitForSelector('[data-testid=comp-card]:has-text("Quest Rival E2E")', { timeout: 10000 }).catch(() => null);
+  check('újraaktiválás', await page.isVisible('[data-testid=comp-card]:has-text("Quest Rival E2E")'));
+  await page.goto(BASE + '/jatekok');
+  await page.waitForSelector('[data-testid=games]');
+  check('a versenytárs nem jelenik meg leadként a Játékok listán', !(await page.isVisible('[data-testid=game-card]:has-text("Zzqx Frost Rival E2E")')));
   await page.goto(BASE + '/jatekok?s=');
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');

@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import type { gameDetail } from '@/lib/games';
+import type { CompetitorView } from '@/lib/games/competitors';
+import { Competitors } from './Competitors';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
@@ -14,7 +16,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
+export function GameView({ d, finance, competitors }: { d: D; finance: FinanceProps; competitors: CompetitorView | null }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -66,6 +68,8 @@ export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
           <div className="tiny muted">Súlyok: kereslet 25, build és játékosadat 20, megkülönböztethetőség 15, Arctavia-fit 15, üzleti feltételek 25. Hiányzó adat nem nulla: kimarad, és csökkenti a lefedettséget. Alap: {d.score.basis}.</div>
         </> : <div className="tiny muted">Még nincs pontszám.</div>}
       </div>
+
+      {competitors && <Competitors gameId={g.id} v={competitors} />}
 
       <div className="sec">Adatok forrással</div>
       <div className="card" data-testid="game-facts">

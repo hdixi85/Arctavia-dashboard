@@ -4,6 +4,7 @@ import { requirePageUser } from '@/lib/auth';
 import { gameDetail } from '@/lib/games';
 import { hasArea } from '@/lib/permissions';
 import { gameFinanceProps } from '@/lib/games/finance';
+import { competitorView } from '@/lib/games/competitors';
 import { GameView } from './GameView';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />
-      <GameView d={JSON.parse(JSON.stringify(d))} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
+      <GameView d={JSON.parse(JSON.stringify(d))} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
     </>
   );
 }
