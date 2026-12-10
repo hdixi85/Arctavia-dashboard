@@ -242,7 +242,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
         <>
           <div className="section-title">Válasz</div>
           <div className="card stack">
-            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? `Márk másolatban (${copyMode.toUpperCase()})` : 'Márk nélkül'}</summary>
+            <details className="small" data-testid="recipients" style={{ minWidth: 0 }}><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? `Márk másolatban (${copyMode.toUpperCase()})` : 'Márk nélkül'}</summary>
               <div className="stack" style={{ marginTop: 8 }}>
                 <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
                 <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>

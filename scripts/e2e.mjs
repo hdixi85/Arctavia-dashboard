@@ -75,9 +75,10 @@ try {
   const body = await page.inputValue('[data-testid=draft-body]');
   await page.fill('[data-testid=draft-body]', body.replace('Thank you for reaching out', 'Thank you very much for reaching out'));
   await page.click('[data-testid=detail-send]');
-  await page.waitForSelector('[data-testid=pv-bcc]');
-  const bccText = await page.textContent('[data-testid=pv-bcc]');
-  check('az előnézet mutatja Márk BCC-jét', bccText.includes('mark.ablonczy@arctavia.games'));
+  await page.waitForSelector('[data-testid=pv-mark]');
+  const ccText = await page.textContent('[data-testid=pv-cc]');
+  check('az előnézet mutatja Márkot CC-ben (alapértelmezés)', ccText.includes('mark.ablonczy@arctavia.games') && (await page.textContent('[data-testid=pv-mark]')).includes('CC'));
+  check('…és nincs külön BCC (sosem mindkettő)', !(await page.isVisible('[data-testid=pv-bcc]')));
   check('az előnézet mutatja a tényleges címzettet', (await page.textContent('[data-testid=pv-to]')).includes('theo@quietfox.example'));
   await shot('03-kuldes-elonezet');
   await page.dblclick('[data-testid=confirm-send]');   // dupla koppintás
@@ -85,8 +86,8 @@ try {
   check('egyedi küldés sikeres', (await page.textContent('[data-testid=send-result]')).includes('Elküldve'));
   const rust = await one(`SELECT count(*)::int n FROM demo_mailbox WHERE direction='out' AND subject ILIKE '%Rustwood%' AND provider_message_id LIKE 'demo-out-%'`);
   check('dupla koppintás után is pontosan egy levél ment el', rust.n === 1, `${rust.n} db`);
-  const bccRow = await one(`SELECT bcc_addrs FROM demo_mailbox WHERE subject ILIKE '%Rustwood%' AND provider_message_id LIKE 'demo-out-%'`);
-  check('a szimulált elküldött levélen rajta van Márk BCC-je', JSON.stringify(bccRow.bcc_addrs) === '["mark.ablonczy@arctavia.games"]');
+  const ccRow = await one(`SELECT cc_addrs, bcc_addrs FROM demo_mailbox WHERE subject ILIKE '%Rustwood%' AND provider_message_id LIKE 'demo-out-%'`);
+  check('a szimulált elküldött levélen Márk CC-ben van, BCC-ben nem', JSON.stringify(ccRow.cc_addrs) === '["mark.ablonczy@arctavia.games"]' && ccRow.bcc_addrs.length === 0);
   const ver = await one(`SELECT a.draft_version, a.draft_edited FROM send_approvals a JOIN drafts d ON d.id=a.draft_id JOIN mail_threads t ON t.id=d.thread_id WHERE t.subject ILIKE '%Rustwood%'`);
   check('a jóváhagyás a szerkesztett verzióhoz kötött', ver.draft_version === 2 && ver.draft_edited === true);
   await shot('04-kuldes-eredmeny');
@@ -109,11 +110,17 @@ try {
   await page.click('button:has-text("Bezár")');
 
   // 5) OK mindegyik: kijelölés, kivétel, részleges hiba, bizonytalan → visszaellenőrzés
+  // kockázatos (szerződéses) tervezet: külön jóváhagyás kell, ezért az „OK mindegyik” nem is számolja bele
+  await db.query(`UPDATE drafts SET risk_flags = '{szerzodes}', risk_note = 'Szerződéses kérdés.' WHERE status = 'aktiv' AND thread_id IN (SELECT id FROM mail_threads WHERE subject ILIKE '%Lantern Drift%')`);
   await page.goto(BASE + '/levelek?f=dontes');
+  const okAll = await page.textContent('[data-testid=ok-all]');
   await page.click('[data-testid=ok-all]');
   await page.waitForSelector('[data-testid=batch-item]');
   check('a köteg mutatja a darabszámot', /levél<\/b> kijelölve|levél kijelölve/.test(await page.innerHTML('[data-testid=batch-count]')));
-  check('a kockázatos levél kimarad, külön megnyitásra utal', await page.isVisible('text=Megnyitás és külön jóváhagyás'));
+  const nBatch = await page.locator('[data-testid=batch-item]').count();
+  check('az „OK mindegyik” pontosan a küldhetők számát mutatja', okAll.includes(`(${nBatch} küldhető)`), `${okAll} / ${nBatch}`);
+  check('a kockázatos levél kimarad a kötegből', !(await page.isVisible('[data-testid=batch-item]:has-text("Lantern Drift")')));
+  check('AI-feldolgozásra váró levél nincs a kötegben', !(await page.isVisible('[data-testid=batch-item]:has-text("Agreement draft")')));
   {
     const sb = await page.locator('[data-testid=sheet-back]').boundingBox();
     const vw = page.viewportSize().width;
@@ -146,7 +153,7 @@ try {
   // 6) Hiányzó Márk-cím → blokkolt küldés + egyértelmű jelzés
   await db.query(`INSERT INTO app_settings (key, value) VALUES ('mail_bcc_address', '""') ON CONFLICT (key) DO UPDATE SET value = '""'`);
   await page.goto(BASE + '/levelek?f=dontes');
-  check('hiányzó BCC-nél jól látható beállítási jelzés', await page.isVisible('text=A küldés blokkolva'));
+  check('hiányzó Márk-címnél jól látható beállítási jelzés', await page.isVisible('text=A küldés blokkolva'));
   await page.click('[data-testid=ok-send] >> nth=0');
   await page.waitForSelector('text=Beállítási hiba');
   check('…és a küldés gomb tiltott', await page.isDisabled('[data-testid=confirm-send]'));
@@ -410,26 +417,45 @@ try {
     await page.locator('[data-testid=market]').screenshot({ path: `${SHOTS}/p5-piacelemzes.png` });
   }
 
-  // 6) Kitöltendő részek ([dátum], [díj] …) külön mezőkben
-  const phd = await one(`SELECT d.thread_id FROM drafts d WHERE d.status = 'aktiv' AND d.body LIKE '%[%]%' ORDER BY d.created_at DESC LIMIT 1`);
-  if (phd) {
-    await page.goto(BASE + '/levelek/' + phd.thread_id);
-    await page.waitForSelector('[data-testid=ph-fill]');
-    const nIn = await page.locator('[data-testid=ph-input]').count();
-    check('kitöltendő részek külön mezőkben', nIn > 0, `${nIn} mező`);
-    check('küldés le van tiltva, amíg van kitöltendő', await page.isDisabled('[data-testid=detail-send]'));
-    for (let i = 0; i < nIn; i++) {
-      const inp = page.locator('[data-testid=ph-input]').nth(i);
-      if ((await inp.getAttribute('type')) === 'date') await inp.fill('2026-12-15'); else await inp.fill('E2E kitöltve ' + i);
+  // 6) V1.8: nincs kitöltendő sablon – ahol nincs teljes válasz, a levél „AI-feldolgozásra vár”
+  {
+    const pend = await one(`SELECT t.id, t.subject FROM mail_threads t WHERE t.ai_pending_at IS NOT NULL AND t.state = 'valaszra_var' AND t.hidden_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv') ORDER BY t.last_message_at DESC LIMIT 1`);
+    check('van AI-feldolgozásra váró demólevél', !!pend);
+    const anyPh = await one(`SELECT count(*)::int AS n FROM drafts WHERE status = 'aktiv' AND body ~ '\\[(add |ide írd|date\\]|dátum\\])'`);
+    check('egyetlen aktív tervezetben sincs kitöltendő sablonrész', anyPh.n === 0, `${anyPh.n} db`);
+    for (const w of [360, 390, 430]) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await page.goto(BASE + '/levelek?f=dontes');
+      check(`Levelek ${w} px: egy rövid központi állapotsor`, (await page.locator('[data-testid=ai-pending-status]').count()) === 1 && /AI-feldolgozásra vár/.test(await page.textContent('[data-testid=ai-pending-status]')));
+      check(`Levelek ${w} px: nincs vízszintes túlcsordulás`, await noOverflow());
+      if (w === 390) await shot('p6-levelek-ai-feldolgozasra-var');
+      await page.goto(BASE + '/levelek/' + pend.id);
+      await page.waitForSelector('[data-testid=ai-pending]');
+      check(`levél ${w} px: nincs kézi dátummező / kitöltő űrlap`, (await page.locator('input[type=date], [data-testid=ph-fill]').count()) === 0);
+      check(`levél ${w} px: nincs vízszintes túlcsordulás`, await noOverflow());
+      if (w === 390) await shot('p6-level-ai-feldolgozasra-var');
     }
-    await shot('p6-kitoltes');
-    await page.click('[data-testid=ph-apply]');
-    const body = await page.inputValue('[data-testid=draft-body]');
-    check('a beírás után nem marad kitöltendő a szövegben', !/\[[^\]\n]{2,}\]/.test(body) && body.includes('E2E kitöltve'), body.slice(0, 60));
-    check('dátum a levél nyelvén íródik be', !body.includes('2026-12-15'));
-    check('a küldés gomb kitöltés után elérhető', await page.isEnabled('[data-testid=detail-send]'));
-    check('mobilon nincs vízszintes túlcsordulás (kitöltés)', await noOverflow());
-  } else check('van kitöltendő részt tartalmazó demótervezet', false);
+    await page.setViewportSize(devices['iPhone 13'].viewport);
+    await page.goto(BASE + '/levelek?f=dontes');
+    const kpi = Number(await page.textContent('[data-testid=kpi-valasz]'));
+    const dec = await one(`SELECT count(*)::int AS n FROM mail_threads t WHERE t.state = 'valaszra_var' AND t.category = 'normal' AND t.hidden_at IS NULL
+      AND NOT (t.ai_pending_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv'))`);
+    check('a „vár válaszra” szám nem tartalmazza a technikai (AI-feldolgozásra váró) leveleket', kpi === dec.n, `${kpi} / ${dec.n}`);
+    check('soronként diszkrét jelzés', (await page.locator('[data-testid=ai-pending-badge]').count()) > 0);
+    // kézi válasz (nem kötelező): üres → nem küldhető; [date] → figyelmeztet, nem küldhető; teljes szöveg → küldhető
+    await page.goto(BASE + '/levelek/' + pend.id);
+    await page.click('[data-testid=manual-reply]');
+    await page.waitForSelector('[data-testid=draft-body]');
+    check('kézi válasz: üres szöveggel nem küldhető', await page.isDisabled('[data-testid=detail-send]'));
+    await page.fill('[data-testid=draft-body]', 'Hi,\n\nWe will get back to you by [date].\n\nBest regards,\nThe Arctavia Team');
+    check('kézzel beírt [date] → figyelmeztetés, nem küldhető', await page.isVisible('[data-testid=incomplete-warning]') && await page.isDisabled('[data-testid=detail-send]'));
+    await page.fill('[data-testid=draft-body]', 'Hi,\n\nThank you for your message. We will review it internally and get back to you.\n\nBest regards,\nThe Arctavia Team');
+    check('teljes szöveggel a küldés elérhető', await page.isEnabled('[data-testid=detail-send]'));
+    await page.click('button:has-text("Mentés")');
+    await page.waitForTimeout(500);
+    check('a kézi válasz mentése után a szál már nem „AI-feldolgozásra vár”', !(await page.isVisible('[data-testid=ai-pending]')));
+  }
 
   // 7) Olvasottság, összefoglaló, meeting, alsó műveletsáv
   const rw = await one(`SELECT id, provider_thread_id FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND unread AND hidden_at IS NULL AND NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = mail_threads.id AND mo.direction = 'out') ORDER BY last_message_at LIMIT 1`);
@@ -499,11 +525,7 @@ try {
   const thr = await one(`SELECT t.id FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' ORDER BY t.last_message_at DESC LIMIT 1`);
   await page.goto(BASE + '/levelek/' + thr.id);
   await page.click('[data-testid=recipients] > summary');
-  check('Márk BCC alapból bepipálva, kivehető', await page.isChecked('[data-testid=bcc-toggle] input'));
-  if (await page.isVisible('[data-testid=ph-skip-all]')) {
-    await page.click('[data-testid=ph-skip-all]');
-    check('kitöltendő rész kihagyható (nem kötelező)', !/\[[^\]\n]{2,}\]/.test(await page.inputValue('[data-testid=draft-body]')));
-  }
+  check('Márk másolata (CC) alapból bepipálva, kivehető', await page.isChecked('[data-testid=bcc-toggle] input') && /Márk másolatban \(CC\)/.test(await page.textContent('[data-testid=bcc-toggle]')));
 
   // 10) „Ma” áttekintés
   await page.goto(BASE + '/ma');
