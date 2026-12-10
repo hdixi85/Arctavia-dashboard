@@ -9,7 +9,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **nincs**: nincs a kódban.
 
 Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
-Tesztek: vitest 250/250, e2e 282/282 (`TZ=Europe/Budapest`).
+Tesztek: vitest 258/258, e2e 292/292 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
 |---|---|---|---|
@@ -63,7 +63,7 @@ Tesztek: vitest 250/250, e2e 282/282 (`TZ=Europe/Budapest`).
 - `tests/competitors.test.ts`: 11 teszt.
 - e2e: 14 új ellenőrzés.
 
-## 7.1 Versenytársak – 2. rész: „Mit mondanak a játékosok?” (2026-12-10, munkaágon, még nincs élesben)
+## 7.1 Versenytársak – 2. rész: „Mit mondanak a játékosok?” (2026-12-10, élesben, PR #29)
 
 **Hol:** a játék adatlapján, a Versenytársak alatt.
 
@@ -83,15 +83,28 @@ Tesztek: vitest 250/250, e2e 282/282 (`TZ=Europe/Budapest`).
 **Tesztek**
 - `tests/review-analysis.test.ts`: 10 teszt. e2e: 10 új ellenőrzés.
 
-**Még hiányzik a 7.1-ből**
-- Kommentek más platformokról (Reddit, YouTube) – csak engedélyezett forrásból.
-- Social adatok.
-- Release-kor szerinti összevetés.
-- Heti teljes elemzés és riasztás jelentős változásnál.
-- Recent / all-time bontás.
-- Lista- és akciós ár külön mezőben.
+## 7.1 Versenytársak – 3. rész: ár, trend, jelzések (2026-12-10, munkaágon, még nincs élesben)
 
-## 15. Saját havi eladási adat – ami elkészült (2026-12-10, még nincs élesben)
+**Kód:** `src/lib/games/competitor-alerts.ts`, `src/lib/games/competitor-util.ts` (`windowPct`, `releaseAge`, `detectAlerts`), `steamAnnouncements` és `parseSteamDate` (`src/lib/market/sources.ts`); beállítás: `src/app/api/settings/competitor-alerts/route.ts`; migráció `030_competitor_trends.sql`.
+
+**Működés**
+- **Ár:** listaár és aktuális (akciós) ár külön mezőben, kedvezmény %-kal, idősorban (Steam, USD).
+- **Utolsó 30 / 90 nap és összes:** az időablakos pozitív % a pillanatképek pozitív/negatív különbségéből (közelítés; negatív különbségnél nincs érték).
+- **Trendvonal:** csak valódi pillanatképek, 30 nap / 90 nap / összes szűrővel.
+- **Megjelenés óta +7 / +30 / +90 / +365 nap:** csak tűréshatáron belüli valódi pillanatképből (±1 / ±3 / ±7 / ±14 nap); nincs visszabecslés. A megjelenési nap a Steam-oldalról, csak napra pontos dátumból.
+- **Hivatalos Steam-bejelentések:** a fejlesztő saját csatornája (frissítés, akció vagy hír), független oldalak nélkül; nyilvános Steam Web API, kulcs nélkül.
+- **Jelzések** (admin + csapattag értesítés és push; külső félnek semmi): romlás / javulás (az utolsó 30 nap és az összesített % eltérése), megugró értékelésszám, új hivatalos bejelentés. Mintaméret-küszöb; ugyanarra 14 napon belül nincs ismétlés; első gyűjtéskor a régi bejelentésekről nincs jelzés. Küszöbök és ki/be: Beállítások → Versenytárs-jelzések (csak admin).
+- **„Hol állunk?”:** felül a jelzések és a top 3 (nem elutasított) javaslat.
+
+**Tesztek:** `tests/competitor-trends.test.ts` 8 teszt; e2e 10 új ellenőrzés.
+
+**Még hiányzik a 7.1-ből**
+- Közösségi média (YouTube, TikTok, Instagram, Facebook, Reddit, Discord) – csak engedélyezett forrásból, olvasási joggal (22. fejezet 8. fázis).
+- Hasonló játékok javaslata (jóváhagyásra, nem automatikus felvétellel).
+- Elfogadott javaslatból feladat létrehozása; a „Ma” nézetben a stratégiailag fontos jelzés; heti belső riport versenytárs-deltával.
+- Meta Quest ár és szöveges értékelésszám: még nincs gyűjtve.
+
+## 15. Saját havi eladási adat – ami elkészült (2026-12-10, élesben, PR #28)
 
 **Hol:** Beállítások → „Saját eladási adatok (Steam / Meta)”. A játék adatlapján a „Saját eladási adatok (bizalmas)” rész.
 **Ki látja:** csak admin (az oldal, az adatlap része és az API is).

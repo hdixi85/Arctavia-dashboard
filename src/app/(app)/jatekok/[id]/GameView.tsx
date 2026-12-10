@@ -73,7 +73,7 @@ export function GameView({ d, finance, competitors, sales, voice }: { d: D; fina
         </> : <div className="tiny muted">Még nincs pontszám.</div>}
       </div>
 
-      {competitors && <Competitors gameId={g.id} v={competitors} />}
+      {competitors && <Competitors gameId={g.id} v={competitors} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
       <div className="sec">Adatok forrással</div>

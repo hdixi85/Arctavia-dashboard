@@ -14,6 +14,32 @@ const n = (x: number | null | undefined) => (x === null || x === undefined ? '�
 const when = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s)) : '—');
 const sign = (d: number) => (d > 0 ? `+${nf.format(d)}` : nf.format(d));
 type Filter = 'mind' | 'steam' | 'meta';
+type Win = '30' | '90' | 'osszes';
+const money = (c: string, x: number | null) => (x === null ? '–' : new Intl.NumberFormat('hu-HU', { style: 'currency', currency: c, maximumFractionDigits: 2 }).format(x));
+const dayFmt = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s));
+
+/** Kis trendvonal a valódi pillanatképekből (nem interpolál; egy pont = egy gyűjtött nap). */
+function Trend({ s, win, unit }: { s: StoreSnap; win: Win; unit: string }) {
+  const from = win === 'osszes' ? '' : new Date(Date.parse(s.day + 'T00:00:00Z') - Number(win) * 86_400_000).toISOString().slice(0, 10);
+  const pts = s.series.filter((p) => p.total !== null && p.day >= from) as { day: string; total: number }[];
+  if (pts.length < 2) return <div className="tiny muted" data-testid="comp-trend-empty">Trend: még nincs elég pillanatkép ebben az időablakban ({pts.length}).</div>;
+  const t0 = Date.parse(pts[0].day), t1 = Date.parse(pts[pts.length - 1].day) || t0 + 1;
+  const lo = Math.min(...pts.map((p) => p.total)), hi = Math.max(...pts.map((p) => p.total));
+  const x = (d: string) => 4 + ((Date.parse(d) - t0) / Math.max(1, t1 - t0)) * 292, y = (v: number) => 36 - (hi === lo ? 16 : ((v - lo) / (hi - lo)) * 32);
+  return <div data-testid="comp-trend">
+    <svg viewBox="0 0 300 40" width="100%" height="40" role="img" aria-label={`${unit} alakulása`} style={{ display: 'block' }}>
+      <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={pts.map((p) => `${x(p.day).toFixed(1)},${y(p.total).toFixed(1)}`).join(' ')} />
+      {pts.map((p) => <circle key={p.day} cx={x(p.day)} cy={y(p.total)} r="1.6" fill="currentColor" />)}
+    </svg>
+    <div className="tiny muted">{unit}: {n(pts[0].total)} ({pts[0].day}) → {n(pts[pts.length - 1].total)} ({pts[pts.length - 1].day}) · {pts.length} pillanatkép</div>
+  </div>;
+}
+function Age({ s, releaseOn }: { s: StoreSnap; releaseOn: string | null }) {
+  if (!releaseOn) return <div className="tiny muted">Megjelenés óta: a pontos megjelenési nap nem ismert.</div>;
+  const have = s.releaseAge.filter((a) => a.total !== null);
+  return <div className="tiny" data-testid="comp-age">Megjelenés ({releaseOn}) óta: {s.releaseAge.map((a) => `+${a.offset} nap: ${a.total === null ? '–' : n(a.total)}`).join(' · ')}
+    {!have.length && <span className="muted"> (ezekre a napokra nincs gyűjtött pillanatkép – nem becsüljük vissza)</span>}</div>;
+}
 
 function Delta({ s }: { s: StoreSnap }) {
   if (!s.delta7 && !s.delta30) return <span className="tiny muted">változás: még nincs elég pillanatkép</span>;
@@ -24,7 +50,7 @@ function Fresh({ s }: { s: StoreSnap }) {
     {s.error && <div className="tiny muted">Utolsó frissítés nem sikerült: {s.error}</div>}</>;
 }
 
-function Card({ c, f, busy, act, first, last }: { c: CompetitorCard; f: Filter; busy: boolean; act: (b: object, ok: string) => void; first: boolean; last: boolean }) {
+function Card({ c, f, win, busy, act, first, last }: { c: CompetitorCard; f: Filter; win: Win; busy: boolean; act: (b: object, ok: string) => void; first: boolean; last: boolean }) {
   return (
     <div className="card stack" style={{ gap: 4, minWidth: 0, ...(c.own ? { borderColor: 'var(--accent)' } : {}) }} data-testid={c.own ? 'comp-own' : 'comp-card'}>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -38,12 +64,22 @@ function Card({ c, f, busy, act, first, last }: { c: CompetitorCard; f: Filter; 
           ? <>{n(c.steam.total)} értékelés · {n(c.steam.positive)} pozitív / {n(c.steam.negative)} negatív{c.steam.pct !== null ? ` · ${n(c.steam.pct)}% pozitív` : ''} <Delta s={c.steam} /> <Fresh s={c.steam} /></>
           : c.steam ? <><span className="muted">nincs adat</span> <Fresh s={c.steam} /></> : <span className="muted">{c.steamUrl ? 'még nincs pillanatkép' : 'nincs Steam-link'}</span>}
         {c.steamUrl && <> · <a className="lnk tiny" href={c.steamUrl} target="_blank" rel="noopener noreferrer">bolt</a></>}
+        {c.steam?.price && <div className="tiny" data-testid="comp-price">Listaár: {money(c.steam.price.currency, c.steam.price.list)}{c.steam.price.discountPct ? ` · most ${money(c.steam.price.currency, c.steam.price.final)} (−${c.steam.price.discountPct}%, akció)` : ' · nincs akció'}</div>}
+        {c.steam && c.steam.total !== null && <div className="tiny" data-testid="comp-recent">Utolsó 30 nap: {c.steam.recent30 ? `${n(c.steam.recent30.pct)}% pozitív (${n(c.steam.recent30.n)} új értékelés)` : 'nincs elég adat'}
+          {' · '}utolsó 90 nap: {c.steam.recent90 ? `${n(c.steam.recent90.pct)}% (${n(c.steam.recent90.n)})` : 'nincs elég adat'}
+          {' · '}összes: {c.steam.pct === null ? '–' : `${n(c.steam.pct)}%`}</div>}
+        {c.steam && c.steam.total !== null && <Trend s={c.steam} win={win} unit="Steam-értékelések száma" />}
+        {c.steam && c.steam.total !== null && <Age s={c.steam} releaseOn={c.releaseOn} />}
+        {c.announcements.length > 0 && <details className="tiny" data-testid="comp-announcements"><summary>Hivatalos Steam-bejelentések ({c.announcements.length})</summary>
+          {c.announcements.map((a) => <div key={a.url} style={{ overflowWrap: 'anywhere' }}>{dayFmt(a.publishedAt)} – <a className="lnk" href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a></div>)}
+        </details>}
       </div>}
       {f !== 'steam' && <div className="small" data-testid="comp-meta" style={{ overflowWrap: 'anywhere' }}>
         <b>Meta Quest:</b>{' '}
         {c.quest && (c.quest.rating !== null || c.quest.ratingCount !== null)
           ? <>{c.quest.rating !== null ? `${n(c.quest.rating)} ★ (1–5)` : '– ★'} · {n(c.quest.ratingCount)} értékelés <Delta s={c.quest} /> <Fresh s={c.quest} />
-            {c.quest.sourceUrl && <> · <a className="lnk tiny" href={c.quest.sourceUrl} target="_blank" rel="noopener noreferrer">vrdb</a></>}</>
+            {c.quest.sourceUrl && <> · <a className="lnk tiny" href={c.quest.sourceUrl} target="_blank" rel="noopener noreferrer">vrdb</a></>}
+            <Trend s={c.quest} win={win} unit="Meta-értékelések száma" /></>
           : c.quest ? <><span className="muted">nincs adat</span> <Fresh s={c.quest} /></> : <span className="muted">{c.questUrl ? 'még nincs pillanatkép' : 'nincs Quest-link'}</span>}
         {c.questUrl && <> · <a className="lnk tiny" href={c.questUrl} target="_blank" rel="noopener noreferrer">bolt</a></>}
       </div>}
@@ -73,13 +109,15 @@ function summary(v: CompetitorView): string[] {
   return out;
 }
 
-export function Competitors({ gameId, v }: { gameId: string; v: CompetitorView }) {
+export type TopAction = { title: string; kind: string; decision: string | null };
+export function Competitors({ gameId, v, top }: { gameId: string; v: CompetitorView; top: TopAction[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [term, setTerm] = useState('');
   const [cands, setCands] = useState<{ appId: number; name: string; url: string }[] | null>(null);
   const [f, setF] = useState<Filter>('mind');
+  const [win, setWin] = useState<Win>('90');
   const url = `/api/games/${gameId}/competitors`;
   const act = async (b: object, ok: string) => {
     setBusy(true);
@@ -116,7 +154,14 @@ export function Competitors({ gameId, v }: { gameId: string; v: CompetitorView }
         <div className="stack" style={{ gap: 4 }} data-testid="comp-summary">
           <b className="small">Hol állunk?</b>
           {summary(v).map((s, i) => <div key={i} className="small">{s}</div>)}
+          {top.length > 0 && <div className="stack" style={{ gap: 2 }} data-testid="comp-top">
+            <b className="small">Top {top.length} javaslat</b>
+            {top.map((a, i) => <div key={i} className="small" style={{ overflowWrap: 'anywhere' }}>{i + 1}. {a.title}{a.decision ? <span className="tiny muted"> ({a.decision === 'elfogadva' ? 'elfogadva' : 'elutasítva'})</span> : null}</div>)}
+          </div>}
           <div className="tiny muted">Mit írnak a játékosok (témák, igények, javaslatok): lent, a „Mit mondanak a játékosok?” résznél.</div>
+          {v.alerts.length > 0 && <details className="small" data-testid="comp-alerts"><summary>Jelzések az utolsó 30 napból ({v.alerts.length})</summary>
+            {v.alerts.map((a) => <div key={a.id} className="tiny" style={{ marginTop: 4, overflowWrap: 'anywhere' }}><b>{a.title}</b> · {dayFmt(a.createdAt)}<div>{a.body}{a.url && <> · <a className="lnk" href={a.url} target="_blank" rel="noopener noreferrer">megnyitás</a></>}</div></div>)}
+          </details>}
         </div>
         {msg && <div className="tiny" role="status" data-testid="comp-msg">{msg}</div>}
         <div className="row" style={{ gap: 6 }}>
@@ -143,16 +188,20 @@ export function Competitors({ gameId, v }: { gameId: string; v: CompetitorView }
         <div className="row" style={{ gap: 6 }} role="group" aria-label="Platform">
           {(['mind', 'steam', 'meta'] as Filter[]).map((k) => <button key={k} className={`btn small ${f === k ? '' : 'ghost'}`} aria-pressed={f === k} onClick={() => setF(k)} data-testid={`comp-filter-${k}`}>{k === 'mind' ? 'Mind' : k === 'steam' ? 'Steam' : 'Meta Quest'}</button>)}
         </div>
+        <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }} role="group" aria-label="Időablak">
+          <span className="tiny muted">Trend:</span>
+          {(['30', '90', 'osszes'] as Win[]).map((k) => <button key={k} className={`btn small ${win === k ? '' : 'ghost'}`} aria-pressed={win === k} onClick={() => setWin(k)} data-testid={`comp-win-${k}`}>{k === 'osszes' ? 'Összes' : `${k} nap`}</button>)}
+        </div>
       </div>
 
-      <Card c={v.own} f={f} busy={busy} act={act} first last />
-      {v.active.map((c, i) => <Card key={c.id} c={c} f={f} busy={busy} act={act} first={i === 0} last={i === v.active.length - 1} />)}
+      <Card c={v.own} f={f} win={win} busy={busy} act={act} first last />
+      {v.active.map((c, i) => <Card key={c.id} c={c} f={f} win={win} busy={busy} act={act} first={i === 0} last={i === v.active.length - 1} />)}
 
       {v.active.length > 0 && <div className="card stack small" style={{ gap: 4 }} data-testid="comp-bench">
         <b>Versenytársak összesítve</b>
         {f !== 'meta' && <div>Steam értékelésszám: medián {n(b.steamReviews.median)}{b.steamReviews.q1 !== null ? `, kvartilisek ${n(b.steamReviews.q1)} – ${n(b.steamReviews.q3)}` : ''} ({b.steamReviews.n} játék) · pozitív %: medián {n(b.steamPct.median)}</div>}
         {f !== 'steam' && <div>Meta Quest: csillag medián {n(b.questRating.median)} ★ · értékelésszám medián {n(b.questCount.median)} ({Math.max(b.questRating.n, b.questCount.n)} játék)</div>}
-        <div className="tiny muted">A Steam pozitív % és a Meta csillag külön skála, nem vonjuk össze. Az értékelésszám nem eladás; a pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás). Kvartilis legalább 4, percentilis legalább 5 játéknál. Forrás: Steam nyilvános értékelés-API (összes nyelv és vásárlástípus); Meta: vrdb.app (másodlagos forrás).</div>
+        <div className="tiny muted">Az „utolsó 30 / 90 nap” a pillanatképek pozitív/negatív különbségéből számolt közelítés (törölt értékelés torzíthat), nem a Steam saját „friss értékelések” mutatója. Ár: Steam, USD. A Steam pozitív % és a Meta csillag külön skála, nem vonjuk össze. Az értékelésszám nem eladás; a pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás). Kvartilis legalább 4, percentilis legalább 5 játéknál. Forrás: Steam nyilvános értékelés-API (összes nyelv és vásárlástípus); Meta: vrdb.app (másodlagos forrás).</div>
       </div>}
 
       {v.archived.length > 0 && <details className="card small" data-testid="comp-archived"><summary>Archivált versenytársak ({v.archived.length})</summary>

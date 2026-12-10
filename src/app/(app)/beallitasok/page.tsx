@@ -6,6 +6,8 @@ import { mailProvider } from '@/lib/mail';
 import { metrics, sendConfigProblems } from '@/lib/send';
 import { getFinanceSettings, getSendConfig } from '@/lib/settings';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
+import { CompetitorAlertsForm } from './CompetitorAlertsForm';
+import { getThresholds } from '@/lib/games/competitor-alerts';
 import { PushToggle } from './PushToggle';
 import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
@@ -115,6 +117,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
         <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
+
+        {user.role === 'admin' && <>
+          <div className="section-title" id="versenytars-jelzesek">Versenytárs-jelzések</div>
+          <div className="card"><CompetitorAlertsForm t={await getThresholds()} /></div>
+        </>}
 
         <div className="section-title" id="ajanlo">Ajánló – mit tanult a döntéseitekből</div>
         <div className="card small stack" data-testid="decisions">
