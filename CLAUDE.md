@@ -57,7 +57,11 @@ mindenhol `timeZone` (`src/lib/time.ts`).
 - Creatorokat az app nem keres meg magától; publikálás/megkeresés soha nem automatikus; nincs árígéret.
 - Számok csak idézettel ellenőrizve (`quoteFound`), kitalált összeg → kitöltendő (`guardInventedFigures`).
 - TikTok/Reddit/SteamDB korlátozásait tartsd be (nincs scraping, nincs megkerülés).
-- GitHub-token csak memóriában: `git -c http.extraHeader="AUTHORIZATION: basic <b64>"`; utána kérd meg Danit, hogy törölje.
+- GitHub: a felhős Claude Code kezeli (Dani döntése, 2026-12-10). Munkaágra feltölt magától; pull requestet nyit
+  és a `main`-be összevon, de minden összevonás előtt Dani engedélyét kéri – a `main` minden commitja
+  automatikusan élesít a Renderen. Tokent Daninak nem kell készítenie.
+  (Csak ha mégis kézi token kellene: csak memóriában, `git -c http.extraHeader="AUTHORIZATION: basic <b64>"`,
+  utána kérd meg Danit, hogy törölje.)
 
 ## AI-költség
 2026 decemberében elfogyott a kredit (137,40 $, sok hibás újrapróbálkozás) → költségvédelem
