@@ -87,5 +87,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a `/api/ingest/pending` a szálak utolsó 8 levelét is átadja (kulcs kitakarva). A Claude-hoz Dani másik Gmail-fiókja van kötve.
 3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – kész, PR #27 (2026-12-10).
    Utána a leírás 7. és 15. fejezete szerinti piaci / saját-adat modul (a régi „F1–F7” jelölés megszűnt).
+   Állapot: `IMPLEMENTATION_STATUS.md`. 7.1 Versenytársak 1. rész kész a munkaágon (migráció 027; vitest 230/230, e2e 264/264),
+   Dani jóváhagyására vár. A leírást NEM tesszük a repóba: a repó nyilvános (2026-12-10) – Dani döntése kell.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.
