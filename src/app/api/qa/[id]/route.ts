@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { badId, body, route } from '@/lib/http';
 import { isAdmin, isQaManager } from '@/lib/permissions';
-import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, revealKey, reviewAssignment, startAssignment, submitReport } from '@/lib/qa';
+import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, startAssignment, submitReport } from '@/lib/qa';
 
 const pt = z.number().int().min(1).max(10);
 const txt = z.string().max(4000).default('');
@@ -20,8 +20,10 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('attach_key'), keyId: z.string().uuid().nullable() }),
   z.object({ action: z.literal('approve_key') }),
+  z.object({ action: z.literal('slack_post') }),
+  z.object({ action: z.literal('draft'), report: Report.partial() }),
 ]);
-const MANAGER = ['review', 'cancel'], ADMIN = ['attach_key', 'approve_key'];
+const MANAGER = ['review', 'cancel'], ADMIN = ['attach_key', 'approve_key', 'slack_post'];
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   const { id } = await params;
@@ -39,6 +41,8 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
     case 'cancel': await cancelAssignment(id, u); break;
     case 'attach_key': await attachKey(id, a.keyId, u); break;
     case 'approve_key': return Response.json({ ok: true, ...(await approveKeyRelease(id, u)) });
+    case 'slack_post': return Response.json({ ok: true, ...(await postToSlack(id, u)) });
+    case 'draft': return Response.json({ ok: true, ...(await saveDraft(id, u, a.report, 'app')) });
   }
   return Response.json({ ok: true });
 });

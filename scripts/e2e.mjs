@@ -1312,6 +1312,47 @@ try {
     await page.goto(BASE + '/jatekok/' + other);
     await page.waitForSelector('[data-testid=game-qa]', { timeout: 15000 }).catch(() => null);
     check('teszt nélkül szerződéses szakasz: elmentve, de figyelmeztet (nem tilt)', st.ok === true && /nincs emberi játékteszt/.test(st.warning ?? '') && await page.isVisible('[data-testid=game-qa-warning]'), JSON.stringify(st).slice(0, 120));
+
+    // 23. Slack (D2) – próbaüzem; valódi Slack-hívás nincs (token nélkül)
+    await page.goto(BASE + '/beallitasok');
+    check('Beállítások (Admin): „Slack (játéktesztelés)” link', await page.isVisible('[data-testid=slack-link]'));
+    await page.goto(BASE + '/beallitasok/slack');
+    await page.waitForSelector('[data-testid=slack-admin]', { timeout: 10000 }).catch(() => null);
+    check('Slack-oldal: próbaüzem, a titkokat nem mutatja, csak hogy hiányoznak', ((await page.textContent('[data-testid=slack-mode]').catch(() => '')) ?? '').includes('Próbaüzem')
+      && await page.isVisible('[data-testid=slack-token]:has-text("hiányzik")'));
+    await page.fill('[data-testid=slack-channel]', 'G0E2ETEST');
+    await page.locator('[data-testid=slack-channel-save]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=slack-check]:not([disabled])', { timeout: 10000 }).catch(() => null);
+    await page.locator('[data-testid=slack-check]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=slack-msg]:has-text("SLACK_BOT_TOKEN")', { timeout: 10000 }).catch(() => null);
+    check('csatorna mentve; ellenőrzés token nélkül: érthető hiba; éles küldés nem kapcsolható be', (await one(`SELECT value->>'channelId' AS c FROM app_settings WHERE key = 'slack'`))?.c === 'G0E2ETEST'
+      && await page.isVisible('[data-testid=slack-msg]:has-text("SLACK_BOT_TOKEN")') && await page.isDisabled('[data-testid=slack-live-on]'));
+    check('mobilon nincs vízszintes túlcsordulás (Slack-beállítás)', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await shot('73-slack-beallitas');
+    const liveTry = await page.evaluate(async () => (await fetch('/api/settings/slack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'live', live: true }) })).status);
+    check('éles küldés ellenőrzés nélkül API-n sem kapcsolható be', liveTry === 409, String(liveTry));
+    {
+      const s1 = await p4.evaluate(async () => (await fetch('/api/settings/slack')).status);
+      const r1 = await p4.request.get(BASE + '/beallitasok/slack', { maxRedirects: 0 });
+      const t1 = await r1.text();
+      check('Tesztelő: a Slack-beállítás nem érhető el (oldal és API)', s1 === 403 && !/slack-admin|Csatorna-azonosító|G0E2ETEST/.test(t1), `${s1} ${r1.status()}`);
+    }
+    // kulcs nélküli feladat: Admin „Küldés Slackre” → pontosan egy főüzenet a sorban (a worker küldi; próbaüzemben nem megy ki)
+    const slackTask = await page.evaluate(async ([g, t]) => (await (await fetch('/api/qa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: g, testerId: t, build: '1.0' }) })).json()), [other, teoId]);
+    await page.goto(BASE + '/teszteles/' + slackTask.id);
+    await page.waitForSelector('[data-testid=qa-slack-post]', { timeout: 10000 }).catch(() => null);
+    await page.locator('[data-testid=qa-slack-post]').click();
+    await page.waitForSelector('[data-testid=qa-slack-item]', { timeout: 10000 }).catch(() => null);
+    const dup = await page.evaluate(async (id) => (await (await fetch('/api/qa/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'slack_post' }) })).json()), slackTask.id);
+    check('„Küldés Slackre”: egy főüzenet sorban; ismételt kérés nem tesz újat', await page.isVisible('[data-testid=qa-slack-item]:has-text("Főüzenet")') && dup.queued === false
+      && Number((await one(`SELECT count(*)::int AS n FROM slack_outbox WHERE assignment_id = $1 AND kind = 'qa_main'`, [slackTask.id])).n) === 1, JSON.stringify(dup));
+    await page.locator('[data-testid=qa-slack]').scrollIntoViewIfNeeded().catch(() => null);
+    await page.screenshot({ path: `${SHOTS}/74-teszteles-slack.png` });
+    {
+      const ev = await page.request.post(BASE + '/api/slack/events', { data: { type: 'url_verification', challenge: 'abc' } });
+      const it = await page.request.post(BASE + '/api/slack/interactions', { form: { payload: '{}' } });
+      check('Slack-végpontok aláírás nélkül nem fogadnak el semmit', [401, 503].includes(ev.status()) && [401, 503].includes(it.status()), `${ev.status()} ${it.status()}`);
+    }
     await ctx4.close();
   }
 

@@ -26,7 +26,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 6.1 Adatbekérés | részben | Info- / demóra-várunk állapotok, `src/lib/draft-tags.ts` | Külön adatbekérő folyamat |
 | 7 Market Intelligence | részben | Projektenkénti piacelemzés (a számok közvetlenül a forrásból jönnek): `src/lib/market/*`; teszt: `tests/market.test.ts` | Leadenkénti automatikus benchmark, release +7/+30/+90/+365, review-to-sales kalibráció |
 | **7.1 Versenytársak** | **részben (új)** | Lásd lent | Lásd lent |
-| **8 QA** | **részben (D1, munkaágon)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés, Slack (8.1–8.3 = D2) |
+| **8 QA** | **részben (D1 + D2 Slack, munkaágon)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés; Slack éles próbája (Dani beállítása után) |
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
 | 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
@@ -111,7 +111,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 **Hol:** Játékok → **Tesztelés** fül (Admin, Csapattag); a Tesztelő csak ezt az egy fület látja. A játék adatlapján „Játékteszt (emberi)”.
 **Kód:** `src/lib/qa.ts`, API `src/app/api/qa/**`, oldalak `src/app/(app)/teszteles/**`, migráció `032_qa_playtesting.sql`.
 
-**Dani döntései (2026-12-10):** a tesztelők új fiókot kapnak (Tesztelő szerep, meghívóval); a kulcs kiadását Admin gombbal hagyja jóvá (D2-ben ez indítja a Slack-üzenetet); teszt nélküli döntési szakasz egyelőre csak figyelmeztet, nem tilt.
+**Dani döntései (2026-12-10):** a tesztelők új fiókot kapnak (Tesztelő szerep, meghívóval); a kulcs kiadását Admin gombbal hagyja jóvá (ez indítja a Slack-üzenetet is – D2); teszt nélküli döntési szakasz egyelőre csak figyelmeztet, nem tilt.
 
 **Működés**
 - **Tesztelő szerep:** csak a saját feladatai (játék neve, brief, build, link, határidő, jóváhagyás után a kulcs, űrlap). Levelet, játék-adatlapot, projektet, pénzügyet, más tesztelő adatát nem látja (oldal és API is tiltva).
@@ -125,7 +125,28 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 **Tesztek:** `tests/qa.test.ts` 9 teszt; e2e 16 új ellenőrzés (294 → 310).
 
-**Még hiányzik a 8-ból:** Slack (D2), AUTO-kiosztás (eszköz, tapasztalat, terhelés szerint), kép/videó csatolmány, AI-összegzés a véleményekről, QA-felvétel marketinghez.
+## 8. QA – D2: Slack (2026-12-10, munkaágon, még nincs élesben; alapból próbaüzem)
+
+**Hol:** Beállítások → **Slack (játéktesztelés)** (csak Admin); a feladat oldalán „Slack (csak Admin)” blokk és „Vélemények a Slack-threadből”.
+**Kód:** `src/lib/slack/*` (kliens, beállítás, üzenetek, kimenő sor, bejövő események, admin), végpontok `src/app/api/slack/events`, `src/app/api/slack/interactions`,
+`src/app/api/settings/slack`; migráció `033_slack_qa.sql`; Slack-alkalmazás leírófájlja: `docs/slack-app-manifest.json`; beállítási lépések: `docs/SLACK-BEALLITAS.md`.
+
+**Működés**
+- **Indítás:** a kulcskiadás Admin-jóváhagyása (Dani döntése) tesz sorba **egy** főüzenetet; kulcs nélküli feladatnál „Küldés Slackre” gomb (Admin). Ismételt kattintás nem küld újat (egyedi kulcs a sorban).
+- **Mi megy ki:** játék neve, platform, build-verzió, műfaj, határidő, kijelölt tesztelő (megemlítve, ha meg van adva a Slack-azonosítója), ellenőrzött store-link, „Megnyitás az appban” gomb.
+  **Soha:** kulcs, build-letöltési link, pénzügyi / szerződéses adat. A thread első üzenete a 7 szempont + „Értékelés kitöltése” gomb.
+- **Próbaüzem (alap):** semmi nem megy ki; a listában látszik, mit küldött volna. **Éles küldés** csak sikeres csatorna-ellenőrzés után kapcsolható be (bot-azonosítás, csatorna: privát-e; külső szervezettel megosztott csatornába nem küld). **STOP:** minden Slack-küldés szünetel, az app tovább működik.
+- **Megbízhatóság:** kimenő sor a worker-ben 15 mp-enként; Slack-korlát (429) → később újra; elutasítás → legfeljebb 5 próba, utána „hiba”; ha nem tudható, kiment-e a főüzenet → „bizonytalan”, nincs vak újraküldés (Admin dönt). A thread-üzenetek megvárják a főüzenetet.
+- **Állapot a főüzeneten:** kiosztva / folyamatban / beküldve / átnézve / újrateszt / visszavonva (a főüzenet frissül, nem új üzenet). Beküldéskor rövid visszaigazolás a threadbe (QA-pont, legerősebb és leggyengébb 2 szempont).
+- **Bejövő:** csak aláírt Slack-kérés (5 perces időablak), csak a beállított workspace és csatorna, csak ismert QA-thread válaszai; bot-üzenet kihagyva; ugyanaz az esemény kétszer nem. A thread szövege **adat, nem utasítás**: pontot belőle nem számolunk, jogot, kulcsot nem ad. A kijelölt tesztelő megjegyzésére naponta legfeljebb egy visszakérdezés (töltse ki az űrlapot). Szerkesztésnél a régi szöveg a naplóba kerül, törlésnél jelölve.
+- **Slack-űrlap:** az „Értékelés kitöltése” gombra csak a kijelölt, hozzárendelt tesztelőnek nyílik meg (másnak csak neki látszó üzenet). Hiba a mezőnél; a beírt adat piszkozatként megmarad (appban is folytatható). Előnézet → végleges beküldés; ha közben az appban változott, újra kell nyitni. Egy feladatra egy értékelés (Slackből vagy appból, a másik már nem küldhető be). A „ténylegesen játszottam” jelölést piszkozatból sem töltjük ki előre.
+- **Felhasználók összerendelése:** Beállítások → Slack → „Kik ők Slackben?” (Slack-tagazonosító felhasználónként).
+
+**Nincs még kipróbálva valódi Slackkel** (nincs token): a Slack felé menő hívásokat a tesztek rögzítik és ellenőrzik. A Block Kit elemek (legördülő, szám-, dátum-, jelölőnégyzet-mező) formátumát az első éles próbán érdemes megnézni.
+
+**Tesztek:** `tests/slack.test.ts` 16 teszt (aláírás, próbaüzem, éles küldés, egy főüzenet, 429, bizonytalan eredmény, STOP, bejövő szűrők, jogosultság, előnézet, verzió, nincs dupla értékelés, a kulcs és a build-link sehol nincs a Slack-forgalomban); 2 szándékos hibával ellenőrizve, hogy a tesztek elkapják. vitest 285/285; e2e 8 új ellenőrzés (310 → 318).
+
+**Még hiányzik a 8-ból:** AUTO-kiosztás (eszköz, tapasztalat, terhelés szerint), kép/videó csatolmány, AI-összegzés a véleményekről, QA-felvétel marketinghez.
 
 ## 15. Saját havi eladási adat – ami elkészült (2026-12-10, élesben, PR #28)
 

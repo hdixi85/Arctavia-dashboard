@@ -75,8 +75,8 @@ describe('kiosztás, kulcstár, jóváhagyás gombbal', () => {
     await attachKey(a.id, keyId, admin);
     await expect(revealKey(a.id, tester)).rejects.toThrow(/még nem hagyták jóvá/);
     await expect(approveKeyRelease(a.id, mark)).rejects.toThrow(/csak Admin/);
-    expect(await approveKeyRelease(a.id, admin)).toEqual({ approved: true });
-    expect(await approveKeyRelease(a.id, admin)).toEqual({ approved: false });   // ismételt kattintás: nincs második kiadás
+    expect(await approveKeyRelease(a.id, admin)).toEqual({ approved: true, slack: false });
+    expect(await approveKeyRelease(a.id, admin)).toEqual({ approved: false, slack: false });   // ismételt kattintás: nincs második kiadás
 
     await expect(revealKey(a.id, tester2)).rejects.toThrow(/Nincs ilyen feladatod/);
     await expect(revealKey(a.id, admin)).rejects.toThrow(/Nincs ilyen feladatod/);

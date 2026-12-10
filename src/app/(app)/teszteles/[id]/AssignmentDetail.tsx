@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { AssignmentView } from '@/lib/qa';
+import { OUTBOX_KIND, OUTBOX_STATUS, RESENDABLE } from '@/lib/slack/labels';
 
 const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Folyamatban', submitted: 'Beküldve – átnézésre vár', reviewed: 'Átnézve', retest_required: 'Újrateszt kell', cancelled: 'Visszavonva' };
 const KEY: Record<string, string> = { nincs: 'Ehhez a feladathoz nincs kulcs csatolva.', jovahagyasra_var: 'A kulcs csatolva, a kiadás jóváhagyásra vár.', elerheto: 'A kulcs elérhető.', bevaltva: 'A kulcsot beváltottad.', visszavonva: 'A kulcsot visszavonták.' };
@@ -18,7 +19,12 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   const [key, setKey] = useState<{ key: string; platform: string; expired: boolean } | null>(null);
   const [pick, setPick] = useState('');
   const [note, setNote] = useState('');
-  const [f, setF] = useState<Record<string, string | boolean>>({ device: v.platform, playtimeMin: '', build: v.build, testedOn: today, strengths: '', weaknesses: '', bugs: '', suggestions: '', overall: '', critical: false, confirmed: false });
+  const dr = (v.draft ?? {}) as Record<string, unknown>;
+  const [f, setF] = useState<Record<string, string | boolean>>(() => {
+    const base: Record<string, string | boolean> = { device: v.platform, playtimeMin: '', build: v.build, testedOn: today, strengths: '', weaknesses: '', bugs: '', suggestions: '', overall: '', critical: false, confirmed: false };
+    for (const [k, x] of Object.entries(dr)) if (k === 'confirmed') continue; else if (typeof x === 'boolean') base[k] = x; else if (x !== null && x !== undefined && x !== '') base[k] = String(x);   // mentett piszkozat (appból vagy Slackből)
+    return base;
+  });
   const open = v.status === 'assigned' || v.status === 'in_progress';
   const post = async (b: object, ok: string) => {
     setBusy(true);
@@ -42,6 +48,20 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
     if (!confirm('Beküldöd az értékelést? Beküldés után nem módosítható.')) return;
     await post({ action: 'submit', report }, 'Köszönjük! Az értékelést beküldted.');
   };
+  const saveDraft = async () => {
+    const report: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(f)) {
+      if (typeof x === 'boolean') report[k] = x;
+      else if (x === '') continue;
+      else if (k === 'playtimeMin' || k.startsWith('s_')) { const n = Number(x); if (Number.isInteger(n)) report[k] = n; }
+      else report[k] = x;
+    }
+    await post({ action: 'draft', report }, 'Piszkozat mentve – később folytathatod (itt vagy Slackben).');
+  };
+  const resend = async (id: string) => {
+    setBusy(true); const r = await api<{ error?: string }>('/api/settings/slack', 'POST', { action: 'retry', id }); setBusy(false);
+    setMsg(r.ok ? 'Újra sorba téve.' : r.data?.error ?? 'Nem sikerült.'); if (r.ok) router.refresh();
+  };
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const area = (k: string, label: string, hint = '') => (
     <label className="field"><span className="lbl">{label}{hint && <span className="tiny muted"> – {hint}</span>}</span>
@@ -63,6 +83,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         <div className="tiny muted">Buildet csak ebből a megbízható forrásból tölts le; levélmellékletet ne futtass.</div>
         {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Brief:</b> {v.brief}</div>}
         {v.reviewNote && <div className="alert info small" data-testid="qa-review-note">Átnéző megjegyzése: {v.reviewNote}</div>}
+        {v.slackPermalink && <a className="lnk small" href={v.slackPermalink} target="_blank" rel="noopener noreferrer" data-testid="qa-slack-link">Slack-szál megnyitása ›</a>}
       </div>
 
       {/* Kulcs: a tesztelőnek */}
@@ -112,6 +133,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             </div>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => setF({ ...f, confirmed: e.target.checked })} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
+            {v.draft && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
+            <button className="btn" disabled={busy} onClick={saveDraft} data-testid="qa-draft-save">Piszkozat mentése</button>
             <button className="btn primary" disabled={busy || !f.confirmed} onClick={submit} data-testid="qa-submit">Értékelés beküldése</button>
           </div>
         </>
@@ -131,6 +154,22 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             {([['strengths', 'Erősségek'], ['weaknesses', 'Gyengeségek'], ['bugs', 'Hibák'], ['suggestions', 'Javaslatok'], ['overall', 'Összbenyomás']] as const).map(([k, l]) =>
               r[k] ? <div key={k} style={{ whiteSpace: 'pre-wrap' }}><b>{l}:</b> {r[k]}</div> : null)}
             <div className="tiny muted">{r.tester_name} · {r.device} · {r.playtime_min} perc · build: {r.build} · teszt: {day(r.tested_on)} · a tesztelő megerősítette, hogy játszott. Az eredeti értékelés nem módosítható.</div>
+          </div>
+        </>
+      )}
+
+      {/* A Slack-threadbe írt vélemények (adatként; a kijelölt tesztelőé külön jelölve) */}
+      {v.notes.length > 0 && (
+        <>
+          <div className="section-title">Vélemények a Slack-threadből</div>
+          <div className="card stack small" style={{ gap: 6 }} data-testid="qa-notes">
+            {v.notes.map((n) => (
+              <div key={n.id} data-testid="qa-note" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                <b>{n.name ?? 'Ismeretlen Slack-felhasználó'}</b> <span className={`badge ${n.is_tester ? 'b-info' : ''}`}>{n.is_tester ? 'kijelölt tesztelő' : 'kiegészítő vélemény'}</span>{n.edited_at ? <span className="tiny muted"> (szerkesztve)</span> : null}
+                <div>{n.text}</div>
+              </div>
+            ))}
+            <div className="tiny muted">A threadbe írt szöveg nem helyettesíti az értékelő űrlapot; a pontokat csak a tesztelő adhatja meg.</div>
           </div>
         </>
       )}
@@ -163,9 +202,26 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
               </div>
             ) : null}
             {v.keyState === 'jovahagyasra_var' && (
-              <button className="btn primary" disabled={busy} onClick={() => confirm(`Jóváhagyod, hogy ${v.testerName} megkapja a kulcsot?`) && post({ action: 'approve_key' }, 'Jóváhagyva – a tesztelő értesítést kapott, és most már látja a kulcsot.')} data-testid="qa-approve-key">Kulcs kiadásának jóváhagyása</button>
+              <button className="btn primary" disabled={busy} onClick={() => confirm(`Jóváhagyod, hogy ${v.testerName} megkapja a kulcsot?`) && post({ action: 'approve_key' }, 'Jóváhagyva – a tesztelő értesítést kapott, és most már látja a kulcsot.' + (v.slack?.inUse ? ' A feladat a Slack-csatornába is sorba került.' : ''))} data-testid="qa-approve-key">Kulcs kiadásának jóváhagyása</button>
             )}
-            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot. (A Slack-üzenet a következő részben jön: ugyanez a gomb indítja majd.)</div>
+            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás küldi a feladatot a QA Slack-csatornába is (kulcs nélkül).' : ''}</div>
+          </div>
+        </>
+      )}
+ {v.slack && v.slack.inUse && (
+        <>
+          <div className="section-title">Slack (csak Admin)</div>
+          <div className="card stack small" style={{ gap: 6 }} data-testid="qa-slack">
+            {open && !v.slack.items.some((i) => i.kind === 'qa_main') && (v.keyState === 'nincs' || v.keyState === 'elerheto' || v.keyState === 'bevaltva') && (
+              <button className="btn small" disabled={busy} onClick={() => confirm('Elküldöd a tesztfeladatot a QA Slack-csatornába? (Kulcs és build-link nem kerül bele.)') && post({ action: 'slack_post' }, 'Slack-üzenet sorba téve.')} data-testid="qa-slack-post">Küldés Slackre</button>
+            )}
+            {v.slack.items.length === 0 ? <div className="muted">Még nem ment Slack-üzenet ehhez a feladathoz. {v.keyState === 'jovahagyasra_var' ? 'A kulcskiadás jóváhagyása küldi.' : ''}</div> : v.slack.items.map((i) => (
+              <div key={i.id} className="row" style={{ gap: 6 }} data-testid="qa-slack-item">
+                <span style={{ flex: 1 }}>{OUTBOX_KIND[i.kind] ?? i.kind}{i.last_error ? <span className="tiny muted"> – {i.last_error}</span> : null}</span>
+                <span className={`badge ${i.status === 'sent' ? 'b-ok' : i.status === 'failed' || i.status === 'unknown' ? 'b-bad' : ''}`}>{OUTBOX_STATUS[i.status] ?? i.status}</span>
+                {RESENDABLE.includes(i.status) && <button className="btn ghost small" disabled={busy} onClick={() => resend(i.id)} data-testid="qa-slack-resend">Újraküldés</button>}
+              </div>
+            ))}
           </div>
         </>
       )}

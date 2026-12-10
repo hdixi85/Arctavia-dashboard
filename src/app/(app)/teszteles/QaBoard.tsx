@@ -77,6 +77,8 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
                   {a.critical && <span className="badge b-bad" data-testid="qa-item-critical">Kritikus hiba</span>}
                   {a.overdue && <span className="badge b-bad">Lejárt</span>}
                   {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">QA {a.score}/100</span>}
+                  {a.slack_permalink && <span className="badge" title="A feladat kiment a QA Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
+                  {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}
                   <span className="badge">{STATUS[a.status]}</span></div>
                 <div className="tiny muted">{a.tester_name} · határidő: {day(a.due_on)}{a.build ? ` · build: ${a.build}` : ''} · kulcs: {!a.has_key ? 'nincs' : a.key_approved ? `kiadva${a.key_hint ? ` (${a.key_hint})` : ''}` : 'jóváhagyásra vár'}</div>
               </Link>

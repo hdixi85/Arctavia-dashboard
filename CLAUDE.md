@@ -97,7 +97,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    feladat, fontos versenytárs-változás a Ma oldalon (migráció 031) összevonva, PR #31.
    Munkaágon, NINCS összevonva: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
-   vitest 269/269, e2e 310/310. Utána D2: Slack (Dani: a jóváhagyó gomb küldi Slackre; tesztelők új fiókot kapnak).
+   és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;
+   migráció 033; `src/lib/slack/*`; beállítás: `docs/SLACK-BEALLITAS.md`, leírófájl `docs/slack-app-manifest.json`);
+   vitest 285/285, e2e 318/318. Valódi Slackkel még nincs kipróbálva (Daninak kell létrehoznia az appot, a tokent a Render env-be).
    Dani kérése (A/8): saját Steam-adat automatikus letöltése + havi elemzés a kiment tartalmakkal (15.1 + 14.) – a D után. A repó Dani döntése szerint nyilvános marad, ezért a leírás NEM kerül a repóba
    és titok, bizalmas üzleti adat sem.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);

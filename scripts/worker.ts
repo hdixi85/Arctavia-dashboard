@@ -20,6 +20,8 @@ import { scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
+import { processOutbox } from '../src/lib/slack/outbox';
+import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -187,6 +189,19 @@ async function market() {
   } catch (e) { console.error(new Date().toISOString(), 'piacelemzés hiba:', (e as Error).message); }
   finally { marketBusy = false; }
 }
+let slackBusy = false;
+/** Slack QA (8.2): kimenő sor (próbaüzemben csak „mit küldött volna”, STOP alatt semmi) és a bejövő események feldolgozása. */
+async function slack() {
+  if (slackBusy) return;
+  slackBusy = true;
+  try {
+    const o = await processOutbox(10);
+    if (o.sent || o.dryRun || o.failed) console.log(new Date().toISOString(), 'Slack kimenő:', JSON.stringify(o));
+    const n = await processInbox(20);
+    if (n) console.log(new Date().toISOString(), 'Slack bejövő feldolgozva:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'Slack hiba:', (e as Error).message); }
+  finally { slackBusy = false; }
+}
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
 oneTime().then(syncTick).then(tick);
 reminders();
@@ -197,4 +212,5 @@ setInterval(outreach, 30_000);
 setInterval(influencers, 20_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);
+setInterval(slack, 15_000);
 setTimeout(historyImport, 15_000);
