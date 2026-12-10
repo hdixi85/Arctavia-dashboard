@@ -41,10 +41,12 @@ export TZ=Europe/Budapest   # nélküle az e2e „nincs JavaScript-hiba” pontj
 ```
 Ellenőrizve 2026-12-10, `main` @ `4c0d161`: vitest 209/209; e2e 234/234 `TZ=Europe/Budapest`-tel, UTC szerverrel 233/234.
 
-**Nyitott kérdés:** UTC-n futó szerverrel a böngésző (Budapest) más időt ír ki, mint a szerver → React #418
-(hydration) hiba. A `render.yaml`-ban nincs `TZ`; ha a Render felületén sincs beállítva, élesben is előfordulhat.
-Javaslat (jóváhagyásra vár): `TZ=Europe/Budapest` a web és a worker szolgáltatásnak, vagy a dátumformázásnál
-mindenhol `timeZone` (`src/lib/time.ts`).
+**Időzóna:** UTC-n futó szerverrel a böngésző (Budapest) más időt ír ki, mint a szerver → React #418
+(hydration) hiba (több kliens-komponens `toLocale*String`-et használ `timeZone` nélkül). Javítás (Dani jóváhagyta,
+2026-12-10): `TZ=Europe/Budapest` a `render.yaml`-ban a web és a worker szolgáltatásnak. Biztonságos, mert a `date`
+oszlopot a `src/lib/db.ts` szövegként olvassa, nincs `timestamp` tz nélkül, a szerveroldali időszámítás
+(`src/lib/time.ts`, `src/lib/tz.ts`) kifejezetten Budapestet használ. Ellenőrizve TZ=Europe/Budapest mellett:
+vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment fülén, hogy a `TZ` megjelent-e.
 Ágváltás után: `rm -rf .next/types` a build előtt.
 
 ## Biztonsági szabályok (kötelező)
