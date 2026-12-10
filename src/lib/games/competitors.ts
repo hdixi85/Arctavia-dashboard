@@ -3,7 +3,8 @@ import { q, q1 } from '../db';
 import { questData, steamData, steamSearch } from '../market/sources';
 import { addEvent, createGame, recordMetrics } from './index';
 import { addGameByLink, storeSteamFacts } from './scout';
-import { deltaOver, isStale, percentileOf, positivePct, stats, type Stats } from './competitor-util';
+import { deltaOver, isStale, percentileOf, positivePct, releaseAge, stats, windowPct, type Stats } from './competitor-util';
+import { alertsAfterRefresh, alertsFor, storeAnnouncements, type AlertRow } from './competitor-alerts';
 import { classifyLink, normName } from './util';
 
 /**
@@ -20,37 +21,50 @@ export type StoreSnap = {
   total: number | null; positive: number | null; negative: number | null; pct: number | null;
   rating: number | null; ratingCount: number | null;
   delta7: { delta: number; from: string; to: string } | null; delta30: { delta: number; from: string; to: string } | null;
+  /** időablakos pozitív % (csak Steam, a pillanatképek pozitív/negatív különbségéből) */
+  recent30: { pct: number; n: number; from: string; to: string } | null; recent90: { pct: number; n: number; from: string; to: string } | null;
+  price: { currency: string; list: number | null; final: number | null; discountPct: number | null } | null;
+  series: { day: string; total: number | null; pct: number | null }[];
+  releaseAge: { offset: number; day: string | null; total: number | null; pct: number | null }[];
 };
 export type CompetitorCard = {
   id: string; name: string; developer: string; position: number; note: string; status: 'aktiv' | 'archivalt'; own: boolean;
   steamUrl: string | null; questUrl: string | null; price: string | null; release: string | null;
   steam: StoreSnap | null; quest: StoreSnap | null;
+  releaseOn: string | null;
+  announcements: { title: string; url: string; publishedAt: string }[];
 };
 export type CompetitorView = {
   own: CompetitorCard; active: CompetitorCard[]; archived: CompetitorCard[];
   bench: { steamReviews: Stats; steamPct: Stats; questRating: Stats; questCount: Stats; ownSteamPercentile: number | null };
   lastRefresh: string | null;
+  alerts: AlertRow[];
 };
 
 type MetricRow = { game_id: string; store: 'steam' | 'quest'; day: string; reviews_total: number | null; positive: number | null; negative: number | null; positive_pct: string | null;
-  rating: string | null; rating_count: number | null; filter: string | null; source_url: string | null; fetched_at: Date | null };
+  rating: string | null; rating_count: number | null; filter: string | null; source_url: string | null; fetched_at: Date | null;
+  list_price: string | null; final_price: string | null; discount_pct: number | null; currency: string | null };
 
 async function cards(ids: string[], meta: Map<string, { position: number; note: string; status: 'aktiv' | 'archivalt' }>, ownId: string): Promise<CompetitorCard[]> {
   if (!ids.length) return [];
-  const [games, links, metrics, checks, facts] = await Promise.all([
-    q<{ id: string; name: string; developer: string }>(`SELECT id, name, developer FROM games WHERE id = ANY($1)`, [ids]),
+  const [games, links, metrics, checks, facts, anns] = await Promise.all([
+    q<{ id: string; name: string; developer: string; release_on: string | null }>(`SELECT id, name, developer, release_on FROM games WHERE id = ANY($1)`, [ids]),
     q<{ game_id: string; kind: string; url: string }>(`SELECT game_id, kind, url FROM game_links WHERE game_id = ANY($1) AND kind IN ('steam','quest') ORDER BY created_at`, [ids]),
-    q<MetricRow>(`SELECT game_id, store, day::text, reviews_total, positive, negative, positive_pct, rating, rating_count, filter, source_url, fetched_at
-       FROM game_metrics WHERE game_id = ANY($1) AND day >= current_date - 400 ORDER BY day`, [ids]),
+    q<MetricRow>(`SELECT game_id, store, day::text, reviews_total, positive, negative, positive_pct, rating, rating_count, filter, source_url, fetched_at,
+         list_price, final_price, discount_pct, currency
+       FROM game_metrics WHERE game_id = ANY($1) AND day >= current_date - 800 ORDER BY day`, [ids]),
     q<{ game_id: string; store: string; last_try_at: Date; last_ok_at: Date | null; last_error: string | null }>(`SELECT * FROM game_store_checks WHERE game_id = ANY($1)`, [ids]),
     q<{ game_id: string; field: string; value: string }>(`SELECT DISTINCT ON (game_id, field) game_id, field, value FROM game_facts
        WHERE game_id = ANY($1) AND field IN ('ar','megjelenes') AND superseded_at IS NULL AND source_type = 'store' ORDER BY game_id, field, source_at DESC NULLS LAST`, [ids]),
+    q<{ game_id: string; title: string; url: string; published_at: Date }>(`SELECT game_id, title, url, published_at FROM (SELECT *, row_number() OVER (PARTITION BY game_id ORDER BY published_at DESC) AS rn
+       FROM game_announcements WHERE game_id = ANY($1)) x WHERE rn <= 3 ORDER BY published_at DESC`, [ids]),
   ]);
+  const relOf = (id: string) => games.find((x) => x.id === id)?.release_on ?? null;
   const snap = (id: string, store: 'steam' | 'quest'): StoreSnap | null => {
     const rows = metrics.filter((m) => m.game_id === id && m.store === store);
     const ck = checks.find((c) => c.game_id === id && c.store === store) ?? null;
     if (!rows.length) return ck?.last_error ? { day: '', fetchedAt: null, stale: true, error: ck.last_error, sourceUrl: null, filter: null, total: null, positive: null, negative: null,
-      pct: null, rating: null, ratingCount: null, delta7: null, delta30: null } : null;
+      pct: null, rating: null, ratingCount: null, delta7: null, delta30: null, recent30: null, recent90: null, price: null, series: [], releaseAge: [] } : null;
     const m = rows[rows.length - 1];
     const series = rows.map((r) => ({ day: r.day, total: store === 'steam' ? r.reviews_total : r.rating_count }));
     const pct = m.positive !== null && m.negative !== null ? positivePct(m.positive, m.negative) : m.positive_pct === null ? null : Number(m.positive_pct);
@@ -60,6 +74,12 @@ async function cards(ids: string[], meta: Map<string, { position: number; note: 
       total: m.reviews_total, positive: m.positive, negative: m.negative, pct,
       rating: m.rating === null ? null : Number(m.rating), ratingCount: m.rating_count,
       delta7: deltaOver(series, 7), delta30: deltaOver(series, 30),
+      recent30: store === 'steam' ? windowPct(rows.map((r) => ({ day: r.day, total: r.reviews_total, positive: r.positive, negative: r.negative })), 30) : null,
+      recent90: store === 'steam' ? windowPct(rows.map((r) => ({ day: r.day, total: r.reviews_total, positive: r.positive, negative: r.negative })), 90) : null,
+      price: m.currency ? { currency: m.currency, list: m.list_price === null ? null : Number(m.list_price), final: m.final_price === null ? null : Number(m.final_price), discountPct: m.discount_pct } : null,
+      series: rows.map((r) => ({ day: r.day, total: store === 'steam' ? r.reviews_total : r.rating_count,
+        pct: store === 'steam' ? (r.positive !== null && r.negative !== null ? positivePct(r.positive, r.negative) : null) : r.rating === null ? null : Number(r.rating) })),
+      releaseAge: releaseAge(rows.map((r) => ({ day: r.day, total: store === 'steam' ? r.reviews_total : r.rating_count, positive: store === 'steam' ? r.positive : null, negative: store === 'steam' ? r.negative : null })), relOf(id)),
     };
   };
   return ids.map((id) => {
@@ -69,7 +89,8 @@ async function cards(ids: string[], meta: Map<string, { position: number; note: 
       id, name: g?.name ?? '—', developer: g?.developer ?? '', own: id === ownId, ...mm,
       steamUrl: links.find((l) => l.game_id === id && l.kind === 'steam')?.url ?? null, questUrl: links.find((l) => l.game_id === id && l.kind === 'quest')?.url ?? null,
       price: facts.find((f) => f.game_id === id && f.field === 'ar')?.value ?? null, release: facts.find((f) => f.game_id === id && f.field === 'megjelenes')?.value ?? null,
-      steam: snap(id, 'steam'), quest: snap(id, 'quest'),
+      steam: snap(id, 'steam'), quest: snap(id, 'quest'), releaseOn: relOf(id),
+      announcements: anns.filter((a) => a.game_id === id).map((a) => ({ title: a.title, url: a.url, publishedAt: new Date(a.published_at).toISOString() })),
     };
   }).filter((c) => c.name !== '—');
 }
@@ -86,7 +107,7 @@ export async function competitorView(gameId: string): Promise<CompetitorView | n
   const last = await q1<{ at: Date | null }>(`SELECT max(last_ok_at) AS at FROM game_store_checks WHERE game_id = ANY($1)`, [[gameId, ...active.map((c) => c.id)]]);
   const steamTotals = active.map((c) => c.steam?.total ?? null);
   return {
-    own, active, archived, lastRefresh: last?.at ? new Date(last.at).toISOString() : null,
+    own, active, archived, lastRefresh: last?.at ? new Date(last.at).toISOString() : null, alerts: await alertsFor(gameId),
     bench: {
       steamReviews: stats(steamTotals), steamPct: stats(active.map((c) => c.steam?.pct ?? null)),
       questRating: stats(active.map((c) => c.quest?.rating ?? null)), questCount: stats(active.map((c) => c.quest?.ratingCount ?? null)),
@@ -170,7 +191,14 @@ export async function refreshStoreData(gameId: string): Promise<{ steam: boolean
   const appId = Number(st?.external_id ?? classifyLink(st?.url ?? '').externalId);
   if (st && Number.isInteger(appId) && appId > 0) {
     const sd = await steamData(appId, null);
-    if (sd.data?.reviews) { await storeSteamFacts(gameId, sd.data); await check(gameId, 'steam', true, null); out.steam = true; }
+    if (sd.data?.reviews) {
+      await storeSteamFacts(gameId, sd.data); await check(gameId, 'steam', true, null); out.steam = true;
+      // hivatalos bejelentések + jelzések: hiba esetén a bolti frissítés attól még sikeres
+      try {
+        const an = await storeAnnouncements(gameId, appId);
+        await alertsAfterRefresh(gameId, an?.fresh ?? [], an?.first ?? true);
+      } catch (e) { console.error('versenytárs-jelzés hiba:', (e as Error).message); }
+    }
     else { await check(gameId, 'steam', false, sd.note ?? 'A Steam most nem adott értékelési adatot.'); out.steam = false; }
   }
   const qu = links.find((l) => l.kind === 'quest');

@@ -25,8 +25,11 @@ export async function storeSteamFacts(gameId: string, sd: SteamData) {
   await q(`UPDATE game_links SET checked_at = $2 WHERE game_id = $1 AND kind = 'steam'`, [gameId, sd.fetchedAt]);
   if (sd.price) await addFact(gameId, { field: 'ar', value: sd.price, kind: 'teny', sourceType: 'store', sourceRef: sd.url, sourceAt: sd.fetchedAt });
   if (sd.releaseDate) await addFact(gameId, { field: 'megjelenes', value: sd.comingSoon ? `hamarosan (${sd.releaseDate})` : sd.releaseDate, kind: 'teny', sourceType: 'store', sourceRef: sd.url, sourceAt: sd.fetchedAt });
-  if (sd.reviews) await recordMetrics(gameId, 'steam', { reviews_total: sd.reviews.total, positive_pct: sd.reviews.pct, positive: sd.reviews.positive, negative: sd.reviews.negative }, sd.fetchedAt,
-    { filter: sd.reviews.scope, sourceUrl: `https://store.steampowered.com/appreviews/${sd.appId}?json=1&num_per_page=0&language=all&purchase_type=all` });
+  if (sd.releaseOn) await q(`UPDATE games SET release_on = $2 WHERE id = $1 AND release_on IS DISTINCT FROM $2`, [gameId, sd.releaseOn]);
+  const pd = sd.priceDetail ?? null;
+  if (sd.reviews) await recordMetrics(gameId, 'steam', { reviews_total: sd.reviews.total, positive_pct: sd.reviews.pct, positive: sd.reviews.positive, negative: sd.reviews.negative,
+    list_price: pd?.list ?? null, final_price: pd?.final ?? null, discount_pct: pd?.discountPct ?? null }, sd.fetchedAt,
+  { filter: sd.reviews.scope, sourceUrl: `https://store.steampowered.com/appreviews/${sd.appId}?json=1&num_per_page=0&language=all&purchase_type=all`, currency: pd?.currency ?? null });
 }
 
 /** Steam „új” és „hamarosan” listák – futásonként legfeljebb `limit` új játék (a Steam terhelését kímélve). */

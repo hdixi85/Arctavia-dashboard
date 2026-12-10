@@ -68,10 +68,32 @@ export type SteamData = {
   price: string | null; free: boolean; releaseDate: string | null; comingSoon: boolean; genres: string[]; vr: boolean;
   headerImage?: string | null; screenshot?: string | null; shortDescription?: string | null; developers?: string[];
   reviews: { total: number; positive: number; negative: number; pct: number | null; desc: string | null; scope: string } | null;
+  /** Lista- és aktuális ár külön (a bolt pénznemében, cc=us → USD). Ingyenes vagy ismeretlen ár: null. */
+  priceDetail?: { currency: string; list: number; final: number; discountPct: number } | null;
+  /** Pontos megjelenési nap (ÉÉÉÉ-HH-NN), ha a bolt napra pontosan megadja és már megjelent; különben null. */
+  releaseOn?: string | null;
 };
 
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+/** A Steam megjelenési dátuma („May 21, 2019” vagy „21 May, 2019”) → ÉÉÉÉ-HH-NN. Negyedév, „Coming soon” stb. → null (nem találgatunk napot). */
+export function parseSteamDate(s: string | null | undefined): string | null {
+  const t = (s ?? '').trim();
+  let m = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})$/.exec(t);
+  let mon: number | undefined, day: number, year: number;
+  if (m) { mon = MONTHS[m[1].toLowerCase()]; day = Number(m[2]); year = Number(m[3]); }
+  else {
+    m = /^(\d{1,2}) ([A-Za-z]{3})[a-z]*\.?,? (\d{4})$/.exec(t);
+    if (!m) return null;
+    mon = MONTHS[m[2].toLowerCase()]; day = Number(m[1]); year = Number(m[3]);
+  }
+  if (!mon) return null;
+  const d = new Date(Date.UTC(year, mon - 1, day));
+  if (d.getUTCMonth() !== mon - 1 || d.getUTCDate() !== day) return null;
+  return d.toISOString().slice(0, 10);
+}
+
 type AppDetails = Record<string, { success: boolean; data?: {
-  name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number };
+  name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number; currency?: string; initial?: number; final?: number };
   release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
   header_image?: string; screenshots?: { path_full?: string; path_thumbnail?: string }[]; short_description?: string; developers?: string[];
 } }>;
@@ -133,6 +155,9 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       screenshot: [e.data.screenshots?.[0]?.path_thumbnail, e.data.screenshots?.[0]?.path_full].find((x) => /^https:\/\//.test(x ?? '')) ?? null,
       shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
       developers: (e.data.developers ?? []).slice(0, 3),
+      priceDetail: !e.data.is_free && p && typeof p.initial === 'number' && typeof p.final === 'number' && p.currency
+        ? { currency: p.currency, list: p.initial / 100, final: p.final / 100, discountPct: p.discount_percent ?? 0 } : null,
+      releaseOn: e.data.release_date?.coming_soon ? null : parseSteamDate(e.data.release_date?.date),
       reviews: total === null ? null : {
         total, positive: qs?.total_positive ?? 0, negative: qs?.total_negative ?? Math.max(0, total - (qs?.total_positive ?? 0)), pct: total > 0 ? Math.round(((qs?.total_positive ?? 0) / total) * 1000) / 10 : null,
         desc: qs?.review_score_desc ?? null, scope: 'összes nyelv, összes vásárlástípus (Steam értékelés-API)',
@@ -218,4 +243,18 @@ export async function questData(title: string, metaId: string | null): Promise<{
   const v = parseVrdbGame(p.text);
   if (v.rating === null && v.ratingCount === null) return { data: null, note: 'A vrdb.app oldalán nem találtam értékelési adatot.' };
   return { data: { metaId: g.id, vrdbUrl, metaUrl: `https://www.meta.com/experiences/${g.id}/`, fetchedAt: new Date().toISOString(), ...v } };
+}
+
+export type SteamAnnouncement = { gid: string; title: string; url: string; publishedAt: string };
+/**
+ * Hivatalos Steam-bejelentések (a fejlesztő „Community Announcements” csatornája) – nyilvános Steam Web API, kulcs nélkül.
+ * Ez lehet frissítés, akció vagy egyéb hír is; független oldalak híreit kihagyjuk. Hiba: null.
+ */
+export async function steamAnnouncements(appId: number, count = 10): Promise<SteamAnnouncement[] | null> {
+  const r = await getJson<{ appnews?: { newsitems?: { gid?: string; title?: string; url?: string; date?: number; feedname?: string; feed_type?: number }[] } }>(
+    `https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${appId}&count=${Math.min(20, Math.max(1, count))}&maxlength=1&format=json`);
+  if (!r?.appnews) return null;
+  return (r.appnews.newsitems ?? [])
+    .filter((n) => n.feedname === 'steam_community_announcements' && n.gid && n.title && typeof n.date === 'number' && /^https:\/\//.test(n.url ?? ''))
+    .map((n) => ({ gid: String(n.gid), title: n.title!.slice(0, 200), url: n.url!, publishedAt: new Date(n.date! * 1000).toISOString() }));
 }

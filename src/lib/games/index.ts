@@ -22,7 +22,7 @@ export type GameRow = {
   id: string; name: string; norm_name: string; aliases: string[]; developer: string; platforms: string[]; platform_group: string; genre: string;
   release_state: string; has_demo: boolean; region: string; languages: string[]; origin: string; stage: Stage; stage_by: 'ai' | 'kezi'; stage_reason: string;
   stage_quote: string; stage_at: string | null; ball: string; next_step: string; first_contact_at: string | null; last_contact_at: string | null;
-  rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string;
+  rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
 };
 
 const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|gmx|mail|yandex|aol|freemail|citromail)\./i;
@@ -277,15 +277,18 @@ export async function rebuildGame(gameId: string): Promise<void> {
   await q(`UPDATE games SET rebuilt_key = $2 WHERE id = $1`, [gameId, key]);
 }
 
-async function snapshot(gameId: string, store: 'steam' | 'quest', v: Record<string, number | null>, at: string, meta: { filter?: string | null; sourceUrl?: string | null } = {}) {
+async function snapshot(gameId: string, store: 'steam' | 'quest', v: Record<string, number | null>, at: string, meta: { filter?: string | null; sourceUrl?: string | null; currency?: string | null } = {}) {
   const day = new Date(at || Date.now()).toISOString().slice(0, 10);
-  await q(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+  await q(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at,
+      list_price, final_price, discount_pct, currency)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
     ON CONFLICT (game_id, store, day) DO UPDATE SET reviews_total = EXCLUDED.reviews_total, positive_pct = EXCLUDED.positive_pct, ccu_avg = EXCLUDED.ccu_avg,
       ccu_peak = EXCLUDED.ccu_peak, rating = EXCLUDED.rating, rating_count = EXCLUDED.rating_count, positive = EXCLUDED.positive, negative = EXCLUDED.negative,
-      filter = EXCLUDED.filter, source_url = EXCLUDED.source_url, fetched_at = EXCLUDED.fetched_at`,
+      filter = EXCLUDED.filter, source_url = EXCLUDED.source_url, fetched_at = EXCLUDED.fetched_at,
+      list_price = EXCLUDED.list_price, final_price = EXCLUDED.final_price, discount_pct = EXCLUDED.discount_pct, currency = EXCLUDED.currency`,
   [gameId, store, day, v.reviews_total ?? null, v.positive_pct ?? null, v.ccu_avg ?? null, v.ccu_peak ?? null, v.rating ?? null, v.rating_count ?? null,
-    v.positive ?? null, v.negative ?? null, meta.filter ?? null, meta.sourceUrl ?? null, at || new Date().toISOString()]);
+    v.positive ?? null, v.negative ?? null, meta.filter ?? null, meta.sourceUrl ?? null, at || new Date().toISOString(),
+    v.list_price ?? null, v.final_price ?? null, v.discount_pct ?? null, meta.currency ?? null]);
 }
 export { snapshot as recordMetrics };
 
@@ -323,8 +326,20 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     await c.query(`UPDATE game_facts SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_events SET game_id = $1, dedupe_key = CASE WHEN dedupe_key IS NULL THEN NULL ELSE dedupe_key || ':m' || left($2::text, 8) END WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`INSERT INTO game_contacts (game_id, email, name, role, first_at, last_at) SELECT $1, email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
-    await c.query(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at)
-      SELECT $1, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at FROM game_metrics WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at,
+        list_price, final_price, discount_pct, currency)
+      SELECT $1, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at,
+        list_price, final_price, discount_pct, currency FROM game_metrics WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    // értékelés-minta és bejelentések: másolat (a régi elemzések a régi azonosítóra hivatkoznak, ezért az eredeti is marad)
+    await c.query(`INSERT INTO store_reviews (game_id, store, review_id, lang, voted_up, created_at, playtime_min, free, early_access, votes_up, text, fetched_at)
+      SELECT $1, store, review_id, lang, voted_up, created_at, playtime_min, free, early_access, votes_up, text, fetched_at FROM store_reviews WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`INSERT INTO game_announcements (game_id, store, gid, title, url, published_at, first_seen_at)
+      SELECT $1, store, gid, title, url, published_at, first_seen_at FROM game_announcements WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`UPDATE competitor_analyses SET status = 'hiba', error = 'A játékot összevonták – kérj új elemzést.' WHERE game_id = $1 AND status IN ('gyujtes','chatre_var')`, [dropId]);
+    await c.query(`UPDATE competitor_analyses SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE competitor_alerts SET game_id = CASE WHEN game_id = $2 THEN $1 ELSE game_id END, competitor_id = CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END
+      WHERE $2 IN (game_id, competitor_id)`, [keepId, dropId]);
+    await c.query(`UPDATE games SET release_on = $2 WHERE id = $1 AND release_on IS NULL`, [keepId, drop.release_on ?? null]);
     // versenytárs-kapcsolatok átkerülnek (önmagára mutató és ismétlődő kapcsolat nélkül)
     await c.query(`INSERT INTO game_competitors (game_id, competitor_id, status, position, note, added_by, added_at, archived_at)
       SELECT CASE WHEN game_id = $2 THEN $1 ELSE game_id END, CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END, status, position, note, added_by, added_at, archived_at
