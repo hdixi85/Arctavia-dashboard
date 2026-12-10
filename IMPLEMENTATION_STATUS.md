@@ -9,7 +9,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **nincs**: nincs a kódban.
 
 Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
-Tesztek: vitest 230/230, e2e 264/264 (`TZ=Europe/Budapest`).
+Tesztek: vitest 240/240, e2e 272/272 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
 |---|---|---|---|
@@ -34,7 +34,8 @@ Tesztek: vitest 230/230, e2e 264/264 (`TZ=Europe/Budapest`).
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
 | 14 Social Inbox, analitika | nincs | – | Egész fejezet |
-| 15 / 15.1 Saját Steam/Meta adat, AI-memória | nincs | Csak döntési napló az AI-nak: `src/lib/learning.ts`, `game_decisions` | Havi import (CSV/XLSX), kalibráció, verziózott memória |
+| **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
+| 15.1 Folyamatos platformadat, AI-memória | nincs | Csak döntési napló az AI-nak: `src/lib/learning.ts`, `game_decisions` | Steamworks/Meta szinkron, verziózott memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
 | 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
 
@@ -71,6 +72,42 @@ Tesztek: vitest 230/230, e2e 264/264 (`TZ=Europe/Budapest`).
 - Heti teljes elemzés és riasztás jelentős változásnál.
 - Recent / all-time bontás.
 - Lista- és akciós ár külön mezőben.
+
+## 15. Saját havi eladási adat – ami elkészült (2026-12-10, még nincs élesben)
+
+**Hol:** Beállítások → „Saját eladási adatok (Steam / Meta)”. A játék adatlapján a „Saját eladási adatok (bizalmas)” rész.
+**Ki látja:** csak admin (az oldal, az adatlap része és az API is).
+
+**Kód**
+- Logika: `src/lib/own-data/index.ts`
+- Feldolgozás: `src/lib/own-data/parse.ts`
+- API: `src/app/api/own-data/route.ts`
+- Migráció: `028_own_sales.sql`
+
+**Működés**
+- **Feltöltés:** CSV-fájl, vesszővel, pontosvesszővel vagy tabulátorral elválasztva. A nyers fájl változatlanul tárolódik (SHA-256), ugyanaz a fájl kétszer nem tölthető be.
+- **Oszlopfelismerés:** az app felismeri az oszlopokat, de a leképezés átállítható. A tizedesjelet (pont vagy vessző) is felismeri, ez is átállítható. A deviza és a játék megadható a teljes fájlra.
+- **Ellenőrzés soronként:**
+  - ismeretlen vagy nem egyértelmű játék (azonos nevű játékok közül nem találgat);
+  - értelmezhetetlen hónap vagy szám;
+  - negatív érték;
+  - deviza nélküli pénzösszeg;
+  - ugyanaz a játék és hónap kétszer a fájlban.
+  A hibás sor nem kerül be, és az oka látszik.
+- **Összesítő sor** („Összesen”, „Total”): nem töltődik be. Az app összeveti a betölthető sorok összegével, és jelzi, ha eltér.
+- **Meglévő adat:** egy másik fájl ugyanarra a hónapra kiegészíti az adatot (pl. a kívánságlista az eladásokat). Eltérő meglévő értéket csak külön jóváhagyással ír felül. A régi érték ilyenkor is megmarad (verzió). Eltérő devizánál hibát jelez, nem vált át.
+- **Kézi javítás:** csak indoklással, új verzióként.
+- **Ami nincs:** napi adat (havi adatból nem számol ki napit), devizaváltás, kitalált érték (a hiányzó mező üres marad).
+
+**Tesztek**
+- `tests/own-data.test.ts`: 10 teszt.
+- e2e: 8 új ellenőrzés, köztük az, hogy Csapattag nem látja az adatot.
+
+**Még hiányzik a 15-ből**
+- XLSX közvetlenül: most Excelből CSV-be mentve kell feltölteni.
+- Review-to-sales és wishlist-to-sales kalibráció.
+- Előrejelzés és tény összevetése (+30 / +90 / +365 nap).
+- Steamworks / Meta automatikus szinkron (15.1).
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.

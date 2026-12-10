@@ -747,6 +747,38 @@ try {
   await page.goto(BASE + '/jatekok');
   await page.waitForSelector('[data-testid=games]');
   check('a versenytárs nem jelenik meg leadként a Játékok listán', !(await page.isVisible('[data-testid=game-card]:has-text("Zzqx Frost Rival E2E")')));
+  // 15. Saját havi Steam/Meta adat importja (bizalmas, csak admin)
+  await page.goto(BASE + '/beallitasok');
+  await page.click('[data-testid=own-data-link]');
+  await page.waitForSelector('[data-testid=own-data]');
+  // két „Glacier Run” van (összevonási javaslat) → név alapján nem találgat, ezért a játékot a listából választjuk
+  const odCsv = 'Hónap;Deviza;Eladott darab;Nettó bevétel;Wishlist adds\n2024-01;USD;120;1.234,50;300\n2024-02;USD;-3;10;5\n2024-03;;5;12,00;\nÖsszesen;USD;125;1246,5;300\n';
+  await page.selectOption('[data-testid=od-game]', grId);
+  await page.setInputFiles('[data-testid=od-file]', { name: 'glacier-steam.csv', mimeType: 'text/csv', buffer: Buffer.from(odCsv) });
+  await page.waitForSelector('[data-testid=od-preview]', { timeout: 15000 }).catch(() => null);
+  const odCnt = (await page.textContent('[data-testid=od-counts]')) ?? '';
+  check('import előnézet: új / hibás / összesítő sorok, oszlopfelismerés', odCnt.includes('új: 1') && odCnt.includes('hibás: 2') && odCnt.includes('összesítő sor: 1'), odCnt);
+  const odBad = (await page.textContent('[data-testid=od-row][data-status=hiba]')) ?? '';
+  check('hibás sor oka látszik (negatív érték), nem töltöm be csendben', odBad.includes('negatív'), odBad.slice(0, 160));
+  check('egyeztetés az összesítő sorral', ((await page.textContent('[data-testid=od-row][data-status=osszesito]')) ?? '').includes('Egyeztetés'));
+  check('import: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p16c-sajat-adat-import.png`, fullPage: true });
+  await page.click('[data-testid=od-commit]');
+  await page.waitForSelector('[data-testid=od-msg]:has-text("Betöltve")', { timeout: 15000 }).catch(() => null);
+  check('betöltés: csak a jó sor került be', ((await page.textContent('[data-testid=od-msg]')) ?? '').includes('Betöltve: 1 sor')
+    && (await one(`SELECT count(*)::int AS n FROM sales_monthly WHERE game_id = $1`, [grId])).n === 1);
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=own-sales]');
+  const odOs = (await page.textContent('[data-testid=own-sales]')) ?? '';
+  check('adatlap: havi adat (bizalmas) forrással', odOs.includes('2024-01') && odOs.includes('120 db') && /nettó 1\s?234,5/.test(odOs) && odOs.includes('glacier-steam.csv'), odOs.slice(0, 200));
+  await page.click('[data-testid=own-sales-edit]');
+  await page.fill('[data-testid=own-sales] input[aria-label="Új érték"]', '121');
+  await page.fill('[data-testid=own-sales-reason]', 'Steam-riport javítás');
+  await page.click('[data-testid=own-sales-save]');
+  await page.waitForSelector('[data-testid=own-sales-row]:has-text("2. verzió")', { timeout: 10000 }).catch(() => null);
+  check('kézi javítás indoklással, új verzióként', ((await page.textContent('[data-testid=own-sales]')) ?? '').includes('121 db')
+    && (await one(`SELECT count(*)::int AS n FROM sales_monthly WHERE game_id = $1`, [grId])).n === 2);
+  await page.screenshot({ path: `${SHOTS}/p16d-sajat-adat-adatlap.png`, fullPage: true });
   await page.goto(BASE + '/jatekok?s=');
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');
@@ -1080,6 +1112,15 @@ try {
   await page.waitForTimeout(1000);
   await p2.goto(BASE + '/levelek');
   check('szerepváltás azonnal érvényes (Kata Csapattag lett → látja a Leveleket)', p2.url().includes('/levelek') && (await p2.locator('nav.tabbar a').count()) === 5, p2.url());
+  // 15. saját eladási adat: bizalmas, csak admin
+  const ownGame = (await one(`SELECT game_id FROM mail_threads WHERE subject = 'Publishing pitch: Glacier Run (VR runner)'`)).game_id;
+  await p2.goto(BASE + '/jatekok/' + ownGame);
+  await p2.waitForSelector('[data-testid=game]', { timeout: 15000 }).catch(() => null);
+  const apiOwn = await p2.evaluate(async () => (await fetch('/api/own-data')).status);
+  const ownSalesSeen = await p2.isVisible('[data-testid=own-sales]');
+  await p2.goto(BASE + '/beallitasok/sajat-adatok');
+  await p2.waitForURL((u) => !u.toString().includes('sajat-adatok'), { timeout: 10000 }).catch(() => null);
+  check('saját eladási adat: Csapattag nem látja (adatlap, oldal, API 403)', !ownSalesSeen && !(await p2.isVisible('[data-testid=own-data]')) && !p2.url().includes('sajat-adatok') && apiOwn === 403, `${ownSalesSeen} ${apiOwn} ${p2.url()}`);
   await ctx2.close(); await ctx3.close();
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
