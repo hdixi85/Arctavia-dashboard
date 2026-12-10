@@ -6,10 +6,10 @@ import { api } from '@/components/api';
 import type { SearchRow } from '@/lib/influencers';
 import { CHANNEL_LABEL, CHANNELS, HARDWARE_LABEL, type Channel, type Hardware } from '@/lib/influencers/util';
 
-const ST: Record<string, [string, string]> = { sorban: ['Sorban', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'] };
+const ST: Record<string, [string, string]> = { sorban: ['Sorban', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'], chatre_var: ['A chatre vár', 'b-warn'] };
 const LANGS: [string, string][] = [['en', 'Angol'], ['hu', 'Magyar'], ['de', 'Német'], ['fr', 'Francia'], ['es', 'Spanyol'], ['ja', 'Japán']];
 
-export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean } }) {
+export function SearchForm({ items, keys, canSearch = true, external = false }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean }; canSearch?: boolean; external?: boolean }) {
   const router = useRouter();
   const [hw, setHw] = useState<Hardware>('vr');
   const [chs, setChs] = useState<Channel[]>(['youtube', 'tiktok', 'x', 'twitch', 'sajto']);
@@ -21,7 +21,8 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
   const running = items.some((s) => s.status === 'sorban' || s.status === 'fut');
   return (
     <div className="stack" data-testid="inf-search">
-      <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
+      {!canSearch && <div className="alert info small" data-testid="inf-no-start">Új keresést (AI-költség) csak Admin vagy Csapattag indíthat – a korábbi találatokat és az adatbázist látod.</div>}
+      {canSearch && <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
         const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n, refreshKnown: refresh });
         setBusy(false);
@@ -38,18 +39,19 @@ export function SearchForm({ items, keys }: { items: SearchRow[]; keys: { ai: bo
         </div>
         <div className="grid2">
           <label className="small stack" style={{ gap: 2 }}>Nyelv<select value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Nyelv">{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-          <label className="small stack" style={{ gap: 2 }}>Találat csatornánként (max.)<input type="number" min={5} max={50} value={n} onChange={(e) => setN(Number(e.target.value) || 30)} aria-label="Találat csatornánként" /></label>
+          <label className="small stack" style={{ gap: 2 }}>Találat csatornánként (max.)<input type="number" min={5} max={external ? 100 : 50} value={n} onChange={(e) => setN(Number(e.target.value) || 30)} aria-label="Találat csatornánként" /></label>
         </div>
         <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={refresh} onChange={(e) => setRefresh(e.target.checked)} data-testid="inf-refresh" />A korábban már megtaláltakat is mutassa, frissített számokkal</label>
         <div className="tiny muted">Alapból csak új jelölteket keres: akit egy korábbi keresésben már megtalált (ugyanerre a csatornára és célhardverre), azt kihagyja, és a helyére újat keres.</div>
         {err && <div className="alert bad small" role="alert">{err}</div>}
-        <button className="btn" disabled={busy || running || !chs.length} data-testid="inf-start">{running ? 'Már fut egy keresés…' : busy ? 'Indítás…' : 'Keresés indítása'}</button>
+        <button className="btn" disabled={busy || running || !chs.length} data-testid="inf-start">{running ? 'Már fut egy keresés…' : busy ? 'Rögzítés…' : external ? 'Keresés kérése (a chat futtatja)' : 'Keresés indítása'}</button>
         <div className="tiny muted">
           A netről gyűjt (webes keresés), csak forrással igazolt jelölteket. Követőszám: YouTube / Twitch – hivatalos API{keys.youtube || keys.twitch ? '' : ' (még nincs kulcs – addig a forrásban idézett szám)'};
           TikTok / Instagram / X – csak ha egy forrás szó szerint kiírja („nem hivatalos”); sajtó: olvasottság nem mérhető. Elérhetőség csak nyilvános, forrással. Senkit nem keres meg.
-          {keys.ai ? ' Költség: kb. 0,3–1 USD csatornánként (becslés); egy keresés néhány perc.' : ' Demó mód (nincs AI-kulcs): csak „DEMÓ” mintaadat készül.'}
+          {external ? ' Külső AI mód: az app nem keres és nem fizet API-t – a kérést a chat (Claude) futtatja a reggeli futáskor, vagy azonnal, ha a chatben szólsz; az eredmény magától betöltődik.'
+            : keys.ai ? ' Költség: kb. 0,3–1 USD csatornánként (becslés); egy keresés néhány perc.' : ' Demó mód (nincs AI-kulcs): csak „DEMÓ” mintaadat készül.'}
         </div>
-      </form>
+      </form>}
       <div className="sec">Korábbi keresések</div>
       {items.length === 0 && <p className="empty">Még nem volt keresés.</p>}
       {items.map((s) => {

@@ -3,16 +3,45 @@ import { AnthropicAI, AIError, DEFAULT_MODEL } from './anthropic';
 import { DemoAI } from './demo-ai';
 import type { AIProvider, EvaluationAI, FollowUp, FollowUpInput, MeetingTime, SpamCheck, StoreVerdict, ThreadSummaryAI, Track, TrackInput, Triage, TriageInput } from './types';
 
-const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI };
+const g = globalThis as unknown as { __ai?: AIProvider; __demo?: DemoAI; __aiTest?: boolean; __aiMode?: { v: AiMode; at: number } };
 const wanted = () => (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
 
-/** AI_PROVIDER = demo | anthropic. Anthropicnál az ANTHROPIC_API_KEY kell; AI_MODEL felülírhatja a modellt. */
+/**
+ * AI-mód (Beállítások, csak admin): 'kulso' = az app NEM hívja az Anthropic API-t (nincs API-költség); a levelek szabályalapon
+ * sorolódnak be, az összefoglalót, a választerveket és a creator-keresést a chat (Claude) készíti, és betöltési kulccsal tölti be.
+ * 'api' = a régi működés (az app maga hívja az API-t, költségkerettel). Alapértelmezés: 'kulso'.
+ */
+export type AiMode = 'kulso' | 'api';
+const defaultMode = (): AiMode => (process.env.AI_MODE === 'api' ? 'api' : 'kulso');
+export async function refreshAiMode(): Promise<AiMode> {
+  const r = await q1<{ value: unknown }>(`SELECT value FROM app_settings WHERE key = 'ai.mode'`).catch(() => null);
+  const v: AiMode = r?.value === 'api' ? 'api' : r?.value === 'kulso' ? 'kulso' : defaultMode();
+  g.__aiMode = { v, at: Date.now() };
+  return v;
+}
+/** Szinkron lekérdezés (a háttérben 30 mp-enként frissül az adatbázisból). */
+export function externalAiMode(): boolean {
+  const m = g.__aiMode;
+  if (!m || Date.now() - m.at > 30_000) void refreshAiMode();
+  return (m?.v ?? defaultMode()) === 'kulso';
+}
+export async function setAiMode(v: AiMode) {
+  await q(`INSERT INTO app_settings (key, value) VALUES ('ai.mode', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(v)]);
+  g.__aiMode = { v, at: Date.now() };
+}
+
+/** Élesben (Anthropic beállítva) a külső mód aktív-e – ilyenkor a kérések a chatre várnak. */
+export function externalActive(): boolean { return wanted() === 'anthropic' && externalAiMode(); }
+
+/** AI_PROVIDER = demo | anthropic. Anthropicnál az ANTHROPIC_API_KEY kell; AI_MODEL felülírhatja a modellt. Külső módban mindig a szabályalapú. */
 export function aiProvider(): AIProvider {
+  if (g.__aiTest && g.__ai) return g.__ai;
+  if (wanted() === 'anthropic' && externalAiMode()) return demo();
   if (!g.__ai) g.__ai = wanted() === 'anthropic' ? new AnthropicAI() : demo();
   return g.__ai;
 }
 function demo() { return (g.__demo ??= new DemoAI()); }
-export function setAIProviderForTests(p: AIProvider | null) { g.__ai = p ?? undefined; }
+export function setAIProviderForTests(p: AIProvider | null) { g.__ai = p ?? undefined; g.__aiTest = !!p; }
 
 export type AIResult<T> = { value: T; provider: string; fallback: boolean; error?: string };
 
@@ -96,6 +125,7 @@ export async function aiStatus(): Promise<{ provider: string; model: string | nu
   const usd = model && start ? await aiCostByModel(new Date(start.d)).catch(() => null) : null;
   const month = { calls: m?.calls ?? 0, failed: m?.failed ?? 0, inTok, outTok, searches, usd };
   if (wanted() !== 'anthropic') return { provider: 'demo', model: null, detail: 'Szabályalapú demó-AI (nem hív külső szolgáltatást).', month, lastError: null };
+  if ((await refreshAiMode()) === 'kulso') return { provider: 'kulso', model: null, detail: 'Külső AI mód: az app nem hívja az API-t (nincs API-költség). Az összefoglalót, a választerveket és a creator-keresést a chat készíti, és betöltési kulccsal tölti be.', month, lastError: null };
   if (!process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model, detail: 'Hiányzik az ANTHROPIC_API_KEY – a demó-szabályok dolgoznak helyette.', month, lastError: last?.error ?? null };
   return { provider: 'anthropic', model, detail: `Anthropic Claude (${model}). Automatikus leveleket és Tájékoztató-szabály szerinti feladókat nem küld el az AI-nak.`, month, lastError: last?.error ?? null };
 }

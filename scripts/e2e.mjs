@@ -37,10 +37,19 @@ try {
   // 1) Belépés
   await page.goto(BASE + '/levelek');
   check('bejelentkezés nélkül a belépő oldalra irányít', page.url().includes('/belepes'));
+  {
+    // a válasz TÖRZSÉBEN sem lehet adat belépés nélkül (nem csak az átirányítás számít)
+    const leak = [];
+    for (const pth of ['/levelek', '/ma', '/projektek', '/asztalon', '/jatekok', '/kreatorok', '/kampanyok', '/beallitasok']) {
+      const r = await fetch(BASE + pth, { redirect: 'manual' }); const t = await r.text();
+      if (/Agreement draft|legal@stonepine|Publishing pitch|Rustwood|Lantern Drift/.test(t)) leak.push(pth);
+    }
+    check('belépés nélkül egyetlen oldal válaszában sincs adat', leak.length === 0, leak.join(', '));
+  }
   await page.fill('#email', 'dani@arctavia.games');
   await page.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
   await page.click('button:has-text("Belépés")');
-  await page.waitForURL('**/levelek');
+  await page.waitForURL('**/levelek');   // belépés után a szerep szerinti kezdőoldal (Admin: Levelek)
   await page.waitForSelector('[data-testid=mail-card]');
   check('Levelek az induló nézet, Döntésre vár blokkal', await page.isVisible('text=Döntésre vár'));
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
@@ -786,9 +795,19 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=ov-sync]')?.hasAttribute('disabled'), null, { timeout: 60000 }).catch(() => null);
   await page.waitForSelector('[data-testid=briefing-row]:has-text("Luminids")', { timeout: 20000 }).catch(() => null);
   const brief = (await page.textContent('[data-testid=briefing]').catch(() => '')) ?? '';
-  check('„Van új?”: összefoglaló projektenként prioritással és javasolt teendővel', brief.includes('új olvasatlan levél') && (await page.locator('[data-testid=briefing-row]').count()) > 0 && brief.includes('Luminids'), brief.slice(0, 120));
+  check('„Van új?”: összefoglaló projektenként prioritással és javasolt teendővel', (brief.includes('válaszra váró olvasatlan levél') || brief.includes('megválaszolva')) && (await page.locator('[data-testid=briefing-row]').count()) > 0 && brief.includes('Luminids'), brief.slice(0, 120));
   check('„Van új?”: új játéknál kulcsszám idézettel ellenőrizve', ((await page.textContent('[data-testid=briefing-game]:has-text("Luminids")').catch(() => '')) ?? '').includes('2,700'));
   check('mobilon nincs vízszintes túlcsordulás (Van új?)', await noOverflow());
+  check('Ma: látszik, mikor frissült utoljára a postafiók', /Postafiók szinkron|Utolsó szinkron|nem frissül|nem fut/.test((await page.textContent('[data-testid=sync-status]').catch(() => '')) ?? ''));
+  {
+    // élő táblázat: a gombnyomás után érkezett levél újratöltéskor magától megjelenik (összefoglaló nélkül), a legfrissebb elöl
+    await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread) VALUES
+      ('e2e-live1', 't-e2e-live', 'in', 'bo@starfall.example', 'Bo', '{info@arctavia.games}', '{}', 'Starfall Arena – quick question', 'Hi, do you publish on Quest?', '{}', now(), true)`);
+    await page.locator('[data-testid=sync-now]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=briefing-row]:has-text("Starfall")', { timeout: 15000 }).catch(() => null);
+    const first = (await page.locator('[data-testid=briefing-row]').first().textContent().catch(() => '')) ?? '';
+    check('Ma: „Frissítés most” után az új levél a táblázat elején (Van új? nélkül is)', first.includes('Starfall'), first.slice(0, 80));
+  }
   await page.screenshot({ path: `${SHOTS}/p20-van-uj.png`, fullPage: true });
   const sendCount = await page.locator('[data-testid=briefing-send-all]').count();
   if (sendCount) {
@@ -918,6 +937,77 @@ try {
   check('adatbázis letöltése Excelbe (CSV)', dbCsv === '239,187,191');
   check('mobilon nincs vízszintes túlcsordulás (adatbázis)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p23-influencer-adatbazis.png`, fullPage: true });
+
+  // 24) Külső AI mód: betöltési kulcs (csak egyszer látszik, csak a hash tárolódik), a chat-végpont csak kulccsal
+  await page.goto(BASE + '/beallitasok');
+  await page.locator('[data-testid=ingest-key-new]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=ingest-key]', { timeout: 10000 }).catch(() => null);
+  const ik = ((await page.textContent('[data-testid=ingest-key]').catch(() => '')) ?? '').trim();
+  const ikOk = /^ak_[A-Za-z0-9_-]{43}$/.test(ik);
+  const withKey = ikOk ? (await fetch(BASE + '/api/ingest/pending', { headers: { authorization: `Bearer ${ik}` } })).status : 0;
+  const noKey = (await fetch(BASE + '/api/ingest/pending')).status;
+  check('betöltési kulcs: egyszer látszik, kulccsal elérhető a chat-végpont, nélküle nem', ikOk && withKey === 200 && noKey === 401, `${withKey}/${noKey}`);
+  check('mobilon nincs vízszintes túlcsordulás (Beállítások, kulcs)', await noOverflow());
+
+  // 21) Meghívó link és szerepek: Közreműködő (csak Játékok + Creatorok, leveleket nem lát, e-mailt nem küld), Olvasó (csak olvas)
+  await page.goto(BASE + '/beallitasok');
+  check('Márk szerepe: Csapattag', ((await page.textContent('[data-testid=user-row]:has-text("Márk") [data-testid=user-role]')) ?? '').includes('Csapattag'));
+  await page.fill('[data-testid=inv-name]', 'Kata E2E');
+  await page.fill('[data-testid=inv-email]', 'kata@arctavia.games');
+  await page.selectOption('[data-testid=inv-role]', 'kozremukodo');
+  await page.locator('[data-testid=inv-create]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inv-link]', { timeout: 10000 }).catch(() => null);
+  const link = ((await page.textContent('[data-testid=inv-link]').catch(() => '')) ?? '').trim();
+  check('meghívó link készült (egyszer használható)', /\/meghivo\/[A-Za-z0-9_-]{43}$/.test(link), link.replace(/[A-Za-z0-9_-]{43}$/, '…'));
+  await page.locator('[data-testid=inv-send]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=inv-send]:has-text("Elküldve")', { timeout: 10000 }).catch(() => null);
+  const invMail = await one(`SELECT to_addrs, cc_addrs, bcc_addrs, body_text FROM demo_mailbox WHERE direction = 'out' AND subject = 'Meghívó az Arctavia Desk appba'`);
+  check('meghívó e-mailben az info@-ról (csak a meghívottnak, másolat nélkül)', !!invMail && invMail.to_addrs.join() === 'kata@arctavia.games' && !invMail.cc_addrs.length && !invMail.bcc_addrs.length && invMail.body_text.includes(link));
+  await page.waitForSelector('[data-testid=invite-row]:has-text("Kata E2E")', { timeout: 10000 }).catch(() => null);   // a lista a háttérben frissül
+  check('függő meghívó látszik', await page.isVisible('[data-testid=invite-row]:has-text("Kata E2E")'));
+  const ctx2 = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+  const p2 = await ctx2.newPage();
+  await p2.goto(link);
+  check('meghívó oldal: szerep, telepítési útmutató (iPhone / Android)', ((await p2.textContent('[data-testid=invite-page]')) ?? '').includes('Közreműködő') && ((await p2.textContent('[data-testid=invite-page]')) ?? '').includes('Főképernyőhöz adás'));
+  await p2.fill('[data-testid=invite-pw]', 'kata-jelszo-123');
+  await p2.fill('[data-testid=invite-pw2]', 'kata-jelszo-123');
+  await p2.click('[data-testid=invite-accept]');
+  await p2.waitForURL('**/jatekok**', { timeout: 15000 }).catch(() => null);
+  const kTabs = await p2.locator('nav.tabbar a').allTextContents();
+  check('Közreműködő: belépett, csak Játékok és Creatorok fül', p2.url().includes('/jatekok') && kTabs.length === 2 && kTabs.join().includes('Creatorok'), kTabs.join(' | '));
+  await p2.goto(BASE + '/levelek');
+  check('Közreműködő: a Levelek közvetlen linkkel sem nyílik meg', !p2.url().includes('/levelek'), p2.url());
+  {
+    const leak = [];
+    for (const pth of ['/levelek', '/ma', '/projektek', '/asztalon']) { const t = await (await p2.request.get(BASE + pth, { maxRedirects: 0 })).text(); if (/Agreement draft|legal@stonepine|Publishing pitch/.test(t)) leak.push(pth); }
+    check('Közreműködő: a tiltott oldalak válaszában sincs adat (nem csak átirányít)', leak.length === 0, leak.join(', '));
+  }
+  const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
+  check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());
+  await p2.goto(BASE + '/beallitasok');
+  check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=users-admin]')));
+  check('mobilon nincs vízszintes túlcsordulás (meghívott)', await p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await p2.goto(link);
+  check('a meghívó link másodszor már nem használható', await p2.isVisible('[data-testid=invite-invalid]'));
+  // Olvasó (Projektek fül) – meghívás API-n át, elfogadás a linken
+  const inv2 = await page.evaluate(async () => (await (await fetch('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'invite', name: 'Olga E2E', email: 'olga@arctavia.games', role: 'olvaso', tabs: ['projektek'] }) })).json()));
+  const ctx3 = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+  const p3 = await ctx3.newPage();
+  await p3.goto(inv2.link);
+  await p3.fill('[data-testid=invite-pw]', 'olga-jelszo-123'); await p3.fill('[data-testid=invite-pw2]', 'olga-jelszo-123');
+  await p3.click('[data-testid=invite-accept]');
+  await p3.waitForURL('**/projektek**', { timeout: 15000 }).catch(() => null);
+  const oPost = await p3.evaluate(async () => { const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'X' }) }); return [r.status, (await r.json()).error]; });
+  check('Olvasó: csak a kiválasztott fül, „csak olvasás” jelzés, módosítás tiltva', p3.url().includes('/projektek') && (await p3.locator('nav.tabbar a').count()) === 1 && await p3.isVisible('[data-testid=readonly-banner]') && oPost[0] === 403 && String(oPost[1]).includes('Olvasó'), oPost.join());
+  // szerepváltás azonnal érvényes
+  await page.goto(BASE + '/beallitasok');
+  await page.locator('[data-testid=user-row]:has-text("Kata E2E") [data-testid=user-role-edit]').dispatchEvent('click');
+  await page.selectOption('[data-testid=user-role-select]', 'csapattag');
+  await page.locator('[data-testid=user-role-save]').dispatchEvent('click');
+  await page.waitForTimeout(1000);
+  await p2.goto(BASE + '/levelek');
+  check('szerepváltás azonnal érvényes (Kata Csapattag lett → látja a Leveleket)', p2.url().includes('/levelek') && (await p2.locator('nav.tabbar a').count()) === 5, p2.url());
+  await ctx2.close(); await ctx3.close();
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {

@@ -67,6 +67,27 @@ describe('„Van új?” összefoglaló', () => {
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [target.threadId]))!.n).toBe(0);
   });
 
+  it('élő táblázat: a gombnyomás után jött levél is látszik (összefoglaló nélkül), AI-szünetben sem üres', async () => {
+    await buildBriefing(userId);
+    // új levél a gombnyomás után, új szálban
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at) VALUES ('live-1', 'live-th', 'in', 'zoe@newpub.example', 'Zoe', '{info@arctavia.games}', '{}', 'Fresh pitch: Moonfall', 'Would you like to see our VR game?', '{}', now())`);
+    await syncInbox();
+    const l = (await latestBriefing())!;
+    const z = l.items.find((x) => x.subject === 'Fresh pitch: Moonfall')!;
+    expect(z).toBeTruthy();
+    expect(l.items[0].subject).toBe('Fresh pitch: Moonfall');            // a legfrissebb elöl
+    expect(z.suggestedAction).toContain('még nincs róla AI-összefoglaló');
+    // AI szünetel (elfogyott kredit / keret): a gomb nem próbálkozik levelenként, de a táblázat a postafiók szerint frissül
+    process.env.ANTHROPIC_API_KEY = 'x';
+    setAIProviderForTests(new AnthropicAI('test-key', 'claude-sonnet-5-5'));
+    await q(`INSERT INTO app_settings (key, value) VALUES ('ai.paused_until', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(new Date(Date.now() + 600_000).toISOString())]);
+    let calls = 0; setAnthropicFetchForTests((async () => { calls++; return new Response('{}', { status: 500 }); }) as unknown as typeof fetch);
+    const r = await buildBriefing(userId);
+    expect(r.aiPaused).toMatch(/szünetel/);
+    expect(calls).toBe(0);
+    expect((await latestBriefing())!.items.some((x) => x.subject === 'Fresh pitch: Moonfall')).toBe(true);
+  });
+
   it('valódi AI: az erősebb modellel fut, a nem ellenőrizhető szám és figyelmeztetés kiesik, a kitalált összeg nem marad a válaszban', async () => {
     process.env.ANTHROPIC_API_KEY = 'teszt';
     setAIProviderForTests(new AnthropicAI('teszt'));

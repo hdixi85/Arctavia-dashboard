@@ -1,4 +1,4 @@
-import { aiProvider } from '../ai/index';
+import { aiProvider, externalActive } from '../ai/index';
 import { AIError } from '../ai/anthropic';
 import { audit } from '../audit';
 import { q, q1 } from '../db';
@@ -17,7 +17,7 @@ import {
  * (YouTube / Twitch: hivatalos API, ha van kulcs; máshol csak forrásban szó szerint idézett szám), és csatornánként rangsorol.
  * Senkit nem keres meg, semmit nem küld. Kulcs nélkül (demó) csak jelölt mintaadat készül, „DEMÓ” felirattal.
  */
-export type SearchRow = { id: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; refresh_known: boolean; status: 'sorban' | 'fut' | 'kesz' | 'hiba';
+export type SearchRow = { id: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; refresh_known: boolean; status: 'sorban' | 'fut' | 'kesz' | 'hiba' | 'chatre_var'; external?: boolean;
   progress: { done?: Channel[]; current?: Channel | null; errors?: Partial<Record<Channel, string>>; counts?: Partial<Record<Channel, number>>; filtered?: Partial<Record<Channel, number>>; known?: Partial<Record<Channel, number>> };
   error: string | null; demo: boolean; searches: number; cost_usd: string; created_at: string; started_at: string | null; finished_at: string | null; results?: number };
 export type ResultRow = { id: string; search_id: string; channel: Channel; name: string; url: string | null; url_checked: boolean; followers: number | null; followers_official: boolean;
@@ -30,6 +30,14 @@ export async function requestSearch(input: { hardware: Hardware; channels: Chann
   if (!channels.length) throw new ConflictError('NO_CHANNEL', 'Válassz legalább egy csatornát.');
   const busy = await q1(`SELECT 1 FROM influencer_searches WHERE status IN ('sorban', 'fut') AND created_at > now() - interval '1 hour'`);
   if (busy) throw new ConflictError('BUSY', 'Már fut egy keresés – várd meg, amíg elkészül.');
+  if (externalActive()) {
+    // külső AI mód: az app nem keres (nincs API-költség) – a kérés a chatre vár, a chat futtatja és betöltési kulccsal tölti be
+    const w = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, refresh_known, demo, external, status, created_by)
+      VALUES ($1,$2,$3,$4,$5,false,true,'chatre_var',$6) RETURNING id`,
+      [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(100, Math.max(5, Math.round(input.perChannel || 30))), !!input.refreshKnown, userId]);
+    await audit({ userId, action: 'influencer_search_requested', entityType: 'influencer_search', entityId: w!.id, details: { hardware: input.hardware, channels, external: true } });
+    return w!.id;
+  }
   const demo = aiProvider().name !== 'anthropic';
   const r = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, refresh_known, demo, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(50, Math.max(5, Math.round(input.perChannel || 30))), !!input.refreshKnown, demo, userId]);

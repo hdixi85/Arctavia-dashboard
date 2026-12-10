@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Arctavia Desk', short_name: 'Desk', lang: 'hu', start_url: '/levelek', scope: '/', display: 'standalone',
+    name: 'Arctavia Desk', short_name: 'Desk', lang: 'hu', start_url: '/', scope: '/', display: 'standalone',
     background_color: '#f6f5f1', theme_color: '#1d1c1a', orientation: 'portrait',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },

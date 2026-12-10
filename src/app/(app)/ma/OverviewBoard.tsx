@@ -10,11 +10,13 @@ import { SendSheet } from '@/components/SendSheet';
 import { EvaluationPanel, FeaturedCards, ScoreBadge } from '@/components/EvaluationPanel';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
+import { SyncStatusLine } from '@/components/SyncStatusLine';
+import type { SyncStatus } from '@/lib/inbox';
 
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
-export function OverviewBoard({ data, briefing }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null }) {
+export function OverviewBoard({ data, briefing, syncState }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -33,9 +35,13 @@ export function OverviewBoard({ data, briefing }: { data: Overview; briefing?: P
   // „Van új?”: szinkron + összefoglaló az új levelekről (erősebb AI, a teljes előzményből) – csak erre a gombra fut
   const sync = async () => {
     setSyncing(true); setMsg('Átnézem az új leveleket a teljes előzménnyel… (kb. 20–60 mp)');
-    const r = await api<{ error?: string; items?: unknown[]; skipped?: number }>('/api/briefing', 'POST', {});
+    const r = await api<{ error?: string; items?: unknown[]; skipped?: number; aiPaused?: string; syncError?: string; external?: boolean }>('/api/briefing', 'POST', {});
     setSyncing(false);
-    setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.') : r.data.skipped ? `Kész. ${r.data.skipped} további levél a Levelekben.` : '');
+    setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.')
+      : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : '',
+         r.data.aiPaused ? `A táblázat a postafiók szerint frissült, de AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
+         r.data.external ? 'A postafiók frissült. Az összefoglalót és a választerveket a chat (Claude) írja: reggelente magától, vagy azonnal, ha a chatben azt írod: „Van új?”.' : '',
+         r.data.skipped ? `${r.data.skipped} további levél a Levelekben.` : ''].filter(Boolean).join(' '));
     router.refresh();
   };
 
@@ -48,10 +54,11 @@ export function OverviewBoard({ data, briefing }: { data: Overview; briefing?: P
     <div className="stack" data-testid="overview">
       <div className="row"><span className="tiny muted">Utolsó 24 óra</span><span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
-      {msg && <div className="tiny muted" role="status">{msg}</div>}
+      {syncState && <SyncStatusLine s={syncState} />}
+      {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {briefing && <BriefingCard b={briefing} />}
       <div className="kpis" data-testid="kpis">
-        {kpi(k.newEmails, 'olvasatlan levél', '', '/levelek')}
+        {kpi(k.newEmails, 'olvasatlan, válaszra váró', '', '/levelek')}
         {kpi(k.newPitches, 'új játék-megkeresés', k.newPitches ? 'g' : '')}
         {kpi(k.projectUpdates, 'projekt-fejlemény', '', '/projektek')}
         {kpi(k.opportunities, 'kiemelt lehetőség', k.opportunities ? 'g' : '')}

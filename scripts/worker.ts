@@ -1,5 +1,5 @@
 import './env';
-import { regenerateFallbackDrafts, syncInbox } from '../src/lib/inbox';
+import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
@@ -27,6 +27,7 @@ import { refreshPending } from '../src/lib/influencers/database';
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
 let syncBusy = false;
 async function syncTick() {
+  await workerHeartbeat().catch(() => {});
   if (syncBusy) return;
   syncBusy = true;
   try {

@@ -16,7 +16,7 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
   const when = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(b.created_at));
   return (
     <section className="card stack" style={{ gap: 8 }} data-testid="briefing">
-      <div className="row"><b>{b.headline}</b><span className="spacer" /><span className="tiny muted">{when}</span></div>
+      <div className="row"><b>{b.headline}</b><span className="spacer" /><span className="tiny muted" title="Az AI-összefoglaló utoljára ekkor készült; a táblázat a postafiók szerint élő.">összefoglaló: {when}</span></div>
       {b.items.length > 0 && <div style={{ overflowX: 'auto' }}>
         <table className="fin brief" data-testid="briefing-table"><thead><tr><th>Projekt</th><th>Prioritás</th><th>Javasolt teendő</th></tr></thead>
           <tbody>{b.items.map((x) => (

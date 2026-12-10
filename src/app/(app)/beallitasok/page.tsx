@@ -11,7 +11,8 @@ import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
 import { GmailConnect } from './GmailConnect';
 import { UsersAdmin } from './UsersAdmin';
-import { listUsers } from '@/lib/users';
+import { listInvitations, listUsers } from '@/lib/users';
+import { hasArea, homeOf, ROLE_DESC, ROLE_LABEL } from '@/lib/permissions';
 import { baseUrl } from '@/lib/mail/gmail-oauth';
 import { headers } from 'next/headers';
 import { fmtDateTime } from '@/lib/time';
@@ -19,6 +20,9 @@ import { LogoutButton } from './LogoutButton';
 import { recentDecisions } from '@/lib/learning';
 import { SettingsForm } from './SettingsForm';
 import { AiBudget } from './AiBudget';
+import { ExternalAi } from './ExternalAi';
+import { listIngestKeys } from '@/lib/ingest';
+import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 
 export const dynamic = 'force-dynamic';
@@ -29,19 +33,32 @@ const ACTION: Record<string, string> = {
   draft_created: 'Tervezet készült', draft_invalidated: 'Tervezet érvénytelenítve', settings_changed: 'Beállítás módosítva', login: 'Belépés',
   login_failed: 'Sikertelen belépés', thread_kesobbre: 'Későbbre', thread_nem_igenyel: 'Nem igényel választ', thread_visszasorol: 'Visszasorolás',
   thread_priority: 'Prioritás felülbírálat', thread_link: 'Projekthez kapcsolás', thread_linked_auto: 'Automatikus projektkapcsolás', thread_category: 'Kategória', sync_manual: 'Kézi frissítés',
-  ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
+  ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', user_role_changed: 'Szerep módosítva', invitation_created: 'Meghívó készült', invitation_sent: 'Meghívó elküldve', invitation_revoked: 'Meghívó visszavonva', invitation_accepted: 'Meghívó elfogadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
   const sp = await searchParams;
   const user = await requirePageUser();
+  // Közreműködő / Olvasó: csak a saját fiókja (a levelezés és a csapatbeállítások nem tartoznak rá)
+  if (!hasArea(user, 'levelek')) return (
+    <>
+      <TopBar title="Beállítások" back={homeOf(user)} />
+      <div className="stack">
+        <div className="card small" data-testid="my-role"><b>{user.name}</b> <span className="muted">{user.email}</span><div>Szerep: <b>{ROLE_LABEL[user.role]}</b> – {ROLE_DESC[user.role]}</div></div>
+        <div className="section-title">Jelszó</div>
+        <div className="card"><PasswordForm /></div>
+        <LogoutButton />
+      </div>
+    </>
+  );
   const SOURCE: Record<string, string> = { asztalra: 'Asztalra került', futo_projekt: 'futó projekt lett', elvetve: 'elvetve', nincs_valasz: '„Nincs válasz”', visszajelzes: 'visszajelzés' };
   const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
   const decisions = await recentDecisions(20).catch(() => []);
   const ai = await aiStatus();
   const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
-  const users = user.role === 'admin' ? await listUsers() : [];
+  const [aiMode, ingestKeys] = user.role === 'admin' ? await Promise.all([refreshAiMode(), listIngestKeys()]) : ['kulso' as const, []];
+  const [users, invitations] = user.role === 'admin' ? await Promise.all([listUsers(), listInvitations()]) : [[], []];
   const h = await headers();
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
   const rules = await q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern');
@@ -67,6 +84,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
         <div className="section-title" id="ai-keret">AI-költség és keret</div>
+        {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
         <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
 
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
@@ -75,8 +93,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
 
-        {user.role === 'admin' && <><div className="section-title">Felhasználók</div>
-        <div className="card"><UsersAdmin users={users} me={user.id} /></div></>}
+        {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Felhasználók és meghívók</div>
+        <div className="card"><UsersAdmin users={JSON.parse(JSON.stringify(users))} invitations={JSON.parse(JSON.stringify(invitations))} me={user.id} /></div></>}
 
         <div className="section-title">Küldési beállítások</div>
         <div className="card stack">

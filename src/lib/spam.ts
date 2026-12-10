@@ -58,7 +58,7 @@ export async function scanSpam(opts: { force?: boolean; days?: number } = {}): P
     }
   }
   if (flagged) {
-    await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek?f=spam' FROM users WHERE active`, ['Lehet fontos levél a spamben', `${flagged} levél valószínűleg nem spam – nézd át.`]).catch(() => {});
+    await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek?f=spam' FROM users WHERE active AND role IN ('admin', 'csapattag')`, ['Lehet fontos levél a spamben', `${flagged} levél valószínűleg nem spam – nézd át.`]).catch(() => {});
     await pushToAll({ title: 'Lehet fontos levél a spamben', body: `${flagged} levél valószínűleg nem spam.`, url: '/levelek?f=spam' }).catch(() => {});
   }
   return { checked: fresh.length, flagged };

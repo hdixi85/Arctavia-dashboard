@@ -129,16 +129,33 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
         if (!fetched.limited && startCursor) await setSettingValue('mail.history_cursor', startCursor);
       }
     } catch (e) {
-      if ((e as Error).name !== 'ProviderRateLimitError') throw e;
+      if ((e as Error).name !== 'ProviderRateLimitError') {
+        // látható legyen a Ma oldalon (ne csak a szerver naplójában): miért nem frissül a postafiók
+        await setSettingValue('mail.last_error', { message: (e as Error).message.slice(0, 300), at: new Date().toISOString() }).catch(() => {});
+        throw e;
+      }
       res.limited = true;
     }
     if (res.limited) await setSettingValue('mail.rate_limited_until', new Date(Date.now() + 2 * 60_000).toISOString());
-    else await setSettingValue('mail.last_sync', new Date().toISOString());
+    else { await setSettingValue('mail.last_sync', new Date().toISOString()); await q(`DELETE FROM app_settings WHERE key = 'mail.last_error'`); }
     res.unsnoozed = await wakeSnoozed();
     // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
     try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
     return res;
   }, res);
+}
+
+/** A háttérfolyamat életjele (a worker minden szinkron-ütemnél beírja). */
+export async function workerHeartbeat() { await setSettingValue('worker.heartbeat', new Date().toISOString()); }
+
+export type SyncStatus = { lastSync: string | null; lastError: { message: string; at: string } | null; heartbeat: string | null; limitedUntil: string | null; importing: boolean };
+/** A Ma oldal szinkron-jelzéséhez: mikor frissült utoljára a postafiókból, és ha nem, miért. */
+export async function syncStatus(): Promise<SyncStatus> {
+  const rows = await q<{ key: string; value: unknown }>(`SELECT key, value FROM app_settings WHERE key IN ('mail.last_sync','mail.last_error','worker.heartbeat','mail.rate_limited_until','import.state')`);
+  const v = (k: string) => rows.find((r) => r.key === k)?.value ?? null;
+  const imp = v('import.state') as { status?: string } | null;
+  return { lastSync: v('mail.last_sync') as string | null, lastError: v('mail.last_error') as SyncStatus['lastError'], heartbeat: v('worker.heartbeat') as string | null,
+    limitedUntil: v('mail.rate_limited_until') as string | null, importing: !!imp && imp.status === 'fut' };
 }
 
 /** A szinkronzár alatt fut (import), hogy a rendszeres szinkronnal ne ütközzön. */
