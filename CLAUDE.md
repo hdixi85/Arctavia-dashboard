@@ -89,7 +89,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Utána a leírás 7. és 15. fejezete szerinti piaci / saját-adat modul (a régi „F1–F7” jelölés megszűnt).
    Állapot: `IMPLEMENTATION_STATUS.md`. A munkaágon kész: 7.1 Versenytársak 1. rész (migráció 027) és 15. saját havi adat CSV-import
    (migráció 028, csak admin); vitest 240/240, e2e 272/272,
-   Összevonva (Dani jóváhagyta, 2026-12-10). A repó Dani döntése szerint nyilvános marad, ezért a leírás NEM kerül a repóba
+   Összevonva (Dani jóváhagyta, 2026-12-10, PR #28). Munkaágon, NINCS összevonva: 7.1 2. rész – „Mit mondanak a játékosok?”
+   (Steam-értékelés minta → a chat elemzi a `/api/ingest/competitors` végponton, az app ellenőriz; migráció 029); vitest 250/250, e2e 282/282. A repó Dani döntése szerint nyilvános marad, ezért a leírás NEM kerül a repóba
    és titok, bizalmas üzleti adat sem.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.

@@ -9,7 +9,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **nincs**: nincs a kódban.
 
 Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
-Tesztek: vitest 240/240, e2e 272/272 (`TZ=Europe/Budapest`).
+Tesztek: vitest 250/250, e2e 282/282 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
 |---|---|---|---|
@@ -39,7 +39,7 @@ Tesztek: vitest 240/240, e2e 272/272 (`TZ=Europe/Budapest`).
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
 | 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
 
-## 7.1 Versenytársak – ami elkészült (2026-12-10, még nincs élesben)
+## 7.1 Versenytársak – 1. rész (2026-12-10, élesben, PR #28)
 
 **Hol:** a játék adatlapján (`/jatekok/[id]`) a „Versenytársak” rész.
 
@@ -63,10 +63,28 @@ Tesztek: vitest 240/240, e2e 272/272 (`TZ=Europe/Budapest`).
 - `tests/competitors.test.ts`: 11 teszt.
 - e2e: 14 új ellenőrzés.
 
+## 7.1 Versenytársak – 2. rész: „Mit mondanak a játékosok?” (2026-12-10, munkaágon, még nincs élesben)
+
+**Hol:** a játék adatlapján, a Versenytársak alatt.
+
+**Kód**
+- Logika: `src/lib/games/review-analysis.ts`; Steam-értékelések: `steamReviewPage` (`src/lib/market/sources.ts`)
+- Felület: `src/app/(app)/jatekok/[id]/PlayerVoice.tsx`
+- Chat-végpontok: `GET /api/ingest/competitors/[id]` (minta), `POST /api/ingest/competitors` (eredmény); a `/api/ingest/pending` listázza a várakozókat
+- Migráció: `029_competitor_reviews.sql`
+
+**Működés**
+- **Minta (az app gyűjti):** játékonként legfeljebb 20 friss ajánló + 20 friss nem ajánló + 10 „hasznos” Steam-értékelés, ismétlés nélkül. A játékos azonosítója (steamid) nem tárolódik.
+- **Elemzés (a chat végzi, az app nem hív AI-t):** gombbal vagy hetente magától (worker) kér mintát; a chat a következő futásakor elemzi.
+- **Ellenőrzés (az app):** csak a mintában lévő értékelés-azonosító számít; 20%-nál több nem létező azonosító → elutasítva. A darabszámot és az arányt az app számolja. A szabad szövegben a forrásban nem szereplő szám → elutasítva. Bizonyíték nélküli „van / nincs” funkció → „nem ismert”. Saját értékelés nélkül nincs „jobbak / gyengébbek”. Javaslat bizonyíték nélkül nem fogadható be. Dupla beküldés elutasítva.
+- **Felület:** AI-összefoglaló jelöléssel; témák játékonként „x / n értékelés említi (%)”; idézet az értékelésből; kielégítetlen igények; funkció-mátrix; legfeljebb 5 javaslat Elfogad / Elutasít gombbal (csak rögzít, nem küld ki); „Miből készült?” lefedettség és korlátok.
+- **Korlát:** a Meta Questhez nincs engedélyezett szöveges forrás, ezért abból nincs szöveges elemzés.
+
+**Tesztek**
+- `tests/review-analysis.test.ts`: 10 teszt. e2e: 10 új ellenőrzés.
+
 **Még hiányzik a 7.1-ből**
-- Szöveges review-k és kommentek gyűjtése és témákba sorolása (erősség, gyengeség, igény, hiba).
-- Feature-mátrix.
-- Top 3–5 javaslat.
+- Kommentek más platformokról (Reddit, YouTube) – csak engedélyezett forrásból.
 - Social adatok.
 - Release-kor szerinti összevetés.
 - Heti teljes elemzés és riasztás jelentős változásnál.

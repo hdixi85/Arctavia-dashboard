@@ -7,6 +7,8 @@ import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import type { gameDetail } from '@/lib/games';
 import type { CompetitorView } from '@/lib/games/competitors';
 import { Competitors } from './Competitors';
+import { PlayerVoice } from './PlayerVoice';
+import type { VoiceView } from '@/lib/games/review-analysis';
 import { OwnSales } from './OwnSales';
 import type { MonthRow } from '@/lib/own-data';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
@@ -18,7 +20,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null }) {
+export function GameView({ d, finance, competitors, sales, voice }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,7 @@ export function GameView({ d, finance, competitors, sales }: { d: D; finance: Fi
       </div>
 
       {competitors && <Competitors gameId={g.id} v={competitors} />}
+      {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
       <div className="sec">Adatok forrással</div>
       <div className="card" data-testid="game-facts">

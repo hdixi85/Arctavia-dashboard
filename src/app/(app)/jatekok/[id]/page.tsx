@@ -5,6 +5,7 @@ import { gameDetail } from '@/lib/games';
 import { hasArea } from '@/lib/permissions';
 import { gameFinanceProps } from '@/lib/games/finance';
 import { competitorView } from '@/lib/games/competitors';
+import { voiceView } from '@/lib/games/review-analysis';
 import { monthlyForGame } from '@/lib/own-data';
 import { GameView } from './GameView';
 
@@ -23,7 +24,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />
-      <GameView d={JSON.parse(JSON.stringify(d))} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
+      <GameView d={JSON.parse(JSON.stringify(d))} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} voice={JSON.parse(JSON.stringify(await voiceView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
     </>
   );
 }
