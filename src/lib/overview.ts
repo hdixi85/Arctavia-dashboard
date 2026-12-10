@@ -15,7 +15,9 @@ export type NegativeItem = { project_id: string; name: string; kind: string; iss
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
 export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
-  aiPending?: { n: number; note: string } };
+  aiPending?: { n: number; note: string };
+  /** 7.1: stratégiailag fontos versenytárs-változás az utolsó 7 napból (értékelés-romlás/-javulás, megugrás) */
+  competitorAlerts?: { gameId: string; game: string; title: string; body: string; at: string }[] };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -97,5 +99,9 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
   if (!opts.admin) for (const it of its) if (it.last_in_body) it.last_in_body = maskKeys(it.last_in_body);
   const pendingN = (await counts()).ai_pending ?? 0;
   const aiPending = pendingN ? { n: pendingN, note: await aiPendingNote() } : undefined;
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending };
+  const ca = await q<{ game_id: string; game: string; title: string; body: string; created_at: Date }>(`SELECT a.game_id, g.name AS game, a.title, a.body, a.created_at FROM competitor_alerts a
+     JOIN games g ON g.id = a.game_id AND g.merged_into IS NULL AND g.deleted_at IS NULL
+    WHERE a.kind IN ('ertekeles_romlas', 'ertekeles_javulas', 'ertekeles_ugras') AND a.created_at > now() - interval '7 days' ORDER BY a.created_at DESC LIMIT 5`);
+  const competitorAlerts = ca.map((x) => ({ gameId: x.game_id, game: x.game, title: x.title, body: x.body, at: new Date(x.created_at).toISOString() }));
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts };
 }

@@ -78,7 +78,12 @@ export function PlayerVoice({ gameId, v, hasCompetitors }: { gameId: string; v: 
                 {d && <span className={`badge ${d === 'elfogadva' ? 'b-ok' : 'b-warn'}`} data-testid="voice-decision">{d === 'elfogadva' ? 'Elfogadva' : 'Elutasítva'}</span>}
                 <button className="btn ghost small" disabled={busy || d === 'elfogadva'} onClick={() => post({ action: 'javaslat', analysisId: l.id, idx: i, status: 'elfogadva' }, 'Javaslat elfogadva.')} data-testid="voice-accept">Elfogad</button>
                 <button className="btn ghost small" disabled={busy || d === 'elutasitva'} onClick={() => post({ action: 'javaslat', analysisId: l.id, idx: i, status: 'elutasitva' }, 'Javaslat elutasítva.')} data-testid="voice-reject">Elutasít</button>
+                {d === 'elfogadva' && (l.todos[i] && v.project
+                  ? <a className="lnk tiny" href={`/${v.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${v.project.id}`} data-testid="voice-todo-link">Feladat a projektben ›</a>
+                  : <button className="btn ghost small" disabled={busy || !v.project} title={v.project ? undefined : 'Ehhez a játékhoz még nincs projekt'}
+                      onClick={() => post({ action: 'feladat', analysisId: l.id, idx: i }, 'Feladat felvéve a projekt teendői közé.')} data-testid="voice-todo">Feladat a projektbe</button>)}
               </div>
+              {d === 'elfogadva' && !v.project && <div className="tiny muted">Feladat akkor vehető fel, ha a játékhoz tartozik projekt.</div>}
             </div>;
           })}
           <div className="tiny muted">Belső javaslat, nem elfogadott fejlesztési terv. Az elfogadás csak rögzíti a döntésedet – az app semmit nem küld ki.</div>
