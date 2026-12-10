@@ -18,7 +18,7 @@ type Data = {
   evaluation?: import('@/lib/evaluation').Evaluation | null;
   keys?: import('@/lib/keys').GameKey[]; decks?: { message_id: string; name: string; status: string; pages: number | null; error: string | null }[];
   meetings: { id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }[];
-  jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }[];
+  jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; cc_addrs?: string[]; bcc_addrs: string[]; draft_version: number }[];
 };
 const PRIO: Record<string, string> = { surgos: 'Magas', fontos: 'Közepes', alacsony: 'Alacsony' };
 const STATE: Record<string, string> = { uj: 'Új', valaszra_var: 'Válaszra vár', kesobbre: 'Későbbre', nem_igenyel: 'Nem igényel választ', megvalaszolva: 'Megválaszolva' };
@@ -32,7 +32,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
 
-export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean }) {
+export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc' }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc' }) {
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
@@ -242,12 +242,12 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
         <>
           <div className="section-title">Válasz</div>
           <div className="card stack">
-            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? 'Márk BCC-ben' : 'BCC nélkül'}</summary>
+            <details className="small" data-testid="recipients"><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? `Márk másolatban (${copyMode.toUpperCase()})` : 'Márk nélkül'}</summary>
               <div className="stack" style={{ marginTop: 8 }}>
                 <div className="field"><label htmlFor="to">Címzett</label><input id="to" type="text" value={to} onChange={(e) => { setTo(e.target.value); setDirty(true); }} /></div>
                 <div className="field"><label htmlFor="cc">Másolat (CC)</label><input id="cc" type="text" value={cc} onChange={(e) => { setCc(e.target.value); setDirty(true); }} /></div>
                 <label className="row small"><input type="checkbox" checked={replyAll} onChange={(e) => toggleReplyAll(e.target.checked)} style={{ width: 20, height: 20 }} /> Válasz mindenkinek</label>
-                <label className="row small" data-testid="bcc-toggle"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk titkos másolatban (BCC)</label>
+                <label className="row small" data-testid="bcc-toggle"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk másolatban ({copyMode === 'cc' ? 'CC' : 'BCC'})</label>
               </div>
             </details>
             <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
@@ -270,7 +270,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             {data.jobs.map((j) => (
               <div key={j.id} className="card stack small">
                 <div className="row">{statusBadge(j.status)}<span className="muted">{fmtDateTime(j.approved_at)} · {j.draft_version}. verzió</span></div>
-                <div className="rcpt">Címzett: {j.to_addrs.join(', ')} · BCC: {j.bcc_addrs.join(', ')}</div>
+                <div className="rcpt">Címzett: {j.to_addrs.join(', ')}{j.cc_addrs?.length ? ` · CC: ${j.cc_addrs.join(', ')}` : ''}{j.bcc_addrs.length ? ` · BCC: ${j.bcc_addrs.join(', ')}` : ''}</div>
                 {j.last_error && <div className="muted">{j.last_error}</div>}
                 <div className="row">
                   {j.status === 'ellenorzes_alatt' && <button className="btn small" disabled={busy} onClick={() => job(j.id, 'reconcile')}>Visszaellenőrzés</button>}

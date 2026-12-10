@@ -26,6 +26,8 @@ export type Preview = {
   blockers: string[];                   // tartalmi akadály (pl. kitöltendő rész) → küldés blokkolva
   individualReasons: IndividualReason[]; // kötegből kizárva, csak egyedi nézetből hagyható jóvá
   riskFlags: string[];
+  /** Márk hogyan kap másolatot ebben a levélben: CC, BCC, már címzett, vagy nem kap (kivették). */
+  markCopy: 'cc' | 'bcc' | 'cimzett' | null;
 };
 
 let cachedCanSend: { at: number; from: string; ok: boolean } | null = null;
@@ -59,17 +61,21 @@ export async function preview(draftId: string): Promise<Preview | null> {
   const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [d.thread_id]);
   if (!t) return null;
   const cfg = await getSendConfig();
-  // Márk BCC-je alapból rajta van; tervezetenként kivehető – ha kivették, a hiányzó/hibás BCC-cím sem blokkol
-  const bccOn = (d as DraftRow & { bcc_on?: boolean }).bcc_on !== false;
+  // Márk alapból másolatot kap (V1.8: alapból CC, admin BCC-re állíthatja – egyszerre csak az egyik); tervezetenként kivehető –
+  // ha kivették, a hiányzó/hibás másolat-cím sem blokkol. Ha Márk már címzett, nem kap még egy másolatot.
+  const copyOn = (d as DraftRow & { bcc_on?: boolean }).bcc_on !== false;
   const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false)
-    .filter((p) => bccOn || !p.code.startsWith('BCC_'));
+    .filter((p) => copyOn || !p.code.startsWith('BCC_'));
   const to = uniq(d.to_addrs);
-  const cc = uniq(d.cc_addrs, to);
-  const bcc = bccOn && isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+  const ownCc = uniq(d.cc_addrs, to);
+  const mark = copyOn && isValidEmail(cfg.bccAddress) ? normEmail(cfg.bccAddress) : null;
+  const markListed = !!mark && [...to, ...ownCc].includes(mark);
+  const cc = mark && cfg.copyMode === 'cc' && !markListed ? [...ownCc, mark] : ownCc;
+  const bcc = mark && cfg.copyMode === 'bcc' && !markListed ? [mark] : [];
   const blockers: string[] = [];
   if (d.status !== 'aktiv') blockers.push('A tervezet már nem aktuális.');
   if (!to.length) blockers.push('Nincs címzett.');
-  const bad = [...to, ...cc].filter((x) => !isValidEmail(x));
+  const bad = [...to, ...ownCc].filter((x) => !isValidEmail(x));
   if (bad.length) blockers.push('Érvénytelen cím: ' + bad.join(', '));
   // V1.8: csak teljes tervezet küldhető – kitöltetlen sablonrész ({{név}}, [date], TODO …) a szerveren is blokkol, bármelyik útvonalról jön
   if (!d.body.trim()) blockers.push('Üres a levél szövege.');
@@ -80,7 +86,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
 
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));
-  if ([...to, ...cc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');
+  if ([...to, ...ownCc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');   // Márk másolata nem „ismeretlen címzett”
   if (!isFresh(d, t)) reasons.push('frissult_szal');
   if (d.risk_flags.length) reasons.push('kockazat');
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
@@ -89,6 +95,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
     draftId: d.id, threadId: t.id, version: d.version, expectedLastMessageId: t.last_message_id ?? '',
     from: normEmail(cfg.fromAddress), to, cc, bcc, subject: d.subject, body: d.body,
     problems, blockers, individualReasons: reasons, riskFlags: d.risk_flags,
+    markCopy: !mark ? null : markListed ? 'cimzett' : cfg.copyMode,
   };
 }
 

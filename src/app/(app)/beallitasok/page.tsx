@@ -99,8 +99,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="section-title">Küldési beállítások</div>
         <div className="card stack">
           {problems.length ? problems.map((p) => <div key={p.code} className="alert bad" role="alert">{p.message}</div>)
-            : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}, BCC {cfg.bccAddress}.</div>}
-          <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} isAdmin={user.role === 'admin'} />
+            : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}; Márk ({cfg.bccAddress}) {cfg.copyMode === 'cc' ? 'másolatban (CC)' : 'titkos másolatban (BCC)'}.</div>}
+          <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
         </div>
 
         <div className="section-title">Feladói szabályok (Tájékoztató)</div>

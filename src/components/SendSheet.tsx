@@ -7,7 +7,9 @@ export type PreviewData = {
   draftId: string; threadId: string; version: number; expectedLastMessageId: string;
   from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string;
   problems: { code: string; message: string }[]; blockers: string[]; individualReasons: string[]; riskFlags: string[];
+  markCopy?: 'cc' | 'bcc' | 'cimzett' | null;
 };
+const MARK_COPY: Record<string, string> = { cc: 'másolatban (CC)', bcc: 'titkos másolatban (BCC)', cimzett: 'címzettként' };
 export type Outcome = { ok: boolean; status: string; code?: string; message: string; jobId?: string; draftId: string };
 
 const REASON: Record<string, string> = {
@@ -27,7 +29,7 @@ export function statusBadge(s: string) {
 }
 
 /**
- * Küldés előtti előnézet és rögzített jóváhagyás. Mutatja a tényleges címzetteket és Márk BCC-jét.
+ * Küldés előtti előnézet és rögzített jóváhagyás. Mutatja a tényleges címzetteket és Márk másolatát (CC vagy BCC).
  * mode='egyedi': megnyitott levélnézetből; mode='lista': kártyáról (kockázatos esetben a levél megnyitását kéri).
  */
 export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string; mode: 'egyedi' | 'lista'; onClose: () => void; onDone: () => void }) {
@@ -72,8 +74,9 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
             <dl className="kv" aria-label="Tényleges címzettek">
               <dt>Feladó</dt><dd>{pv.from}</dd>
               <dt>Címzett</dt><dd data-testid="pv-to">{pv.to.join(', ')}</dd>
-              {pv.cc.length > 0 && (<><dt>Másolat</dt><dd>{pv.cc.join(', ')}</dd></>)}
-              <dt>Titkos másolat</dt><dd data-testid="pv-bcc">{pv.bcc.length ? `${pv.bcc.join(', ')} (Márk, automatikusan)` : <span className="b-bad">hiányzik</span>}</dd>
+              {pv.cc.length > 0 && (<><dt>Másolat (CC)</dt><dd data-testid="pv-cc">{pv.cc.join(', ')}</dd></>)}
+              {pv.bcc.length > 0 && (<><dt>Titkos másolat</dt><dd data-testid="pv-bcc">{pv.bcc.join(', ')}</dd></>)}
+              <dt>Márk</dt><dd data-testid="pv-mark">{pv.markCopy ? MARK_COPY[pv.markCopy] : 'nem kap másolatot (ennél a levélnél kivetted)'}</dd>
               <dt>Tárgy</dt><dd>{pv.subject}</dd>
             </dl>
             <details open={mode === 'lista'}><summary className="small muted">Elküldendő szöveg</summary>

@@ -50,7 +50,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
         {err && <div className="alert bad">{err}</div>}
         {!items && !err && <p className="muted">Kijelölés előkészítése…</p>}
         {items && !done && (
-          <p className="small" data-testid="batch-count"><b>{chosen.length} levél</b> kijelölve küldésre. BCC (Márk): a tervezetnél beállítottak szerint – alapból be van kapcsolva.</p>
+          <p className="small" data-testid="batch-count"><b>{chosen.length} levél</b> kijelölve küldésre. Márk másolatot kap (a tervezetnél kivehető).</p>
         )}
         {done && <div className={`alert ${okCount === Object.keys(results).length ? 'ok' : 'warn'}`} role="status">{okCount} / {Object.keys(results).length} levél elküldve. Az alábbi listában levelenként látod az eredményt.</div>}
         <div className="stack">
@@ -66,7 +66,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
                   <span className="bold ellipsis" style={{ flex: 1 }}>{i.subject}</span>
                   {res && statusBadge(res.status)}
                 </div>
-                <div className="rcpt"><b>Címzett:</b> {i.to.join(', ')}{i.cc.length ? <> · <b>CC:</b> {i.cc.join(', ')}</> : null} · <b>BCC:</b> {i.bcc.join(', ') || '—'}</div>
+                <div className="rcpt"><b>Címzett:</b> {i.to.join(', ')}{i.cc.length ? <> · <b>CC:</b> {i.cc.join(', ')}</> : null}{i.bcc.length ? <> · <b>BCC:</b> {i.bcc.join(', ')}</> : null}</div>
                 <details><summary className="small muted">Teljes szöveg</summary><div className="msg"><pre>{i.body}</pre></div></details>
                 {!i.eligible && <div className="alert warn small">Kimarad: {i.reasonText}. <Link href={`/levelek/${i.threadId}`}>Megnyitás és külön jóváhagyás ›</Link></div>}
                 {res && !res.ok && <div className="small">{res.message}

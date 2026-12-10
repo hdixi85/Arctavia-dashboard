@@ -182,14 +182,15 @@ describe('utánkövetés', () => {
     expect(workdaysBetween(new Date('2026-12-04T10:00:00Z'), new Date('2026-12-07T10:00:00Z'))).toBe(1);   // péntek → hétfő
     expect(workdaysBetween(new Date('2026-12-01T10:00:00Z'), new Date('2026-12-04T10:00:00Z'))).toBe(3);   // kedd → péntek
   });
-  it('tervezet készül (BCC nélkül), nem duplikál, elküldhető, utána nem készül újra azonnal', async () => {
+  it('tervezet készül (Márk a tervezetben nincs benne – küldéskor kerül CC-be), nem duplikál, elküldhető, utána nem készül újra azonnal', async () => {
     const d = await q1<{ id: string; version: number; to_addrs: string[]; cc_addrs: string[]; thread_id: string }>(`SELECT * FROM drafts WHERE source = 'utankovetes' AND status = 'aktiv'`);
     expect(d!.to_addrs).toEqual(['nora@starfall.example']);
     expect(d!.cc_addrs).not.toContain('mark.ablonczy@arctavia.games');
     expect((await createFollowUps()).created).toBe(0);
     const pv = (await preview(d!.id))!;
     expect(pv.individualReasons).not.toContain('frissult_szal');
-    expect(pv.bcc).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(pv.cc).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(pv.bcc).toEqual([]);
     const r = await approveAndSend({ userId, draftId: d!.id, version: d!.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: 'fukey0123456789abcdef0123', mode: 'egyedi' });
     expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
     await syncInbox();

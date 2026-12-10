@@ -37,7 +37,8 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
-  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested);
+  // a kockázatos és a kézi tervezet külön jóváhagyást kér – az „OK mindegyik” darabszáma csak a kötegben küldhetőket mutatja
+  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
   const [closed, setClosed] = useState<{ id: string; from: string; subject: string; project: string | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const noReply = async (c: Card) => {
@@ -181,7 +182,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       )}
 
       {withDraft.length > 1 && (
-        <button className="tbtn sub" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} látható tervezet)</button>
+        <button className="tbtn sub" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} küldhető)</button>
       )}
 
       {main.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs olvasatlan levél.' : 'Nincs levél ebben a nézetben.'}</p>}

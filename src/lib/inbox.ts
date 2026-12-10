@@ -528,8 +528,8 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   const card = await q1<Card>(`${CARD_SQL_PUBLIC} WHERE t.id = $1`, [id]);
   if (!card) return null;
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [id]);
-  const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
-    `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.bcc_addrs, a.draft_version
+  const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
+    `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.cc_addrs, a.bcc_addrs, a.draft_version
      FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 ORDER BY a.approved_at DESC`, [id]);
   const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL ORDER BY name`);
   const meetings = await q<{ id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }>(

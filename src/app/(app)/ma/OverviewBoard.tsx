@@ -23,7 +23,8 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
   const k = data.kpis;
-  const withDraft = data.items.filter((c) => c.draft_id && !c.no_reply_suggested);
+  // „OK mindegyik”: csak a ténylegesen kötegben küldhető tervezetek (a kockázatos és a kézi tervezet külön jóváhagyást kér)
+  const withDraft = data.items.filter((c) => c.draft_id && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
 
   // ha az összefoglaló épp frissül, pár másodperc múlva újratöltjük
   useEffect(() => {
@@ -171,7 +172,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
           {c.draft_id && <>
             <label className="small" htmlFor={`b-${c.id}`}><b>Válasz (szerkeszthető)</b></label>
             <textarea id={`b-${c.id}`} value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="ov-draft" style={{ minHeight: 160 }} />
-            <label className="row small"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk titkos másolatban (BCC)</label>
+            <label className="row small"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk másolatban</label>
             {dirty && <button className="tbtn sub" disabled={busy} onClick={save}>Mentés</button>}
           </>}
         </div>
