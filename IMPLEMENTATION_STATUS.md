@@ -13,7 +13,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
 |---|---|---|---|
-| 3 Jogosultságok | részben | 4 szerep (Admin / Csapattag / Közreműködő / Olvasó): `src/lib/permissions.ts`, `src/proxy.ts`, migráció 024; teszt: `tests/roles-invite.test.ts` | Márk / Marketing / QA szerep, játékonkénti scope, döntési zár |
+| 3 Jogosultságok | részben | 5 szerep (Admin / Csapattag / Közreműködő / Olvasó / Tesztelő): `src/lib/permissions.ts`, `src/proxy.ts`, migráció 024, 032; teszt: `tests/roles-invite.test.ts`, `tests/qa.test.ts` | Marketing szerep, játékonkénti scope, döntési zár |
 | 4.1 Ma nézet | részben | `src/lib/overview.ts`, `src/lib/summary.ts` (napi összefoglaló 08:30) | Pénzügyi, marketing és agent blokk |
 | 4.2 Képernyők | részben | Levelek, Projektek, Játékok, Creatorok, Kampányok, Beállítások | QA, Social Inbox, Analytics, Döntések; worker-állapot és vészleállítás |
 | 5 Gmail | részben (nagyrészt) | Szinkron, kétirányú olvasottság, küldés jóváhagyással: `src/lib/mail/*`, `src/lib/send.ts`. Márk alapból CC, BCC-re állítható | Leiratkozási (opt-out) lista |
@@ -26,7 +26,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 6.1 Adatbekérés | részben | Info- / demóra-várunk állapotok, `src/lib/draft-tags.ts` | Külön adatbekérő folyamat |
 | 7 Market Intelligence | részben | Projektenkénti piacelemzés (a számok közvetlenül a forrásból jönnek): `src/lib/market/*`; teszt: `tests/market.test.ts` | Leadenkénti automatikus benchmark, release +7/+30/+90/+365, review-to-sales kalibráció |
 | **7.1 Versenytársak** | **részben (új)** | Lásd lent | Lásd lent |
-| 8 QA, 8.1–8.3 Slack | nincs | Csak játékkulcs-felismerés: `src/lib/keys.ts` | QA-űrlap, kulcs-széf, Slack |
+| **8 QA** | **részben (D1, munkaágon)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés, Slack (8.1–8.3 = D2) |
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
 | 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
@@ -98,13 +98,34 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 **Tesztek:** `tests/competitor-trends.test.ts` 8 teszt; e2e 10 új ellenőrzés.
 
-**4. rész (2026-12-10, munkaágon, még nincs élesben):** elfogadott javaslatból feladat a játékhoz tartozó projekt teendői közé (`actionToTodo`, migráció 031; projekt nélkül nem lehet, ismételt kérésre nem duplikál); a Ma oldalon az utolsó 7 nap fontos versenytárs-változása (romlás, javulás, megugrás – bejelentés nem). Tesztek: `tests/competitor-actions.test.ts` 2 teszt, e2e 2 új ellenőrzés.
+**4. rész (2026-12-10, élesben, PR #31):** elfogadott javaslatból feladat a játékhoz tartozó projekt teendői közé (`actionToTodo`, migráció 031; projekt nélkül nem lehet, ismételt kérésre nem duplikál); a Ma oldalon az utolsó 7 nap fontos versenytárs-változása (romlás, javulás, megugrás – bejelentés nem). Tesztek: `tests/competitor-actions.test.ts` 2 teszt, e2e 2 új ellenőrzés.
 
 **Még hiányzik a 7.1-ből**
 - Közösségi média (YouTube, TikTok, Instagram, Facebook, Reddit, Discord) – csak engedélyezett forrásból, olvasási joggal (22. fejezet 8. fázis).
 - Hasonló játékok javaslata (jóváhagyásra, nem automatikus felvétellel).
 - Heti belső riport versenytárs-deltával (a 16. fejezet heti riportjával együtt).
 - Meta Quest ár és szöveges értékelésszám: még nincs gyűjtve.
+
+## 8. QA & Playtesting – D1, Slack nélkül (2026-12-10, munkaágon, még nincs élesben)
+
+**Hol:** Játékok → **Tesztelés** fül (Admin, Csapattag); a Tesztelő csak ezt az egy fület látja. A játék adatlapján „Játékteszt (emberi)”.
+**Kód:** `src/lib/qa.ts`, API `src/app/api/qa/**`, oldalak `src/app/(app)/teszteles/**`, migráció `032_qa_playtesting.sql`.
+
+**Dani döntései (2026-12-10):** a tesztelők új fiókot kapnak (Tesztelő szerep, meghívóval); a kulcs kiadását Admin gombbal hagyja jóvá (D2-ben ez indítja a Slack-üzenetet); teszt nélküli döntési szakasz egyelőre csak figyelmeztet, nem tilt.
+
+**Működés**
+- **Tesztelő szerep:** csak a saját feladatai (játék neve, brief, build, link, határidő, jóváhagyás után a kulcs, űrlap). Levelet, játék-adatlapot, projektet, pénzügyet, más tesztelő adatát nem látja (oldal és API is tiltva).
+- **Kiosztás:** Admin vagy Csapattag, kézzel; alap határidő 3 munkanap; egy tesztelőnek egy játékhoz egyszerre egy nyitott feladata lehet. Állapot: kiosztva → folyamatban → beküldve → átnézve / újrateszt kell (vagy visszavonva).
+- **Kulcstár (csak Admin):** AES-256-GCM titkosítás; a felületen csak az utolsó 4 karakter; platform, build, lejárat, állapot (szabad / csatolva / kiadva / beváltva / visszavonva). A teljes kulcsot csak a kijelölt tesztelő látja, a jóváhagyás után, a saját nyitott feladatánál. Naplóba, értesítésbe, AI-ba nem kerül. Visszavont feladatnál a meg nem nézett kulcs újra szabad.
+- **Űrlap:** 7 kötelező egész pont 1–10, erősségek, gyengeségek, hibák, javaslatok, összbenyomás, eszköz, játékidő, build, dátum, „ténylegesen játszottam” megerősítés, kritikus-probléma jelölő. Beküldés után nem módosítható és nem törölhető (adatbázis-trigger).
+- **Összegzés:** QA-pont = a 7 pont átlaga × 10. Több tesztelőnél külön vélemények, dimenziónként medián és átlag, eltérés-jelzés (≥ 4 pont különbség – app-szabály, állítható).
+- **Kritikus probléma:** értesítés a csapatnak; átengedés csak indoklással, egyébként újrateszt.
+- **Emlékeztető (worker):** határidő előtti napon és aznap a tesztelőnek; lejártnál egyszer a tesztelőnek, a kiosztónak és az adminoknak (8–20 óra között).
+- **Figyelmeztetés:** ha a játék finanszírozási / szerződéses tárgyalás vagy aktív együttműködés szakaszban van emberi teszt nélkül (adatlap és kézi szakaszváltás).
+
+**Tesztek:** `tests/qa.test.ts` 9 teszt; e2e 16 új ellenőrzés (294 → 310).
+
+**Még hiányzik a 8-ból:** Slack (D2), AUTO-kiosztás (eszköz, tapasztalat, terhelés szerint), kép/videó csatolmány, AI-összegzés a véleményekről, QA-felvétel marketinghez.
 
 ## 15. Saját havi eladási adat – ami elkészült (2026-12-10, élesben, PR #28)
 

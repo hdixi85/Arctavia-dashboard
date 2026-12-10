@@ -4,34 +4,40 @@
  *  Csapattag: Ma, Levelek, Projektek, Játékok, Creatorok; válaszol, küld, szerkeszt; beállítást és tesztkulcsot nem lát.
  *  Közreműködő: csak Játékok és Creatorok; szerkeszt, piszkozatot ír, e-mailt NEM küld; leveleket nem lát.
  *  Olvasó: csak a neki engedélyezett fülek (Projektek / Játékok / Creatorok); semmit nem módosít, nem küld.
+ *  Tesztelő: csak a Tesztelés fül és abban kizárólag a saját feladatai (játék, brief, build, kulcs, űrlap);
+ *    levelet, pénzügyet, tárgyalást, más tesztelő adatait nem látja.
  */
-export type Role = 'admin' | 'csapattag' | 'kozremukodo' | 'olvaso';
-export type Area = 'ma' | 'levelek' | 'projektek' | 'jatekok' | 'kreatorok';
+export type Role = 'admin' | 'csapattag' | 'kozremukodo' | 'olvaso' | 'tesztelo';
+export type Area = 'ma' | 'levelek' | 'projektek' | 'jatekok' | 'kreatorok' | 'teszteles';
 export type Who = { role: Role; tabs?: string[] | null };
 
-export const ROLES: Role[] = ['admin', 'csapattag', 'kozremukodo', 'olvaso'];
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', csapattag: 'Csapattag', kozremukodo: 'Közreműködő', olvaso: 'Olvasó' };
+export const ROLES: Role[] = ['admin', 'csapattag', 'kozremukodo', 'olvaso', 'tesztelo'];
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', csapattag: 'Csapattag', kozremukodo: 'Közreműködő', olvaso: 'Olvasó', tesztelo: 'Tesztelő' };
 export const ROLE_DESC: Record<Role, string> = {
   admin: 'mindent lát és csinál, beállítások és felhasználók is',
   csapattag: 'levelek, projektek, játékok, creatorok; válaszol és küld; beállítást és tesztkulcsot nem lát',
   kozremukodo: 'csak Játékok és Creatorok; szerkeszt, piszkozatot ír; e-mailt nem küld, leveleket nem lát',
   olvaso: 'csak a kiválasztott füleket látja; semmit nem módosít',
+  tesztelo: 'csak a neki kiosztott játéktesztet látja (brief, build, kulcs, értékelő űrlap); levelet, pénzügyet nem',
 };
-export const AREA_LABEL: Record<Area, string> = { ma: 'Ma', levelek: 'Levelek', projektek: 'Projektek', jatekok: 'Játékok', kreatorok: 'Creatorok' };
-export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok', kreatorok: '/kreatorok' };
+export const AREA_LABEL: Record<Area, string> = { ma: 'Ma', levelek: 'Levelek', projektek: 'Projektek', jatekok: 'Játékok', kreatorok: 'Creatorok', teszteles: 'Tesztelés' };
+export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok', kreatorok: '/kreatorok', teszteles: '/teszteles' };
 /** Olvasónak választható fülek (levelek nem: a levelezés csak Adminnak és Csapattagnak látszik). */
 export const READER_TABS: Area[] = ['projektek', 'jatekok', 'kreatorok'];
-const ALL: Area[] = ['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok'];
+const ALL: Area[] = ['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok', 'teszteles'];
 
 export function areasOf(u: Who): Area[] {
   if (u.role === 'admin' || u.role === 'csapattag') return ALL;
   if (u.role === 'kozremukodo') return ['jatekok', 'kreatorok'];
+  if (u.role === 'tesztelo') return ['teszteles'];
   return READER_TABS.filter((a) => (u.tabs ?? []).includes(a));
 }
 export const hasArea = (u: Who, a: Area) => areasOf(u).includes(a);
 export const canEdit = (u: Who) => u.role !== 'olvaso';
 export const canSendMail = (u: Who) => u.role === 'admin' || u.role === 'csapattag';
 export const isAdmin = (u: Who) => u.role === 'admin';
+/** QA-feladatot kioszt és értékelést átnéz: Admin és Csapattag (Márk). A kulcstár és a kulcs kiadásának jóváhagyása csak Admin. */
+export const isQaManager = (u: Who) => u.role === 'admin' || u.role === 'csapattag';
 /** Kezdőoldal: akinek van levél-joga, annak a Levelek (mint eddig); máshol az első engedélyezett fül. */
 export function homeOf(u: Who): string {
   if (hasArea(u, 'levelek')) return '/levelek';
@@ -42,7 +48,7 @@ export function homeOf(u: Who): string {
 /** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
 export function pageArea(pathname: string): Area | null {
   const seg = pathname.split('/')[1] ?? '';
-  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok' };
+  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles' };
   return map[seg] ?? null;
 }
 
@@ -53,7 +59,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    games: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',
   };
   return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)

@@ -1209,6 +1209,112 @@ try {
   check('saját eladási adat: Csapattag nem látja (adatlap, oldal, API 403)', !ownSalesSeen && !(await p2.isVisible('[data-testid=own-data]')) && !p2.url().includes('sajat-adatok') && apiOwn === 403, `${ownSalesSeen} ${apiOwn} ${p2.url()}`);
   await ctx2.close(); await ctx3.close();
 
+  // 22) 8. QA & Playtesting (D1): Tesztelő szerep, kiosztás, titkosított kulcs + jóváhagyó gomb, 7 pontos űrlap, összegzés
+  {
+    const TKEY = 'E2EKY-12345-QWXYZ';
+    const inv4 = await page.evaluate(async () => (await (await fetch('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'invite', name: 'Teo Tesztelő', email: 'teo@example.com', role: 'tesztelo' }) })).json()));
+    const ctx4 = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const p4 = await ctx4.newPage();
+    p4.on('dialog', (d) => d.accept());
+    p4.on('pageerror', (e) => errors.push('tesztelő: ' + e.message));
+    await p4.goto(inv4.link);
+    await p4.fill('[data-testid=invite-pw]', 'teo-jelszo-1234'); await p4.fill('[data-testid=invite-pw2]', 'teo-jelszo-1234');
+    await p4.click('[data-testid=invite-accept]');
+    await p4.waitForURL('**/teszteles**', { timeout: 15000 }).catch(() => null);
+    await p4.waitForSelector('[data-testid=qa-mine]', { timeout: 15000 }).catch(() => null);
+    const tTabs = await p4.locator('nav.tabbar a').allTextContents();
+    check('Tesztelő: meghívóval belépett, egyetlen fül: Tesztelés, nincs feladat', p4.url().includes('/teszteles') && tTabs.length === 1 && tTabs[0].includes('Tesztelés') && await p4.isVisible('[data-testid=qa-mine-empty]'), tTabs.join(' | '));
+
+    // admin: kiosztás + kulcstár
+    await page.goto(BASE + '/teszteles?game=' + ownGame);
+    await page.waitForSelector('[data-testid=qa-board]', { timeout: 15000 }).catch(() => null);
+    check('Játékok → Tesztelés fül (Admin): QA-beérkező, kiosztás, kulcstár', await page.isVisible('[data-testid=tab-teszteles][aria-current=page]') && await page.isVisible('[data-testid=qa-new]') && await page.isVisible('[data-testid=qa-keys]'));
+    const teoId = (await one(`SELECT id FROM users WHERE email = 'teo@example.com'`)).id;
+    await page.selectOption('[data-testid=qa-new-tester]', teoId);
+    await page.fill('[data-testid=qa-new-build]', '0.9.1');
+    await page.fill('[data-testid=qa-new-url]', 'https://store.steampowered.com/app/1/');
+    await page.fill('[data-testid=qa-new-brief]', 'Az első két pálya, mozgás és komfort.');
+    await page.locator('[data-testid=qa-new-save]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=qa-msg]:has-text("Kiosztva")', { timeout: 10000 }).catch(() => null);
+    check('tesztfeladat kiosztva (alap határidő: 3 munkanap)', ((await page.textContent('[data-testid=qa-msg]').catch(() => '')) ?? '').includes('Kiosztva'));
+    await page.selectOption('[data-testid=qa-key-game]', ownGame);
+    await page.fill('[data-testid=qa-key-text]', TKEY + '\n');
+    await page.locator('[data-testid=qa-key-save]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=qa-key-hint]:has-text("WXYZ")', { timeout: 10000 }).catch(() => null);
+    const vaultHtml = await page.content();
+    check('kulcstár: a kulcs titkosítva, az oldalon csak az utolsó 4 karakter', await page.isVisible('[data-testid=qa-key-hint]:has-text("••••WXYZ")') && !vaultHtml.includes(TKEY)
+      && !(await one(`SELECT key_box FROM game_keys LIMIT 1`)).key_box.includes(TKEY));
+    await shot('70-teszteles-admin');
+    const asg = (await one(`SELECT id FROM qa_assignments WHERE tester_id = $1`, [teoId])).id;
+    await page.goto(BASE + '/teszteles/' + asg);
+    await page.waitForSelector('[data-testid=qa-attach-select]', { timeout: 10000 }).catch(() => null);
+    const keyOpt = await page.locator('[data-testid=qa-attach-select] option').nth(1).getAttribute('value');
+    await page.selectOption('[data-testid=qa-attach-select]', keyOpt);
+    await page.locator('[data-testid=qa-attach]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=qa-approve-key]', { timeout: 10000 }).catch(() => null);
+
+    // tesztelő: jóváhagyás előtt nincs kulcs
+    await p4.goto(BASE + '/teszteles/' + asg);
+    await p4.waitForSelector('[data-testid=qa-key]', { timeout: 10000 }).catch(() => null);
+    const before = await p4.evaluate(async (id) => (await fetch('/api/qa/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reveal' }) })).status, asg);
+    check('tesztelő: jóváhagyás előtt a kulcs nem kérhető le', !(await p4.isVisible('[data-testid=qa-key-reveal]')) && before === 409, String(before));
+
+    await page.locator('[data-testid=qa-approve-key]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=qa-msg]:has-text("Jóváhagyva")', { timeout: 10000 }).catch(() => null);
+    check('Admin: „Kulcs kiadásának jóváhagyása” gomb → a tesztelő értesítést kap (kulcs nélkül)', ((await page.textContent('[data-testid=qa-msg]').catch(() => '')) ?? '').includes('Jóváhagyva')
+      && !!(await one(`SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'A tesztkulcsod elérhető'`, [teoId]))
+      && !(await one(`SELECT 1 FROM notifications WHERE body LIKE $1 OR title LIKE $1`, ['%' + TKEY + '%']))
+      && !(await one(`SELECT 1 FROM audit_log WHERE details::text LIKE $1`, ['%' + TKEY + '%'])));
+
+    await p4.goto(BASE + '/teszteles');
+    check('tesztelő: a saját feladata látszik a listában', await p4.isVisible('[data-testid=qa-mine-item]:has-text("Glacier Run")'));
+    await p4.goto(BASE + '/teszteles/' + asg);
+    await p4.locator('[data-testid=qa-key-reveal]').dispatchEvent('click');
+    await p4.waitForSelector('[data-testid=qa-key-value]', { timeout: 10000 }).catch(() => null);
+    check('tesztelő: jóváhagyás után látja a saját kulcsát', ((await p4.textContent('[data-testid=qa-key-value]').catch(() => '')) ?? '').trim() === TKEY);
+    {
+      const leak = [];
+      for (const pth of ['/levelek', '/ma', '/projektek', '/jatekok', '/jatekok/' + ownGame, '/kreatorok', '/beallitasok/sajat-adatok']) { const t = await (await p4.request.get(BASE + pth, { maxRedirects: 0 })).text(); if (/Agreement draft|legal@stonepine|Publishing pitch|Rustwood|Lantern Drift|Kiadói pontszám/.test(t)) leak.push(pth); }
+      const st = await p4.evaluate(async (g) => Promise.all(['/api/threads', `/api/games/${g}/competitors`, '/api/projects', '/api/qa/keys', '/api/own-data'].map(async (u) => (await fetch(u)).status)), ownGame);
+      check('Tesztelő: levél, játék-adatlap, projekt, pénzügy, kulcstár nem érhető el (oldal és API)', leak.length === 0 && st.every((x) => x === 403), leak.join(', ') + ' ' + st.join());
+    }
+    // űrlap: 7 pont, szövegek, megerősítés
+    for (const [k, val] of [['s_gameplay', '8'], ['s_visual', '7'], ['s_technical', '6'], ['s_vr', '9'], ['s_unique', '7'], ['s_replay', '6'], ['s_commercial', '8']]) await p4.selectOption(`[data-testid=qa-f-${k}]`, val);
+    await p4.fill('[data-testid=qa-f-strengths]', 'Gyors, jó irányítás.');
+    await p4.fill('[data-testid=qa-f-overall]', 'Ígéretes, rövid.');
+    await p4.fill('[data-testid=qa-f-playtime]', '40');
+    await p4.fill('[data-testid=qa-f-device]', 'Quest 3');
+    check('mobilon nincs vízszintes túlcsordulás (tesztelő űrlap)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await p4.screenshot({ path: `${SHOTS}/71-teszteles-urlap.png`, fullPage: true });
+    check('beküldés gomb csak a „ténylegesen játszottam” megerősítés után aktív', await p4.isDisabled('[data-testid=qa-submit]'));
+    await p4.check('[data-testid=qa-f-confirmed]');
+    await p4.locator('[data-testid=qa-submit]').dispatchEvent('click');
+    await p4.waitForSelector('[data-testid=qa-report]', { timeout: 10000 }).catch(() => null);
+    const score = ((await p4.textContent('[data-testid=qa-report-score]').catch(() => '')) ?? '');
+    check('értékelés beküldve; QA-pont = a 7 pont átlaga × 10 (51/7×10 → 73)', score.startsWith('73') && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [asg])).status === 'submitted', score);
+    const again = await p4.evaluate(async (id) => (await fetch('/api/qa/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reveal' }) })).status, asg);
+    check('beküldés után a kulcs már nem kérhető le újra', again === 409, String(again));
+
+    // admin: játék adatlap összegzés + átnézés
+    await page.goto(BASE + '/jatekok/' + ownGame);
+    await page.waitForSelector('[data-testid=game-qa]', { timeout: 15000 }).catch(() => null);
+    check('játék adatlap: „Játékteszt (emberi)” – medián QA-pont, dimenziók, a vélemény külön linkkel', ((await page.textContent('[data-testid=game-qa-median]').catch(() => '')) ?? '').startsWith('73')
+      && (await page.locator('[data-testid=game-qa-dim]').count()) === 7 && await page.isVisible('[data-testid=game-qa-report]'));
+    await page.locator('[data-testid=game-qa]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/72-jatek-qa.png` });
+    await page.goto(BASE + '/teszteles/' + asg);
+    await page.locator('[data-testid=qa-review-ok]').dispatchEvent('click');
+    await page.waitForSelector('[data-testid=qa-status]:has-text("Átnézve")', { timeout: 10000 }).catch(() => null);
+    check('Admin/Csapattag átnézi: állapot „Átnézve”, újrateszt kiosztható', await page.isVisible('[data-testid=qa-status]:has-text("Átnézve")') && await page.isVisible('[data-testid=qa-retest-new]'));
+    // teszt nélküli döntési szakasz: csak figyelmeztetés
+    const other = (await one(`SELECT id FROM games WHERE id <> $1 AND merged_into IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM qa_reports r WHERE r.game_id = games.id) LIMIT 1`, [ownGame])).id;
+    const st = await page.evaluate(async (id) => (await (await fetch(`/api/games/${id}/stage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'szerzodeses_targyalas', ball: '', nextStep: '' }) })).json()), other);
+    await page.goto(BASE + '/jatekok/' + other);
+    await page.waitForSelector('[data-testid=game-qa]', { timeout: 15000 }).catch(() => null);
+    check('teszt nélkül szerződéses szakasz: elmentve, de figyelmeztet (nem tilt)', st.ok === true && /nincs emberi játékteszt/.test(st.warning ?? '') && await page.isVisible('[data-testid=game-qa-warning]'), JSON.stringify(st).slice(0, 120));
+    await ctx4.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

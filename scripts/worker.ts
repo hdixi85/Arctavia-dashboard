@@ -19,6 +19,7 @@ import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
+import { runQaReminders } from '../src/lib/qa';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -67,6 +68,11 @@ async function tick() {
     const n = await requestWeeklyDue(2);
     if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
   } catch (e) { console.error(new Date().toISOString(), 'versenytárs-értékelésminta hiba:', (e as Error).message); }
+  try {
+    // Játékteszt (8.): határidő-emlékeztető a tesztelőnek, lejártnál eszkaláció a kiosztónak és az adminnak (8–20 óra között)
+    const r = await runQaReminders();
+    if (r.reminded || r.overdue) console.log(new Date().toISOString(), 'QA-emlékeztető:', JSON.stringify(r));
+  } catch (e) { console.error(new Date().toISOString(), 'QA-emlékeztető hiba:', (e as Error).message); }
   try {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);

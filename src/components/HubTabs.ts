@@ -1,7 +1,8 @@
-/** A „Játékok” fül alnézetei: Játékok, Asztalon (a korábbi külön fül – az adatai változatlanok; csak projekt-joggal). */
-export const hubTabs = (active: 'jatekok' | 'asztalon', projects = true) => [
+/** A „Játékok” fül alnézetei: Játékok, Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). */
+export const hubTabs = (active: 'jatekok' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
   { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
   ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
+  ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
 ];
 /** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok, Kampányok. */
 export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok' | 'kampanyok') => [

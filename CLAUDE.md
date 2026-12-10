@@ -82,8 +82,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 1. ~~`szerepek-meghivo-2` összevonása~~ (kész, PR #24). Hátra: Render-élesítés ellenőrzése belépve
    (Ma oldal szinkron-jelzése). Kívülről ellenőrizve 2026-12-10: `/api/health` → 200; belépés nélkül
    `/`, `/ma`, `/levelek`, `/beallitasok` → 307 a `/belepes`-re, 8 bájtos törzzsel (a javítás él).
-2. Külső mód beüzemelése: Beállítások → betöltési kulcs; az app címének engedélyezése a claude.ai-on
-   (Settings → Capabilities); reggeli „Van új?” ütemezett futás (hétköznap 7:40, Dani jóváhagyta). Gmail-csatlakozó nem kell:
+2. Külső mód beüzemelése – KÉSZ (2026-12-10): a betöltési kulcs a felhős Claude Code környezet hálózati titka
+   (arctavia-desk.onrender.com, Bearer; a proxy illeszti be – soha ne írd ki); ellenőrizve: `/api/ingest/pending` → 200.
+   Ütemezett feladat: „Arctavia reggeli »Van új?« feldolgozás”, H–P 7:40 Budapest, minden futás új munkamenet, levelet nem küld.
+   A claude.ai „Capabilities” beállítás NEM kell (a futás ebben a felhős környezetben megy). Gmail-csatlakozó nem kell:
    a `/api/ingest/pending` a szálak utolsó 8 levelét is átadja (kulcs kitakarva). A Claude-hoz Dani másik Gmail-fiókja van kötve.
 3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – kész, PR #27 (2026-12-10).
    Utána a leírás 7. és 15. fejezete szerinti piaci / saját-adat modul (a régi „F1–F7” jelölés megszűnt).
@@ -91,8 +93,12 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (migráció 028, csak admin); vitest 240/240, e2e 272/272,
    Összevonva (Dani jóváhagyta, 2026-12-10, PR #28). 7.1 2. rész – „Mit mondanak a játékosok?” (Steam-értékelés minta → a chat elemzi
    a `/api/ingest/competitors` végponton, az app ellenőriz; migráció 029) összevonva, PR #29. 7.1 3. rész – lista/akciós ár, időablakos %,
-   trend, megjelenés óta, bejelentések, jelzések (migráció 030) összevonva, PR #30. Munkaágon, NINCS összevonva: 7.1 4. rész – javaslatból
-   feladat, fontos versenytárs-változás a Ma oldalon (migráció 031); vitest 260/260, e2e 294/294. A repó Dani döntése szerint nyilvános marad, ezért a leírás NEM kerül a repóba
+   trend, megjelenés óta, bejelentések, jelzések (migráció 030) összevonva, PR #30. 7.1 4. rész – javaslatból
+   feladat, fontos versenytárs-változás a Ma oldalon (migráció 031) összevonva, PR #31.
+   Munkaágon, NINCS összevonva: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
+   gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
+   vitest 269/269, e2e 310/310. Utána D2: Slack (Dani: a jóváhagyó gomb küldi Slackre; tesztelők új fiókot kapnak).
+   Dani kérése (A/8): saját Steam-adat automatikus letöltése + havi elemzés a kiment tartalmakkal (15.1 + 14.) – a D után. A repó Dani döntése szerint nyilvános marad, ezért a leírás NEM kerül a repóba
    és titok, bizalmas üzleti adat sem.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.

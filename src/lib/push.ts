@@ -40,9 +40,17 @@ let sender: Sender | null = null;
 export function setPushSenderForTests(s: Sender | null) { sender = s; }
 
 export async function pushToAll(p: PushPayload): Promise<{ sent: number; failed: number }> {
+  return pushWhere(p, `u.role IN ('admin', 'csapattag')`, []);
+}
+/** Csak a megadott felhasználóknak (pl. a tesztelőnek a saját feladatáról). */
+export async function pushToUsers(userIds: string[], p: PushPayload): Promise<{ sent: number; failed: number }> {
+  if (!userIds.length) return { sent: 0, failed: 0 };
+  return pushWhere(p, `u.id = ANY($1::uuid[])`, [userIds]);
+}
+async function pushWhere(p: PushPayload, where: string, params: unknown[]): Promise<{ sent: number; failed: number }> {
   if (!sender && !(await init())) return { sent: 0, failed: 0 };
   const subs = await q<{ id: string; endpoint: string; p256dh: string; auth: string }>(
-    `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.active AND u.role IN ('admin', 'csapattag')`);
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE u.active AND ${where}`, params);
   let sent = 0, failed = 0;
   for (const s of subs) {
     try {

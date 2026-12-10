@@ -1,0 +1,25 @@
+import { notFound } from 'next/navigation';
+import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
+import { isAdmin } from '@/lib/permissions';
+import { assignmentView, DIMENSIONS, listKeys } from '@/lib/qa';
+import { budapestDay } from '@/lib/time';
+import { AssignmentDetail } from './AssignmentDetail';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const u = await requirePageUser();
+  const v = await assignmentView(id, u);
+  if (!v) notFound();   // más tesztelő feladata: nem létezőként kezeljük
+  const freeKeys = isAdmin(u) ? (await listKeys(u, v.gameId)).filter((k) => k.status === 'szabad' && !k.expired) : [];
+  return (
+    <>
+      <TopBar title={v.gameName} back="/teszteles" />
+      <AssignmentDetail v={JSON.parse(JSON.stringify(v))} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
+        freeKeys={freeKeys.map((k) => ({ id: k.id, label: `${k.hint} · ${k.platform}${k.build ? ` · ${k.build}` : ''}${k.expires_on ? ` · lejár: ${k.expires_on}` : ''}` }))} />
+    </>
+  );
+}

@@ -3,7 +3,7 @@ import { createInvitation, inviteLink, listInvitations, listUsers, resetUserPass
 import { body, route } from '@/lib/http';
 import { baseUrl } from '@/lib/mail/gmail-oauth';
 
-const ROLE = z.enum(['admin', 'csapattag', 'kozremukodo', 'olvaso']);
+const ROLE = z.enum(['admin', 'csapattag', 'kozremukodo', 'olvaso', 'tesztelo']);
 const TABS = z.array(z.enum(['projektek', 'jatekok', 'kreatorok'])).max(3).optional();
 const B = z.discriminatedUnion('type', [
   z.object({ type: z.literal('invite'), email: z.string().max(200), name: z.string().max(100), role: ROLE, tabs: TABS }),

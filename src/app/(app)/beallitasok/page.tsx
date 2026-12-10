@@ -50,6 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card small" data-testid="my-role"><b>{user.name}</b> <span className="muted">{user.email}</span><div>Szerep: <b>{ROLE_LABEL[user.role]}</b> – {ROLE_DESC[user.role]}</div></div>
         <div className="section-title">Jelszó</div>
         <div className="card"><PasswordForm /></div>
+        {user.role === 'tesztelo' && <><div className="section-title">Értesítések</div>
+        <div className="card"><PushToggle /></div></>}
         <LogoutButton />
       </div>
     </>

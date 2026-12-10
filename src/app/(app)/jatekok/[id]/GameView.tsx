@@ -10,6 +10,8 @@ import { Competitors } from './Competitors';
 import { PlayerVoice } from './PlayerVoice';
 import type { VoiceView } from '@/lib/games/review-analysis';
 import { OwnSales } from './OwnSales';
+import { QaSummary } from './QaSummary';
+import type { GameQa } from '@/lib/qa';
 import type { MonthRow } from '@/lib/own-data';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
@@ -20,7 +22,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView }) {
+export function GameView({ d, finance, competitors, sales, voice, qa }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -28,7 +30,7 @@ export function GameView({ d, finance, competitors, sales, voice }: { d: D; fina
   const [stage, setStage] = useState<Stage>(g.stage);
   const [ball, setBall] = useState(g.ball);
   const [next, setNext] = useState(g.next_step);
-  const act = async (url: string, b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string }>(url, 'POST', b); setBusy(false); setMsg(r.ok ? ok : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
+  const act = async (url: string, b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string; warning?: string | null }>(url, 'POST', b); setBusy(false); setMsg(r.ok ? [ok, r.data?.warning].filter(Boolean).join(' ') : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
   const fields = [...new Set(d.facts.map((f) => f.field))];
   const internal = d.events.filter((e) => e.kind === 'belso');
   return (
@@ -72,6 +74,8 @@ export function GameView({ d, finance, competitors, sales, voice }: { d: D; fina
           <div className="tiny muted">Súlyok: kereslet 25, build és játékosadat 20, megkülönböztethetőség 15, Arctavia-fit 15, üzleti feltételek 25. Hiányzó adat nem nulla: kimarad, és csökkenti a lefedettséget. Alap: {d.score.basis}.</div>
         </> : <div className="tiny muted">Még nincs pontszám.</div>}
       </div>
+
+      {qa && <QaSummary gameId={g.id} qa={qa} />}
 
       {competitors && <Competitors gameId={g.id} v={competitors} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}

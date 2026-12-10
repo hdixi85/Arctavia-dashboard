@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mail = hasArea(user, 'levelek');
   // jelvények az alsó menüsoron: olvasatlan levelek, lejárt projekttételek
   const [c, late] = await Promise.all([mail ? counts().catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
-    q1<{ n: number }>(`SELECT (SELECT count(*) FROM project_decisions d JOIN projects p ON p.id = d.project_id WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND p.status = 'aktiv' AND d.due < (now() AT TIME ZONE 'Europe/Budapest')::date)::int AS n`).catch(() => null)]);
+    hasArea(user, 'projektek') ? q1<{ n: number }>(`SELECT (SELECT count(*) FROM project_decisions d JOIN projects p ON p.id = d.project_id WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND p.status = 'aktiv' AND d.due < (now() AT TIME ZONE 'Europe/Budapest')::date)::int AS n`).catch(() => null) : Promise.resolve(null)]);
   return (
     <>
       <main className="shell">{!canEdit(user) && <div className="alert small" data-testid="readonly-banner" style={{ marginBottom: 8 }}>{ROLE_LABEL[user.role]}: csak olvasási jogod van – módosítani nem tudsz.</div>}{children}</main>
