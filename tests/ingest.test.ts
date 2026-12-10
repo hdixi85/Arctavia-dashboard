@@ -52,6 +52,26 @@ describe('Külső AI mód (chat) + betöltési kulcs', () => {
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM ingest_keys WHERE key_hash = $1`, [k.key]))!.n).toBe(0);
   });
 
+  it('a chat a levelek szövegét is megkapja (Gmail nélkül), a játékkulcs kitakarva', async () => {
+    const { key } = await createIngestKey(uid, 'teszt');
+    const p = await (await pendingGET(req('/api/ingest/pending', key))).json();
+    const lantern = p.threads.find((t: { subject: string }) => t.subject.startsWith('Publishing pitch: Lantern'));
+    expect(lantern.messages.length).toBeGreaterThan(0);
+    expect(lantern.messages.length).toBeLessThanOrEqual(8);
+    const last = lantern.messages[lantern.messages.length - 1];
+    expect(last).toMatchObject({ direction: 'in', providerMessageId: lantern.lastInboundMessageId });
+    expect(lantern.messages.map((m: { body: string }) => m.body).join('\n')).toContain('Wishlists: 4,100');
+    // kulcs a levélben → a chat nem látja
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at) VALUES ('ing-key', $1, 'in', 'mira@brightmoth.example', 'Mira', '{info@arctavia.games}', '{}', 'Re: Lantern', 'Here is your Steam key: ABCDE-12345-FGHIJ', '{}', now())`, [lantern.providerThreadId]);
+    await syncInbox();
+    const p2 = await (await pendingGET(req('/api/ingest/pending', key))).json();
+    const l2 = p2.threads.find((t: { providerThreadId: string }) => t.providerThreadId === lantern.providerThreadId);
+    const body = l2.messages[l2.messages.length - 1].body;
+    expect(body).toContain('Here is your Steam key');
+    expect(body).not.toContain('ABCDE-12345-FGHIJ');
+    expect(JSON.stringify(p2)).not.toContain('ABCDE-12345-FGHIJ');
+  });
+
   it('összefoglaló + választerv betöltése: ellenőrzött szám marad, kitalált kiesik, közben jött levélnél kihagy; semmi nem megy ki', async () => {
     const before = await outCount();
     const { key } = await createIngestKey(uid, 'teszt');

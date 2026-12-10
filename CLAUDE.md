@@ -81,8 +81,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (Ma oldal szinkron-jelzése). Kívülről ellenőrizve 2026-12-10: `/api/health` → 200; belépés nélkül
    `/`, `/ma`, `/levelek`, `/beallitasok` → 307 a `/belepes`-re, 8 bájtos törzzsel (a javítás él).
 2. Külső mód beüzemelése: Beállítások → betöltési kulcs; az app címének engedélyezése a claude.ai-on
-   (Settings → Capabilities); reggeli „Van új?” ütemezett futás (javasolt hétköznap 7:40) – ehhez Gmail-hozzáférés kell (info@).
-3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – ág `claude/keen-carson-05w184`
-   (Dani jóváhagyására vár; vitest 218/218, e2e 250/250 TZ=Europe/Budapest-tel). Utána a leírás 7. és 15. fejezete szerinti piaci / saját-adat modul (a régi „F1–F7” jelölés megszűnt).
+   (Settings → Capabilities); reggeli „Van új?” ütemezett futás (hétköznap 7:40, Dani jóváhagyta). Gmail-csatlakozó nem kell:
+   a `/api/ingest/pending` a szálak utolsó 8 levelét is átadja (kulcs kitakarva). A Claude-hoz Dani másik Gmail-fiókja van kötve.
+3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – kész, PR #27 (2026-12-10).
+   Utána a leírás 7. és 15. fejezete szerinti piaci / saját-adat modul (a régi „F1–F7” jelölés megszűnt).
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.
