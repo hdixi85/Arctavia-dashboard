@@ -116,7 +116,7 @@ export function Competitors({ gameId, v }: { gameId: string; v: CompetitorView }
         <div className="stack" style={{ gap: 4 }} data-testid="comp-summary">
           <b className="small">Hol állunk?</b>
           {summary(v).map((s, i) => <div key={i} className="small">{s}</div>)}
-          <div className="tiny muted">A szöveges értékelések elemzése (témák, játékosigények, top 3 javaslat) még nem készül el – ez a következő lépés.</div>
+          <div className="tiny muted">Mit írnak a játékosok (témák, igények, javaslatok): lent, a „Mit mondanak a játékosok?” résznél.</div>
         </div>
         {msg && <div className="tiny" role="status" data-testid="comp-msg">{msg}</div>}
         <div className="row" style={{ gap: 6 }}>

@@ -91,6 +91,25 @@ export async function steamSearch(term: string, limit = 6): Promise<{ appId: num
     .map((i) => ({ appId: i.id, name: i.name.slice(0, 120), url: `https://store.steampowered.com/app/${i.id}/` }));
 }
 
+export type SteamReview = { id: string; lang: string; votedUp: boolean; createdAt: string; playtimeMin: number | null; free: boolean | null; earlyAccess: boolean | null; votesUp: number | null; text: string };
+/**
+ * Szöveges értékelések a Steam nyilvános értékelés-API-jából (appreviews, egy oldal, legfeljebb 100).
+ * A szerző azonosítóját (steamid) szándékosan NEM adjuk vissza – nem tároljuk az azonosítható játékosadatot.
+ */
+export async function steamReviewPage(appId: number, o: { filter: 'recent' | 'all'; reviewType: 'all' | 'positive' | 'negative'; num: number }): Promise<SteamReview[] | null> {
+  const r = await getJson<{ success?: number; reviews?: { recommendationid?: string; language?: string; review?: string; timestamp_created?: number; voted_up?: boolean;
+    votes_up?: number; received_for_free?: boolean; written_during_early_access?: boolean; author?: { playtime_at_review?: number } }[] }>(
+    `https://store.steampowered.com/appreviews/${appId}?json=1&filter=${o.filter}&language=all&purchase_type=all&review_type=${o.reviewType}&num_per_page=${Math.min(100, Math.max(1, o.num))}&cursor=*`);
+  if (r?.success !== 1) return null;
+  return (r.reviews ?? []).filter((x) => x.recommendationid && typeof x.review === 'string' && x.review.trim() && typeof x.timestamp_created === 'number')
+    .map((x) => ({
+      id: String(x.recommendationid), lang: (x.language ?? '').slice(0, 30), votedUp: !!x.voted_up, createdAt: new Date(x.timestamp_created! * 1000).toISOString(),
+      playtimeMin: typeof x.author?.playtime_at_review === 'number' ? x.author.playtime_at_review : null, free: typeof x.received_for_free === 'boolean' ? x.received_for_free : null,
+      earlyAccess: typeof x.written_during_early_access === 'boolean' ? x.written_during_early_access : null, votesUp: typeof x.votes_up === 'number' ? x.votes_up : null,
+      text: x.review!.trim().slice(0, 2000),
+    }));
+}
+
 export async function steamData(appId: number, expectTitle: string | null): Promise<{ data: SteamData | null; note?: string }> {
   const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
   const e = d?.[String(appId)];

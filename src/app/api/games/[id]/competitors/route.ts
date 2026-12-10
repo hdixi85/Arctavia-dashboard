@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { addCompetitor, competitorView, refreshCompetitors, searchCandidates, updateCompetitor } from '@/lib/games/competitors';
 import { badId, body, route } from '@/lib/http';
+import { decideAction, requestAnalysis } from '@/lib/games/review-analysis';
+
+export const maxDuration = 120;
 
 const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('kereses'), term: z.string().trim().min(2).max(100) }),
   z.object({ action: z.literal('felvetel'), url: z.string().trim().max(600).optional(), name: z.string().trim().max(120).optional() }),
   z.object({ action: z.enum(['archival', 'aktival', 'fel', 'le', 'megjegyzes']), competitorId: z.string(), note: z.string().max(300).optional() }),
   z.object({ action: z.literal('frissites') }),
+  z.object({ action: z.literal('szoveges_elemzes') }),
+  z.object({ action: z.literal('javaslat'), analysisId: z.string(), idx: z.number().int().min(0).max(4), status: z.enum(['elfogadva', 'elutasitva']) }),
 ]);
 
 /** Versenytársak (leírás 7.1): lista lekérése. */
@@ -27,6 +32,12 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
     if (a.action === 'kereses') return Response.json({ ok: true, candidates: await searchCandidates(a.term) });
     if (a.action === 'felvetel') return Response.json({ ok: true, ...(await addCompetitor(id, { url: a.url, name: a.name }, u.id)) });
     if (a.action === 'frissites') return Response.json({ ok: true, ...(await refreshCompetitors(id, u.id)) });
+    if (a.action === 'szoveges_elemzes') return Response.json({ ok: true, ...(await requestAnalysis(id, u.id)) });
+    if (a.action === 'javaslat') {
+      if (badId(a.analysisId)) return Response.json({ error: 'Érvénytelen kérés.' }, { status: 400 });
+      await decideAction(a.analysisId, a.idx, a.status, u.id);
+      return Response.json({ ok: true });
+    }
     if (badId(a.competitorId)) return Response.json({ error: 'Érvénytelen kérés.' }, { status: 400 });
     await updateCompetitor(id, a.competitorId, { action: a.action, note: a.note }, u.id);
     return Response.json({ ok: true });

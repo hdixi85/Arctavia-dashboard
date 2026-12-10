@@ -744,6 +744,44 @@ try {
   await page.click('[data-testid=comp-reactivate]');
   await page.waitForSelector('[data-testid=comp-card]:has-text("Quest Rival E2E")', { timeout: 10000 }).catch(() => null);
   check('újraaktiválás', await page.isVisible('[data-testid=comp-card]:has-text("Quest Rival E2E")'));
+  // 7.1, 2. rész: „Mit mondanak a játékosok?” – a minta az appé, a besorolás a chaté, a számokat az app számolja
+  check('játékos-vélemények: még nincs elemzés, kérhető', await page.isVisible('[data-testid=voice-request]') && !(await page.isVisible('[data-testid=voice-summary]')));
+  await page.click('[data-testid=voice-request]');
+  await page.waitForSelector('[data-testid=voice-msg]', { timeout: 60000 }).catch(() => null);
+  check('Steam-link nélküli versenytársaknál érthető hibaüzenet, nincs kitalált elemzés', ((await page.textContent('[data-testid=voice-msg]')) ?? '').includes('Steam-link')
+    && (await one(`SELECT status FROM competitor_analyses WHERE game_id = $1 ORDER BY requested_at DESC LIMIT 1`, [grId]))?.status === 'hiba');
+  const vIds = Array.from({ length: 50 }, (_, i) => 'e2erev' + i);
+  for (const [i, rid] of vIds.entries()) {
+    await db.query(`INSERT INTO store_reviews (game_id, store, review_id, lang, voted_up, created_at, text) VALUES ($1, 'steam', $2, 'english', $3, now() - ($4 || ' days')::interval, $5)`,
+      [rival.id, rid, i % 2 === 0, String(i), i < 3 ? 'Way too short, I finished it in one evening and wanted more levels.' : 'Smooth movement, nice music.']);
+  }
+  const vSample = { games: [{ gameId: grId, name: 'Glacier Run', own: true, appId: null, reviewIds: [], n: 0, pos: 0, neg: 0, from: null, to: null, langs: {}, freeShare: null, note: 'nincs Steam-link' },
+    { gameId: rival.id, name: 'Zzqx Frost Rival E2E', own: false, appId: 1, reviewIds: vIds, n: 50, pos: 25, neg: 25, from: '2026-10-01T00:00:00Z', to: '2026-12-01T00:00:00Z', langs: { english: 50 }, freeShare: 0, note: null }] };
+  const vResult = { summary: 'A versenytárs játékosai a mozgást dicsérik, de sokan rövidnek érzik.', droppedIds: 0, better: [], worse: [],
+    topics: [{ label: 'Rövid játékidő', category: 'tartalom', kind: 'gyengeseg', perGame: [{ gameId: rival.id, mentions: 3, n: 50, reviewIds: vIds.slice(0, 3) }] }],
+    featureMatrix: [{ feature: 'Multiplayer', perGame: [{ gameId: rival.id, value: 'nem_ismert', reviewIds: [] }] }],
+    unmetNeeds: [{ text: 'Több pálya', reviewIds: [vIds[0]] }],
+    actions: [{ title: 'Tartalom bővítése a megjelenés előtt', kind: 'fejlesztes', impact: 'magas', certainty: 'kozepes', urgency: 'kozepes', effort: 'nagy', reason: 'A versenytársnál visszatérő panasz a rövid játékidő.', reviewIds: vIds.slice(0, 2) }] };
+  await db.query(`INSERT INTO competitor_analyses (game_id, status, requested_at, collected_at, finished_at, sample, result) VALUES ($1, 'kesz', now(), now(), now(), $2, $3)`, [grId, JSON.stringify(vSample), JSON.stringify(vResult)]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=voice-summary]', { timeout: 10000 }).catch(() => null);
+  check('AI-összefoglaló jelölve (a chat készítette)', ((await page.textContent('[data-testid=voice-summary]')) ?? '').includes('AI-összefoglaló'));
+  const vTopic = (await page.textContent('[data-testid=voice-topic]')) ?? '';
+  check('téma: az app által számolt darabszám és arány (3 / 50, 6%)', vTopic.includes('3 / 50 értékelés említi (6%)'), vTopic.slice(0, 160));
+  await page.click('[data-testid=voice-topic] [data-testid=voice-evidence] > summary');
+  check('bizonyíték: idézet az értékelésből', ((await page.textContent('[data-testid=voice-topic] [data-testid=voice-evidence]')) ?? '').includes('Way too short'));
+  check('funkció bizonyíték nélkül: „nem ismert”', ((await page.textContent('[data-testid=voice-feature]')) ?? '').includes('nem ismert'));
+  await page.click('[data-testid=voice-accept]');
+  await page.waitForSelector('[data-testid=voice-decision]', { timeout: 10000 }).catch(() => null);
+  check('javaslat elfogadása rögzítve (nem küld ki semmit)', ((await page.textContent('[data-testid=voice-decision]')) ?? '').includes('Elfogadva')
+    && (await one(`SELECT d.status FROM competitor_action_decisions d JOIN competitor_analyses a ON a.id = d.analysis_id WHERE a.game_id = $1`, [grId]))?.status === 'elfogadva');
+  await page.click('[data-testid=voice-coverage] > summary');
+  check('lefedettség és korlátok: minta, Meta-szöveg nincs, több címke', /Meta Questhez nincs engedélyezett szöveges forrás/.test((await page.textContent('[data-testid=voice-coverage]')) ?? ''));
+  await page.setViewportSize({ width: 360, height: 800 });
+  check('Játékos-vélemények: 360 px-en nincs vízszintes görgetés', await noOverflow());
+  await page.setViewportSize(devices['iPhone 13'].viewport);
+  await page.locator('[data-testid=voice]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/p16c-jatekos-velemenyek.png`, fullPage: true });
   await page.goto(BASE + '/jatekok');
   await page.waitForSelector('[data-testid=games]');
   check('a versenytárs nem jelenik meg leadként a Játékok listán', !(await page.isVisible('[data-testid=game-card]:has-text("Zzqx Frost Rival E2E")')));
@@ -1051,6 +1089,8 @@ try {
   const ikOk = /^ak_[A-Za-z0-9_-]{43}$/.test(ik);
   const withKey = ikOk ? (await fetch(BASE + '/api/ingest/pending', { headers: { authorization: `Bearer ${ik}` } })).status : 0;
   const noKey = (await fetch(BASE + '/api/ingest/pending')).status;
+  const compNoKey = (await fetch(BASE + '/api/ingest/competitors', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status;
+  check('versenytárs-elemzés betöltése kulcs nélkül nem megy', compNoKey === 401, String(compNoKey));
   check('betöltési kulcs: egyszer látszik, kulccsal elérhető a chat-végpont, nélküle nem', ikOk && withKey === 200 && noKey === 401, `${withKey}/${noKey}`);
   check('mobilon nincs vízszintes túlcsordulás (Beállítások, kulcs)', await noOverflow());
 

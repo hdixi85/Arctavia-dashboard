@@ -18,6 +18,7 @@ import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
+import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -61,6 +62,11 @@ async function tick() {
     const n = await refreshDueCompetitors(8);
     if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
   } catch (e) { console.error(new Date().toISOString(), 'versenytárs-pillanatkép hiba:', (e as Error).message); }
+  try {
+    // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
+    const n = await requestWeeklyDue(2);
+    if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'versenytárs-értékelésminta hiba:', (e as Error).message); }
   try {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
