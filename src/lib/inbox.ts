@@ -578,11 +578,22 @@ export type ThreadAction =
   | { type: 'kesobbre'; until: string }
   | { type: 'nem_igenyel' }
   | { type: 'visszasorol' }
+  | { type: 'kezi_valasz' }
   | { type: 'priority'; value: ThreadRow['priority']; reason?: string }
   | { type: 'category'; value: ThreadRow['category'] }
   | { type: 'link'; projectId: string | null }
   | { type: 'torles' }
   | { type: 'visszaallit' };
+
+/** Üres, kézi választervezet a szál utolsó bejövő levelére (a címzettet a rendszer adja). */
+async function insertManualDraft(c: Tx, t: ThreadRow): Promise<void> {
+  const m = (await c.query<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [t.last_inbound_id])).rows[0];
+  const cfg = await getSendConfig();
+  const r = defaultRecipients(m, false, cfg.fromAddress);
+  const subj = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
+  const d = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, summary, subject, body, to_addrs, cc_addrs, source) VALUES ($1,$2,'Kézi válasz – írd meg a szöveget.',$3,'',$4,$5,'kezi') RETURNING id`, [t.id, m.id, subj, r.to, r.cc]);
+  await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,1,'',$2,$3,false)`, [d.rows[0].id, r.to, r.cc]);
+}
 
 export async function threadAction(threadId: string, a: ThreadAction, userId: string): Promise<{ closedProject: string | null }> {
   let closedProject: string | null = null;
@@ -617,15 +628,15 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
           // elvetett tervezet visszaállítása, ha a szál azóta nem változott; különben kézi tervezet
           const prev = (await c.query<{ id: string }>(`SELECT id FROM drafts WHERE thread_id = $1 AND status = 'elvetve' AND reply_to_message_id = $2 ORDER BY updated_at DESC LIMIT 1`, [threadId, t.last_inbound_id])).rows[0];
           if (prev) await c.query(`UPDATE drafts SET status = 'aktiv', ready_at = now(), updated_at = now() WHERE id = $1`, [prev.id]);
-          else {
-            const m = (await c.query<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [t.last_inbound_id])).rows[0];
-            const cfg = await getSendConfig();
-            const r = defaultRecipients(m, false, cfg.fromAddress);
-            const subj = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
-            const d = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, summary, subject, body, to_addrs, cc_addrs, source) VALUES ($1,$2,'Kézi válasz – írd meg a szöveget.',$3,'',$4,$5,'kezi') RETURNING id`, [threadId, m.id, subj, r.to, r.cc]);
-            await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,1,'',$2,$3,false)`, [d.rows[0].id, r.to, r.cc]);
-          }
+          else await insertManualDraft(c, t);
         }
+        break;
+      }
+      case 'kezi_valasz': {
+        // AI-feldolgozásra váró (vagy tervezet nélküli) levélre saját, kézi válasz – nem kötelező, a chat / AI ettől még kitöltheti
+        if (t.state !== 'valaszra_var' || !t.last_inbound_id) throw new ConflictError('NO_REPLY_NEEDED', 'Erre a levélre most nem vár válasz.');
+        const hasActive = (await c.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId])).rowCount;
+        if (!hasActive) await insertManualDraft(c, t);
         break;
       }
       case 'priority':

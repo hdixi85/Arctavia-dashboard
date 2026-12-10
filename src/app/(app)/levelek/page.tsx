@@ -7,6 +7,7 @@ import { MailBoard } from './MailBoard';
 import { SpamList } from './SpamList';
 import { openSpamCandidates } from '@/lib/spam';
 import { TopicList } from './TopicList';
+import { aiPendingNote } from '@/lib/ai-pending';
 
 export const dynamic = 'force-dynamic';
 // fő fülek: uj | folyamatban | lezart; további szűrők (a régi linkek is működnek): dontes, osszes, kesobbre, tajekoztato
@@ -17,7 +18,7 @@ export const PAGE = 40;
 export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; n?: string }> }) {
   const sp = await searchParams;
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
-  const [c, problems, due, sugg, topics, spam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates()]);
+  const [c, problems, due, sugg, topics, spam, pendingNote] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates(), aiPendingNote()]);
   // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
   const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
   const rows = view === 'folyamatban' || view === 'spam' ? [] : await listCards(view as CardFilter, n + 1);
@@ -35,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} />
         : <MailBoard filter={view} spamCount={spam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
-            more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} />}
+            more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
     </>
   );
 }

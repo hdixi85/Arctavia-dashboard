@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
-import { PlaceholderFill, fillPlaceholders, skipPlaceholder } from '@/components/PlaceholderFill';
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
@@ -33,7 +32,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
 
-export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress: string; demo: boolean }) {
+export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean }) {
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
@@ -201,11 +200,9 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
       <MeetingPanel c={c} meetings={data.meetings ?? []} open={meetingOpen} setOpen={setMeetingOpen} />
       {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A „Nincs válasz” gombbal lezárhatod.</div>}
       {c.no_reply_suggested && c.state === 'nem_igenyel' && !c.state_overridden && <div className="alert info small">Az AI nem igénylőnek sorolta: {c.no_reply_reason || 'nincs mire válaszolni'}. Ha mégis válaszolnál, a „Visszasorolás” gombbal tervezet készül.</div>}
-      {c.draft_ai_fallback && <div className="alert warn small" data-testid="ai-fallback">Az AI most nem volt elérhető, ezt a tervezetet a szabályalapú tartalék készítette – nézd át alaposabban.</div>}
-      {(c.draft_guarded ?? []).length > 0 && <div className="alert warn small" data-testid="guarded">A tervezetben olyan összeg vagy százalék szerepelt, ami a levelekben nincs ({(c.draft_guarded ?? []).join(', ')}) – kitöltendő jelölésre cseréltük. Töltsd ki, vagy töröld.</div>}
       {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
         {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
-        <div className="row" style={{ marginTop: 6 }}>{(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+        <div className="row" style={{ marginTop: 6 }}>{c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}{(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
           {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>
       </div>}
 
@@ -219,7 +216,19 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
         {messages.slice(-2).map((m) => renderMsg(m))}
       </div>
 
-      {!c.draft_id && c.category === 'normal' && c.state !== 'megvalaszolva' && messages[messages.length - 1]?.direction === 'in' && (
+      {c.ai_pending && (
+        <div className="card small stack" data-testid="ai-pending">
+          <div><span className="badge b-muted">AI-feldolgozásra vár</span> <span className="muted">Még nincs teljes választerv – {pendingNote} Nem kell kitöltened semmit.</span></div>
+          <div className="row" style={{ gap: 8 }}>
+            {canRetry && <button className="btn small" disabled={busy} data-testid="retry-draft" onClick={async () => {
+              setBusy(true); const r = await api<{ error?: string }>(`/api/threads/${c.id}/draft`, 'POST', {}); setBusy(false);
+              setMsg(r.ok ? { t: 'A választervezet elkészült.', k: 'ok' } : { t: r.data?.error ?? 'Nem sikerült.', k: 'info' }); router.refresh();
+            }}>Újrapróbálás most</button>}
+            <button className="btn small ghost" disabled={busy} data-testid="manual-reply" onClick={() => act({ type: 'kezi_valasz' }, 'Kézi válasz – írd meg a szöveget lent.')}>Kézi válasz írása</button>
+          </div>
+        </div>
+      )}
+      {!c.draft_id && !c.ai_pending && c.category === 'normal' && c.state !== 'megvalaszolva' && messages[messages.length - 1]?.direction === 'in' && (
         <div className="card small stack" data-testid="no-draft">
           <div className="muted">{c.no_reply_reason?.startsWith('Előzmény') || c.state === 'valaszra_var' ? 'Ehhez a korábbi levélhez nem készült automatikus választervezet („tiszta lap”).' : 'Ehhez a levélhez nincs választervezet.'}</div>
           <button className="btn" disabled={busy} data-testid="request-draft" onClick={async () => {
@@ -241,15 +250,13 @@ export function ThreadView({ data, ourAddress, demo }: { data: Data; ourAddress:
                 <label className="row small" data-testid="bcc-toggle"><input type="checkbox" checked={bccOn} onChange={(e) => { setBccOn(e.target.checked); setDirty(true); }} style={{ width: 20, height: 20 }} /> Márk titkos másolatban (BCC)</label>
               </div>
             </details>
-            <PlaceholderFill placeholders={ph} lang={c.draft_lang ?? 'en'} onApply={(v) => { setBody((b) => fillPlaceholders(b, v)); setDirty(true); }}
-              onSkip={(list) => { setBody((b) => list.reduce((acc, p) => skipPlaceholder(acc, p), b)); setDirty(true); }} />
             <div className="field"><label htmlFor="body">Levél szövege ({c.draft_lang === 'hu' ? 'magyar' : 'angol'})</label>
               <textarea id="body" value={body} onChange={(e) => { setBody(e.target.value); setDirty(true); }} data-testid="draft-body" /></div>
-            {ph.length > 0 && <div className="alert warn small">Küldés előtt töltsd ki vagy hagyd ki a fenti részeket ({[...new Set(ph)].length} db).</div>}
+            {ph.length > 0 && <div className="alert warn small" data-testid="incomplete-warning">A szövegben kitöltetlen rész maradt ({[...new Set(ph)].join(', ')}) – javítsd, különben nem küldhető.</div>}
             <div className="row">
               <button className="btn" disabled={!dirty || busy} onClick={save}>Mentés</button>
               <span className="spacer" />
-              <button className="btn primary" disabled={busy || ph.length > 0} data-testid="detail-send"
+              <button className="btn primary" disabled={busy || ph.length > 0 || !body.trim()} data-testid="detail-send"
                 onClick={async () => { if (dirty && !(await save())) return; setSending(true); }}>OK és küldés</button>
             </div>
           </div>

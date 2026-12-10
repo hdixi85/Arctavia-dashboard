@@ -56,6 +56,7 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {syncState && <SyncStatusLine s={syncState} />}
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
+      {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
       {briefing && <BriefingCard b={briefing} />}
       <div className="kpis" data-testid="kpis">
         {kpi(k.newEmails, 'olvasatlan, válaszra váró', '', '/levelek')}
@@ -153,6 +154,9 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       <GameFacts c={c} compact />
       {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
       {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
+      {(c.ai_pending || c.draft_ai_fallback) && <div className="row tiny">
+        {c.ai_pending && <span className="badge b-muted" data-testid="ai-pending-badge">AI-feldolgozásra vár</span>}
+        {c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge">Tartalék válasz</span>}</div>}
       {risky && <div className="row tiny">{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-bad">{RISK[f] ?? f}</span>)}<span className="muted">– külön jóváhagyás</span></div>}
       {fwd && <div className="tiny muted" role="status">{fwd}</div>}
 
