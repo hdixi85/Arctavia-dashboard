@@ -10,8 +10,8 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `influencer-kereso` (influencer-kereső + -adatbázis, AI-költségvédelem, Ma-javítások).
-- **`szerepek-meghivo-2`** – még NINCS összevonva; tartalma:
+- `main` – élő. Utoljára összevonva: `szerepek-meghivo-2` (PR #24, 2026-12-10), előtte `influencer-kereso`.
+- **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
      (korábban belépés nélkül a 307-es válasz törzsében benne voltak a levéltárgyak – ez élesben is így volt!);
@@ -27,6 +27,24 @@ npm run build && npm start          # külön: npm run db:reset, majd
 npm run e2e                         # Playwright, iPhone 13 nézet
 npx vitest run                      # TEST_DATABASE_URL kell
 ```
+
+### Felhős Claude Code munkamenetben (claude.ai/code)
+A konténerben van PostgreSQL 16 (leállítva) és Playwright/Chromium; Docker nem kell.
+```bash
+npm ci --include=dev
+pg_ctlcluster 16 main start
+su postgres -c "psql -c \"ALTER USER postgres PASSWORD 'postgres'\" -c 'CREATE DATABASE arctavia_desk' -c 'CREATE DATABASE arctavia_desk_test'"
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/arctavia_desk
+export TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/arctavia_desk_test
+export SESSION_SECRET=csak-helyi-teszt-0123456789abcdef   # nélküle 1 vitest elbukik (history-import)
+export TZ=Europe/Budapest   # nélküle az e2e „nincs JavaScript-hiba” pontja elbukik (React #418, lásd lent)
+```
+Ellenőrizve 2026-12-10, `main` @ `4c0d161`: vitest 209/209; e2e 234/234 `TZ=Europe/Budapest`-tel, UTC szerverrel 233/234.
+
+**Nyitott kérdés:** UTC-n futó szerverrel a böngésző (Budapest) más időt ír ki, mint a szerver → React #418
+(hydration) hiba. A `render.yaml`-ban nincs `TZ`; ha a Render felületén sincs beállítva, élesben is előfordulhat.
+Javaslat (jóváhagyásra vár): `TZ=Europe/Budapest` a web és a worker szolgáltatásnak, vagy a dátumformázásnál
+mindenhol `timeZone` (`src/lib/time.ts`).
 Ágváltás után: `rm -rf .next/types` a build előtt.
 
 ## Biztonsági szabályok (kötelező)
@@ -47,7 +65,9 @@ npx vitest run                      # TEST_DATABASE_URL kell
 Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és megfelelő havi keret).
 
 ## Hátralévő teendők (sorrendben)
-1. `szerepek-meghivo-2` feltöltése, összevonása, Render-élesítés ellenőrzése (Ma oldal szinkron-jelzése).
+1. ~~`szerepek-meghivo-2` összevonása~~ (kész, PR #24). Hátra: Render-élesítés ellenőrzése belépve
+   (Ma oldal szinkron-jelzése). Kívülről ellenőrizve 2026-12-10: `/api/health` → 200; belépés nélkül
+   `/`, `/ma`, `/levelek`, `/beallitasok` → 307 a `/belepes`-re, 8 bájtos törzzsel (a javítás él).
 2. Külső mód beüzemelése: Beállítások → betöltési kulcs; az app címének engedélyezése a claude.ai-on
    (Settings → Capabilities); reggeli „Van új?” ütemezett futás (javasolt hétköznap 7:40) – ehhez Gmail-hozzáférés kell (info@).
 3. Market Intelligence modul F1+F2, majd F3–F7 (Battle Chicks adat Danitól; saját Steamworks/Meta adat hozzáférés).
