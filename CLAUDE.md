@@ -62,6 +62,8 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
 - GitHub: a felhős Claude Code kezeli (Dani döntése, 2026-12-10). Munkaágra feltölt magától; pull requestet nyit
   és a `main`-be összevon, de minden összevonás előtt Dani engedélyét kéri – a `main` minden commitja
   automatikusan élesít a Renderen. Tokent Daninak nem kell készítenie.
+  **Menet (Dani kérése, 2026-12-10):** munka kész → saját tesztek (vitest + e2e) → **Dani is kipróbálja**
+  (rövid, lépésenkénti ellenőrzőlista + képernyőképek a megváltozott oldalakról) → ha jó, csak akkor PR + összevonás.
   (Csak ha mégis kézi token kellene: csak memóriában, `git -c http.extraHeader="AUTHORIZATION: basic <b64>"`,
   utána kérd meg Danit, hogy törölje.)
 
