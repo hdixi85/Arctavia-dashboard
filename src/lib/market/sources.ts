@@ -67,7 +67,7 @@ export type SteamData = {
   appId: number; name: string; url: string; fetchedAt: string;
   price: string | null; free: boolean; releaseDate: string | null; comingSoon: boolean; genres: string[]; vr: boolean;
   headerImage?: string | null; screenshot?: string | null; shortDescription?: string | null; developers?: string[];
-  reviews: { total: number; positive: number; pct: number | null; desc: string | null; scope: string } | null;
+  reviews: { total: number; positive: number; negative: number; pct: number | null; desc: string | null; scope: string } | null;
 };
 
 type AppDetails = Record<string, { success: boolean; data?: {
@@ -83,6 +83,14 @@ export async function steamFindAppId(title: string): Promise<number | null> {
   return hit ? hit.id : null;
 }
 
+/** Steam-találatok cím alapján (a bolt nyilvános keresője) – választáshoz, nem automatikus egyezéshez. */
+export async function steamSearch(term: string, limit = 6): Promise<{ appId: number; name: string; url: string }[]> {
+  const j = await getJson<{ items?: { id: number; name: string; type?: string }[] }>(
+    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&cc=us&l=en`);
+  return (j?.items ?? []).filter((i) => Number.isInteger(i.id) && i.name).slice(0, limit)
+    .map((i) => ({ appId: i.id, name: i.name.slice(0, 120), url: `https://store.steampowered.com/app/${i.id}/` }));
+}
+
 export async function steamData(appId: number, expectTitle: string | null): Promise<{ data: SteamData | null; note?: string }> {
   const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
   const e = d?.[String(appId)];
@@ -90,7 +98,7 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
   if (expectTitle !== null && !sameTitle(e.data.name, expectTitle)) return { data: null, note: `A Steam-oldal címe („${e.data.name}”) nem egyezik, ezért kihagytam.` };
   const p = e.data.price_overview;
   const price = e.data.is_free ? 'Ingyenes' : p?.final_formatted ? (p.discount_percent ? `${p.final_formatted} (akcióban, alapár ${p.initial_formatted ?? '?'})` : p.final_formatted) : null;
-  const r = await getJson<{ success?: number; query_summary?: { total_reviews?: number; total_positive?: number; review_score_desc?: string } }>(
+  const r = await getJson<{ success?: number; query_summary?: { total_reviews?: number; total_positive?: number; total_negative?: number; review_score_desc?: string } }>(
     `https://store.steampowered.com/appreviews/${appId}?json=1&num_per_page=0&language=all&purchase_type=all`);
   const qs = r?.success === 1 ? r.query_summary : undefined;
   const total = qs?.total_reviews ?? null;
@@ -107,7 +115,7 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
       developers: (e.data.developers ?? []).slice(0, 3),
       reviews: total === null ? null : {
-        total, positive: qs?.total_positive ?? 0, pct: total > 0 ? Math.round(((qs?.total_positive ?? 0) / total) * 1000) / 10 : null,
+        total, positive: qs?.total_positive ?? 0, negative: qs?.total_negative ?? Math.max(0, total - (qs?.total_positive ?? 0)), pct: total > 0 ? Math.round(((qs?.total_positive ?? 0) / total) * 1000) / 10 : null,
         desc: qs?.review_score_desc ?? null, scope: 'összes nyelv, összes vásárlástípus (Steam értékelés-API)',
       },
     },

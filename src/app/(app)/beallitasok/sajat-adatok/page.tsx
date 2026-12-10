@@ -1,0 +1,24 @@
+import { redirect } from 'next/navigation';
+import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
+import { q } from '@/lib/db';
+import { listImports } from '@/lib/own-data';
+import { OwnDataImport } from './OwnDataImport';
+
+export const dynamic = 'force-dynamic';
+
+/** Saját havi Steam / Meta adatok importja (leírás 15.) – BIZALMAS, csak admin. */
+export default async function Page() {
+  const u = await requirePageUser();
+  if (u.role !== 'admin') redirect('/beallitasok');
+  const [imports, games] = await Promise.all([
+    listImports(),
+    q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL AND origin <> 'versenytars' ORDER BY name LIMIT 500`),
+  ]);
+  return (
+    <>
+      <TopBar title="Saját eladási adatok" back="/beallitasok" />
+      <OwnDataImport imports={JSON.parse(JSON.stringify(imports))} games={games} />
+    </>
+  );
+}

@@ -11,7 +11,7 @@ import { normName, normUrl } from './util';
  */
 type Featured = { coming_soon?: { items?: { id: number; name: string }[] }; new_releases?: { items?: { id: number; name: string }[] } };
 
-async function gameFromSteam(sd: SteamData, origin: 'scout' | 'kezi' | 'csv', extra: { developer?: string; platforms?: string[]; genre?: string } = {}): Promise<string> {
+async function gameFromSteam(sd: SteamData, origin: 'scout' | 'kezi' | 'csv' | 'versenytars', extra: { developer?: string; platforms?: string[]; genre?: string } = {}): Promise<string> {
   const id = await createGame({
     name: sd.name, origin, developer: extra.developer || sd.developers?.[0] || '', platforms: extra.platforms?.length ? extra.platforms : sd.vr ? ['PC VR'] : ['PC'], vr: sd.vr,
     genre: extra.genre || sd.genres.slice(0, 3).join(', '), releaseState: sd.comingSoon ? 'hamarosan' : sd.releaseDate ? 'megjelent' : '',
@@ -25,7 +25,8 @@ export async function storeSteamFacts(gameId: string, sd: SteamData) {
   await q(`UPDATE game_links SET checked_at = $2 WHERE game_id = $1 AND kind = 'steam'`, [gameId, sd.fetchedAt]);
   if (sd.price) await addFact(gameId, { field: 'ar', value: sd.price, kind: 'teny', sourceType: 'store', sourceRef: sd.url, sourceAt: sd.fetchedAt });
   if (sd.releaseDate) await addFact(gameId, { field: 'megjelenes', value: sd.comingSoon ? `hamarosan (${sd.releaseDate})` : sd.releaseDate, kind: 'teny', sourceType: 'store', sourceRef: sd.url, sourceAt: sd.fetchedAt });
-  if (sd.reviews) await recordMetrics(gameId, 'steam', { reviews_total: sd.reviews.total, positive_pct: sd.reviews.pct }, sd.fetchedAt);
+  if (sd.reviews) await recordMetrics(gameId, 'steam', { reviews_total: sd.reviews.total, positive_pct: sd.reviews.pct, positive: sd.reviews.positive, negative: sd.reviews.negative }, sd.fetchedAt,
+    { filter: sd.reviews.scope, sourceUrl: `https://store.steampowered.com/appreviews/${sd.appId}?json=1&num_per_page=0&language=all&purchase_type=all` });
 }
 
 /** Steam „új” és „hamarosan” listák – futásonként legfeljebb `limit` új játék (a Steam terhelését kímélve). */
@@ -54,7 +55,7 @@ export async function scoutSteamLists(limit = 15): Promise<{ added: number; seen
 }
 
 /** Kézi felvitel store-linkkel. Ha már van ilyen játék (pl. pitchből), azt adja vissza – nem duplikál. */
-export async function addGameByLink(url: string, name: string, userId: string | null, origin: 'kezi' | 'csv' = 'kezi', extra: { developer?: string; platforms?: string[]; genre?: string } = {}): Promise<{ id: string; existed: boolean; note?: string }> {
+export async function addGameByLink(url: string, name: string, userId: string | null, origin: 'kezi' | 'csv' | 'versenytars' = 'kezi', extra: { developer?: string; platforms?: string[]; genre?: string } = {}): Promise<{ id: string; existed: boolean; note?: string }> {
   const existing = await findGameByLink(url);
   if (existing) return { id: existing, existed: true };
   const appId = steamAppIdFromUrl(url);
@@ -66,14 +67,14 @@ export async function addGameByLink(url: string, name: string, userId: string | 
   // azonos nevű játék már van → nem hozunk létre újat, csak a linket tesszük hozzá
   const same = await q1<{ id: string }>(`SELECT id FROM games WHERE norm_name = $1 AND merged_into IS NULL AND deleted_at IS NULL LIMIT 1`, [normName(name)]);
   const id = same?.id ?? await createGame({ name, origin, developer: extra.developer, platforms: extra.platforms, genre: extra.genre, vr: /meta\.com|oculus\.com/.test(url) });
-  const r = await addLink(id, url, { sourceType: origin, sourceRef: url, sourceAt: new Date() });
+  const r = await addLink(id, url, { sourceType: origin === 'versenytars' ? 'kezi' : origin, sourceRef: url, sourceAt: new Date() });
   if (r.conflictGameId) return { id: r.conflictGameId, existed: true };
   const metaId = metaIdFromUrl(url);
   let note: string | undefined;
   if (metaId) {
     const qd = await questData(name, metaId);
     if (qd.data) {
-      if (qd.data.rating !== null || qd.data.ratingCount !== null) await recordMetrics(id, 'quest', { rating: qd.data.rating, rating_count: qd.data.ratingCount }, qd.data.fetchedAt);
+      if (qd.data.rating !== null || qd.data.ratingCount !== null) await recordMetrics(id, 'quest', { rating: qd.data.rating, rating_count: qd.data.ratingCount }, qd.data.fetchedAt, { filter: 'vrdb.app (a Meta Quest store másolata)', sourceUrl: qd.data.vrdbUrl });
       if (qd.data.price) await addFact(id, { field: 'ar', value: qd.data.price, kind: 'teny', sourceType: 'store', sourceRef: qd.data.vrdbUrl, sourceAt: qd.data.fetchedAt });
       await q(`UPDATE game_links SET checked_at = now() WHERE game_id = $1 AND kind = 'quest'`, [id]);
     } else note = qd.note;

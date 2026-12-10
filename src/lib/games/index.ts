@@ -28,13 +28,13 @@ export type GameRow = {
 const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|gmx|mail|yandex|aol|freemail|citromail)\./i;
 const domainOf = (e: string) => (FREE_MAIL.test(e) ? null : normEmail(e).split('@')[1] ?? null);
 
-export async function createGame(g: { name: string; origin: 'pitch' | 'scout' | 'kezi' | 'csv'; developer?: string; platforms?: string[]; vr?: boolean; genre?: string;
+export async function createGame(g: { name: string; origin: 'pitch' | 'scout' | 'kezi' | 'csv' | 'versenytars'; developer?: string; platforms?: string[]; vr?: boolean; genre?: string;
   releaseState?: string; hasDemo?: boolean; stage?: Stage; aliases?: string[] }): Promise<string> {
   const platforms = g.platforms ?? [];
   const r = await q1<{ id: string }>(`INSERT INTO games (name, norm_name, aliases, developer, platforms, platform_group, genre, release_state, has_demo, origin, stage)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
   [g.name.trim().slice(0, 120), normName(g.name), g.aliases ?? [], g.developer ?? '', platforms, platformGroup(platforms, g.vr), g.genre ?? '', g.releaseState ?? '',
-    !!g.hasDemo, g.origin, g.stage ?? (g.origin === 'scout' ? 'felderitve' : 'uj_megkereses')]);
+    !!g.hasDemo, g.origin, g.stage ?? (g.origin === 'scout' || g.origin === 'versenytars' ? 'felderitve' : 'uj_megkereses')]);
   return r!.id;
 }
 
@@ -277,12 +277,15 @@ export async function rebuildGame(gameId: string): Promise<void> {
   await q(`UPDATE games SET rebuilt_key = $2 WHERE id = $1`, [gameId, key]);
 }
 
-async function snapshot(gameId: string, store: 'steam' | 'quest', v: Record<string, number | null>, at: string) {
+async function snapshot(gameId: string, store: 'steam' | 'quest', v: Record<string, number | null>, at: string, meta: { filter?: string | null; sourceUrl?: string | null } = {}) {
   const day = new Date(at || Date.now()).toISOString().slice(0, 10);
-  await q(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+  await q(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
     ON CONFLICT (game_id, store, day) DO UPDATE SET reviews_total = EXCLUDED.reviews_total, positive_pct = EXCLUDED.positive_pct, ccu_avg = EXCLUDED.ccu_avg,
-      ccu_peak = EXCLUDED.ccu_peak, rating = EXCLUDED.rating, rating_count = EXCLUDED.rating_count`,
-  [gameId, store, day, v.reviews_total ?? null, v.positive_pct ?? null, v.ccu_avg ?? null, v.ccu_peak ?? null, v.rating ?? null, v.rating_count ?? null]);
+      ccu_peak = EXCLUDED.ccu_peak, rating = EXCLUDED.rating, rating_count = EXCLUDED.rating_count, positive = EXCLUDED.positive, negative = EXCLUDED.negative,
+      filter = EXCLUDED.filter, source_url = EXCLUDED.source_url, fetched_at = EXCLUDED.fetched_at`,
+  [gameId, store, day, v.reviews_total ?? null, v.positive_pct ?? null, v.ccu_avg ?? null, v.ccu_peak ?? null, v.rating ?? null, v.rating_count ?? null,
+    v.positive ?? null, v.negative ?? null, meta.filter ?? null, meta.sourceUrl ?? null, at || new Date().toISOString()]);
 }
 export { snapshot as recordMetrics };
 
@@ -320,7 +323,15 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     await c.query(`UPDATE game_facts SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_events SET game_id = $1, dedupe_key = CASE WHEN dedupe_key IS NULL THEN NULL ELSE dedupe_key || ':m' || left($2::text, 8) END WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`INSERT INTO game_contacts (game_id, email, name, role, first_at, last_at) SELECT $1, email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
-    await c.query(`INSERT INTO game_metrics SELECT $1, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count FROM game_metrics WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at)
+      SELECT $1, store, day, reviews_total, positive_pct, ccu_avg, ccu_peak, rating, rating_count, positive, negative, filter, source_url, fetched_at FROM game_metrics WHERE game_id = $2 ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    // versenytárs-kapcsolatok átkerülnek (önmagára mutató és ismétlődő kapcsolat nélkül)
+    await c.query(`INSERT INTO game_competitors (game_id, competitor_id, status, position, note, added_by, added_at, archived_at)
+      SELECT CASE WHEN game_id = $2 THEN $1 ELSE game_id END, CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END, status, position, note, added_by, added_at, archived_at
+        FROM game_competitors WHERE $2 IN (game_id, competitor_id)
+         AND (CASE WHEN game_id = $2 THEN $1 ELSE game_id END) <> (CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END)
+      ON CONFLICT DO NOTHING`, [keepId, dropId]);
+    await c.query(`DELETE FROM game_competitors WHERE $1 IN (game_id, competitor_id)`, [dropId]);
     const aliases = [...new Set([...keep.aliases, ...drop.aliases, ...(drop.norm_name !== keep.norm_name ? [drop.name] : [])])].slice(0, 10);
     await c.query(`UPDATE games SET aliases = $2, developer = CASE WHEN developer = '' THEN $3 ELSE developer END, genre = CASE WHEN genre = '' THEN $4 ELSE genre END,
       has_demo = has_demo OR $5, rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [keepId, aliases, drop.developer, drop.genre, drop.has_demo]);
@@ -350,6 +361,7 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
   if (f.origin) add(`g.origin = $?`, f.origin);
+  else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
   const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : 's.score DESC NULLS LAST, g.updated_at DESC';
   p.push(Math.min(f.limit ?? 60, 300));

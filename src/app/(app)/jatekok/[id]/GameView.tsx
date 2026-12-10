@@ -5,6 +5,10 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import type { gameDetail } from '@/lib/games';
+import type { CompetitorView } from '@/lib/games/competitors';
+import { Competitors } from './Competitors';
+import { OwnSales } from './OwnSales';
+import type { MonthRow } from '@/lib/own-data';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
@@ -14,7 +18,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
+export function GameView({ d, finance, competitors, sales }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -67,6 +71,8 @@ export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
         </> : <div className="tiny muted">Még nincs pontszám.</div>}
       </div>
 
+      {competitors && <Competitors gameId={g.id} v={competitors} />}
+
       <div className="sec">Adatok forrással</div>
       <div className="card" data-testid="game-facts">
         {fields.length === 0 && <div className="tiny muted">Még nincs adat.</div>}
@@ -82,6 +88,8 @@ export function GameView({ d, finance }: { d: D; finance: FinanceProps }) {
           );
         })}
       </div>
+
+      {sales && <OwnSales rows={sales} />}
 
       <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
       <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>

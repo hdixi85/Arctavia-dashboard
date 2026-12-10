@@ -1,0 +1,114 @@
+# Megvalósítási állapot – Publisher Agent V1.8
+
+Mi működik ténylegesen, és mi hiányzik Dani V1.8-as leírásához képest.
+A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírásra utalnak.
+
+**Állapotok**
+- **kész**: megvan a kód, és teszt fedi.
+- **részben**: egy része megvan.
+- **nincs**: nincs a kódban.
+
+Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
+Tesztek: vitest 240/240, e2e 272/272 (`TZ=Europe/Budapest`).
+
+| Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
+|---|---|---|---|
+| 3 Jogosultságok | részben | 4 szerep (Admin / Csapattag / Közreműködő / Olvasó): `src/lib/permissions.ts`, `src/proxy.ts`, migráció 024; teszt: `tests/roles-invite.test.ts` | Márk / Marketing / QA szerep, játékonkénti scope, döntési zár |
+| 4.1 Ma nézet | részben | `src/lib/overview.ts`, `src/lib/summary.ts` (napi összefoglaló 08:30) | Pénzügyi, marketing és agent blokk |
+| 4.2 Képernyők | részben | Levelek, Projektek, Játékok, Creatorok, Kampányok, Beállítások | QA, Social Inbox, Analytics, Döntések; worker-állapot és vészleállítás |
+| 5 Gmail | részben (nagyrészt) | Szinkron, kétirányú olvasottság, küldés jóváhagyással: `src/lib/mail/*`, `src/lib/send.ts`. Márk alapból CC, BCC-re állítható | Leiratkozási (opt-out) lista |
+| 5.1 / 5.4 AI Inbox, tömör nézet | részben | Kártyák, kötegelt küldés, „Van új?” összefoglaló: `src/lib/inbox.ts`, `src/lib/briefing.ts` | Az összes szűrőt nem ellenőriztem |
+| 5.2 Beszélgetéses iteráció | nincs | – | Kártyánkénti AI-chat, szabálytanulás |
+| 5.3 Betanítás → AUTO | részben | Csak jóváhagyásos mód; mérőszámok: `send.ts` `metrics()` | Kategóriánkénti pilot, AUTO mód |
+| 5.5 Induló tanulókészlet | részben | Gmail-előzmény import (nem küld, megtartja az olvasottságot): `src/lib/history-import.ts` | Szabályjelöltek áttekintése |
+| **5.6 V1.8 teljes válasz** | **kész** | `src/lib/placeholders.ts`, migráció 026, `src/lib/ai-pending.ts`; tesztek: `tests/v18-mail.test.ts`, `tests/placeholders.test.ts` | – |
+| 6 Developer discovery | részben | Steam új / hamarosan listák, kézi link, CSV, duplikáció-szűrés: `src/lib/games/scout.ts` | A Quest-felderítés nincs bekapcsolva (nincs nyilvános lista) |
+| 6.1 Adatbekérés | részben | Info- / demóra-várunk állapotok, `src/lib/draft-tags.ts` | Külön adatbekérő folyamat |
+| 7 Market Intelligence | részben | Projektenkénti piacelemzés (a számok közvetlenül a forrásból jönnek): `src/lib/market/*`; teszt: `tests/market.test.ts` | Leadenkénti automatikus benchmark, release +7/+30/+90/+365, review-to-sales kalibráció |
+| **7.1 Versenytársak** | **részben (új)** | Lásd lent | Lásd lent |
+| 8 QA, 8.1–8.3 Slack | nincs | Csak játékkulcs-felismerés: `src/lib/keys.ts` | QA-űrlap, kulcs-széf, Slack |
+| 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
+| 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
+| 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
+| 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts` | – |
+| 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
+| 13 Tartalomgyártás | nincs | – | Egész fejezet |
+| 14 Social Inbox, analitika | nincs | – | Egész fejezet |
+| **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
+| 15.1 Folyamatos platformadat, AI-memória | nincs | Csak döntési napló az AI-nak: `src/lib/learning.ts`, `game_decisions` | Steamworks/Meta szinkron, verziózott memória |
+| 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
+| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
+
+## 7.1 Versenytársak – ami elkészült (2026-12-10, még nincs élesben)
+
+**Hol:** a játék adatlapján (`/jatekok/[id]`) a „Versenytársak” rész.
+
+**Kód**
+- Logika: `src/lib/games/competitors.ts`
+- Számítások: `src/lib/games/competitor-util.ts`
+- API: `src/app/api/games/[id]/competitors/route.ts`
+- Migráció: `027_competitors.sql`
+
+**Működés**
+- **Kézi lista:** cím alapján Steam-találatokat mutat, a felhasználó választ. Felvehető store-linkkel vagy csak névvel. Archiválás, újraaktiválás, sorrend, megjegyzés. Legfeljebb 15 aktív. Az app magától nem vesz fel versenytársat.
+- **Egy adat, egyszer:** a versenytárs saját adatlapot kap (`origin = 'versenytars'`). Több saját játékhoz is tartozhat, a bolti adat mégis csak egyszer gyűlik. A Játékok listán alapból nem jelenik meg leadként.
+- **Steam:** az összes értékelés, ezen belül a pozitív és a negatív darabszám külön. A pozitív % ezekből számolódik. A szűrő („összes nyelv, összes vásárlástípus”) és a forrás-URL rögzítve van.
+- **Meta Quest:** csillag (1–5) és értékelésszám külön skálán. Forrás: vrdb.app (másodlagos).
+- **Idősor:** naponta egy pillanatkép (a worker naponta egyszer frissít), plusz kézi „Adatok frissítése”. A 7 és 30 napos változás csak valódi korábbi pillanatképből számolódik.
+- **Elavult jelzés:** ha egy frissítés nem sikerül, az előző érték marad, „elavult” jelzéssel és a hiba okával. Nem nullázódik.
+- **„Hol állunk?” összesítés:** a saját játék és a versenytársak mediánja. Kvartilis 4 versenytárstól, percentilis 5-től. A Steam és a Meta nincs összevonva.
+- **Felület:** platformszűrő (Mind / Steam / Meta). 360 és 390 px-en nincs vízszintes görgetés.
+
+**Tesztek**
+- `tests/competitors.test.ts`: 11 teszt.
+- e2e: 14 új ellenőrzés.
+
+**Még hiányzik a 7.1-ből**
+- Szöveges review-k és kommentek gyűjtése és témákba sorolása (erősség, gyengeség, igény, hiba).
+- Feature-mátrix.
+- Top 3–5 javaslat.
+- Social adatok.
+- Release-kor szerinti összevetés.
+- Heti teljes elemzés és riasztás jelentős változásnál.
+- Recent / all-time bontás.
+- Lista- és akciós ár külön mezőben.
+
+## 15. Saját havi eladási adat – ami elkészült (2026-12-10, még nincs élesben)
+
+**Hol:** Beállítások → „Saját eladási adatok (Steam / Meta)”. A játék adatlapján a „Saját eladási adatok (bizalmas)” rész.
+**Ki látja:** csak admin (az oldal, az adatlap része és az API is).
+
+**Kód**
+- Logika: `src/lib/own-data/index.ts`
+- Feldolgozás: `src/lib/own-data/parse.ts`
+- API: `src/app/api/own-data/route.ts`
+- Migráció: `028_own_sales.sql`
+
+**Működés**
+- **Feltöltés:** CSV-fájl, vesszővel, pontosvesszővel vagy tabulátorral elválasztva. A nyers fájl változatlanul tárolódik (SHA-256), ugyanaz a fájl kétszer nem tölthető be.
+- **Oszlopfelismerés:** az app felismeri az oszlopokat, de a leképezés átállítható. A tizedesjelet (pont vagy vessző) is felismeri, ez is átállítható. A deviza és a játék megadható a teljes fájlra.
+- **Ellenőrzés soronként:**
+  - ismeretlen vagy nem egyértelmű játék (azonos nevű játékok közül nem találgat);
+  - értelmezhetetlen hónap vagy szám;
+  - negatív érték;
+  - deviza nélküli pénzösszeg;
+  - ugyanaz a játék és hónap kétszer a fájlban.
+  A hibás sor nem kerül be, és az oka látszik.
+- **Összesítő sor** („Összesen”, „Total”): nem töltődik be. Az app összeveti a betölthető sorok összegével, és jelzi, ha eltér.
+- **Meglévő adat:** egy másik fájl ugyanarra a hónapra kiegészíti az adatot (pl. a kívánságlista az eladásokat). Eltérő meglévő értéket csak külön jóváhagyással ír felül. A régi érték ilyenkor is megmarad (verzió). Eltérő devizánál hibát jelez, nem vált át.
+- **Kézi javítás:** csak indoklással, új verzióként.
+- **Ami nincs:** napi adat (havi adatból nem számol ki napit), devizaváltás, kitalált érték (a hiányzó mező üres marad).
+
+**Tesztek**
+- `tests/own-data.test.ts`: 10 teszt.
+- e2e: 8 új ellenőrzés, köztük az, hogy Csapattag nem látja az adatot.
+
+**Még hiányzik a 15-ből**
+- XLSX közvetlenül: most Excelből CSV-be mentve kell feltölteni.
+- Review-to-sales és wishlist-to-sales kalibráció.
+- Előrejelzés és tény összevetése (+30 / +90 / +365 nap).
+- Steamworks / Meta automatikus szinkron (15.1).
+
+## Ismert korlátok és megjegyzések
+- A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
+- A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).

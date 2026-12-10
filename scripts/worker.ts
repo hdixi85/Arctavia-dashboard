@@ -17,6 +17,7 @@ import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
+import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { remeasurePending } from '../src/lib/creators';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -55,6 +56,11 @@ async function tick() {
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { console.error(new Date().toISOString(), 'felderítés hiba:', (e as Error).message); }
+  try {
+    // Versenytársak (7.1): naponta egy nyilvános bolti pillanatkép (5 percenként legfeljebb 8 játék, a forrásokat kímélve)
+    const n = await refreshDueCompetitors(8);
+    if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'versenytárs-pillanatkép hiba:', (e as Error).message); }
   try {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
