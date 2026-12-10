@@ -2,6 +2,8 @@ import { historyCutoff } from './history';
 import { draftTags } from './draft-tags';
 import { runFollowUp } from './ai';
 import { guardInventedFigures } from './ai/guard';
+import { DemoAI } from './ai/demo-ai';
+import { incompleteParts } from './placeholders';
 import { audit } from './audit';
 import { q, tx } from './db';
 import { isTeamAddress, normEmail, uniq } from './email';
@@ -50,11 +52,18 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
     const msgs = await q<MessageRow & { thread_subject: string }>(`SELECT m.*, t.subject AS thread_subject FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.thread_id = $1 ORDER BY m.sent_at, m.created_at`, [c.id]);
     const lastOut = msgs[msgs.length - 1];
     const subjectT = msgs[0]?.thread_subject ?? lastOut.subject;
-    const f = await runFollowUp({
+    const input = {
       subject: subjectT, ourAddress: cfg.fromAddress, today: budapestDay(now), workdaysWaiting: wd,
       messages: msgs.slice(-6).map((m) => ({ direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: new Date(m.sent_at), bodyText: m.body_text.slice(0, 4000), isAutomated: m.is_automated, attachments: m.attachments })),
-    }, c.id);
-    const g = guardInventedFigures(f.value.body, [subjectT, ...msgs.map((m) => m.body_text)], f.value.lang);
+    };
+    const f = await runFollowUp(input, c.id);
+    let g = guardInventedFigures(f.value.body, [subjectT, ...msgs.map((m) => m.body_text)], f.value.lang);
+    // V1.8: kitöltetlen résszel nem készül utánkövetés – helyette a rögzített, teljes utánkövető szöveg (tartalék)
+    if (incompleteParts(g.body).length) {
+      const fb = await new DemoAI().followUp(input);
+      f.value = fb; f.fallback = true;
+      g = { body: fb.body, replaced: [] };
+    }
     const ok = await tx(async (cx) => {
       const t = (await cx.query<ThreadRow & { followup_for_message_id: string | null; followup_count: number; category: string }>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [c.id])).rows[0];
       // újraellenőrzés a zár alatt (közben jöhetett levél, vagy valaki lezárta)

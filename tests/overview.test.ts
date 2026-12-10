@@ -44,10 +44,11 @@ describe('Áttekintés', () => {
 describe('Törlés innen', () => {
   it('eltűnik a listákból és a számokból, a Törölt nézetben visszaállítható; új bejövő levélre újra megjelenik', async () => {
     const id = await tid('Hollow Keep VR%');
-    const before = (await counts()).dontes;
+    const open = async () => { const c = await counts(); return c.dontes + c.ai_pending; };   // döntésre vár + AI-feldolgozásra vár
+    const before = await open();
     await threadAction(id, { type: 'torles' }, userId);
     expect((await listCards('dontes')).some((c) => c.id === id)).toBe(false);
-    expect((await counts()).dontes).toBe(before - 1);
+    expect(await open()).toBe(before - 1);
     expect((await activeTopics()).some((t) => t.name.includes('Hollow Keep'))).toBe(false);
     expect((await listCards('torolt')).map((c) => c.id)).toContain(id);
     expect(await q1(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [id])).toBeNull();

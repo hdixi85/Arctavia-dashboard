@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { runOverview } from './ai/index';
 import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
+import { aiPendingNote } from './ai-pending';
 import { type Evaluation, type Featured, featured } from './evaluation';
 
 /**
@@ -12,7 +13,9 @@ import { type Evaluation, type Featured, featured } from './evaluation';
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string };
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
-export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number };
+export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
+  /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
+  aiPending?: { n: number; note: string } };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -92,5 +95,7 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
   const digestPending = !!(await q1(`SELECT 1 FROM team_digests WHERE status = 'tervezet' LIMIT 1`));
   const itemsTotal = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var'`))?.n ?? its.length;
   if (!opts.admin) for (const it of its) if (it.last_in_body) it.last_in_body = maskKeys(it.last_in_body);
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal };
+  const pendingN = (await counts()).ai_pending ?? 0;
+  const aiPending = pendingN ? { n: pendingN, note: await aiPendingNote() } : undefined;
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending };
 }

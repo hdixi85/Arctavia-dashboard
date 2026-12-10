@@ -66,8 +66,16 @@ describe('Külső AI mód (chat) + betöltési kulcs', () => {
       warnings: [{ text: 'Nincs forrás', quote: 'this text is not in the email' }],
     };
     const r = await (await briefPOST(req('/api/ingest/briefing', key, { items: [item, { ...item, providerThreadId: 'nincs-ilyen-szal' }] }))).json();
-    expect(r.loaded).toBe(1);
+    expect(r.loaded).toBe(1);                                      // az összefoglaló betöltődött…
+    expect(r.results[0].ok).toBe(false);                           // …de a kitalált összeg miatt a választerv nem teljes (V1.8)
+    expect(r.results[0].reason).toMatch(/nem teljes/);
     expect(r.results[1].ok).toBe(false);
+    const d0 = await q1<{ body: string }>(`SELECT d.body FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.subject LIKE 'Publishing pitch: Lantern%' AND d.status = 'aktiv'`);
+    expect(d0!.body).not.toContain('9,999');
+    expect(d0!.body).not.toContain('[amount]');
+    // javított, teljes választerv
+    const r1 = await (await briefPOST(req('/api/ingest/briefing', key, { items: [{ ...item, reply: 'Hi Mira,\n\nThanks for Lantern Drift. Could you share a playable build?\n\nBest regards,\nThe Arctavia Team' }] }))).json();
+    expect(r1.results[0].ok).toBe(true);
     const live = (await latestBriefing())!;
     const l = live.items.find((x) => x.subject.startsWith('Publishing pitch: Lantern'))!;
     expect(l.summary).toContain('Lantern Drift');

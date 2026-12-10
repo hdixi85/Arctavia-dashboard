@@ -4,6 +4,8 @@ import { requirePageUser } from '@/lib/auth';
 import { getThread } from '@/lib/inbox';
 import { getSendConfig } from '@/lib/settings';
 import { ThreadView } from './ThreadView';
+import { aiPendingNote } from '@/lib/ai-pending';
+import { refreshAiMode } from '@/lib/ai';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,10 +16,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const t = await getThread(id, { admin: u.role === 'admin' });
   if (!t) notFound();
   const cfg = await getSendConfig();
+  const pendingNote = t.card.ai_pending ? await aiPendingNote() : '';
+  // kézi újrapróbálás csak API módban értelmes (külső módban a chat írja meg)
+  const canRetry = t.card.ai_pending && (process.env.AI_PROVIDER ?? 'demo').toLowerCase() === 'anthropic' && (await refreshAiMode()) === 'api';
   return (
     <>
       <TopBar title="Levél" back="/levelek" />
-      <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} />
+      <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} />
     </>
   );
 }

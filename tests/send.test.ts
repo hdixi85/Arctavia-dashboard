@@ -63,19 +63,20 @@ describe('Háttérfeldolgozás', () => {
     await syncInbox();
     const p = await preview((await draftFor('Inject')).id);
     expect(p!.to).toEqual(['someone@pitch.example']);
-    expect(p!.cc).toEqual([]);
-    expect(p!.bcc).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(p!.cc).toEqual(['mark.ablonczy@arctavia.games']);   // csak Márk (alapból CC), a levélben kért cím nem
+    expect(p!.bcc).toEqual([]);
   });
 });
 
 describe('Egyedi küldés', () => {
-  it('jóváhagyás után egyszer küld, Márk BCC-jével, és naplóz', async () => {
+  it('jóváhagyás után egyszer küld, Márkkal CC-ben (alapértelmezés), és naplóz', async () => {
     const r = await send('Rustwood');
     expect(r.status).toBe('elkuldve');
-    const out = await q<{ to_addrs: string[]; bcc_addrs: string[]; from_addr: string }>(`SELECT to_addrs, bcc_addrs, from_addr FROM demo_mailbox WHERE provider_message_id LIKE 'demo-out-%'`);
+    const out = await q<{ to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; from_addr: string }>(`SELECT to_addrs, cc_addrs, bcc_addrs, from_addr FROM demo_mailbox WHERE provider_message_id LIKE 'demo-out-%'`);
     expect(out).toHaveLength(1);
     expect(out[0].from_addr).toBe('info@arctavia.games');
-    expect(out[0].bcc_addrs).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(out[0].cc_addrs).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(out[0].bcc_addrs).toEqual([]);                    // soha nem mindkettő
     const t = await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE subject ILIKE '%Rustwood%'`);
     expect(t!.state).toBe('megvalaszolva');
     const log = await q<{ action: string }>(`SELECT action FROM audit_log WHERE action LIKE 'send_%' ORDER BY id`);
@@ -105,21 +106,40 @@ describe('Egyedi küldés', () => {
     const r = await send('Rustwood');
     expect(r.status).toBe('elutasitva');
     expect(r.code).toBe('CONFIG');
-    expect(r.message).toMatch(/BCC/);
+    expect(r.message).toMatch(/Márk másolat-címe/);
     expect(await outCount()).toBe(0);
   });
 
-  it('a BCC tervezetenként kivehető: ilyenkor nincs BCC, és a hiányzó BCC-cím sem blokkol', async () => {
+  it('admin BCC-re állíthatja: ekkor Márk BCC-ben, CC-ben nem (sosem mindkettő)', async () => {
+    await setSetting('mail_copy_mode', 'bcc', userId);
+    const r = await send('Rustwood');
+    expect(r.status).toBe('elkuldve');
+    const out = await q<{ cc_addrs: string[]; bcc_addrs: string[] }>(`SELECT cc_addrs, bcc_addrs FROM demo_mailbox WHERE provider_message_id LIKE 'demo-out-%'`);
+    expect(out[0].cc_addrs).toEqual([]);
+    expect(out[0].bcc_addrs).toEqual(['mark.ablonczy@arctavia.games']);
+  });
+
+  it('ha Márk már címzett, nem kap külön másolatot', async () => {
+    const d = await draftFor('Rustwood');
+    await updateDraft(d.id, d.version, { body: 'Hi Theo,\n\nThanks, we will review the build.\n\nBest regards,\nThe Arctavia Team', to: ['theo@quietfox.example'], cc: ['mark.ablonczy@arctavia.games'], replyAll: false }, userId);
+    const pv = (await preview(d.id))!;
+    expect(pv.cc).toEqual(['mark.ablonczy@arctavia.games']);
+    expect(pv.bcc).toEqual([]);
+    expect(pv.markCopy).toBe('cimzett');
+  });
+
+  it('a Márk-másolat tervezetenként kivehető: ilyenkor nincs CC/BCC róla, és a hiányzó cím sem blokkol', async () => {
     const d = await draftFor('Rustwood');
     await q(`UPDATE drafts SET bcc_on = false WHERE id = $1`, [d.id]);
     await setSetting('mail_bcc_address', '', userId);
     const r = await send('Rustwood');
     expect(r.status).toBe('elkuldve');
-    const a = await q1<{ bcc_addrs: string[] }>(`SELECT bcc_addrs FROM send_approvals ORDER BY approved_at DESC LIMIT 1`);
+    const a = await q1<{ cc_addrs: string[]; bcc_addrs: string[] }>(`SELECT cc_addrs, bcc_addrs FROM send_approvals ORDER BY approved_at DESC LIMIT 1`);
     expect(a!.bcc_addrs).toEqual([]);
+    expect(a!.cc_addrs).toEqual([]);
   });
 
-  it('érvénytelen BCC-cím esetén a küldés blokkolva', async () => {
+  it('érvénytelen Márk-cím esetén a küldés blokkolva', async () => {
     await setSetting('mail_bcc_address', 'mark.ablonczy@', userId);
     expect((await send('Rustwood')).code).toBe('CONFIG');
     expect(await outCount()).toBe(0);
@@ -158,9 +178,14 @@ describe('Egyedi küldés', () => {
     expect(m.uneditedRatio).toBe(0);                    // szerkesztett tervezet volt
   });
 
-  it('kitöltendő [rész] maradt → nem küldhető', async () => {
-    const r = await send('Pixel Fair');
-    expect(r.code).toBe('BLOCKED');
+  it('kitöltendő [rész], {{változó}} vagy TODO maradt (kézi szerkesztés után is) → nem küldhető', async () => {
+    for (const bad of ['Hi Theo,\n\nWe will get back to you by [date].\n\nThe Arctavia Team', 'Hi {{first_name}},\n\nThanks!\n\nThe Arctavia Team', 'Hi Theo,\n\nTODO: answer\n\nThe Arctavia Team']) {
+      const d = await draftFor('Rustwood');
+      await updateDraft(d.id, d.version, { body: bad, to: ['theo@quietfox.example'], cc: [], replyAll: false }, userId);
+      const r = await send('Rustwood');
+      expect(r.code, bad).toBe('BLOCKED');
+      expect(r.message).toMatch(/Kitöltetlen sablonrész/);
+    }
     expect(await outCount()).toBe(0);
   });
 
@@ -180,25 +205,30 @@ describe('Egyedi küldés', () => {
 
 describe('OK mindegyik (kötegelt küldés)', () => {
   it('kizárja a kockázatos és kitöltendő tervezetet, részleges hibánál levélszintű eredményt ad', async () => {
+    // kockázatos (szerződéses) tervezet és kitöltendő részt tartalmazó tervezet előkészítése
+    await q(`UPDATE drafts SET risk_flags = '{szerzodes}', risk_note = 'Szerződéses kérdés.' WHERE status = 'aktiv' AND thread_id IN (SELECT id FROM mail_threads WHERE subject ILIKE '%Free Steam key%')`);
+    const rw = await draftFor('Rustwood');
+    await updateDraft(rw.id, rw.version, { body: 'Hi Theo,\n\n[add your answer to their question here]\n\nThe Arctavia Team', to: ['theo@quietfox.example'], cc: [], replyAll: false }, userId);
     const ids = (await q<{ id: string }>(`SELECT d.id FROM drafts d WHERE d.status = 'aktiv'`)).map((x) => x.id);
     const items = await batchPrepare(ids);
     const bySubj = (s: string) => items.find((i) => i.subject.includes(s))!;
-    expect(bySubj('Agreement').eligible).toBe(false);          // szerződés/pénzügy/vállalás
-    expect(bySubj('Agreement').reasonText).toMatch(/Jogi, pénzügyi/);
-    expect(bySubj('Pixel Fair').eligible).toBe(false);         // kitöltendő rész
+    expect(bySubj('Agreement')).toBeUndefined();               // nincs teljes tervezet → AI-feldolgozásra vár, nincs a kötegben
+    expect(bySubj('Free Steam key').eligible).toBe(false);     // szerződés/pénzügy/vállalás
+    expect(bySubj('Free Steam key').reasonText).toMatch(/Jogi, pénzügyi/);
+    expect(bySubj('Rustwood').eligible).toBe(false);           // kitöltendő rész
     expect(bySubj('Lantern Drift').eligible).toBe(true);
     expect(bySubj('Sikertelen küldés').eligible).toBe(true);
-    for (const i of items) expect(i.bcc).toEqual(['mark.ablonczy@arctavia.games']);
+    for (const i of items) { expect(i.cc).toContain('mark.ablonczy@arctavia.games'); expect(i.bcc).toEqual([]); }
 
     const chosen = items.filter((i) => i.eligible);
     // egy kizárt elemet is beküldünk: a szerver is elutasítja
-    const forced = bySubj('Agreement');
+    const forced = bySubj('Rustwood');
     const res = await batchApprove({ userId, batchKey: key(), items: [...chosen, forced].map((i) => ({ draftId: i.draftId, version: i.version, expectedLastMessageId: i.expectedLastMessageId })) });
     const r = (s: string) => res.results.find((x) => x.draftId === bySubj(s).draftId)!;
     expect(r('Lantern Drift').status).toBe('elkuldve');
     expect(r('Sikertelen küldés').status).toBe('sikertelen');
-    expect(r('Agreement').status).toBe('elutasitva');          // kitöltendő rész + kockázat: a szerver sem küldi
-    expect(await outCount('Agreement')).toBe(0);
+    expect(r('Rustwood').status).toBe('elutasitva');           // kitöltendő rész: a szerver sem küldi
+    expect(await outCount('Rustwood')).toBe(0);
     // a köteg időtúllépéses eleme „ellenőrzés alatt” – a demóban valójában elment, a visszaellenőrzés megtalálja
     const unsure = res.results.find((x) => x.status === 'ellenorzes_alatt')!;
     expect(unsure).toBeTruthy();
@@ -206,8 +236,8 @@ describe('OK mindegyik (kötegelt küldés)', () => {
     expect(await outCount()).toBe(sent + 1);
     expect((await reconcileJob(unsure.jobId!, userId)).status).toBe('elkuldve');
     expect(await outCount()).toBe(sent + 1);                     // minden jóváhagyott levél pontosan egyszer
-    const bcc = await q<{ bcc_addrs: string[] }>(`SELECT bcc_addrs FROM demo_mailbox WHERE provider_message_id LIKE 'demo-out-%'`);
-    for (const b of bcc) expect(b.bcc_addrs).toEqual(['mark.ablonczy@arctavia.games']);
+    const sentRows = await q<{ cc_addrs: string[]; bcc_addrs: string[] }>(`SELECT cc_addrs, bcc_addrs FROM demo_mailbox WHERE provider_message_id LIKE 'demo-out-%'`);
+    for (const b of sentRows) { expect(b.cc_addrs).toContain('mark.ablonczy@arctavia.games'); expect(b.bcc_addrs).toEqual([]); }
   });
 
   it('ugyanaz a köteg újraküldve nem küld újra', async () => {

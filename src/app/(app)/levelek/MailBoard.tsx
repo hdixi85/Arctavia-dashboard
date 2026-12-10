@@ -27,8 +27,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, more = null }: {
-  filter: string; spamCount?: number; more?: string | null; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, more = null, pendingNote = '' }: {
+  filter: string; spamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -37,7 +37,8 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
   // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
-  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested);
+  // a kockázatos és a kézi tervezet külön jóváhagyást kér – az „OK mindegyik” darabszáma csak a kötegben küldhetőket mutatja
+  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
   const [closed, setClosed] = useState<{ id: string; from: string; subject: string; project: string | null } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const noReply = async (c: Card) => {
@@ -82,8 +83,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       <Link href={`/levelek/${c.id}`} className="subj stretch" style={{ textDecoration: 'none', fontSize: 15, fontWeight: c.unread ? 700 : 500 }}>{c.unread && <span className="unread-dot" aria-label="olvasatlan" />}{c.subject}</Link>
       <GameFacts c={c} compact />
       {keyPoints(c).length > 0 && <ul className="kp" data-testid="key-points">{keyPoints(c).map((p, i) => <li key={i}>{p}</li>)}</ul>}
-      {(c.state !== 'valaszra_var' || c.draft_source === 'utankovetes' || (c.draft_risk_flags ?? []).length > 0 || c.draft_decision_deadline || (c.draft_tags ?? []).length > 0) && (
+      {(c.state !== 'valaszra_var' || c.ai_pending || c.draft_ai_fallback || c.draft_source === 'utankovetes' || (c.draft_risk_flags ?? []).length > 0 || c.draft_decision_deadline || (c.draft_tags ?? []).length > 0) && (
         <div className="row tiny" style={{ gap: 8 }}>
+          {c.ai_pending && <span className="badge b-muted" data-testid="ai-pending-badge" title="Még nincs teljes választerv – nem kell kitöltened semmit">AI-feldolgozásra vár</span>}
+          {c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}
           {(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" data-testid="draft-tag" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}
           {c.state !== 'valaszra_var' && <span className="muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>}
           {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
@@ -141,6 +144,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
             {' · '}<Link href="/levelek?f=kesobbre" style={{ textDecoration: 'none', color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }}><span data-testid="kpi-lejart">{counts.lejart ?? 0}</span> lejárt „Későbbre”</Link>
             {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
           </div>
+          {(counts.ai_pending ?? 0) > 0 && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {counts.ai_pending} levél AI-feldolgozásra vár – {pendingNote}</div>}
           {(due.decisions.length > 0 || suggestions.length > 0 || due.overdueTodos > 0 || due.overdueDecisions > 0) && (
             <details className="small" style={{ marginTop: 4 }}>
               <summary className={due.overdueDecisions + due.overdueTodos > 0 ? 'late' : 'muted'}>Projektek: {due.decisions.length} esedékes döntés{due.overdueDecisions + due.overdueTodos > 0 ? ` · ${due.overdueDecisions + due.overdueTodos} lejárt` : ''}</summary>
@@ -178,7 +182,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       )}
 
       {withDraft.length > 1 && (
-        <button className="tbtn sub" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} látható tervezet)</button>
+        <button className="tbtn sub" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} küldhető)</button>
       )}
 
       {main.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs olvasatlan levél.' : 'Nincs levél ebben a nézetben.'}</p>}

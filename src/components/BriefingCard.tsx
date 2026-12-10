@@ -44,7 +44,7 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
         </details>
       )}
       {toSend.length > 0 && <button className="btn primary" onClick={() => setSend(true)} data-testid="briefing-send-all">OK – mindet elküldöm ({toSend.length})</button>}
-      <div className="tiny muted">Pénzügyi kötelezettséget a válaszok nem vállalnak; a számok csak a levelekből / deckből, idézettel ellenőrizve. Márk alapból BCC-ben.</div>
+      <div className="tiny muted">Pénzügyi kötelezettséget a válaszok nem vállalnak; a számok csak a levelekből / deckből, idézettel ellenőrizve. Márk alapból másolatot kap.</div>
       {send && <BatchSheet draftIds={toSend.map((x) => x.draftId!)} onClose={() => setSend(false)} onDone={() => router.refresh()} />}
     </section>
   );

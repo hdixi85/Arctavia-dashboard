@@ -15,6 +15,7 @@ import { BLOCKING_FIRST_CONTACT, draftTags } from './draft-tags';
 import { onNoReply, trackPending } from './tracking';
 import { recordDecision } from './learning';
 import { historyCutoff } from './history';
+import { incompleteParts } from './placeholders';
 export { historyCutoff } from './history';
 
 // ---------------------------------------------------------------------------------------------
@@ -55,6 +56,8 @@ export function defaultRecipients(replyTo: Pick<MessageRow, 'from_addr' | 'reply
 }
 
 export { PLACEHOLDER_RE, placeholders } from './placeholders';
+/** „AI-feldolgozásra vár” állapot törlése (kész a tervezet, vagy nem kell válasz). */
+export const CLEAR_PENDING = `ai_pending_at = NULL, ai_pending_reason = '', ai_pending_attempts = 0, ai_pending_message_id = NULL`;
 
 // ---------------------------------------------------------------------------------------------
 // Szinkronizálás: szolgáltató → adatbázis, majd háttérfeldolgozás (rangsor, tervezet, társítás)
@@ -244,7 +247,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     return tx(async (c) => {
       const active = (await c.query<{ id: string }>(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' RETURNING id`, [threadId])).rows;
       await c.query(`UPDATE mail_threads SET category = 'tajekoztato', state = CASE WHEN state_overridden THEN state ELSE 'nem_igenyel' END,
-          no_reply_reason = 'Belső levelezés (csapaton belül).', topic = coalesce(topic, $2), updated_at = now() WHERE id = $1`, [threadId, topicFromSubject(thread.subject)]);
+          no_reply_reason = 'Belső levelezés (csapaton belül).', topic = coalesce(topic, $2), ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId, topicFromSubject(thread.subject)]);
       return { draftCreated: false, invalidated: active.length };
     });
   }
@@ -290,7 +293,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     // Saját válasz a végén → megválaszolva, a tervezet elavult
     if (last.direction === 'out') {
       if (active) { await c.query(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1`, [active.id]); invalidated++; }
-      await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, updated_at = now() WHERE id = $1`, [threadId]);
+      await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId]);
       if (active) await audit({ action: 'draft_invalidated', entityType: 'draft', entityId: active.id, details: { reason: 'saját válasz érkezett a szálba' } }, c);
       return { draftCreated: false, invalidated };
     }
@@ -318,7 +321,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
          no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14, is_pitch = is_pitch OR $15,
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
-         followup_count = 0, followup_for_message_id = NULL, updated_at = now()
+         followup_count = 0, followup_for_message_id = NULL, ai_pending_at = NULL, ai_pending_reason = '', updated_at = now()
        WHERE id = $1`,
       [threadId, triage.category, priority, reason, state, autoProject, suggestion, keepClosed, triage.noReplySuggested && !keepClosed && !history, noReplyReason,
         (triage.topic || topicFromSubject(thread.subject)).slice(0, 80), maskKeys(triage.gist ?? ''),
@@ -335,7 +338,24 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
 
     // A kapcsolt projekt frissítését az AI-projektkövetés végzi (tracking.ts) – bejövő és kimenő levél után is.
 
-    if (!triage.needsReply || keepClosed || history) return { draftCreated: false, invalidated };
+    if (!triage.needsReply || keepClosed || history) {
+      await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
+      return { draftCreated: false, invalidated };
+    }
+
+    // V1.8: csak teljes, azonnal küldhető választerv kerülhet a felhasználó elé. Ha nincs ilyen (az AI nem volt elérhető,
+    // a tartalék-szabály nem tud érdemi választ írni, vagy a kimenetben kitöltetlen / kitalált szám helyére tett rész maradt),
+    // a szál „AI-feldolgozásra vár” – nem kézi kitöltés, és nem számít döntésnek.
+    const incomplete = !triage.draftBody.trim() || incompleteParts(triage.draftBody).length > 0;
+    if (incomplete) {
+      const why = aiMeta.fallback ? 'ai_hiba' : aiMeta.provider === 'demo' ? 'ai_kell' : 'nem_teljes';
+      await c.query(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = $2,
+          ai_pending_attempts = CASE WHEN ai_pending_message_id = $3 THEN ai_pending_attempts + 1 ELSE 1 END, ai_pending_message_id = $3 WHERE id = $1`,
+        [threadId, why, lastIn.id]);
+      await audit({ action: 'ai_pending', entityType: 'thread', entityId: threadId, details: { reason: why, provider: aiMeta.provider } }, c);
+      return { draftCreated: false, invalidated };
+    }
+    await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
 
     // első megkeresés (még nem írtunk nekik): a pénzügyi/vállalási jelölés nem „döntés”, csak címke; a jogi, szerződéses
     // és a gyanús (pl. utasítást tartalmazó) levél továbbra is külön jóváhagyást kér
@@ -411,7 +431,7 @@ export type Card = ThreadRow & {
   draft_id: string | null; draft_version: number | null; draft_summary: string | null; draft_to: string[] | null; draft_cc: string[] | null;
   draft_risk_flags: string[] | null; draft_reply_to_message_id: string | null; draft_body: string | null; draft_lang: string | null;
   draft_decision_deadline: string | null; draft_risk_note: string | null; project_name: string | null; suggestion_name: string | null;
-  snooze_overdue: boolean; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
+  snooze_overdue: boolean; ai_pending: boolean; ai_pending_reason: string; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
   unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null; draft_bcc_on: boolean | null; key_points: string[];
   is_pitch: boolean; hidden_at: string | null;
 };
@@ -429,12 +449,16 @@ export const CARD_SQL_PUBLIC = `
          d.decision_deadline AS draft_decision_deadline, d.risk_note AS draft_risk_note,
          d.source AS draft_source, d.ai_fallback AS draft_ai_fallback, d.guarded AS draft_guarded, d.tags AS draft_tags, d.bcc_on AS draft_bcc_on,
          p.name AS project_name, ps.name AS suggestion_name,
-         (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue
+         (t.state = 'kesobbre' AND t.snooze_until <= now()) AS snooze_overdue,
+         (t.ai_pending_at IS NOT NULL AND t.state = 'valaszra_var' AND d.id IS NULL) AS ai_pending
   FROM mail_threads t
   LEFT JOIN mail_messages m ON m.id = t.last_inbound_id
   LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
   LEFT JOIN projects p ON p.id = t.project_id
   LEFT JOIN projects ps ON ps.id = t.project_suggestion`;
+
+/** A szál AI-feldolgozásra vár: nincs kész, teljes tervezete (mail_threads sorára, alias nélkül). */
+export const PENDING_SQL = `ai_pending_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM drafts pd WHERE pd.thread_id = mail_threads.id AND pd.status = 'aktiv')`;
 
 const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END`;
 
@@ -459,9 +483,11 @@ export async function listCards(filter: CardFilter, limit = 200): Promise<Card[]
 }
 
 export async function counts() {
-  const r = await q1<{ dontes: string; uj: string; magas: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string }>(`
+  const r = await q1<{ dontes: string; uj: string; magas: string; osszes: string; tajekoztato: string; kesobbre: string; lejart: string; ellenorzes: string; ai_pending: string }>(`
     SELECT
-      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal') AS dontes,
+      -- a technikai ok miatt AI-feldolgozásra váró levél nem döntés (V1.8 5.6.4)
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND NOT (${PENDING_SQL})) AS dontes,
+      count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND ${PENDING_SQL}) AS ai_pending,
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND unread) AS uj,
       count(*) FILTER (WHERE state = 'valaszra_var' AND category = 'normal' AND priority = 'surgos') AS magas,
       count(*) FILTER (WHERE category = 'normal' AND state <> 'nem_igenyel') AS osszes,
@@ -502,8 +528,8 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   const card = await q1<Card>(`${CARD_SQL_PUBLIC} WHERE t.id = $1`, [id]);
   if (!card) return null;
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [id]);
-  const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
-    `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.bcc_addrs, a.draft_version
+  const jobs = await q<{ id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; draft_version: number }>(
+    `SELECT j.id, j.status, j.last_error, a.approved_at, a.to_addrs, a.cc_addrs, a.bcc_addrs, a.draft_version
      FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 ORDER BY a.approved_at DESC`, [id]);
   const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL ORDER BY name`);
   const meetings = await q<{ id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }>(
@@ -552,11 +578,22 @@ export type ThreadAction =
   | { type: 'kesobbre'; until: string }
   | { type: 'nem_igenyel' }
   | { type: 'visszasorol' }
+  | { type: 'kezi_valasz' }
   | { type: 'priority'; value: ThreadRow['priority']; reason?: string }
   | { type: 'category'; value: ThreadRow['category'] }
   | { type: 'link'; projectId: string | null }
   | { type: 'torles' }
   | { type: 'visszaallit' };
+
+/** Üres, kézi választervezet a szál utolsó bejövő levelére (a címzettet a rendszer adja). */
+async function insertManualDraft(c: Tx, t: ThreadRow): Promise<void> {
+  const m = (await c.query<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [t.last_inbound_id])).rows[0];
+  const cfg = await getSendConfig();
+  const r = defaultRecipients(m, false, cfg.fromAddress);
+  const subj = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
+  const d = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, summary, subject, body, to_addrs, cc_addrs, source) VALUES ($1,$2,'Kézi válasz – írd meg a szöveget.',$3,'',$4,$5,'kezi') RETURNING id`, [t.id, m.id, subj, r.to, r.cc]);
+  await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,1,'',$2,$3,false)`, [d.rows[0].id, r.to, r.cc]);
+}
 
 export async function threadAction(threadId: string, a: ThreadAction, userId: string): Promise<{ closedProject: string | null }> {
   let closedProject: string | null = null;
@@ -578,7 +615,7 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         await c.query(`UPDATE mail_threads SET hidden_at = NULL, updated_at = now() WHERE id = $1`, [threadId]);
         break;
       case 'nem_igenyel':
-        await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);
+        await c.query(`UPDATE mail_threads SET state = 'nem_igenyel', state_overridden = true, no_reply_suggested = false, ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId]);
         await c.query(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
         closedProject = await onNoReply(c, threadId, userId);
         noReplyLearn = !!(t.project_id || (t as ThreadRow & { store_check?: unknown }).store_check);
@@ -591,15 +628,15 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
           // elvetett tervezet visszaállítása, ha a szál azóta nem változott; különben kézi tervezet
           const prev = (await c.query<{ id: string }>(`SELECT id FROM drafts WHERE thread_id = $1 AND status = 'elvetve' AND reply_to_message_id = $2 ORDER BY updated_at DESC LIMIT 1`, [threadId, t.last_inbound_id])).rows[0];
           if (prev) await c.query(`UPDATE drafts SET status = 'aktiv', ready_at = now(), updated_at = now() WHERE id = $1`, [prev.id]);
-          else {
-            const m = (await c.query<MessageRow>('SELECT * FROM mail_messages WHERE id = $1', [t.last_inbound_id])).rows[0];
-            const cfg = await getSendConfig();
-            const r = defaultRecipients(m, false, cfg.fromAddress);
-            const subj = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
-            const d = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, summary, subject, body, to_addrs, cc_addrs, source) VALUES ($1,$2,'Kézi válasz – írd meg a szöveget.',$3,'',$4,$5,'kezi') RETURNING id`, [threadId, m.id, subj, r.to, r.cc]);
-            await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,1,'',$2,$3,false)`, [d.rows[0].id, r.to, r.cc]);
-          }
+          else await insertManualDraft(c, t);
         }
+        break;
+      }
+      case 'kezi_valasz': {
+        // AI-feldolgozásra váró (vagy tervezet nélküli) levélre saját, kézi válasz – nem kötelező, a chat / AI ettől még kitöltheti
+        if (t.state !== 'valaszra_var' || !t.last_inbound_id) throw new ConflictError('NO_REPLY_NEEDED', 'Erre a levélre most nem vár válasz.');
+        const hasActive = (await c.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId])).rowCount;
+        if (!hasActive) await insertManualDraft(c, t);
         break;
       }
       case 'priority':
@@ -627,31 +664,50 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
   return { closedProject };
 }
 
+/** Legfeljebb ennyiszer próbálja újra automatikusan az AI-t egy levélre (költségvédelem, V1.8 5.6.2). */
+export const MAX_PENDING_ATTEMPTS = 5;
+
 /**
- * Tartalék-tervezetek pótlása: amíg az AI nem volt elérhető (pl. elfogyott a kredit), szabályalapú sablon készült
- * „[ide írd…]” résszel. Amint az AI újra fut, ezeket (ha nem szerkesztetted őket) automatikusan lecseréli valódi AI-tervezetre.
- * Költségvédelem: csak ha a kapu nyitva van, és tételenként visszalép, ha újra hibázik.
+ * Automatikus helyreállítás (csak API módban, ha az AI-kapu nyitva van):
+ * 1) „AI-feldolgozásra vár” szálak: új próbálkozás, növekvő várakozással (5, 10, 20, 40 perc), legfeljebb MAX_PENDING_ATTEMPTS-szor;
+ * 2) a régebbi, szabályalapú tartalék-tervezetek (ha nem szerkesztetted őket) cseréje valódi AI-tervezetre.
+ * Költségvédelem: tételenként visszalép, ha újra hibázik. Jóváhagyott / sorban álló tervezetet nem ír felül.
  */
 export async function regenerateFallbackDrafts(limit = 5): Promise<number> {
-  const { aiProvider } = await import('./ai');
-  if (aiProvider().name === 'demo') return 0;
+  const { aiProvider, externalActive } = await import('./ai');
+  if (aiProvider().name === 'demo' || externalActive()) return 0;
   const { aiGate, withBackoff } = await import('./ai/budget');
   if (!(await aiGate('triage')).ok) return 0;
+  let n = 0;
+  const pending = await q<{ id: string; last_inbound_id: string }>(
+    `SELECT t.id, t.last_inbound_id FROM mail_threads t
+      WHERE t.ai_pending_at IS NOT NULL AND t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.last_inbound_id IS NOT NULL
+        AND t.ai_pending_attempts < $2
+        AND t.ai_pending_at < now() - make_interval(mins => 5 * power(2, greatest(t.ai_pending_attempts - 1, 0))::int)
+        AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
+      ORDER BY t.last_message_at DESC LIMIT $1`, [limit, MAX_PENDING_ATTEMPTS]);
+  for (const r of pending) {
+    const out = await withBackoff(`pending:${r.id}:${r.last_inbound_id}`, async () => (await processThread(r.id, { ignoreHistory: true })).draftCreated);
+    if (out) n++;
+  }
   const rows = await q<{ id: string; thread_id: string; reply_to_message_id: string }>(
     `SELECT d.id, d.thread_id, d.reply_to_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
       WHERE d.status = 'aktiv' AND d.ai_fallback AND NOT d.edited AND t.hidden_at IS NULL AND t.state = 'valaszra_var' AND t.last_inbound_id = d.reply_to_message_id AND d.created_at > now() - interval '30 days'
+        AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id)
       ORDER BY t.last_message_at DESC LIMIT $1`, [limit]);
-  let n = 0;
   for (const r of rows) {
     const out = await withBackoff(`regen:${r.thread_id}:${r.reply_to_message_id}`, async () => {
       await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1 AND status = 'aktiv'`, [r.id]);
       let res: { draftCreated: boolean } = { draftCreated: false };
       try { res = await processThread(r.thread_id, { ignoreHistory: true }); }
       finally {
-        // ha nem lett új tervezet, a régi marad meg (ne tűnjön el a válasz lehetősége)
-        if (!res.draftCreated) await q(`UPDATE drafts SET status = 'aktiv', updated_at = now() WHERE id = $1
-          AND NOT EXISTS (SELECT 1 FROM drafts x WHERE x.thread_id = $2 AND x.status = 'aktiv')
-          AND EXISTS (SELECT 1 FROM mail_threads t WHERE t.id = $2 AND t.state = 'valaszra_var' AND t.last_inbound_id = $3)`, [r.id, r.thread_id, r.reply_to_message_id]);
+        // ha nem lett új tervezet, a régi (teljes) tartalék marad meg (ne tűnjön el a válasz lehetősége)
+        if (!res.draftCreated) {
+          const back = await q(`UPDATE drafts SET status = 'aktiv', updated_at = now() WHERE id = $1
+            AND NOT EXISTS (SELECT 1 FROM drafts x WHERE x.thread_id = $2 AND x.status = 'aktiv')
+            AND EXISTS (SELECT 1 FROM mail_threads t WHERE t.id = $2 AND t.state = 'valaszra_var' AND t.last_inbound_id = $3) RETURNING id`, [r.id, r.thread_id, r.reply_to_message_id]);
+          if (back.length) await q(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [r.thread_id]);
+        }
       }
       return res.draftCreated;
     });
