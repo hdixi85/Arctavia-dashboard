@@ -9,7 +9,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **nincs**: nincs a kódban.
 
 Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
-Tesztek: vitest 258/258, e2e 292/292 (`TZ=Europe/Budapest`).
+Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Tesztek: vitest 258/258, e2e 292/292 (`TZ=Europe/Budapest`).
 **Tesztek**
 - `tests/review-analysis.test.ts`: 10 teszt. e2e: 10 új ellenőrzés.
 
-## 7.1 Versenytársak – 3. rész: ár, trend, jelzések (2026-12-10, munkaágon, még nincs élesben)
+## 7.1 Versenytársak – 3. rész: ár, trend, jelzések (2026-12-10, élesben, PR #30)
 
 **Kód:** `src/lib/games/competitor-alerts.ts`, `src/lib/games/competitor-util.ts` (`windowPct`, `releaseAge`, `detectAlerts`), `steamAnnouncements` és `parseSteamDate` (`src/lib/market/sources.ts`); beállítás: `src/app/api/settings/competitor-alerts/route.ts`; migráció `030_competitor_trends.sql`.
 
@@ -98,10 +98,12 @@ Tesztek: vitest 258/258, e2e 292/292 (`TZ=Europe/Budapest`).
 
 **Tesztek:** `tests/competitor-trends.test.ts` 8 teszt; e2e 10 új ellenőrzés.
 
+**4. rész (2026-12-10, munkaágon, még nincs élesben):** elfogadott javaslatból feladat a játékhoz tartozó projekt teendői közé (`actionToTodo`, migráció 031; projekt nélkül nem lehet, ismételt kérésre nem duplikál); a Ma oldalon az utolsó 7 nap fontos versenytárs-változása (romlás, javulás, megugrás – bejelentés nem). Tesztek: `tests/competitor-actions.test.ts` 2 teszt, e2e 2 új ellenőrzés.
+
 **Még hiányzik a 7.1-ből**
 - Közösségi média (YouTube, TikTok, Instagram, Facebook, Reddit, Discord) – csak engedélyezett forrásból, olvasási joggal (22. fejezet 8. fázis).
 - Hasonló játékok javaslata (jóváhagyásra, nem automatikus felvétellel).
-- Elfogadott javaslatból feladat létrehozása; a „Ma” nézetben a stratégiailag fontos jelzés; heti belső riport versenytárs-deltával.
+- Heti belső riport versenytárs-deltával (a 16. fejezet heti riportjával együtt).
 - Meta Quest ár és szöveges értékelésszám: még nincs gyűjtve.
 
 ## 15. Saját havi eladási adat – ami elkészült (2026-12-10, élesben, PR #28)

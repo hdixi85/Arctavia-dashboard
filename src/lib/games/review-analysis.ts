@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { audit } from '../audit';
+import { addTodo } from '../projects';
 import { q, q1 } from '../db';
 import { steamReviewPage, type SteamReview } from '../market/sources';
 import { classifyLink } from './util';
@@ -231,10 +232,28 @@ export async function decideAction(analysisId: string, idx: number, status: 'elf
   await audit({ userId, action: 'competitor_action_' + status, entityType: 'competitor_analysis', entityId: analysisId, details: { idx } });
 }
 
+/** Elfogadott javaslatból teendő a játékhoz tartozó (legutóbbi, nem törölt) projektben. Ismételt hívásra ugyanazt adja vissza. */
+export async function actionToTodo(analysisId: string, idx: number, userId: string): Promise<{ todoId: string; projectId: string }> {
+  const a = await q1<{ game_id: string; result: StoredResult | null }>(`SELECT game_id, result FROM competitor_analyses WHERE id = $1 AND status = 'kesz'`, [analysisId]);
+  const act = a?.result?.actions[idx];
+  if (!a || !act) throw new Error('Nincs ilyen javaslat.');
+  const d = await q1<{ status: string; todo_id: string | null }>(`SELECT status, todo_id FROM competitor_action_decisions WHERE analysis_id = $1 AND idx = $2`, [analysisId, idx]);
+  if (d?.status !== 'elfogadva') throw new Error('Feladat csak elfogadott javaslatból készülhet.');
+  const p = await q1<{ id: string }>(`SELECT id FROM projects WHERE game_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [a.game_id]);
+  if (!p) throw new Error('Ehhez a játékhoz még nincs projekt – feladatot a projektben lehet felvenni.');
+  if (d.todo_id && await q1(`SELECT 1 FROM todos WHERE id = $1 AND deleted_at IS NULL`, [d.todo_id])) return { todoId: d.todo_id, projectId: p.id };
+  const kind = act.kind === 'qa' ? 'QA' : act.kind === 'marketing' ? 'marketing' : 'fejlesztés';
+  const todoId = await addTodo({ projectId: p.id, title: `Versenytárs-javaslat (${kind}): ${act.title}`.slice(0, 300), owner: '', dueAt: null }, userId);
+  await q(`UPDATE competitor_action_decisions SET todo_id = $3 WHERE analysis_id = $1 AND idx = $2`, [analysisId, idx, todoId]);
+  await audit({ userId, action: 'competitor_action_todo', entityType: 'competitor_analysis', entityId: analysisId, details: { idx, todoId, projectId: p.id } });
+  return { todoId, projectId: p.id };
+}
+
 export type VoiceView = {
   open: { id: string; status: string; requestedAt: string; n: number } | null;
   failed: { error: string; at: string } | null;
-  latest: (StoredResult & { id: string; finishedAt: string; sample: SampleGame[]; decisions: Record<number, string>;
+  project: { id: string; kind: string } | null;
+  latest: (StoredResult & { id: string; finishedAt: string; sample: SampleGame[]; decisions: Record<number, string>; todos: Record<number, string>;
     evidence: Record<string, { text: string; lang: string; votedUp: boolean; date: string }> }) | null;
 };
 /** A felületnek: nyitott kérés, utolsó hiba, utolsó kész elemzés (bizonyíték-részletekkel). */
@@ -244,7 +263,8 @@ export async function voiceView(gameId: string): Promise<VoiceView> {
   const k = await q1<{ id: string; finished_at: Date; result: StoredResult; sample: { games: SampleGame[] } }>(`SELECT id, finished_at, result, sample FROM competitor_analyses WHERE game_id = $1 AND status = 'kesz' ORDER BY finished_at DESC LIMIT 1`, [gameId]);
   let latest: VoiceView['latest'] = null;
   if (k) {
-    const dec = await q<{ idx: number; status: string }>(`SELECT idx, status FROM competitor_action_decisions WHERE analysis_id = $1`, [k.id]);
+    const dec = await q<{ idx: number; status: string; todo_id: string | null }>(`SELECT d.idx, d.status, t.id AS todo_id FROM competitor_action_decisions d
+       LEFT JOIN todos t ON t.id = d.todo_id AND t.deleted_at IS NULL WHERE d.analysis_id = $1`, [k.id]);
     const want = new Set<string>();
     for (const t of k.result.topics) for (const p of t.perGame) for (const r of p.reviewIds.slice(0, 2)) want.add(`${p.gameId}|${r}`);
     for (const x of [...k.result.actions, ...k.result.unmetNeeds]) for (const r of x.reviewIds.slice(0, 2)) for (const g of k.sample.games) if (g.reviewIds.includes(r)) want.add(`${g.gameId}|${r}`);
@@ -253,9 +273,12 @@ export async function voiceView(gameId: string): Promise<VoiceView> {
       `SELECT game_id, review_id, text, lang, voted_up, created_at FROM store_reviews WHERE store = 'steam' AND (game_id, review_id) IN (SELECT * FROM unnest($1::uuid[], $2::text[]))`,
       [pairs.map((p) => p[0]), pairs.map((p) => p[1])]) : [];
     latest = { ...k.result, id: k.id, finishedAt: new Date(k.finished_at).toISOString(), sample: k.sample.games, decisions: Object.fromEntries(dec.map((d) => [d.idx, d.status])),
+      todos: Object.fromEntries(dec.filter((d) => d.todo_id).map((d) => [d.idx, d.todo_id!])),
       evidence: Object.fromEntries(ev.map((e) => [e.review_id, { text: e.text.slice(0, 280), lang: e.lang, votedUp: e.voted_up, date: new Date(e.created_at).toISOString().slice(0, 10) }])) };
   }
+  const project = await q1<{ id: string; kind: string }>(`SELECT id, kind FROM projects WHERE game_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
   return {
+    project: project ?? null,
     open: open ? { id: open.id, status: open.status, requestedAt: new Date(open.requested_at).toISOString(), n: (open.sample.games ?? []).reduce((s, g) => s + g.n, 0) } : null,
     failed: failed ? { error: failed.error, at: new Date(failed.requested_at).toISOString() } : null,
     latest,

@@ -813,6 +813,19 @@ try {
   await page.waitForSelector('[data-testid=ca-msg]', { timeout: 10000 }).catch(() => null);
   check('versenytárs-jelzés küszöbe állítható (admin)', ((await page.textContent('[data-testid=ca-msg]')) ?? '').includes('Mentve')
     && (await one(`SELECT value FROM app_settings WHERE key = 'competitor.alerts'`))?.value?.pctPoints === 12);
+  // 7.1: elfogadott javaslatból feladat a projektben; fontos versenytárs-változás a Ma oldalon
+  if (!(await one(`SELECT 1 AS x FROM projects WHERE game_id = $1 AND deleted_at IS NULL`, [grId]))) await db.query(`INSERT INTO projects (name, game_id) VALUES ('Glacier Run E2E projekt', $1)`, [grId]);
+  await db.query(`INSERT INTO competitor_alerts (game_id, competitor_id, kind, dedupe, title, body) VALUES ($1, $2, 'ertekeles_romlas', 'e2e:2', 'Versenytárs: Zzqx Frost Rival E2E – romló értékelések', 'Utolsó 30 nap: példa.')`, [grId, rival.id]);
+  await page.goto(BASE + '/ma');
+  await page.waitForSelector('[data-testid=overview]');
+  check('Ma oldal: fontos versenytárs-változás (bejelentés nem)', ((await page.textContent('[data-testid=ov-competitor-alerts]').catch(() => '')) ?? '').includes('romló értékelések')
+    && !((await page.textContent('[data-testid=ov-competitor-alerts]').catch(() => '')) ?? '').includes('bejelentés'));
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=voice-todo]', { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid=voice-todo]');
+  await page.waitForSelector('[data-testid=voice-todo-link]', { timeout: 10000 }).catch(() => null);
+  check('elfogadott javaslatból feladat a projektben', await page.isVisible('[data-testid=voice-todo-link]')
+    && !!(await one(`SELECT 1 AS x FROM todos t JOIN projects p ON p.id = t.project_id WHERE p.game_id = $1 AND t.title LIKE 'Versenytárs-javaslat%'`, [grId])));
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=competitors]');
   await page.goto(BASE + '/jatekok');
