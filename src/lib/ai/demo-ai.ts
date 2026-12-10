@@ -3,8 +3,9 @@ import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, typ
 
 /**
  * Szabályalapú demó-AI. Determinisztikus, nem hív külső szolgáltatást.
- * Szabály: határidőt, árat, feltételt vagy vállalást SOHA nem talál ki – ahol emberi döntés kell,
- * [szögletes zárójeles] kitöltendő részt hagy, ami blokkolja a küldést, amíg ki nem töltik.
+ * Szabály (V1.8): határidőt, árat, feltételt vagy vállalást SOHA nem talál ki, és kitöltendő részt
+ * ([dátum], [ide írd…]) sem hagy. Csak teljes, azonnal küldhető választ ír (pitch-anyagbekérés, visszaigazolás,
+ * udvarias elutasítás); ahol érdemi válasz kellene, nem ír tervezetet – a szál „AI-feldolgozásra vár”.
  */
 
 const HU_HINT = /[őűŐŰ]|\b(köszön|üdv|kérem|szeretn|tisztelt|projekt|játék)/i;
@@ -28,10 +29,14 @@ const LOW = /(free (steam )?keys?|giveaway|curator|complimentary|sponsor\p{L}*|m
 
 function detectLang(text: string): string { return HU_HINT.test(text) ? 'hu' : 'en'; }
 
-function firstName(name: string, email: string): string {
-  const n = name.trim().split(/\s+/)[0];
-  if (n && /^[\p{L}'-]{2,}$/u.test(n)) return n;
-  return email.split('@')[0];
+// Általános feladónevek (pl. „Info”, „Support Team”) – ezekkel nem szólítunk meg senkit.
+const GENERIC_NAME = /^(info|team|support|hello|hi|contact|press|pr|admin|office|studio|studios|games?|business|marketing|sales|no-?reply|noreply|mail|inbox|the|dev|devs|developer|publishing|partners?|hr|jobs|careers|ügyfélszolgálat|iroda|csapat)$/iu;
+
+/** A megszólításhoz használható keresztnév; ha nem ismert (vagy csak e-mail-cím / általános név), üres. */
+export function firstName(name: string): string {
+  const n = name.trim().replace(/^["']|["']$/g, '').split(/\s+/)[0] ?? '';
+  if (n.includes('@') || GENERIC_NAME.test(n)) return '';
+  return /^\p{Lu}[\p{L}'-]{1,}$/u.test(n) ? n : '';
 }
 
 function parseIsoDate(text: string): string | null {
@@ -108,20 +113,20 @@ export class DemoAI implements AIProvider {
     else { priority = 'alacsony'; reason = 'Nincs konkrét üzleti kérés vagy határidő.'; }
     if (urgent && projectMatch) reason += ' Futó projekthez kapcsolódik.';
 
-    const name = firstName(last.fromName, last.from);
+    const name = firstName(last.fromName);
     const sig = hu ? 'Üdvözlettel,\nAz Arctavia csapat' : 'Best regards,\nThe Arctavia Team';
-    const greet = hu ? `Kedves ${name}!` : `Hi ${name},`;
+    // ismeretlen név: nem találunk ki megszólítást (V1.8 5.6.1)
+    const greet = hu ? (name ? `Kedves ${name}!` : 'Kedves Partnerünk!') : (name ? `Hi ${name},` : 'Hi,');
     let body: string;
     let summary: string;
     let riskNote = '';
 
     if (riskFlags.length) {
-      // Bizonytalan / vállalást igénylő téma: tisztázó válasz, nem ígérünk semmit
+      // Szerződéses / pénzügyi / vállalást igénylő téma: érdemi választ szabályból nem írunk (nincs látszatválasz,
+      // nincs kitöltendő rész) – a tervezetet az AI készíti el, a szál addig „AI-feldolgozásra vár”.
       riskNote = 'A levél ' + riskFlags.map((f) => ({ jogi: 'jogi', penzugyi: 'pénzügyi', szerzodes: 'szerződéses', vallalas: 'vállalást igénylő', tisztazatlan: 'tisztázatlan' }[f])).join(', ') + ' kérdést tartalmaz – csak egyedi jóváhagyással küldhető.';
-      body = hu
-        ? `${greet}\n\nKöszönjük a levelét. A felvetett ${riskFlags.includes('szerzodes') ? 'szerződéses ' : ''}${riskFlags.includes('penzugyi') ? 'pénzügyi ' : ''}kérdéseket belsőleg átnézzük, mielőtt érdemben válaszolnánk.\n\n[ide írd a konkrét választ vagy a tisztázó kérdést]\n\nVisszajelzést [dátum]-ig küldünk.\n\n${sig}`
-        : `${greet}\n\nThank you for your message. We will review the ${riskFlags.includes('szerzodes') ? 'contractual ' : ''}${riskFlags.includes('penzugyi') ? 'financial ' : ''}points internally before we respond in detail.\n\n[add the concrete answer or a clarifying question here]\n\nWe will get back to you by [date].\n\n${sig}`;
-      summary = 'Tisztázó válasz: jelezzük, hogy belsőleg átnézzük, és megadjuk, mikorra válaszolunk (a dátumot neked kell beírni).';
+      body = '';
+      summary = 'Érdemi (szerződéses / pénzügyi) válasz kell – a választervet az AI készíti el.';
     } else if (isPitch && !weReplied) {
       // a hiányzó anyagokat a teljes szál bejövő leveleiből nézzük, nem csak az utolsóból
       const missing = missingMaterials(input.subject + '\n' + inbound.map((m) => m.bodyText).join('\n'), lang);
@@ -142,10 +147,9 @@ export class DemoAI implements AIProvider {
         : `${greet}\n\nThank you for reaching out. We are not able to take part in this at the moment, but we will get in touch if it becomes relevant.\n\n${sig}`;
       summary = 'Udvarias, rövid elutasítás.';
     } else {
-      body = hu
-        ? `${greet}\n\nKöszönjük a levelét. [ide írd a választ a kérdésére]\n\n${sig}`
-        : `${greet}\n\nThank you for your message. [add your answer to their question here]\n\n${sig}`;
-      summary = 'Rövid válasz a feltett kérdésre – a tartalmi részt neked kell kiegészíteni.';
+      // Érdemi kérdés: általános nyugtázással nem tettetünk választ (V1.8 5.6.1) – az AI írja meg.
+      body = '';
+      summary = 'Érdemi válasz kell a levélre – a választervet az AI készíti el.';
     }
 
     const offer = /\b(locali[sz]ation|translation|voice[- ]?over|localisation|lokaliz|fordítás|marketing (services|agency)|user acquisition|influencer|PR agency|advertis|promotion|bundle|link[- ]?building|outsourc|porting services|QA services|our (services|agency|platform))\b/i.test(allText) && !PITCH.test(allText) && !urgent && !riskFlags.length;
@@ -178,11 +182,11 @@ export class DemoAI implements AIProvider {
     const lastOut = [...input.messages].reverse().find((m) => m.direction === 'out');
     const lastIn = [...input.messages].reverse().find((m) => m.direction === 'in');
     const hu = detectLang(input.subject + '\n' + (lastOut?.bodyText ?? '') + '\n' + (lastIn?.bodyText ?? '')) === 'hu';
-    const name = lastIn ? firstName(lastIn.fromName, lastIn.from) : '';
+    const name = lastIn ? firstName(lastIn.fromName) : '';
     const subj = input.subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, '');
     const body = hu
       ? `${name ? `Kedves ${name}!` : 'Kedves Partnerünk!'}\n\nSzeretnék visszatérni a(z) „${subj}” ügyben küldött legutóbbi levelünkre. Ha van már visszajelzésük, nagyon örülnénk neki; ha bármi kérdés felmerült, szívesen segítünk.\n\nÜdvözlettel,\nAz Arctavia csapat`
-      : `${name ? `Hi ${name},` : 'Hello,'}\n\nI wanted to follow up on our last email about "${subj}". Any update on your side would be much appreciated, and if any questions came up, we are happy to help.\n\nBest regards,\nThe Arctavia Team`;
+      : `${name ? `Hi ${name},` : 'Hi,'}\n\nI wanted to follow up on our last email about "${subj}". Any update on your side would be much appreciated, and if any questions came up, we are happy to help.\n\nBest regards,\nThe Arctavia Team`;
     return FollowUpSchema.parse({ lang: hu ? 'hu' : 'en', body, summary: `Udvarias utánkövetés: ${input.workdaysWaiting} munkanapja nem jött válasz.` });
   }
 

@@ -12,7 +12,19 @@ describe('tervezet-címkék', () => {
   });
 });
 
-import { afterAll, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeEach } from 'vitest';
+import { setAIProviderForTests } from '@/lib/ai';
+import { DemoAI } from '@/lib/ai/demo-ai';
+import type { TriageInput } from '@/lib/ai/types';
+
+/** Teszt-AI: a szabályalapú besorolás, de teljes választervvel (mint egy élő AI). */
+class FullReplyAI extends DemoAI {
+  override readonly name = 'teszt' as never;
+  override async triage(input: TriageInput) {
+    const t = await super.triage(input);
+    return t.needsReply && !t.draftBody ? { ...t, draftBody: 'Hi Ana,\n\nThank you for your question. We will review it internally and get back to you.\n\nBest regards,\nThe Arctavia Team' } : t;
+  }
+}
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { syncInbox } from '@/lib/inbox';
@@ -29,8 +41,18 @@ describe('első megkeresés: a pénzügyi téma nem „döntés”, csak címke'
     await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await migrate(false);
     await seed(false);
+    setAIProviderForTests(new FullReplyAI());
   });
+  afterEach(() => setAIProviderForTests(null));
   afterAll(closePool);
+  it('szabályalapú tartalékkal a díj-kérdésre nincs sablon-tervezet: a szál AI-feldolgozásra vár', async () => {
+    setAIProviderForTests(null);
+    await mail('t-fp0', 'in', 'ana@frostbyte.example', 'Pitch: Polar Run', 'Hi! What would your fee be for marketing our VR game?', 1);
+    expect(await q1(`SELECT d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.subject = 'Pitch: Polar Run' AND d.status = 'aktiv'`)).toBeNull();
+    const t = await q1<{ ai_pending_at: string | null; state: string }>(`SELECT ai_pending_at, state FROM mail_threads WHERE subject = 'Pitch: Polar Run'`);
+    expect(t!.state).toBe('valaszra_var');
+    expect(t!.ai_pending_at).not.toBeNull();
+  });
   it('új pitch díj-kérdéssel: nincs blokkoló jelölés, „Pénzügy” címke van', async () => {
     await mail('t-fp', 'in', 'ana@frostbyte.example', 'Pitch: Glacier Run', 'Hi! What would your fee be for marketing our VR game?', 1);
     const d = await q1<{ risk_flags: string[]; tags: string[] }>(`SELECT d.risk_flags, d.tags FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.subject = 'Pitch: Glacier Run' AND d.status = 'aktiv'`);

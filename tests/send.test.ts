@@ -158,9 +158,14 @@ describe('Egyedi küldés', () => {
     expect(m.uneditedRatio).toBe(0);                    // szerkesztett tervezet volt
   });
 
-  it('kitöltendő [rész] maradt → nem küldhető', async () => {
-    const r = await send('Pixel Fair');
-    expect(r.code).toBe('BLOCKED');
+  it('kitöltendő [rész], {{változó}} vagy TODO maradt (kézi szerkesztés után is) → nem küldhető', async () => {
+    for (const bad of ['Hi Theo,\n\nWe will get back to you by [date].\n\nThe Arctavia Team', 'Hi {{first_name}},\n\nThanks!\n\nThe Arctavia Team', 'Hi Theo,\n\nTODO: answer\n\nThe Arctavia Team']) {
+      const d = await draftFor('Rustwood');
+      await updateDraft(d.id, d.version, { body: bad, to: ['theo@quietfox.example'], cc: [], replyAll: false }, userId);
+      const r = await send('Rustwood');
+      expect(r.code, bad).toBe('BLOCKED');
+      expect(r.message).toMatch(/Kitöltetlen sablonrész/);
+    }
     expect(await outCount()).toBe(0);
   });
 
@@ -180,25 +185,30 @@ describe('Egyedi küldés', () => {
 
 describe('OK mindegyik (kötegelt küldés)', () => {
   it('kizárja a kockázatos és kitöltendő tervezetet, részleges hibánál levélszintű eredményt ad', async () => {
+    // kockázatos (szerződéses) tervezet és kitöltendő részt tartalmazó tervezet előkészítése
+    await q(`UPDATE drafts SET risk_flags = '{szerzodes}', risk_note = 'Szerződéses kérdés.' WHERE status = 'aktiv' AND thread_id IN (SELECT id FROM mail_threads WHERE subject ILIKE '%Free Steam key%')`);
+    const rw = await draftFor('Rustwood');
+    await updateDraft(rw.id, rw.version, { body: 'Hi Theo,\n\n[add your answer to their question here]\n\nThe Arctavia Team', to: ['theo@quietfox.example'], cc: [], replyAll: false }, userId);
     const ids = (await q<{ id: string }>(`SELECT d.id FROM drafts d WHERE d.status = 'aktiv'`)).map((x) => x.id);
     const items = await batchPrepare(ids);
     const bySubj = (s: string) => items.find((i) => i.subject.includes(s))!;
-    expect(bySubj('Agreement').eligible).toBe(false);          // szerződés/pénzügy/vállalás
-    expect(bySubj('Agreement').reasonText).toMatch(/Jogi, pénzügyi/);
-    expect(bySubj('Pixel Fair').eligible).toBe(false);         // kitöltendő rész
+    expect(bySubj('Agreement')).toBeUndefined();               // nincs teljes tervezet → AI-feldolgozásra vár, nincs a kötegben
+    expect(bySubj('Free Steam key').eligible).toBe(false);     // szerződés/pénzügy/vállalás
+    expect(bySubj('Free Steam key').reasonText).toMatch(/Jogi, pénzügyi/);
+    expect(bySubj('Rustwood').eligible).toBe(false);           // kitöltendő rész
     expect(bySubj('Lantern Drift').eligible).toBe(true);
     expect(bySubj('Sikertelen küldés').eligible).toBe(true);
     for (const i of items) expect(i.bcc).toEqual(['mark.ablonczy@arctavia.games']);
 
     const chosen = items.filter((i) => i.eligible);
     // egy kizárt elemet is beküldünk: a szerver is elutasítja
-    const forced = bySubj('Agreement');
+    const forced = bySubj('Rustwood');
     const res = await batchApprove({ userId, batchKey: key(), items: [...chosen, forced].map((i) => ({ draftId: i.draftId, version: i.version, expectedLastMessageId: i.expectedLastMessageId })) });
     const r = (s: string) => res.results.find((x) => x.draftId === bySubj(s).draftId)!;
     expect(r('Lantern Drift').status).toBe('elkuldve');
     expect(r('Sikertelen küldés').status).toBe('sikertelen');
-    expect(r('Agreement').status).toBe('elutasitva');          // kitöltendő rész + kockázat: a szerver sem küldi
-    expect(await outCount('Agreement')).toBe(0);
+    expect(r('Rustwood').status).toBe('elutasitva');           // kitöltendő rész: a szerver sem küldi
+    expect(await outCount('Rustwood')).toBe(0);
     // a köteg időtúllépéses eleme „ellenőrzés alatt” – a demóban valójában elment, a visszaellenőrzés megtalálja
     const unsure = res.results.find((x) => x.status === 'ellenorzes_alatt')!;
     expect(unsure).toBeTruthy();

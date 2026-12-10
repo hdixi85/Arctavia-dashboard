@@ -5,7 +5,8 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
-import { defaultRecipients, type MessageRow, syncInbox } from './inbox';
+import { CLEAR_PENDING, defaultRecipients, type MessageRow, syncInbox } from './inbox';
+import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
 import { aiGate } from './ai/budget';
 import { quoteFound } from './tracking';
@@ -18,7 +19,9 @@ import { quoteFound } from './tracking';
  */
 export const MAX_ITEMS = 12;
 export type BriefItem = BriefingItemAI & { threadId: string; lastMessageId: string; subject: string; gameId: string | null; gameName: string | null; draftId: string | null;
-  draftEdited: boolean; links: { label: string; url: string }[]; stale?: boolean; reused?: boolean };
+  draftEdited: boolean; links: { label: string; url: string }[]; stale?: boolean; reused?: boolean;
+  /** a választervben kitöltetlen rész maradt → nem lett tervezet, a szál AI-feldolgozásra vár */
+  replyIncomplete?: string[] };
 
 async function contextFor(threadId: string) {
   const t = await q1<{ id: string; subject: string; game_id: string | null; last_message_id: string }>(`SELECT id, subject, game_id, last_message_id FROM mail_threads WHERE id = $1`, [threadId]);
@@ -51,6 +54,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       const v = d.version + 1;
       await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = 'ai', ai_fallback = false, updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, d.to_addrs, d.cc_addrs, d.reply_all]);
+      await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
       return { draftId: d.id, edited: false };
     }
     const t = (await c.query<{ subject: string }>(`SELECT subject FROM mail_threads WHERE id = $1`, [threadId])).rows[0];
@@ -60,7 +64,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'ai',$9) RETURNING id`, [threadId, lastIn.id, lang, summary.slice(0, 300), /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`, body, r.to, r.cc, draftTags(body)]);
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`, [ins.rows[0].id, body, r.to, r.cc]);
-    await c.query(`UPDATE mail_threads SET state = 'valaszra_var' WHERE id = $1 AND state <> 'valaszra_var'`, [threadId]);
+    await c.query(`UPDATE mail_threads SET state = 'valaszra_var', ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
     return { draftId: ins.rows[0].id, edited: false };
   });
 }
@@ -84,11 +88,20 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
   const texts = [...ctx.msgs.map((m) => m.body_text), ...ctx.decks.map((d) => d.text)];
   const metrics = ai.metrics.filter((m) => m.quote && quoteFound(m.quote, texts));
   const warnings = ai.warnings.filter((w) => w.quote && quoteFound(w.quote, texts));
-  const reply = ai.needsReply && ai.reply.trim() ? guardInventedFigures(ai.reply, ctx.sources, ai.replyLang || 'en').body : '';
+  const guarded = ai.needsReply && ai.reply.trim() ? guardInventedFigures(ai.reply, ctx.sources, ai.replyLang || 'en').body : '';
+  // V1.8: kitöltetlen rész (pl. [date], [amount] a kitalált szám helyén) nem kerülhet tervezetbe – a szál AI-feldolgozásra vár
+  const incomplete = guarded ? incompleteParts(guarded) : [];
+  const reply = incomplete.length ? '' : guarded;
+  if (incomplete.length) {
+    await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'nem_teljes',
+        ai_pending_attempts = CASE WHEN ai_pending_message_id = last_inbound_id THEN ai_pending_attempts + 1 ELSE 1 END, ai_pending_message_id = last_inbound_id
+      WHERE id = $1 AND state = 'valaszra_var' AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv')`, [threadId]);
+    await audit({ action: 'ai_pending', entityType: 'thread', entityId: threadId, details: { reason: 'nem_teljes', source, parts: incomplete.slice(0, 5) } });
+  }
   const applied = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', ai.summary) : { draftId: null, edited: false };
   const links = (await q<{ kind: string; url: string }>(`SELECT kind, url FROM game_links WHERE game_id = $1 ORDER BY kind LIMIT 6`, [ctx.t.game_id])).map((l) => ({ label: l.kind, url: l.url }));
   const item: BriefItem = { ...ai, reply, metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
-    draftId: applied.draftId, draftEdited: applied.edited, links };
+    draftId: applied.draftId, draftEdited: applied.edited, links, ...(incomplete.length ? { replyIncomplete: incomplete } : {}) };
   await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, draft_id, source) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (thread_id, last_message_id) DO UPDATE SET data = EXCLUDED.data, draft_id = EXCLUDED.draft_id, source = EXCLUDED.source, created_at = now()`,
     [threadId, ctx.t.last_message_id, JSON.stringify(item), applied.draftId, source]);
@@ -98,9 +111,9 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
 /**
  * Külső AI mód: a chat által írt összefoglaló + választerv betöltése egy szálhoz (Gmail-szál azonosító szerint).
  * Ugyanazok az ellenőrzések, mint az appban: a kulcsszám / figyelmeztetés csak szó szerinti idézettel marad, a kitalált összeg
- * kitöltendőre cserélődik, a címzettet a rendszer adja, kézzel szerkesztett tervezetet nem ír felül. Ha közben új levél jött, kihagyja.
+ * nem kerül tervezetbe (a szál AI-feldolgozásra vár, és a chat újra megkapja), a címzettet a rendszer adja, kézzel szerkesztett tervezetet nem ír felül. Ha közben új levél jött, kihagyja.
  */
-export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string }> {
+export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean }> {
   const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
       (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
   if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
@@ -108,7 +121,9 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   if (expectLastInbound && t.last_inbound_provider && expectLastInbound !== t.last_inbound_provider) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
   const ctx = await contextFor(t.id);
   if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
-  await storeBriefItem(t.id, ctx, ai, 'chat');
+  const item = await storeBriefItem(t.id, ctx, ai, 'chat');
+  if (item.replyIncomplete?.length)
+    return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
   return { ok: true, threadId: t.id };
 }
 

@@ -8,6 +8,7 @@ import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
 import { hasMissing, renderTemplate, type TemplateField } from './outreach-template';
+import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
 
 /**
@@ -176,6 +177,8 @@ export async function approveOutreach(id: string, version: number, userId: strin
   if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
   if (d.channel === 'email' ? !d.to_email : !d.to_contact) throw new ConflictError('NO_CONTACT', 'Nincs hiteles, nyilvános kontakt – kézi átvétel kell.');
   if (hasMissing(d.subject) || hasMissing(d.body)) throw new ConflictError('MISSING_DATA', 'A szövegben hiányzó adat van ([[HIÁNYZIK: …]]) – pótold vagy töröld, és mentsd.');
+  const ph = incompleteParts(d.subject + '\n' + d.body);
+  if (ph.length) throw new ConflictError('INCOMPLETE', 'Kitöltetlen sablonrész maradt a szövegben: ' + ph.join(', ') + ' – javítsd, és mentsd.');
   const r = await q(`UPDATE outreach_drafts SET status = 'jovahagyva', approved_version = version, approved_by = $3, approved_at = now(), updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'piszkozat' RETURNING id`, [id, version, userId]);
   if (!r.length) throw new ConflictError('VERSION_CONFLICT', 'Ez a megkeresés most nem hagyható jóvá – frissítsd az oldalt.');

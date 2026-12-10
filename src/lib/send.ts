@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, uniq } from './email';
-import { type DraftRow, markThreadRead, type MessageRow, placeholders, type ThreadRow } from './inbox';
+import { type DraftRow, markThreadRead, type MessageRow, type ThreadRow } from './inbox';
+import { incompleteParts } from './placeholders';
 import { mailProvider } from './mail';
 import { ProviderTimeoutError } from './mail/types';
 import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
@@ -70,10 +71,12 @@ export async function preview(draftId: string): Promise<Preview | null> {
   if (!to.length) blockers.push('Nincs címzett.');
   const bad = [...to, ...cc].filter((x) => !isValidEmail(x));
   if (bad.length) blockers.push('Érvénytelen cím: ' + bad.join(', '));
+  // V1.8: csak teljes tervezet küldhető – kitöltetlen sablonrész ({{név}}, [date], TODO …) a szerveren is blokkol, bármelyik útvonalról jön
   if (!d.body.trim()) blockers.push('Üres a levél szövege.');
-  const ph = placeholders(d.body);
-  if (ph.length) blockers.push('Kitöltendő rész maradt a szövegben: ' + ph.join(', '));
-  if ((d as DraftRow & { ai_fallback?: boolean }).ai_fallback && !d.edited) blockers.push('Ez csak sablon (az AI nem volt elérhető) – az AI-tervezet magától elkészül, amint az AI újra fut, vagy kérj újat.');
+  else {
+    const ph = incompleteParts(d.body);
+    if (ph.length) blockers.push('Kitöltetlen sablonrész maradt a szövegben: ' + ph.join(', '));
+  }
 
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));
