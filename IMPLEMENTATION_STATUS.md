@@ -102,7 +102,8 @@ Tesztek: vitest 258/258, e2e 292/292 (`TZ=Europe/Budapest`).
 - Közösségi média (YouTube, TikTok, Instagram, Facebook, Reddit, Discord) – csak engedélyezett forrásból, olvasási joggal (22. fejezet 8. fázis).
 - Hasonló játékok javaslata (jóváhagyásra, nem automatikus felvétellel).
 - Elfogadott javaslatból feladat létrehozása; a „Ma” nézetben a stratégiailag fontos jelzés; heti belső riport versenytárs-deltával.
-- Meta Quest ár és szöveges értékelésszám (a vrdb.app nem ad megbízhatóan).
+- Meta Quest ár és szöveges értékelésszám: még nincs gyűjtve.
+
 ## 15. Saját havi eladási adat – ami elkészült (2026-12-10, élesben, PR #28)
 
 **Hol:** Beállítások → „Saját eladási adatok (Steam / Meta)”. A játék adatlapján a „Saját eladási adatok (bizalmas)” rész.
