@@ -1,6 +1,7 @@
-/** A „Játékok” fül alnézetei: Játékok, Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). */
-export const hubTabs = (active: 'jatekok' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
+/** A „Játékok” fül alnézetei: Játékok, Tartalmak (kiment posztok), Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). */
+export const hubTabs = (active: 'jatekok' | 'tartalmak' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
   { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
+  { href: '/tartalmak', label: 'Tartalmak', active: active === 'tartalmak', testid: 'tab-tartalmak' },
   ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
   ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
 ];

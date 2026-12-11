@@ -104,8 +104,13 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    naplóba, hibaüzenetbe. Nyitott kérdés: a Steam leírása külön „Financial API Group” kulcsot említ – hogy a csoportkulcs Financial joggal
    elég-e, az első „Kapcsolat ellenőrzése” mutatja meg (403 → külön Financial API Group kulcs kell). Összevonva (Dani jóváhagyta, 2026-12-11, PR #33): napi letöltés
    (`src/lib/steam-financial.ts`, migráció 034, worker `steam()`), Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés”.
-   Dani 2026-12-11: élesben kipróbálta, működik. Munkaágon: kívánságlista napi letöltése (GetAppWishlistReporting, migráció 035).
-   A havi elemzés „a kiment tartalmakkal” a 14. fejezet (posztkövetés) nélkül nem készíthető el – az még nincs megépítve.
+   Dani 2026-12-11: élesben kipróbálta, működik. Kívánságlista napi letöltése (GetAppWishlistReporting, migráció 035) összevonva, PR #34.
+   Dani döntései (2026-12-11): minden platform (YouTube, TikTok, Instagram, Reddit, X, Facebook, Discord), a számok automatikusan jöjjenek;
+   a bizalmas eladási adat a chatnek (Claude) elemzésre átadható; havi elemzés minden hónap 2-án reggel, az appban + értesítés; addig demo.
+   Munkaágon (2026-12-11 este): 14.1 posztnapló (Tartalmak fül) + YouTube automatikus számok + havi elemzés (próba bármikor), migráció 036,
+   leírás `docs/TARTALOM-BEALLITAS.md`, állapot `IMPLEMENTATION_STATUS.md`. Daninak kell: `YOUTUBE_API_KEY` (web + worker), Meta-app,
+   TikTok Accounts API jelentkezés, X (fizetős) döntés, Discord bot. Reddit: új API-hozzáférés 2026-10-31 óta nincs → kézi.
+   Összevonás után: a reggeli ütemezett feladat (H–P) promptja még nem ismeri a `monthlyReports`-ot → kiegészíteni, és kell egy futás minden hónap 2-án.
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;

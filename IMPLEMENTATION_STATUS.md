@@ -203,15 +203,49 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 **Élő ellenőrzés:** Dani 2026-12-11-én kipróbálta (kapcsolat + letöltés): működik.
 
-**Kívánságlista (munkaágon, 2026-12-11):** `GetAppWishlistReporting`, ugyanazzal a kulccsal; az appid-k a saját eladási sorokból (primary_appid).
+**Kívánságlista (élesben, PR #34, 2026-12-11):** `GetAppWishlistReporting`, ugyanazzal a kulccsal; az appid-k a saját eladási sorokból (primary_appid).
 - App első alkalommal: a Steam `app_min_date`-je mondja meg a kezdőnapot; onnan tegnapig napi lekérés (GMT szerinti nap), 10 percenként legfeljebb 200 hívás, amíg be nem éri.
 - A tegnapi napot másnap újra lekéri (a Steam szerint a lezárt nap már nem változik). Hiányzó érték = null.
 - Egy app hibája nem állítja meg a többit (6 óra múlva újra); kulcs-/keret-/hálózati hiba megállítja a futást (óránként újra).
 - Megjelenés: a hónap kártyáján „Kívánságlista (N nap): +új · −törölt · megvásárolta · ajándék”; migráció `035_steam_wishlist.sql`.
 
-**Nyitott:** a havi elemzés a kiment tartalmakkal (14. fejezet, posztkövetés) még nincs.
+**Havi elemzés a kiment tartalmakkal:** lásd lent (14.1 + 15.).
 
 **Tesztek:** `tests/steam-financial.test.ts` 17 teszt (hamis Steam-szerverrel); e2e 7 ellenőrzés.
+
+## 14.1 Kiment tartalmak (posztnapló) + havi elemzés – munkaágon (2026-12-11)
+
+**Hol:** Játékok → **Tartalmak** fül (`/tartalmak`; Admin, Csapattag, Közreműködő szerkeszt, Olvasó lát); a játék adatlapján „Kiment tartalmak”;
+Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, bizalmas). Beállítási leírás: `docs/TARTALOM-BEALLITAS.md`.
+
+**Kód:** `src/lib/content/` (index.ts szerveroldal, shared.ts kliensbiztos konstansok), `src/lib/monthly-report.ts`, API `api/content`, `api/own-data/monthly` (admin),
+`api/ingest/monthly` + `api/ingest/monthly/[id]` (betöltési kulccsal), oldalak `tartalmak/`, `beallitasok/sajat-adatok/havi-elemzes/`, migráció `036_content_posts.sql`, worker `steam()`.
+
+**Posztnapló**
+- Link → platform + poszt-azonosító (YouTube, TikTok, Instagram, Facebook, Reddit, X, Discord, egyéb); a követőkódokat levágja; ugyanaz a poszt kétszer nem vehető fel.
+- Játékhoz kötés, cím, megjelenés napja; törlés csak a listából (a mérések megmaradnak, a platformon semmi nem változik).
+- Kézi mérés: legalább egy szám, nemnegatív egész; az üres mező null (nem 0); nem lehet jövőbeli vagy a megjelenés előtti.
+- Mérföldkövek: 1/3/7/14/30 nap – az N. nap utáni első mérés, legfeljebb N/2+1 nap késéssel; különben „—” (nem becsül).
+- **YouTube automatikusan** (`YOUTUBE_API_KEY`, web + worker): naponta egyszer `videos.list` (statistics, 50 videó / hívás): nézés, lájk, komment;
+  a cím (ha nincs kézi), formátum (≤180 s short / long / live) és megjelenés a YouTube-tól. Megosztást a YouTube Data API nem ad → null.
+  Saját csatorna (`@nev`) megadásával az új feltöltések naponta bekerülnek (játék nélkül; a törölt nem jön vissza).
+- TikTok / Instagram / Facebook / X / Discord: a hozzáférésig kézi (mi kell hozzá: a felületen és a leírásban). Reddit: kézi (új API-hozzáférés nincs).
+
+**Havi elemzés (15. + 14.)**
+- Az app számolja a tényeket: Steam-eladás appok szerint (nettó/bruttó USD, darab, visszaküldés, előző hónap, tavaly ugyanez, változás %, top 5 ország),
+  kívánságlista (és változás), a hónapban kiment tartalmak hónap végi számai, „előtte 7 nap / utána 3 nap” napi új kívánságlistás átlag
+  (csak teljes idősornál), a régebbi tartalmak havi nézésnövekedése, a CSV-importált havi adat. Lefedettség: betöltött napok száma.
+- A szöveget a chat írja (`/api/ingest/pending` → `monthlyReports`); a lekéréskor a tények frissülnek. Az app minden számot ellenőriz
+  (a tények értékeiből; azonosítók, linkek, időbélyeg számjegyei nem számítanak) – ismeretlen szám vagy appid → elutasítás, oka mentve.
+- Próba-elemzés bármikor (egy hónapra egy váró próba; újrakérés a számait frissíti). Hivatalos: minden hónap 2-án, Budapest szerint 6 óra után
+  az előző hónapra, egyszer (worker). Kész elemzés → értesítés + push csak adminoknak.
+- Ok-okozatot nem állít; a javaslatok belső javaslatok, ember dönt.
+
+**Tesztek:** `tests/content.test.ts` 11, `tests/monthly-report.test.ts` 8 (hamis YouTube-szerverrel); mutációs próba: 18-ból 17 elkapva
+(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 321/321, e2e 346/346.
+
+**Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
+Összevonás után: a reggeli ütemezett feladat kiegészítése a havi elemzéssel + külön futás minden hónap 2-án (hétvégére is eshet).
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
