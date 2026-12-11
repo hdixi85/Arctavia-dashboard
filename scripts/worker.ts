@@ -23,6 +23,7 @@ import { runQaReminders } from '../src/lib/qa';
 import { processOutbox } from '../src/lib/slack/outbox';
 import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
+import { steamSyncDue, syncSteamSales } from '../src/lib/steam-financial';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
@@ -202,6 +203,19 @@ async function slack() {
   } catch (e) { console.error(new Date().toISOString(), 'Slack hiba:', (e as Error).message); }
   finally { slackBusy = false; }
 }
+let steamBusy = false;
+/** Saját Steam-eladások (15.1): naponta egyszer + Admin „Letöltés most” kérésre; csak a változott napokat tölti le. Levelet nem küld, nem publikál. */
+async function steam() {
+  if (steamBusy) return;
+  steamBusy = true;
+  try {
+    if (await steamSyncDue()) {
+      const r = await syncSteamSales();
+      console.log(new Date().toISOString(), 'Steam-eladások:', JSON.stringify(r));
+    }
+  } catch (e) { console.error(new Date().toISOString(), 'Steam-eladások hiba:', (e as Error).message.slice(0, 200)); }
+  finally { steamBusy = false; }
+}
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
 oneTime().then(syncTick).then(tick);
 reminders();
@@ -213,4 +227,5 @@ setInterval(influencers, 20_000);
 setInterval(market, 20_000);
 setInterval(historyImport, 60_000);
 setInterval(slack, 15_000);
+setInterval(steam, 60_000);
 setTimeout(historyImport, 15_000);

@@ -182,7 +182,28 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 - XLSX közvetlenül: most Excelből CSV-be mentve kell feltölteni.
 - Review-to-sales és wishlist-to-sales kalibráció.
 - Előrejelzés és tény összevetése (+30 / +90 / +365 nap).
-- Steamworks / Meta automatikus szinkron (15.1).
+- Meta automatikus szinkron (15.1) – a Steam-rész kész a munkaágon, lásd lent.
+
+## 15.1 Saját Steam-eladások automatikus letöltése – munkaágon (2026-12-11)
+
+**Hol:** Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés (napi)”. **Ki látja:** csak admin.
+**Forrás:** Steamworks `IPartnerFinancialsService` (GetChangedDatesForPartner + GetDetailedSales), kulcs: `STEAM_FINANCIAL_API_KEY` (Render env, web + worker).
+
+**Kód:** `src/lib/steam-financial.ts`, API `src/app/api/own-data/steam/route.ts`, felület `beallitasok/sajat-adatok/SteamAuto.tsx`, worker `steam()`, migráció `034_steam_financial.sql`.
+
+**Működés**
+- Naponta egyszer (vagy az Admin „Letöltés most” gombjára) lekéri, mely napok változtak a legutóbbi futás óta (highwatermark), és csak azokat tölti le.
+- Egy nap minden lapját (max_id lapozás) letölti, és csak teljes letöltés után cseréli a nap régi sorait (nincs duplikáció, nincs félig betöltött nap).
+- Egy nap hibája nem állítja meg a többit; 5 sikertelen próba után „sikertelen”, gombbal újra sorba állítható.
+- Kulcs-, keret- (429) vagy hálózati hibánál a futás megáll, a highwatermark nem lép; hiba után óránként próbál újra.
+- „Kapcsolat ellenőrzése”: egy olvasó hívás, semmit nem ment, nem léptet.
+- Havi összesítő alkalmazásonként (USD, a Steam szerint: bruttó, visszatérítés, adó, nettó; darabszámok); a saját játékhoz a Steam appid (`game_links`) köti.
+- A kulcs nem kerül adatbázisba, naplóba, hibaüzenetbe (kitakarva). Levelet nem küld, nem publikál.
+- Elkülönül a kézi CSV-importtól (`sales_monthly`): a két forrás nem írja felül egymást.
+
+**Nyitott:** élő kulccsal még nincs kipróbálva; a Steam leírása szerint külön „Financial API Group” kulcs kellhet. Kívánságlista (GetAppWishlistReporting) és a havi elemzés a kiment tartalmakkal (14. fejezet) még nincs.
+
+**Tesztek:** `tests/steam-financial.test.ts` 13 teszt (hamis Steam-szerverrel); e2e 6 új ellenőrzés.
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
