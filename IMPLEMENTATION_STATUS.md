@@ -267,7 +267,7 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   - 30 naponként újraellenőriz; külön napi keret (1000 egység). Megjelenik a listában és a CSV-ben.
 - Felület: Creatorok → Keresés → „Mély felderítés” (Admin / Csapattag; kulcs nélkül tiltva, a szerver is 409-et ad); állapot a találati oldalon.
 - Beállítás: `docs/CREATOR-FELDERITES.md` (Twitch-app lépései a hivatalos leírásból). Daninak kell: `YOUTUBE_API_KEY` (már a listán), `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`.
-- Tesztek: `tests/influencer-discovery.test.ts` (10). 8 szándékos hibából mind a 8-at elkapják (címszűrő, visszahivatkozás, nem megerősített szám nélkül,
+- Tesztek: `tests/influencer-discovery.test.ts` (10); teljes futás: vitest 347/347, e2e 353/353. 8 szándékos hibából mind a 8-at elkapják (címszűrő, visszahivatkozás, nem megerősített szám nélkül,
   keresési keret, élő adás nyelve, régi kereső elkülönítése, 30 napos újraellenőrzés, forrásbeli link). e2e: felderítés űrlapja kulcs nélkül, 409, PS VR2 cél, kereszthivatkozás megjelenítése.
 - Korlátok:
   - a Twitch-követőszám alkalmazáskulccsal a leírás szerint nem biztos (ekkor „nem ismert”);
