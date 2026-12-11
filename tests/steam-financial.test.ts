@@ -4,7 +4,7 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { addLink, createGame } from '@/lib/games';
 import { apiArea, apiDenied } from '@/lib/permissions';
 import {
-  checkSteamConnection, getSteamState, normDate, requestSteamSync, retryFailedDates, rowKey, setSteamFetchForTests, steamSyncDue, steamView, syncSteamSales,
+  checkSteamConnection, getSteamState, normDate, requestSteamSync, retryFailedDates, rowKey, setSteamFetchForTests, steamSyncDue, steamView, syncSteamSales, syncSteamWishlist, wishlistDue, addDays,
 } from '@/lib/steam-financial';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -13,7 +13,8 @@ import { seed } from '../scripts/seed';
 let userId = '';
 let calls: string[] = [];
 type Day = { pages: { results: Record<string, unknown>[]; max_id: string }[] };
-let server: { changed: Record<string, { dates: string[]; next: string }>; days: Record<string, Day>; status?: number; failDate?: string };
+let server: { changed: Record<string, { dates: string[]; next: string }>; days: Record<string, Day>; status?: number; failDate?: string;
+  wlMin?: Record<string, string>; wlFail?: string };
 
 const row = (over: Record<string, unknown> = {}) => ({
   partnerid: 1, date: '2025/04/28', line_item_type: 'Package', packageid: 500, bundleid: 0, appid: 0, game_item_id: 0, package_sale_type: 'Steam', key_request_id: 0,
@@ -28,6 +29,16 @@ function fake(url: string) {
   const method = u.pathname.split('/')[2];
   const json = (response: unknown) => ({ status: server.status ?? 200, json: async () => ({ response }) });
   if (server.status) return Promise.resolve(json({}));
+  if (method === 'GetAppWishlistReporting') {
+    const app = u.searchParams.get('appid')!, date = u.searchParams.get('date')!;
+    const min = server.wlMin?.[app];
+    if (server.wlFail === app) return Promise.resolve({ status: 500, json: async () => ({}) });
+    if (!min) return Promise.resolve(json({}));
+    if (date < min) return Promise.resolve(json({ app_min_date: min }));   // tartományon kívül: csak app_min_date
+    const day = Number(date.slice(8, 10));
+    return Promise.resolve(json({ appid: Number(app), date, app_min_date: min, wishlist_summary: { wishlist_adds: day, wishlist_deletes: 1, wishlist_purchases: 2, wishlist_gifts: 0, wishlist_adds_windows: day },
+      country_summary: [{ country_code: 'HU', country_name: 'Hungary', region: 'Europe', summary_actions: { wishlist_adds: day } }], language_summary: [{ language: 0, language_name: 'english', summary_actions: { wishlist_adds: day } }] }));
+  }
   if (method === 'GetChangedDatesForPartner') {
     const c = server.changed[u.searchParams.get('highwatermark') ?? ''] ?? { dates: [], next: u.searchParams.get('highwatermark')! };
     return Promise.resolve(json({ dates: c.dates, result_highwatermark: c.next }));
@@ -217,5 +228,88 @@ describe('ütemezés és ellenőrzés', () => {
     await syncSteamSales();
     const v = await steamView();
     expect(v.months[0]).toMatchObject({ game_id: g, game_name: 'Frost Arena (saját)' });
+  });
+});
+
+describe('kívánságlista (GetAppWishlistReporting)', () => {
+  const salesFor = async (appid: number) => {
+    server.changed['0'] = { dates: ['2025/04/28'], next: '1' };
+    server.days['2025/04/28'] = { pages: [{ results: [row({ primary_appid: appid })], max_id: '1' }] };
+    await syncSteamSales();
+  };
+  // a futások valódi időbélyeget kapnak, ezért a teszt is a mai naphoz igazodik (GMT)
+  const NOW = new Date();
+  const T = NOW.toISOString().slice(0, 10);
+  const D = (n: number) => addDays(T, n);
+
+  it('az eladási sorok appid-jéből indul; app_min_date-től tegnapig tölt; a tegnapit másnap újra kéri; GMT nap a kérésben', async () => {
+    expect(await wishlistDue(NOW)).toBe(false);   // nincs még eladási sor → nincs appid
+    await salesFor(123456);
+    expect(await wishlistDue(NOW)).toBe(true);
+    server.wlMin = { '123456': D(-5) };
+    calls = [];
+    const r = await syncSteamWishlist({ now: NOW });
+    expect(r).toMatchObject({ ok: true, days: 5, calls: 6 });   // 1 felderítő + 5 nap (D-5 … tegnap)
+    const dates = calls.map((c) => new URL(c).searchParams.get('date'));
+    expect(dates).toEqual([D(-1), D(-5), D(-4), D(-3), D(-2), D(-1)]);
+    const app = await q1<{ min_date: string; next_date: string }>(`SELECT min_date::text, next_date::text FROM steam_wl_apps WHERE appid = 123456`);
+    expect(app).toEqual({ min_date: D(-5), next_date: D(-1) });   // a tegnapi nap még nem lezárt → újra lekérjük
+    const d = await q1<{ adds: number; deletes: number; purchases: number; gifts: number; adds_mac: number | null; countries: { code: string; adds: number }[] }>(
+      `SELECT adds, deletes, purchases, gifts, adds_mac, countries FROM steam_wl_days WHERE appid = 123456 AND date = $1`, [D(-3)]);
+    const day3 = Number(D(-3).slice(8, 10));
+    expect(d).toMatchObject({ adds: day3, deletes: 1, purchases: 2, gifts: 0, adds_mac: null });   // hiányzó mező = null, nem 0
+    expect(d!.countries[0]).toMatchObject({ code: 'HU', adds: day3 });
+    expect(await wishlistDue(new Date(NOW.getTime() + 11 * 60_000))).toBe(false);   // tegnap megvan → ma nincs több
+    // másnap: csak a régi „tegnap” (újra) és az új tegnap jön
+    calls = [];
+    const NEXT = new Date(NOW.getTime() + 24 * 3600_000);
+    expect(await wishlistDue(NEXT)).toBe(true);
+    await syncSteamWishlist({ now: NEXT });
+    expect(calls.map((c) => new URL(c).searchParams.get('date'))).toEqual([D(-1), D(0)]);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days`))?.n).toBe(6);
+    const v = await steamView();
+    const tot = v.wishlist.months.reduce((a, m) => ({ adds: a.adds + (m.adds ?? 0), deletes: a.deletes + (m.deletes ?? 0), purchases: a.purchases + (m.purchases ?? 0), days: a.days + m.days }), { adds: 0, deletes: 0, purchases: 0, days: 0 });
+    expect(tot).toEqual({ adds: [-5, -4, -3, -2, -1, 0].reduce((a, k) => a + Number(D(k).slice(8, 10)), 0), deletes: 6, purchases: 12, days: 6 });
+    expect(v.wishlist.status).toMatchObject({ apps: 1, days: 6, first: D(-5), last: D(0) });
+  });
+
+  it('hívás-keret: a következő futás onnan folytatja, ahol abbamaradt', async () => {
+    await salesFor(123456);
+    server.wlMin = { '123456': D(-9) };
+    await syncSteamWishlist({ now: NOW, maxCalls: 4 });   // felderítő + 3 nap
+    expect((await q1<{ next_date: string }>(`SELECT next_date::text FROM steam_wl_apps`))?.next_date).toBe(D(-6));
+    calls = [];
+    await syncSteamWishlist({ now: NOW });
+    expect(calls.map((c) => new URL(c).searchParams.get('date'))[0]).toBe(D(-6));
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days`))?.n).toBe(9);
+  });
+
+  it('egy app hibája nem állítja meg a többit; 6 óráig nem próbálja újra; kulcshiba megállítja a futást', async () => {
+    server.changed['0'] = { dates: ['2025/04/28'], next: '1' };
+    server.days['2025/04/28'] = { pages: [{ results: [row({ primary_appid: 111 }), row({ primary_appid: 222, country_code: 'DE' })], max_id: '1' }] };
+    await syncSteamSales();
+    server.wlMin = { '111': D(-2), '222': D(-2) };
+    server.wlFail = '111';
+    const r = await syncSteamWishlist({ now: NOW });
+    expect(r.ok).toBe(true);
+    expect((await q<{ appid: string; last_error: string | null }>(`SELECT appid::text, last_error FROM steam_wl_apps ORDER BY appid`)).map((a) => [a.appid, !!a.last_error])).toEqual([['111', true], ['222', false]]);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days WHERE appid = 222`))?.n).toBe(2);
+    expect(await wishlistDue(new Date(NOW.getTime() + 30 * 60_000))).toBe(false);
+    calls = [];
+    await syncSteamWishlist({ now: NOW });   // a hibás appot 6 óráig a letöltés sem kéri újra
+    expect(calls.some((c) => new URL(c).searchParams.get('appid') === '111')).toBe(false);
+    server.status = 403;
+    await q(`UPDATE steam_wl_apps SET updated_at = now() - interval '7 hours', last_error = 'x' WHERE appid = 111`);
+    const r2 = await syncSteamWishlist({ now: NOW });
+    expect(r2.ok).toBe(false);
+    expect((r2 as { error: string }).error).toMatch(/Financial/);
+  });
+
+  it('app_min_date nélküli válasz: érthető hiba az appnál, kitalált adat nincs', async () => {
+    await salesFor(123456);
+    const r = await syncSteamWishlist({ now: NOW });
+    expect(r.ok).toBe(true);
+    expect((await q1<{ last_error: string }>(`SELECT last_error FROM steam_wl_apps`))?.last_error).toMatch(/app_min_date/);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days`))?.n).toBe(0);
   });
 });

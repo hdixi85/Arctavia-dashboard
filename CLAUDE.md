@@ -104,6 +104,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    naplóba, hibaüzenetbe. Nyitott kérdés: a Steam leírása külön „Financial API Group” kulcsot említ – hogy a csoportkulcs Financial joggal
    elég-e, az első „Kapcsolat ellenőrzése” mutatja meg (403 → külön Financial API Group kulcs kell). Összevonva (Dani jóváhagyta, 2026-12-11, PR #33): napi letöltés
    (`src/lib/steam-financial.ts`, migráció 034, worker `steam()`), Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés”.
+   Dani 2026-12-11: élesben kipróbálta, működik. Munkaágon: kívánságlista napi letöltése (GetAppWishlistReporting, migráció 035).
    A havi elemzés „a kiment tartalmakkal” a 14. fejezet (posztkövetés) nélkül nem készíthető el – az még nincs megépítve.
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);

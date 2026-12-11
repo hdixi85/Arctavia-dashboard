@@ -23,7 +23,7 @@ import { runQaReminders } from '../src/lib/qa';
 import { processOutbox } from '../src/lib/slack/outbox';
 import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
-import { steamSyncDue, syncSteamSales } from '../src/lib/steam-financial';
+import { steamSyncDue, syncSteamSales, syncSteamWishlist, wishlistDue } from '../src/lib/steam-financial';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
@@ -204,7 +204,7 @@ async function slack() {
   finally { slackBusy = false; }
 }
 let steamBusy = false;
-/** Saját Steam-eladások (15.1): naponta egyszer + Admin „Letöltés most” kérésre; csak a változott napokat tölti le. Levelet nem küld, nem publikál. */
+/** Saját Steam-eladások és kívánságlista (15.1): naponta + Admin „Letöltés most” kérésre; csak az új/változott napokat tölti le. Levelet nem küld, nem publikál. */
 async function steam() {
   if (steamBusy) return;
   steamBusy = true;
@@ -212,6 +212,10 @@ async function steam() {
     if (await steamSyncDue()) {
       const r = await syncSteamSales();
       console.log(new Date().toISOString(), 'Steam-eladások:', JSON.stringify(r));
+    }
+    if (await wishlistDue()) {
+      const w = await syncSteamWishlist();
+      console.log(new Date().toISOString(), 'Steam-kívánságlista:', JSON.stringify(w));
     }
   } catch (e) { console.error(new Date().toISOString(), 'Steam-eladások hiba:', (e as Error).message.slice(0, 200)); }
   finally { steamBusy = false; }

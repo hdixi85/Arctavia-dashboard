@@ -201,9 +201,17 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 - A kulcs nem kerül adatbázisba, naplóba, hibaüzenetbe (kitakarva). Levelet nem küld, nem publikál.
 - Elkülönül a kézi CSV-importtól (`sales_monthly`): a két forrás nem írja felül egymást.
 
-**Nyitott:** élő kulccsal még nincs kipróbálva; a Steam leírása szerint külön „Financial API Group” kulcs kellhet. Kívánságlista (GetAppWishlistReporting) és a havi elemzés a kiment tartalmakkal (14. fejezet) még nincs.
+**Élő ellenőrzés:** Dani 2026-12-11-én kipróbálta (kapcsolat + letöltés): működik.
 
-**Tesztek:** `tests/steam-financial.test.ts` 13 teszt (hamis Steam-szerverrel); e2e 6 új ellenőrzés.
+**Kívánságlista (munkaágon, 2026-12-11):** `GetAppWishlistReporting`, ugyanazzal a kulccsal; az appid-k a saját eladási sorokból (primary_appid).
+- App első alkalommal: a Steam `app_min_date`-je mondja meg a kezdőnapot; onnan tegnapig napi lekérés (GMT szerinti nap), 10 percenként legfeljebb 200 hívás, amíg be nem éri.
+- A tegnapi napot másnap újra lekéri (a Steam szerint a lezárt nap már nem változik). Hiányzó érték = null.
+- Egy app hibája nem állítja meg a többit (6 óra múlva újra); kulcs-/keret-/hálózati hiba megállítja a futást (óránként újra).
+- Megjelenés: a hónap kártyáján „Kívánságlista (N nap): +új · −törölt · megvásárolta · ajándék”; migráció `035_steam_wishlist.sql`.
+
+**Nyitott:** a havi elemzés a kiment tartalmakkal (14. fejezet, posztkövetés) még nincs.
+
+**Tesztek:** `tests/steam-financial.test.ts` 17 teszt (hamis Steam-szerverrel); e2e 7 ellenőrzés.
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.

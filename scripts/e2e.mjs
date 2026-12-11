@@ -845,10 +845,14 @@ try {
   await one(`INSERT INTO steam_fin_rows (date, row_key, primary_appid, packageid, country_code, gross_units_sold, gross_units_returned, net_units_sold, gross_sales_usd, gross_returns_usd, net_tax_usd, net_sales_usd)
     VALUES ('2025-04-28', 'a', 900001, 1, 'HU', 3, -1, 2, 29.97, -9.99, 4, 15.98), ('2025-04-28', 'b', 900001, 1, 'DE', 1, 0, 1, 9.99, 0, 1.6, 8.39), ('2025-04-29', 'c', 900001, 1, 'HU', 2, 0, 2, 19.98, 0, 3.2, 16.78) RETURNING 1`);
   await one(`INSERT INTO steam_fin_names (kind, ref, name) VALUES ('app', '900001', 'E2E Steam App') RETURNING 1`);
+  await one(`INSERT INTO steam_wl_apps (appid, min_date, next_date) VALUES (900001, '2025-04-29', '2025-05-01') RETURNING 1`);
+  await one(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (900001, '2025-04-29', 10, 2, 1, 0), (900001, '2025-04-30', 5, 1, 0, 1) RETURNING 1`);
   await page.reload();
   await page.waitForSelector('[data-testid=steam-months]', { timeout: 10000 }).catch(() => null);
   const stM = (await page.textContent('[data-testid=steam-months]')) ?? '';
-  check('Steam havi összesítő: app neve, hónap, napok, darab és nettó USD a sorokból', stM.includes('E2E Steam App') && stM.includes('2025-04') && /\$41,15/.test(stM) && stM.includes('Eladott: 6 db') && stM.includes('2 nap adata'), stM.slice(0, 300));
+  check('Steam havi összesítő: app neve, hónap, napok, darab és nettó USD a sorokból', stM.includes('E2E Steam App') && stM.includes('2025-04') && /\$41,15/.test(stM) && stM.includes('Eladott: 6 db') && stM.includes('2 nap eladási adata'), stM.slice(0, 300));
+  const stWl = (await page.textContent('[data-testid=steam-wl-month]').catch(() => '')) ?? '';
+  check('Steam-kívánságlista a hónap kártyáján (GMT napok összege, a táblából)', stWl.includes('Kívánságlista (2 nap)') && stWl.includes('+15 új') && stWl.includes('−3 törölt') && stWl.includes('1 megvásárolta') && stWl.includes('1 ajándék'), stWl);
   check('Steam-blokk: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p16e-steam-automatikus.png`, fullPage: true });
   // két „Glacier Run” van (összevonási javaslat) → név alapján nem találgat, ezért a játékot a listából választjuk
