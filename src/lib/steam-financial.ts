@@ -230,7 +230,7 @@ export async function steamView() {
   const s = await getSteamState();
   const [runs, dates, months] = await Promise.all([
     q<{ kind: string; started_at: Date; finished_at: Date | null; ok: boolean | null; dates_queued: number; dates_loaded: number; rows_loaded: number; calls: number; error: string | null }>(
-      `SELECT kind, started_at, finished_at, ok, dates_queued, dates_loaded, rows_loaded, calls, error FROM steam_fin_runs ORDER BY started_at DESC LIMIT 8`),
+      `SELECT kind, started_at, finished_at, ok, dates_queued, dates_loaded, rows_loaded, calls, error FROM steam_fin_runs WHERE kind <> 'wishlist' ORDER BY started_at DESC LIMIT 8`),
     q1<{ first: string | null; last: string | null; done: number; pending: number; failed: number; rows: number }>(
       `SELECT min(date) FILTER (WHERE status = 'done')::text AS first, max(date) FILTER (WHERE status = 'done')::text AS last,
         count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status = 'pending')::int AS pending, count(*) FILTER (WHERE status = 'failed')::int AS failed,
@@ -245,5 +245,109 @@ export async function steamView() {
           WHERE l.kind = 'steam' AND l.external_id = r.primary_appid::text AND gg.merged_into IS NULL AND gg.deleted_at IS NULL AND gg.origin <> 'versenytars' LIMIT 1) g ON true
        GROUP BY 1, 2, 3, 4, 5 ORDER BY 5 DESC, 2 NULLS LAST LIMIT 600`),
   ]);
-  return { configured: steamConfigured(), highwatermark: s.highwatermark, requestedAt: s.requestedAt, lastSuccessAt: s.lastSuccessAt, runs, dates, months };
+  return { configured: steamConfigured(), highwatermark: s.highwatermark, requestedAt: s.requestedAt, lastSuccessAt: s.lastSuccessAt, runs, dates, months, wishlist: await wishlistView() };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kívánságlista (GetAppWishlistReporting, ugyanaz a Financial kulcs). Forrás: a Steam leírása (ellenőrizve 2026-12-11):
+//  - paraméter: appid + date (GMT); a válasz: wishlist_summary, country_summary[], language_summary[], app_min_date;
+//  - tartományon kívüli napra csak app_min_date jön; a lezárt napok nem változnak (elég egyszer lekérni);
+//  - az appid-ket a saját eladási sorokból vesszük (primary_appid) – ezek biztosan a partnerfiók alkalmazásai.
+// ---------------------------------------------------------------------------------------------
+const dayStr = (d: Date) => d.toISOString().slice(0, 10);
+export const addDays = (s: string, n: number) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return dayStr(d); };
+const FATAL = ['FORBIDDEN', 'RATE', 'NO_KEY', 'NETWORK'];
+
+/** Kell-e kívánságlista-futás: új app, lemaradás (a tegnapi nap még nincs meg), hiba után óránként. */
+export async function wishlistDue(now = new Date()): Promise<boolean> {
+  if (!steamConfigured()) return false;
+  const last = await q1<{ started_at: Date; ok: boolean | null }>(`SELECT started_at, ok FROM steam_fin_runs WHERE kind = 'wishlist' ORDER BY started_at DESC LIMIT 1`);
+  const since = last ? now.getTime() - last.started_at.getTime() : Infinity;
+  if (since < 10 * 60_000) return false;
+  if (last?.ok === false && since < 60 * 60_000) return false;
+  const yesterday = addDays(dayStr(now), -1);
+  const r = await q1(
+    `SELECT 1 FROM (SELECT DISTINCT primary_appid AS appid FROM steam_fin_rows WHERE primary_appid > 0) s LEFT JOIN steam_wl_apps a USING (appid)
+     WHERE a.appid IS NULL OR ((a.next_date IS NULL OR a.next_date < $1::date) AND (a.last_error IS NULL OR a.updated_at < $2::timestamptz - interval '6 hours')) LIMIT 1`,
+    [yesterday, now.toISOString()]);
+  return !!r;
+}
+
+const wlSum = (x: unknown) => { const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+  return { adds: int(o.wishlist_adds), deletes: int(o.wishlist_deletes), purchases: int(o.wishlist_purchases), gifts: int(o.wishlist_gifts) }; };
+
+export async function syncSteamWishlist(opts: { maxCalls?: number; now?: Date } = {}) {
+  const maxCalls = opts.maxCalls ?? 200;
+  const today = dayStr(opts.now ?? new Date());
+  const yesterday = addDays(today, -1);
+  const closed = addDays(today, -2);          // ennél régebbi nap lezárt: a mutató túlléphet rajta; a tegnapit másnap újra lekérjük
+  const run = (await q1<{ id: string }>(`INSERT INTO steam_fin_runs (kind) VALUES ('wishlist') RETURNING id`))!;
+  let calls = 0, days = 0;
+  const finish = (ok: boolean, error: string | null) =>
+    q(`UPDATE steam_fin_runs SET finished_at = now(), ok = $2, error = $3, dates_loaded = $4, calls = $5 WHERE id = $1`, [run.id, ok, error, days, calls]);
+  try {
+    await q(`INSERT INTO steam_wl_apps (appid) SELECT DISTINCT primary_appid FROM steam_fin_rows WHERE primary_appid > 0 ON CONFLICT DO NOTHING`);
+    const apps = await q<{ appid: string; next_date: string | null }>(
+      `SELECT appid::text, next_date::text FROM steam_wl_apps WHERE (next_date IS NULL OR next_date <= $1::date)
+        AND (last_error IS NULL OR updated_at < now() - interval '6 hours') ORDER BY appid`, [yesterday]);
+    for (const a of apps) {
+      if (calls >= maxCalls) break;
+      try {
+        let d: string = a.next_date ?? '';
+        if (!a.next_date) {
+          // első alkalom: a Steam megmondja, mettől van adat (app_min_date)
+          const res = await call('GetAppWishlistReporting', { appid: a.appid, date: yesterday }); calls++;
+          const min = typeof res.app_min_date === 'string' ? normDate(res.app_min_date) : null;
+          if (!min) throw new SteamError('FORMAT', 'A Steam nem adta meg, mettől van kívánságlista-adat (app_min_date).');
+          await q(`UPDATE steam_wl_apps SET min_date = $2, next_date = $2, last_error = NULL, updated_at = now() WHERE appid = $1`, [a.appid, min]);
+          d = min;
+          await pause(500);
+        }
+        while (d <= yesterday && calls < maxCalls) {
+          const res = await call('GetAppWishlistReporting', { appid: a.appid, date: d }); calls++;
+          const s = wlSum(res.wishlist_summary);
+          const ws = (res.wishlist_summary && typeof res.wishlist_summary === 'object' ? res.wishlist_summary : {}) as Record<string, unknown>;
+          const countries = arr(res.country_summary).map((c) => ({ code: str(c.country_code, 8), name: str(c.country_name, 128), region: str(c.region, 64), ...wlSum(c.summary_actions) })).filter((c) => c.code);
+          const languages = arr(res.language_summary).map((l) => ({ language: int(l.language), name: str(l.language_name, 64), ...wlSum(l.summary_actions) }));
+          await tx(async (c) => {
+            await c.query(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts, adds_windows, adds_mac, adds_linux, countries, languages, loaded_at)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+              ON CONFLICT (appid, date) DO UPDATE SET adds = EXCLUDED.adds, deletes = EXCLUDED.deletes, purchases = EXCLUDED.purchases, gifts = EXCLUDED.gifts,
+                adds_windows = EXCLUDED.adds_windows, adds_mac = EXCLUDED.adds_mac, adds_linux = EXCLUDED.adds_linux, countries = EXCLUDED.countries, languages = EXCLUDED.languages, loaded_at = now()`,
+              [a.appid, d, s.adds, s.deletes, s.purchases, s.gifts, int(ws.wishlist_adds_windows), int(ws.wishlist_adds_mac), int(ws.wishlist_adds_linux), JSON.stringify(countries), JSON.stringify(languages)]);
+            await c.query(`UPDATE steam_wl_apps SET next_date = $2, last_error = NULL, updated_at = now() WHERE appid = $1`, [a.appid, d <= closed ? addDays(d, 1) : d]);
+          });
+          days++;
+          d = addDays(d, 1);
+          await pause(500);
+        }
+      } catch (e) {
+        if (e instanceof SteamError && FATAL.includes(e.code)) throw e;
+        const msg = e instanceof SteamError ? e.message : clean((e as Error).message);
+        await q(`UPDATE steam_wl_apps SET last_error = $2, updated_at = now() WHERE appid = $1`, [a.appid, msg]);
+      }
+    }
+    await finish(true, null);
+    return { ok: true, calls, days };
+  } catch (e) {
+    const msg = e instanceof SteamError ? e.message : clean((e as Error).message);
+    await finish(false, msg);
+    return { ok: false, error: msg, calls, days };
+  }
+}
+
+export type WishlistMonth = { appid: string; month: string; adds: number | null; deletes: number | null; purchases: number | null; gifts: number | null; days: number };
+async function wishlistView() {
+  const yesterday = addDays(dayStr(new Date()), -1);
+  const [status, months, errors, lastRun] = await Promise.all([
+    q1<{ apps: number; first: string | null; last: string | null; days: number; backlog: number }>(
+      `SELECT (SELECT count(*)::int FROM steam_wl_apps) AS apps, min(date)::text AS first, max(date)::text AS last, count(*)::int AS days,
+        (SELECT coalesce(sum(greatest(0, $1::date - next_date)), 0)::int FROM steam_wl_apps WHERE next_date IS NOT NULL) AS backlog FROM steam_wl_days`, [yesterday]),
+    q<WishlistMonth>(
+      `SELECT appid::text, to_char(date, 'YYYY-MM') AS month, sum(adds)::int AS adds, sum(deletes)::int AS deletes, sum(purchases)::int AS purchases, sum(gifts)::int AS gifts, count(*)::int AS days
+       FROM steam_wl_days GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 600`),
+    q<{ appid: string; last_error: string }>(`SELECT appid::text, last_error FROM steam_wl_apps WHERE last_error IS NOT NULL ORDER BY appid LIMIT 20`),
+    q1<{ started_at: Date; ok: boolean | null; error: string | null }>(`SELECT started_at, ok, error FROM steam_fin_runs WHERE kind = 'wishlist' ORDER BY started_at DESC LIMIT 1`),
+  ]);
+  return { status, months, errors, lastRun };
 }
