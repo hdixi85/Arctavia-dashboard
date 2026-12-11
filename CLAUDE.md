@@ -116,8 +116,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    b) kipróbálás (Tartalmak fül: YouTube + TikTok link, játék, számok; Havi elemzés: november próba – számok = Steam-kártyák);
    c) ha jó: engedély az összevonásra (PR) – csak utána élesítünk;
    d) ráér: Meta-app (Instagram + Facebook), TikTok Accounts API jelentkezés (2–3 munkanap), X (fizetős) döntés, Discord bot.
-   **CLAUDE TEENDŐI összevonás után:** a reggeli ütemezett feladat promptjába a `monthlyReports` feldolgozása (a próbát is);
-   élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
+   A reggeli ütemezett feladat promptja kiegészítve a `monthlyReports` feldolgozásával (3b lépés, 2026-12-11 este; élesítésig nincs mit feldolgoznia).
+   **CLAUDE TEENDŐI összevonás után:** élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;

@@ -18,6 +18,13 @@ export const PLATFORM_AUTO: Record<Platform, { auto: boolean; need: string }> = 
 export const METRICS = ['views', 'likes', 'comments', 'shares', 'saves', 'reach'] as const;
 export type Metric = (typeof METRICS)[number];
 export const METRIC_LABEL: Record<Metric, string> = { views: 'Nézés', likes: 'Lájk', comments: 'Komment', shares: 'Megosztás', saves: 'Mentés', reach: 'Elérés' };
+/** Platformonként más a szám jelentése: a Facebook és a Discord reakciót ad (nem csak lájkot), a Discordnál a komment a szál válaszainak száma, az X-nél a megosztás az újraposztolás. */
+const METRIC_LABEL_BY_PLATFORM: Partial<Record<Platform, Partial<Record<Metric, string>>>> = {
+  facebook: { likes: 'Reakció' },
+  discord: { likes: 'Reakció', comments: 'Válasz (szálban)' },
+  x: { shares: 'Újraposztolás', saves: 'Könyvjelző' },
+};
+export const metricLabel = (p: Platform, k: Metric) => METRIC_LABEL_BY_PLATFORM[p]?.[k] ?? METRIC_LABEL[k];
 export const MILESTONES = [1, 3, 7, 14, 30] as const;
 
 export type Snapshot = { measured_at: string; views: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; reach: number | null; source: string };

@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import { METRIC_LABEL, METRICS, PLATFORM_LABEL, PLATFORMS, type Metric, type Platform, type PostRow, type Snapshot } from '@/lib/content/shared';
+import { metricLabel, METRICS, PLATFORM_LABEL, PLATFORMS, type Metric, type Platform, type PostRow, type Snapshot } from '@/lib/content/shared';
 
 type Status = { youtubeKey: boolean; channels: string[]; lastDiscover: { at?: string; added?: number } | null; auto: Record<Platform, { auto: boolean; need: string }> };
 const nf = new Intl.NumberFormat('hu-HU');
@@ -11,9 +11,9 @@ const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZo
 const when = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s)) : '—');
 const ageDays = (s: string | null) => (s ? Math.max(0, Math.floor((Date.now() - new Date(s).getTime()) / 86_400_000)) : null);
 const SRC: Record<string, string> = { youtube_api: 'YouTube API', kezi: 'kézi' };
-const line = (s: Snapshot | null) => (s ? METRICS.filter((k) => s[k] !== null).map((k) => `${METRIC_LABEL[k]}: ${n(s[k])}`).join(' · ') || 'nincs szám' : '—');
+const line = (s: Snapshot | null, p: Platform) => (s ? METRICS.filter((k) => s[k] !== null).map((k) => `${metricLabel(p, k)}: ${n(s[k])}`).join(' · ') || 'nincs szám' : '—');
 
-function MetricsForm({ id, onDone }: { id: string; onDone: (msg: string, ok: boolean) => void }) {
+function MetricsForm({ id, platform, onDone }: { id: string; platform: Platform; onDone: (msg: string, ok: boolean) => void }) {
   const [v, setV] = useState<Partial<Record<Metric, string>>>({});
   const [at, setAt] = useState('');
   const [note, setNote] = useState('');
@@ -23,7 +23,7 @@ function MetricsForm({ id, onDone }: { id: string; onDone: (msg: string, ok: boo
     for (const k of METRICS) {
       const raw = (v[k] ?? '').replace(/[\s.]/g, '');
       if (raw === '') continue;
-      if (!/^\d+$/.test(raw)) { onDone(`${METRIC_LABEL[k]}: csak egész szám adható meg.`, false); return; }
+      if (!/^\d+$/.test(raw)) { onDone(`${metricLabel(platform, k)}: csak egész szám adható meg.`, false); return; }
       body[k] = Number(raw);
     }
     setBusy(true);
@@ -36,7 +36,7 @@ function MetricsForm({ id, onDone }: { id: string; onDone: (msg: string, ok: boo
       <div className="tiny muted">Csak a platformon látott számot írd be; amit nem látsz, hagyd üresen (az nem nulla).</div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {METRICS.map((k) => (
-          <label key={k} className="tiny" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{METRIC_LABEL[k]}
+          <label key={k} className="tiny" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{metricLabel(platform, k)}
             <input type="text" inputMode="numeric" value={v[k] ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} style={{ width: 96 }} data-testid={`content-m-${k}`} />
           </label>
         ))}
@@ -65,7 +65,7 @@ function Item({ p, games, edit, onMsg }: { p: PostRow; games: { id: string; name
         <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: 'anywhere', flex: 1, minWidth: 0 }}>{p.title ?? p.url}</a>
       </div>
       <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
-        Megjelent: {day(p.published_at)}{age !== null ? ` (${age} napja)` : ' – add meg a dátumot a mérföldkövekhez'}{p.published_source === 'youtube_api' ? ' · a YouTube szerint' : ''}
+        Megjelent: {day(p.published_at)}{age !== null ? ` (${age} napja)` : p.platform === 'youtube' ? ' – a YouTube-kulccsal magától kitöltődik' : ' – add meg a dátumot a mérföldkövekhez'}{p.published_source === 'youtube_api' ? ' · a YouTube szerint' : ''}
         {p.source === 'youtube_csatorna' ? ' · a csatornáról automatikusan felvéve' : ''}
       </div>
       <div className="tiny">
@@ -73,7 +73,7 @@ function Item({ p, games, edit, onMsg }: { p: PostRow; games: { id: string; name
         {edit && <select value={p.game_id ?? ''} onChange={(e) => post({ action: 'modosit', id: p.id, gameId: e.target.value || null }, 'Játék mentve.')} style={{ marginLeft: 6, maxWidth: '60%' }} aria-label="Játék" data-testid="content-game">
           <option value="">— nincs —</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}
       </div>
-      <div className="small" data-testid="content-latest">Legutóbb ({p.latest ? `${when(p.latest.measured_at)}, ${SRC[p.latest.source] ?? p.latest.source}` : 'még nincs mérés'}): {line(p.latest)}</div>
+      <div className="small" data-testid="content-latest">Legutóbb ({p.latest ? `${when(p.latest.measured_at)}, ${SRC[p.latest.source] ?? p.latest.source}` : 'még nincs mérés'}): {line(p.latest, p.platform)}</div>
       <div className="tiny" style={{ overflowWrap: 'anywhere' }} data-testid="content-milestones">
         Nézés a megjelenés után: {p.milestones.map((m) => `${m.day}. nap: ${m.snap ? n(m.snap.views) : '—'}`).join(' · ')}
       </div>
@@ -83,7 +83,7 @@ function Item({ p, games, edit, onMsg }: { p: PostRow; games: { id: string; name
         {!p.published_at && <input type="date" aria-label="Megjelenés napja" onChange={(e) => e.target.value && post({ action: 'modosit', id: p.id, publishedAt: new Date(`${e.target.value}T12:00:00`).toISOString() }, 'Dátum mentve.')} data-testid="content-date-set" />}
         <button className="btn" onClick={() => { if (confirm('Biztosan törlöd a listából? (A platformon nem töröl semmit.)')) post({ action: 'torol', id: p.id }, 'Törölve a listából.'); }} data-testid="content-delete">Törlés a listából</button>
       </div>}
-      {open && <MetricsForm id={p.id} onDone={(m, ok) => { onMsg(m, ok); if (ok) { setOpen(false); router.refresh(); } }} />}
+      {open && <MetricsForm id={p.id} platform={p.platform} onDone={(m, ok) => { onMsg(m, ok); if (ok) { setOpen(false); router.refresh(); } }} />}
     </div>
   );
 }
