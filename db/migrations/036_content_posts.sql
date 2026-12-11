@@ -6,11 +6,12 @@ CREATE TABLE content_posts (
   platform         text NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram', 'facebook', 'reddit', 'x', 'discord', 'egyeb')),
   url              text NOT NULL,                   -- normalizált link (követőkódok nélkül)
   external_id      text,                            -- a linkből kiolvasott poszt-azonosító (ha van)
+  api_id           text,                            -- a platform API-jának azonosítója, ha más, mint a linkbeli (pl. Instagram média-id)
   game_id          uuid REFERENCES games(id) ON DELETE SET NULL,
   title            text,
   format           text,                            -- pl. short / long / live / reel / post
   published_at     timestamptz,                     -- tényleges megjelenés (platformtól vagy kézzel)
-  published_source text,                            -- honnan tudjuk: youtube_api / kezi
+  published_source text,                            -- honnan tudjuk: kezi / youtube_api / meta_api / discord_api / x_api
   source           text NOT NULL DEFAULT 'kezi' CHECK (source IN ('kezi', 'youtube_csatorna')),
   created_by       uuid REFERENCES users(id),
   created_at       timestamptz NOT NULL DEFAULT now(),
@@ -34,7 +35,7 @@ CREATE TABLE content_metrics (
   shares       bigint,
   saves        bigint,
   reach        bigint,
-  source       text NOT NULL CHECK (source IN ('kezi', 'youtube_api')),
+  source       text NOT NULL CHECK (source IN ('kezi', 'youtube_api', 'meta_api', 'discord_api', 'x_api')),
   entered_by   uuid REFERENCES users(id),
   note         text
 );

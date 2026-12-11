@@ -2,6 +2,7 @@ import { audit } from '../audit';
 import { q, q1 } from '../db';
 import { budapestDay } from '../time';
 import { isoSeconds, youtubeKey } from '../creators/youtube';
+import { platformConfigured } from './platforms';
 
 /**
  * Leírás 14.1 – kiment tartalmak (posztnapló): link → platform + azonosító, játékhoz kötés, mérések (1/3/7/14/30 nap).
@@ -9,58 +10,9 @@ import { isoSeconds, youtubeKey } from '../creators/youtube';
  * TikTok / Instagram / Facebook / X / Discord: a hozzáférés beállításáig kézi számbevitel. Reddit: új API-hozzáférést 2026-10-31 óta nem ad → kézi / export.
  * Nem elérhető szám = null (nem nulla); a számokat soha nem találjuk ki.
  */
-import { MILESTONES, METRICS, PLATFORM_AUTO, type Metric, type Platform, type PostRow, type Snapshot } from './shared';
+import { MILESTONES, METRICS, PLATFORM_AUTO, type Metric, type Platform, type PostRow, type Snapshot, ContentError, parsePostUrl } from './shared';
 export * from './shared';
 
-
-const TRACKING = /^(utm_|fbclid$|gclid$|si$|igsh$|igshid$|feature$|share_id$|ref$|ref_src$|s$|t$|context$|_r$|is_from_webapp$|sender_device$|_t$)/i;
-
-/** Link → platform, poszt-azonosító, normalizált link. Csak http(s). Ismeretlen oldal: „egyeb”. */
-export function parsePostUrl(input: string): { platform: Platform; externalId: string | null; url: string } | { error: string } {
-  let u: URL;
-  try { u = new URL(input.trim()); } catch { return { error: 'Ez nem érvényes link.' }; }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'Csak http(s) link adható meg.' };
-  u.protocol = 'https:';
-  u.hash = '';
-  const host = u.hostname.toLowerCase().replace(/^(www|m|mobile|web)\./, '');
-  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
-  const path = u.pathname.replace(/\/+$/, '');
-  const clean = () => `https://${host}${path}${u.searchParams.toString() ? `?${u.searchParams}` : ''}`;
-  let m: RegExpExecArray | null;
-  if (host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com') {
-    const id = host === 'youtu.be' ? path.slice(1) : u.searchParams.get('v') ?? (/^\/(?:shorts|live|embed)\/([\w-]{11})$/.exec(path)?.[1] ?? null);
-    if (id && /^[\w-]{11}$/.test(id)) return { platform: 'youtube', externalId: id, url: `https://www.youtube.com/watch?v=${id}` };
-    return { platform: 'youtube', externalId: null, url: clean() };
-  }
-  if (host.endsWith('tiktok.com')) {
-    m = /\/(?:video|photo)\/(\d{8,25})$/.exec(path);
-    return { platform: 'tiktok', externalId: m?.[1] ?? null, url: m ? `https://www.tiktok.com${path}` : clean() };
-  }
-  if (host === 'instagram.com') {
-    m = /^\/(?:[\w.]+\/)?(?:p|reel|reels|tv)\/([\w-]{5,40})$/.exec(path);
-    return { platform: 'instagram', externalId: m?.[1] ?? null, url: m ? `https://www.instagram.com/p/${m[1]}/` : clean() };
-  }
-  if (host === 'facebook.com' || host === 'fb.watch' || host === 'fb.com') {
-    m = /\/(?:posts|videos|reel|permalink)\/([\w.-]+)$/.exec(path);
-    const story = u.searchParams.get('story_fbid') ?? u.searchParams.get('fbid') ?? u.searchParams.get('v');
-    return { platform: 'facebook', externalId: m?.[1] ?? story ?? null, url: clean() };
-  }
-  if (host === 'reddit.com' || host === 'old.reddit.com' || host === 'redd.it' || host.endsWith('.reddit.com')) {
-    m = host === 'redd.it' ? /^\/(\w{5,10})$/.exec(path) : /\/comments\/(\w{5,10})(?:\/|$)/.exec(path);
-    return { platform: 'reddit', externalId: m?.[1] ?? null, url: m ? `https://www.reddit.com/comments/${m[1]}` : clean() };
-  }
-  if (host === 'x.com' || host === 'twitter.com') {
-    m = /^\/(\w{1,30})\/status\/(\d{5,25})/.exec(path);
-    return { platform: 'x', externalId: m?.[2] ?? null, url: m ? `https://x.com/${m[1]}/status/${m[2]}` : clean() };
-  }
-  if (host === 'discord.com' || host === 'discordapp.com') {
-    m = /^\/channels\/(\d+)\/(\d+)\/(\d+)$/.exec(path);
-    return { platform: 'discord', externalId: m?.[3] ?? null, url: m ? `https://discord.com${path}` : clean() };
-  }
-  return { platform: 'egyeb', externalId: null, url: clean() };
-}
-
-export class ContentError extends Error {}
 
 export async function addPost(input: { url: string; gameId?: string | null; publishedAt?: string | null; title?: string | null }, userId: string | null, source: 'kezi' | 'youtube_csatorna' = 'kezi') {
   const p = parsePostUrl(input.url);
@@ -86,7 +38,7 @@ export async function updatePost(id: string, patch: { gameId?: string | null; ti
   }
   if (patch.title !== undefined) await q(`UPDATE content_posts SET title = $2 WHERE id = $1`, [id, patch.title?.trim().slice(0, 300) || null]);
   if (patch.publishedAt !== undefined) {
-    if (cur.published_source === 'youtube_api') throw new ContentError('A megjelenés idejét a YouTube adja – nem írható át kézzel.');
+    if (cur.published_source && cur.published_source.endsWith('_api')) throw new ContentError('A megjelenés idejét a platform adja – nem írható át kézzel.');
     const pub = patch.publishedAt ? new Date(patch.publishedAt) : null;
     if (pub && (Number.isNaN(pub.getTime()) || pub.getTime() > Date.now() + 86_400_000)) throw new ContentError('A megjelenés dátuma érvénytelen.');
     await q(`UPDATE content_posts SET published_at = $2, published_source = $3 WHERE id = $1`, [id, pub, pub ? 'kezi' : null]);
@@ -268,5 +220,7 @@ export async function contentStatus() {
     getYoutubeChannels(),
     q1<{ value: { at?: string; added?: number } }>(`SELECT value FROM app_settings WHERE key = 'content.youtube_discover'`),
   ]);
-  return { youtubeKey: ytConfigured(), channels, lastDiscover: disc?.value ?? null, auto: PLATFORM_AUTO };
+  const pc = platformConfigured();
+  return { youtubeKey: ytConfigured(), channels, lastDiscover: disc?.value ?? null, auto: PLATFORM_AUTO,
+    configured: { youtube: ytConfigured(), tiktok: false, instagram: pc.instagram, facebook: pc.facebook, reddit: false, x: pc.x, discord: pc.discord, egyeb: false } as Record<Platform, boolean> };
 }

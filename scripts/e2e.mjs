@@ -912,6 +912,8 @@ try {
   await page.waitForSelector('[data-testid=content-item]', { timeout: 10000 }).catch(() => null);
   await page.click('[data-testid=content-auto] > summary');
   check('platformonként látszik, mi automatikus és mi kell hozzá', (await page.locator('[data-testid=content-auto-row]').count()) === 7 && ((await page.textContent('[data-testid=content-auto]')) ?? '').includes('Reddit'));
+  const autoTxt = (await page.textContent('[data-testid=content-auto]')) ?? '';
+  check('kulcs nélkül: minden platform „kézi”, a teendő a kulcs neve; a Meta-ellenőrzés tiltva', !/: automatikus/.test(autoTxt) && autoTxt.includes('DISCORD_BOT_TOKEN') && autoTxt.includes('META_PAGE_ID') && autoTxt.includes('0,005 $') && await page.isDisabled('[data-testid=content-meta-check]'), autoTxt.slice(0, 200));
   check('Tartalmak: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p17-tartalmak.png`, fullPage: true });
   await page.goto(BASE + '/jatekok/' + grId);

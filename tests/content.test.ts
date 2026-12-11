@@ -103,7 +103,7 @@ describe('posztnapló', () => {
     await updatePost(a.id, { gameId: g, title: '  Első klip  ', publishedAt: '2026-11-01T12:00:00Z' }, userId);
     expect(await q1(`SELECT game_id, title, published_source FROM content_posts WHERE id = $1`, [a.id])).toEqual({ game_id: g, title: 'Első klip', published_source: 'kezi' });
     await q(`UPDATE content_posts SET published_source = 'youtube_api' WHERE id = $1`, [a.id]);
-    await expect(updatePost(a.id, { publishedAt: '2026-11-02T12:00:00Z' }, userId)).rejects.toThrow(/YouTube adja/);
+    await expect(updatePost(a.id, { publishedAt: '2026-11-02T12:00:00Z' }, userId)).rejects.toThrow(/platform adja/);
   });
   it('mérföldkő: az N. nap utáni első mérés, legfeljebb N/2+1 nap késéssel; különben nincs adat', () => {
     const pub = new Date('2026-11-01T10:00:00Z');

@@ -229,7 +229,13 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
 - **YouTube automatikusan** (`YOUTUBE_API_KEY`, web + worker): naponta egyszer `videos.list` (statistics, 50 videó / hívás): nézés, lájk, komment;
   a cím (ha nincs kézi), formátum (≤180 s short / long / live) és megjelenés a YouTube-tól. Megosztást a YouTube Data API nem ad → null.
   Saját csatorna (`@nev`) megadásával az új feltöltések naponta bekerülnek (játék nélkül; a törölt nem jön vissza).
-- TikTok / Instagram / Facebook / X / Discord: a hozzáférésig kézi (mi kell hozzá: a felületen és a leírásban). Reddit: kézi (új API-hozzáférés nincs).
+- **Discord / X / Facebook / Instagram automatikusan** (kód kész, a kulcsra vár; `src/lib/content/platforms.ts`; a végpontok a hivatalos leírásokból, 2026-12-11):
+  Discord – saját bot (`DISCORD_BOT_TOKEN`): reakciók összege, a szál válaszai (szál nélkül null); X – `X_BEARER_TOKEN`, `public_metrics`,
+  0,005 $ / poszt, naponta legfeljebb 50 poszt (`X_DAILY_MAX_POSTS`), csak 90 napnál fiatalabb; Facebook – `META_ACCESS_TOKEN` + `META_PAGE_ID`,
+  /published_posts permalinkkel párosítva, reakció, komment (stream), megosztás, nézés, egyedi nézők; Instagram – ugyanaz a kulcs (vagy `META_IG_ACCESS_TOKEN`),
+  shortcode alapján, insights (nézés, elérés, lájk, komment, megosztás, mentés), album esetén a média saját lájk/komment száma.
+  Admin „Meta-kapcsolat ellenőrzése” gomb (lépésenként, nem ment). A kulcs kitakarva minden hibaüzenetben. Platform-dátum kézzel nem írható át.
+- TikTok: a hozzáférésig kézi (a letöltés még nincs megírva). Reddit: kézi (új API-hozzáférés nincs).
 
 **Havi elemzés (15. + 14.)**
 - Az app számolja a tényeket: Steam-eladás appok szerint (nettó/bruttó USD, darab, visszaküldés, előző hónap, tavaly ugyanez, változás %, top 5 ország),
@@ -241,8 +247,8 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   az előző hónapra, egyszer (worker). Kész elemzés → értesítés + push csak adminoknak.
 - Ok-okozatot nem állít; a javaslatok belső javaslatok, ember dönt.
 
-**Tesztek:** `tests/content.test.ts` 11, `tests/monthly-report.test.ts` 8 (hamis YouTube-szerverrel); mutációs próba: 18-ból 17 elkapva
-(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 321/321, e2e 346/346.
+**Tesztek:** `tests/content.test.ts` 11, `tests/monthly-report.test.ts` 9, `tests/content-platforms.test.ts` 10 (hamis szerverekkel); platform-letöltők mutációs próbája: 14/14; mutációs próba: 18-ból 17 elkapva
+(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 332/332, e2e 347/347.
 
 **Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
 Összevonás után: a reggeli (H–P) ütemezett feladat kiegészítése a havi elemzéssel; mivel hétvégén a hétfő a futás napja, külön futás nem kell.

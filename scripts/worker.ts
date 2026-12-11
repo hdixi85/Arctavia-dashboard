@@ -25,6 +25,7 @@ import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
 import { steamSyncDue, syncSteamSales, syncSteamWishlist, wishlistDue } from '../src/lib/steam-financial';
 import { discoverDue, discoverYoutubeUploads, syncYoutubeStats, youtubeStatsDue } from '../src/lib/content';
+import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -227,6 +228,9 @@ async function steamParts() {
     // kiment tartalmak (14.1): saját YouTube-csatorna új feltöltései + napi nézettség (hivatalos API, kulccsal)
     if (await discoverDue()) console.log(new Date().toISOString(), 'YouTube-feltöltések:', JSON.stringify(await discoverYoutubeUploads()));
     if (await youtubeStatsDue()) console.log(new Date().toISOString(), 'YouTube-nézettség:', JSON.stringify(await syncYoutubeStats()));
+    // Discord / X / Facebook / Instagram: csak ha a kulcs be van állítva; naponta egyszer posztonként
+    const pl = await syncAllPlatforms();
+    if (Object.keys(pl).length) console.log(new Date().toISOString(), 'posztszámok:', JSON.stringify(pl));
   } catch (e) { console.error(new Date().toISOString(), 'tartalom-mérés hiba:', (e as Error).message.slice(0, 200)); }
   try {
     // havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) az előző hónapra (a szöveget a chat írja a reggeli futásban)

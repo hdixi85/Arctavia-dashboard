@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import { metricLabel, METRICS, PLATFORM_LABEL, PLATFORMS, type Metric, type Platform, type PostRow, type Snapshot } from '@/lib/content/shared';
 
-type Status = { youtubeKey: boolean; channels: string[]; lastDiscover: { at?: string; added?: number } | null; auto: Record<Platform, { auto: boolean; need: string }> };
+type Status = { youtubeKey: boolean; channels: string[]; lastDiscover: { at?: string; added?: number } | null; auto: Record<Platform, { auto: boolean; need: string }>; configured: Record<Platform, boolean> };
 const nf = new Intl.NumberFormat('hu-HU');
 const n = (x: number | null | undefined) => (x === null || x === undefined ? '—' : nf.format(Number(x)));
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
@@ -97,6 +97,13 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [chans, setChans] = useState(status.channels.join(', '));
+  const [metaSteps, setMetaSteps] = useState<{ name: string; ok: boolean; detail: string }[] | null>(null);
+  const checkMeta = async () => {
+    setMetaSteps(null);
+    const r = await api<{ error?: string; steps?: { name: string; ok: boolean; detail: string }[] }>('/api/content', 'POST', { action: 'meta-ellenorzes' });
+    if (!r.ok) { onMsg(r.data?.error ?? 'Nem sikerült.', false); return; }
+    setMetaSteps(r.data.steps ?? []);
+  };
   const onMsg = (text: string, ok: boolean) => setMsg({ text, ok });
   const add = async () => {
     setBusy(true); setMsg(null);
@@ -105,7 +112,7 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
     setBusy(false);
     if (!r.ok) { onMsg(r.data?.error ?? 'Nem sikerült.', false); return; }
     const p = r.data.platform!;
-    onMsg(`Felvéve (${PLATFORM_LABEL[p]}). ${status.auto[p].auto && (p !== 'youtube' || status.youtubeKey) ? 'A számok automatikusan jönnek.' : 'A számokat egyelőre kézzel lehet beírni.'}${r.data.externalId ? '' : ' A linkből nem olvasható ki a poszt-azonosító – ellenőrizd, hogy a poszt saját linkje-e.'}`, true);
+    onMsg(`Felvéve (${PLATFORM_LABEL[p]}). ${status.configured[p] ? 'A számok automatikusan jönnek (naponta).' : 'A számokat egyelőre kézzel lehet beírni.'}${r.data.externalId ? '' : ' A linkből nem olvasható ki a poszt-azonosító – ellenőrizd, hogy a poszt saját linkje-e.'}`, true);
     setUrl(''); setTitle(''); setDate('');
     router.refresh();
   };
@@ -140,7 +147,7 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
         <summary><b>Automatikus számok platformonként</b> <span className="tiny muted">– mi működik és mi kell hozzá</span></summary>
         <div className="stack" style={{ gap: 4, marginTop: 6 }}>
           {PLATFORMS.filter((p) => p !== 'egyeb').map((p) => {
-            const on = p === 'youtube' ? status.youtubeKey : false;
+            const on = status.configured[p];
             return <div key={p} className="tiny" data-testid="content-auto-row"><span className={`badge ${on ? 'b-ok' : 'b-muted'}`}>{PLATFORM_LABEL[p]}: {on ? 'automatikus' : 'kézi'}</span> {on ? 'Naponta egyszer frissül.' : status.auto[p].need}</div>;
           })}
           {admin && <div className="stack" style={{ gap: 4, marginTop: 6 }}>
@@ -148,6 +155,9 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
               <input type="text" value={chans} onChange={(e) => setChans(e.target.value)} placeholder="@arctavia" data-testid="content-channels" /></label>
             <button className="btn" onClick={saveChans} data-testid="content-channels-save">Csatornák mentése</button>
             {status.lastDiscover?.at && <div className="tiny muted">Utolsó csatorna-ellenőrzés: {when(status.lastDiscover.at)} ({status.lastDiscover.added ?? 0} új)</div>}
+            <button className="btn" onClick={checkMeta} disabled={!status.configured.facebook} data-testid="content-meta-check">Meta-kapcsolat ellenőrzése (Facebook + Instagram)</button>
+            {!status.configured.facebook && <div className="tiny muted">Ehhez előbb a META_ACCESS_TOKEN és a META_PAGE_ID kell a Renderben.</div>}
+            {metaSteps && <div className="stack" style={{ gap: 2 }} data-testid="content-meta-steps">{metaSteps.map((s, i) => <div key={i} className={`tiny ${s.ok ? 'b-ok' : 'b-bad'}`} style={{ overflowWrap: 'anywhere' }}>{s.ok ? '✓' : '✗'} {s.name}: {s.detail}</div>)}</div>}
           </div>}
         </div>
       </details>

@@ -115,7 +115,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a) `YOUTUBE_API_KEY` a Renderben (web + worker) – lépések: `docs/TARTALOM-BEALLITAS.md` 1. pont;
    b) kipróbálás (Tartalmak fül: YouTube + TikTok link, játék, számok; Havi elemzés: november próba – számok = Steam-kártyák);
    c) ha jó: engedély az összevonásra (PR) – csak utána élesítünk;
-   d) ráér: Meta-app (Instagram + Facebook), TikTok Accounts API jelentkezés (2–3 munkanap), X (fizetős) döntés, Discord bot.
+   d) ráér (a letöltő kód kész, csak a kulcs kell – `docs/TARTALOM-BEALLITAS.md`): Meta-app → `META_ACCESS_TOKEN` + `META_PAGE_ID`
+      (utána „Meta-kapcsolat ellenőrzése”), Discord bot → `DISCORD_BOT_TOKEN`, X (fizetős, 0,005 $ / poszt; döntés) → `X_BEARER_TOKEN`;
+      TikTok Accounts API jelentkezés (2–3 munkanap) – a TikTok-letöltő csak utána készül.
    A reggeli ütemezett feladat promptja kiegészítve a `monthlyReports` feldolgozásával (3b lépés, 2026-12-11 este; élesítésig nincs mit feldolgoznia).
    **CLAUDE TEENDŐI összevonás után:** élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
