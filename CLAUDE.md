@@ -98,7 +98,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    feladat, fontos versenytárs-változás a Ma oldalon (migráció 031) összevonva, PR #31.
    **8. QA D1 + D2 összevonva** (Dani jóváhagyta, 2026-12-11, PR #32; élesítés ellenőrizve: `/api/slack/events` → 503 titok nélkül).
    Munkaágon utána: Márk (Csapattag) is kezeli a kulcstárat (Dani döntése 2026-12-11); vitest 285/285, e2e 319/319.
-   Dani 2026-12-11: a döntési szakaszok listája jó; a Steam „Financial API Group”-ot ő hozza létre.
+   Dani 2026-12-11: a döntési szakaszok listája jó. Slack: titkok a Renderben (ellenőrizve: aláírás nélkül 401).
+   Steam-automatika: a XREAL Games Kft. eladásai kellenek; a „Financial API Group”-hoz Steamworks-admin kell (Dani fiókja nem az),
+   Dani KÉSŐBB állítja be – addig kézi CSV-import (Beállítások → Saját eladási adatok).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;
