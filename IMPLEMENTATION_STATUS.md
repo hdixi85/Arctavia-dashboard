@@ -8,7 +8,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **részben**: egy része megvan.
 - **nincs**: nincs a kódban.
 
-Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
+Felmérve: 2026-12-10, ág `claude/keen-carson-05w184` (a 14. és 15.1 sor frissítve 2026-12-11). Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
 Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
@@ -33,9 +33,9 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts` | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| 14 Social Inbox, analitika | nincs | – | Egész fejezet |
+| **14 Social Inbox, analitika** | **részben (14.1, munkaágon)** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés, analitika-nézet |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
-| 15.1 Folyamatos platformadat, AI-memória | nincs | Csak döntési napló az AI-nak: `src/lib/learning.ts`, `game_decisions` | Steamworks/Meta szinkron, verziózott memória |
+| **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
 | 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
 
