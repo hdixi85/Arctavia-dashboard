@@ -126,6 +126,22 @@ describe('X', () => {
   });
 });
 
+describe('X – a napi keret körbejár', () => {
+  it('kerettel: a soha nem mért poszt előbb jön, mint a tegnap mért; a 31 napnál fiatalabb előre', async () => {
+    process.env.X_BEARER_TOKEN = 'x'; process.env.X_DAILY_MAX_POSTS = '1';
+    setPlatformFetchForTests(fake);
+    routes['https://api.x.com/2/tweets'] = { body: { data: ['1', '2', '3'].map((d) => ({ id: `186600000000000000${d}`, public_metrics: { like_count: 1 } })) } };
+    await addPost({ url: 'https://x.com/a/status/1866000000000000001', publishedAt: new Date(Date.now() - 60 * 86_400_000).toISOString() }, userId);   // régi
+    await addPost({ url: 'https://x.com/a/status/1866000000000000002' }, userId);
+    await addPost({ url: 'https://x.com/a/status/1866000000000000003' }, userId);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000);
+    const measured = async (n: number) => { calls = []; await syncX({ now: day(n) }); return new URL(calls[0].url).searchParams.get('ids'); };
+    expect(await measured(0)).toBe('1866000000000000002');   // fiatal, soha nem mért
+    expect(await measured(1)).toBe('1866000000000000003');   // fiatal, soha nem mért (a 2-es tegnap volt)
+    expect(await measured(2)).toBe('1866000000000000002');   // fiatalok közül a legrégebben mért
+  });
+});
+
 describe('Facebook', () => {
   it('a permalinkkel párosít; reakció, komment (stream), megosztás, nézés, egyedi nézők; hiányzó megosztás null', async () => {
     process.env.META_ACCESS_TOKEN = 'META-TITOK-777777'; process.env.META_PAGE_ID = '123';

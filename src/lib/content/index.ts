@@ -179,13 +179,16 @@ export async function discoverYoutubeUploads(): Promise<{ added: number; error?:
       [JSON.stringify({ at: new Date().toISOString(), added })]);
     return { added };
   } catch (e) {
-    return { added, error: e instanceof ContentError ? e.message : 'Váratlan hiba a csatorna lekérésénél.' };
+    const error = e instanceof ContentError ? e.message : 'Váratlan hiba a csatorna lekérésénél.';
+    await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('content.youtube_discover', $1, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+      [JSON.stringify({ at: new Date().toISOString(), added, error })]);
+    return { added, error };
   }
 }
 export async function discoverDue(now = new Date()): Promise<boolean> {
   if (!ytConfigured() || !(await getYoutubeChannels()).length) return false;
-  const r = await q1<{ value: { at?: string } }>(`SELECT value FROM app_settings WHERE key = 'content.youtube_discover'`);
-  return !r?.value?.at || now.getTime() - new Date(r.value.at).getTime() > 20 * 3600_000;
+  const r = await q1<{ value: { at?: string; error?: string } }>(`SELECT value FROM app_settings WHERE key = 'content.youtube_discover'`);
+  return !r?.value?.at || now.getTime() - new Date(r.value.at).getTime() > (r.value.error ? 3 : 20) * 3600_000;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -199,12 +202,13 @@ export function milestoneOf(published: Date | null, snaps: Snapshot[], day: numb
   return snaps.find((s) => { const t = new Date(s.measured_at).getTime(); return t >= from && t <= to; }) ?? null;
 }
 
+export const LIST_LIMIT = 300;
 export async function listPosts(f: { gameId?: string | null; platform?: string | null; limit?: number } = {}): Promise<PostRow[]> {
   const posts = await q<Omit<PostRow, 'latest' | 'milestones'>>(
     `SELECT p.id, p.platform, p.url, p.external_id, p.game_id, g.name AS game_name, p.title, p.format, p.published_at, p.published_source, p.source, p.created_at, p.last_fetch_at, p.last_fetch_error
        FROM content_posts p LEFT JOIN games g ON g.id = p.game_id
       WHERE p.deleted_at IS NULL AND ($1::uuid IS NULL OR p.game_id = $1) AND ($2::text IS NULL OR p.platform = $2)
-      ORDER BY p.published_at DESC NULLS FIRST, p.created_at DESC LIMIT $3`, [f.gameId ?? null, f.platform ?? null, f.limit ?? 300]);
+      ORDER BY p.published_at DESC NULLS FIRST, p.created_at DESC LIMIT $3`, [f.gameId ?? null, f.platform ?? null, f.limit ?? LIST_LIMIT]);
   if (!posts.length) return [];
   const snaps = await q<Snapshot & { post_id: string }>(
     `SELECT post_id, measured_at, views, likes, comments, shares, saves, reach, source FROM content_metrics WHERE post_id = ANY($1) ORDER BY measured_at`, [posts.map((p) => p.id)]);
@@ -218,7 +222,7 @@ export async function listPosts(f: { gameId?: string | null; platform?: string |
 export async function contentStatus() {
   const [channels, disc] = await Promise.all([
     getYoutubeChannels(),
-    q1<{ value: { at?: string; added?: number } }>(`SELECT value FROM app_settings WHERE key = 'content.youtube_discover'`),
+    q1<{ value: { at?: string; added?: number; error?: string } }>(`SELECT value FROM app_settings WHERE key = 'content.youtube_discover'`),
   ]);
   const pc = platformConfigured();
   return { youtubeKey: ytConfigured(), channels, lastDiscover: disc?.value ?? null, auto: PLATFORM_AUTO,

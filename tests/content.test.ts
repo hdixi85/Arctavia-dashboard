@@ -179,8 +179,19 @@ describe('YouTube napi letöltés', () => {
     expect(posts.map((p) => p.source)).toEqual(['youtube_csatorna', 'youtube_csatorna']);
     expect(posts.every((p) => p.game_id === null)).toBe(true);
     expect(await discoverDue()).toBe(false);   // 20 órán belül nem újra
+    expect(await discoverDue(new Date(Date.now() + 21 * 3600_000))).toBe(true);
     await deletePost(posts.find((p) => p.external_id === VID)!.id, userId);
     expect(await discoverYoutubeUploads()).toEqual({ added: 0 });
     expect(await listPosts()).toHaveLength(1);
+  });
+  it('csatorna-hiba után sem próbálja percenként: 3 óra szünet, a hiba látszik', async () => {
+    setContentYoutubeFetchForTests(fake);
+    await setYoutubeChannels(['@arctavia'], userId);
+    yt.status = 403;
+    const r = await discoverYoutubeUploads();
+    expect(r.error).toMatch(/403/);
+    expect(await discoverDue()).toBe(false);
+    expect(await discoverDue(new Date(Date.now() + 4 * 3600_000))).toBe(true);
+    expect(await discoverDue(new Date(Date.now() + 2 * 3600_000))).toBe(false);
   });
 });

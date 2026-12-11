@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import { metricLabel, METRICS, PLATFORM_LABEL, PLATFORMS, type Metric, type Platform, type PostRow, type Snapshot } from '@/lib/content/shared';
 
-type Status = { youtubeKey: boolean; channels: string[]; lastDiscover: { at?: string; added?: number } | null; auto: Record<Platform, { auto: boolean; need: string }>; configured: Record<Platform, boolean> };
+type Status = { youtubeKey: boolean; channels: string[]; lastDiscover: { at?: string; added?: number; error?: string } | null; auto: Record<Platform, { auto: boolean; need: string }>; configured: Record<Platform, boolean> };
 const nf = new Intl.NumberFormat('hu-HU');
 const n = (x: number | null | undefined) => (x === null || x === undefined ? '—' : nf.format(Number(x)));
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
@@ -112,7 +112,7 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
     setBusy(false);
     if (!r.ok) { onMsg(r.data?.error ?? 'Nem sikerült.', false); return; }
     const p = r.data.platform!;
-    onMsg(`Felvéve (${PLATFORM_LABEL[p]}). ${status.configured[p] ? 'A számok automatikusan jönnek (naponta).' : 'A számokat egyelőre kézzel lehet beírni.'}${r.data.externalId ? '' : ' A linkből nem olvasható ki a poszt-azonosító – ellenőrizd, hogy a poszt saját linkje-e.'}`, true);
+    onMsg(`Felvéve (${PLATFORM_LABEL[p]}). ${status.configured[p] ? 'A számok automatikusan jönnek (naponta).' : 'A számokat egyelőre kézzel lehet beírni.'}${r.data.externalId ? '' : p === 'facebook' ? ' Ez megosztási link, ezzel a számok nem jönnek automatikusan: a bejegyzés saját linkjét másold be (a bejegyzés dátumára kattintva).' : ' A linkből nem olvasható ki a poszt-azonosító – ellenőrizd, hogy a poszt saját linkje-e; az automatikus számokhoz az kell.'}`, true);
     setUrl(''); setTitle(''); setDate('');
     router.refresh();
   };
@@ -154,7 +154,7 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
             <label className="tiny">Saját YouTube-csatornák (az új feltöltések automatikusan bekerülnek; formátum: @nev)
               <input type="text" value={chans} onChange={(e) => setChans(e.target.value)} placeholder="@arctavia" data-testid="content-channels" /></label>
             <button className="btn" onClick={saveChans} data-testid="content-channels-save">Csatornák mentése</button>
-            {status.lastDiscover?.at && <div className="tiny muted">Utolsó csatorna-ellenőrzés: {when(status.lastDiscover.at)} ({status.lastDiscover.added ?? 0} új)</div>}
+            {status.lastDiscover?.at && <div className="tiny muted">Utolsó csatorna-ellenőrzés: {when(status.lastDiscover.at)} ({status.lastDiscover.added ?? 0} új){status.lastDiscover.error ? ` – hiba: ${status.lastDiscover.error}` : ''}</div>}
             <button className="btn" onClick={checkMeta} disabled={!status.configured.facebook} data-testid="content-meta-check">Meta-kapcsolat ellenőrzése (Facebook + Instagram)</button>
             {!status.configured.facebook && <div className="tiny muted">Ehhez előbb a META_ACCESS_TOKEN és a META_PAGE_ID kell a Renderben.</div>}
             {metaSteps && <div className="stack" style={{ gap: 2 }} data-testid="content-meta-steps">{metaSteps.map((s, i) => <div key={i} className={`tiny ${s.ok ? 'b-ok' : 'b-bad'}`} style={{ overflowWrap: 'anywhere' }}>{s.ok ? '✓' : '✗'} {s.name}: {s.detail}</div>)}</div>}
@@ -170,6 +170,7 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
       </div>
 
       {posts.length === 0 && <div className="card small muted" data-testid="content-empty">Még nincs felvett tartalom{filter.game || filter.platform ? ' ezzel a szűrővel' : ''}.</div>}
+      {posts.length >= 300 && <div className="tiny b-warn" data-testid="content-limit">Az utolsó 300 tartalom látszik – szűrj játékra vagy platformra a többihez.</div>}
       {posts.map((p) => <Item key={p.id} p={p} games={games} edit={edit} onMsg={onMsg} />)}
     </div>
   );

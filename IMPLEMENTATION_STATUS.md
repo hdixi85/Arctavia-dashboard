@@ -248,7 +248,7 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
 - Ok-okozatot nem állít; a javaslatok belső javaslatok, ember dönt.
 
 **Tesztek:** `tests/content.test.ts` 11, `tests/monthly-report.test.ts` 9, `tests/content-platforms.test.ts` 10 (hamis szerverekkel); platform-letöltők mutációs próbája: 14/14; mutációs próba: 18-ból 17 elkapva
-(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 332/332, e2e 347/347.
+(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 336/336, e2e 347/347. Független kódátnézés (2026-12-11 este): 2 fontos + 4 kisebb hiba, mind javítva, tesztelve (X-keret körforgás, számellenőrzés érték szerint tizedesjellel, ismeretlen visszaküldés = null, csatorna-hiba utáni szünet, 300-as listakorlát jelzése, Facebook megosztási link tipp).
 
 **Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
 Összevonás után: a reggeli (H–P) ütemezett feladat kiegészítése a havi elemzéssel; mivel hétvégén a hétfő a futás napja, külön futás nem kell.

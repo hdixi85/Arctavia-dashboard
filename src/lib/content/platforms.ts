@@ -58,7 +58,7 @@ async function duePosts(platform: string, source: string, now: Date, maxAgeDays:
         AND (p.published_at IS NULL OR p.published_at > $2::timestamptz - make_interval(days => $5::int))
         AND NOT EXISTS (SELECT 1 FROM content_metrics m WHERE m.post_id = p.id AND m.source = $3 AND m.measured_on = $4)
         AND (p.last_fetch_at IS NULL OR p.last_fetch_at < $2::timestamptz - interval '6 hours')
-      ORDER BY p.created_at LIMIT $6`, [platform, now.toISOString(), source, budapestDay(now), maxAgeDays, limit]);
+      ORDER BY (p.published_at IS NULL OR p.published_at > $2::timestamptz - interval '31 days') DESC, p.last_fetch_at NULLS FIRST, p.created_at LIMIT $6`, [platform, now.toISOString(), source, budapestDay(now), maxAgeDays, limit]);
 }
 async function save(postId: string, now: Date, source: string, m: Partial<Record<Metric, number | null>>) {
   await q(`INSERT INTO content_metrics (post_id, measured_at, measured_on, views, likes, comments, shares, saves, reach, source) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

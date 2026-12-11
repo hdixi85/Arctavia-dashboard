@@ -3,7 +3,6 @@ import { audit } from './audit';
 import { q, q1 } from './db';
 import { pushToUsers } from './push';
 import { budapestDay } from './time';
-import { unknownNumbers } from './games/review-analysis';
 
 /**
  * Havi elemzés (leírás 15. + 14.1): az app kiszámolja a tényeket a saját adatokból (Steam-eladás, kívánságlista, kiment tartalmak),
@@ -62,7 +61,7 @@ export async function buildFacts(monthIn: string, now = new Date()) {
       appid: a, name: nameOf(a), gameId: links.find((l) => l.appid === a)?.game_id ?? null,
       sales: s, previousMonth: p, sameMonthLastYear: y,
       change: { netUsdPct: pct(s?.netUsd ?? null, p?.netUsd ?? null), unitsPct: pct(s?.units ?? null, p?.units ?? null), netUsdVsLastYearPct: pct(s?.netUsd ?? null, y?.netUsd ?? null) },
-      refundRatePct: s?.units ? r1((Math.abs(s.returned ?? 0) / s.units) * 100) : null,
+      refundRatePct: s?.units && s.returned !== null ? r1((Math.abs(s.returned) / s.units) * 100) : null,
       topCountries: total > 0 ? cs.slice(0, 5).map((c) => ({ ...c, sharePct: r1((c.netUsd / total) * 100) })) : [],
       wishlist: w ? { adds: n(w.adds), deletes: n(w.deletes), purchases: n(w.purchases), gifts: n(w.gifts), days: w.days } : null,
       wishlistPrevious: wp ? { adds: n(wp.adds), deletes: n(wp.deletes), purchases: n(wp.purchases), gifts: n(wp.gifts), days: wp.days } : null,
@@ -203,6 +202,29 @@ export function factValues(facts: unknown): string {
   return out.join(' ');
 }
 
+/**
+ * Szám-ellenőrzés ÉRTÉK szerint: a szöveg minden száma (tizedesvesszővel vagy -ponttal) egyezzen egy ténybeli értékkel.
+ * A „12,5” = 12.5; a „125” ettől különbözik (a számjegysor-összevetés ezt nem vette volna észre). Előjel nem számít.
+ * Több elválasztós alak (pl. 2026.11.14) részenként, egész számként vetődik össze.
+ */
+const TOKEN = /\d+(?:[.,]\d+)*/g;
+function valuesOf(text: string): number[][] {
+  return [...text.matchAll(TOKEN)].map((m) => {
+    const parts = m[0].split(/[.,]/);
+    return parts.length === 2 ? [Number(`${parts[0]}.${parts[1]}`)] : parts.map(Number);
+  });
+}
+export function unknownValues(texts: string[], sources: string[]): string[] {
+  const known = new Set<number>();
+  for (const s of sources) for (const vs of valuesOf(s)) for (const v of vs) known.add(v);
+  const bad: string[] = [];
+  for (const t of texts) for (const m of t.matchAll(TOKEN)) {
+    const vs = valuesOf(m[0])[0];
+    if (vs.some((v) => !known.has(v))) bad.push(m[0]);
+  }
+  return [...new Set(bad)];
+}
+
 export async function ingestMonthly(input: MonthlyInput, keyId: string): Promise<{ ok: boolean; reason?: string }> {
   const r = await q1<{ id: string; status: string; kind: string; month: string; facts: Facts }>(`SELECT id, status, kind, to_char(month, 'YYYY-MM') AS month, facts FROM monthly_reports WHERE id = $1`, [input.requestId]);
   if (!r) return { ok: false, reason: 'Nincs ilyen elemzéskérés.' };
@@ -211,7 +233,7 @@ export async function ingestMonthly(input: MonthlyInput, keyId: string): Promise
   const badApp = input.perApp.find((p) => !apps.has(p.appid));
   if (badApp) return { ok: false, reason: `Olyan appid-ről írtál, ami nincs a tényekben (${badApp.appid}).` };
   const texts = [input.summary, ...input.perApp.map((p) => p.text), ...input.content, ...input.risks, ...input.nextSteps];
-  const bad = unknownNumbers(texts, [factValues(r.facts), MONTHLY_RULES.join(' ')]);
+  const bad = unknownValues(texts, [factValues(r.facts), MONTHLY_RULES.join(' ')]);
   if (bad.length) {
     await q(`UPDATE monthly_reports SET last_error = $2 WHERE id = $1`, [r.id, `Ismeretlen szám a szövegben: ${bad.slice(0, 5).join(', ')}`]);
     return { ok: false, reason: `A szövegben olyan szám szerepel, ami nincs a tényekben (${bad.slice(0, 5).join(', ')}). Csak a facts számait használd, változatlanul.` };

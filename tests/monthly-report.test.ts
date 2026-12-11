@@ -5,7 +5,7 @@ import { addLink, createGame } from '@/lib/games';
 import { apiArea, apiDenied } from '@/lib/permissions';
 import { pendingForChat } from '@/lib/ingest';
 import { addManualMetrics, addPost } from '@/lib/content';
-import { buildFacts, discardReport, factValues, ingestMonthly, listReports, monthlyDue, monthlyPayload, monthlyRunDay, requestReport } from '@/lib/monthly-report';
+import { buildFacts, discardReport, factValues, unknownValues, ingestMonthly, listReports, monthlyDue, monthlyPayload, monthlyRunDay, requestReport } from '@/lib/monthly-report';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -89,6 +89,18 @@ describe('tények', () => {
     const cur = await buildFacts('2026-12', NOW);
     expect(cur.monthComplete).toBe(false);
     expect(cur.notes.join(' ')).toMatch(/részleges/);
+  });
+  it('számellenőrzés érték szerint: a tizedesjel számít (12,5 ≠ 125), tizedesvessző = pont', () => {
+    const src = [factValues({ a: 12.5, b: 1234.5, c: 45.98, d: '2026-10-05', e: 20 })];
+    expect(unknownValues(['A változás 12,5% volt, a nettó 1234.5 és 45,98 USD, október 5-én; 20.00.'], src)).toEqual([]);
+    expect(unknownValues(['+125%'], src)).toEqual(['125']);
+    expect(unknownValues(['$12,345'], src)).toEqual(['12,345']);
+    expect(unknownValues(['4598 USD'], src)).toEqual(['4598']);
+  });
+  it('ismeretlen visszaküldésnél a visszatérítési arány null, nem 0', async () => {
+    await fixture();
+    await q(`UPDATE steam_fin_rows SET gross_units_returned = NULL`);
+    expect((await buildFacts('2026-10', NOW)).apps[0].refundRatePct).toBeNull();
   });
   it('a számellenőrzés forrása nem tartalmazza az azonosítók, linkek, időbélyeg számjegyeit', () => {
     expect(factValues({ gameId: 'a1b2-345', url: 'https://youtu.be/x999', generatedAt: '2026-12-11T10:00:00Z', apps: [{ netUsd: 45.98, name: 'Frost 2' }], m: null })).toBe('45.98 Frost 2');
