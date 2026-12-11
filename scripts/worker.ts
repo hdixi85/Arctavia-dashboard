@@ -31,6 +31,7 @@ import { q1 } from '../src/lib/db';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
+import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
@@ -164,6 +165,10 @@ async function influencers() {
     if (id) console.log(new Date().toISOString(), 'influencer-keresés kész:', id);
     const n = await refreshPending(15);
     if (n) console.log(new Date().toISOString(), 'influencer-adatbázis frissítve:', n);
+    // mély felderítés (hivatalos API): lépésenként, legfeljebb 3 lépés / kör; YouTube-kereszthivatkozás adagokban
+    for (let i = 0; i < 3 && await runDiscoveryStep(); i++) { /* a lépés maga ment */ }
+    const x = await runCrossrefStep();
+    if (x) console.log(new Date().toISOString(), 'YouTube-kereszthivatkozás ellenőrizve:', x);
   } catch (e) { console.error(new Date().toISOString(), 'influencer-keresés hiba:', (e as Error).message); }
   finally { infBusy = false; }
 }

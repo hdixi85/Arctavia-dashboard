@@ -1,6 +1,7 @@
 /**
  * YouTube Data API v3 (hivatalos, csak olvasás, API-kulccsal): csatorna, feliratkozószám, feltöltések, videónézettség.
- * Kvóta: channels / playlistItems / videos 1 egység, search 100 egység. Kulcs nélkül nem fut (kézi / CSV marad).
+ * Kvóta (developers.google.com/youtube/v3/determine_quota_cost, ellenőrizve 2026-12-11): channels / playlistItems / videos 1 egység a napi
+ * 10 000-ből; a search.list külön keret: alapból napi 100 hívás. Visszaáll: csendes-óceáni (PT) éjfélkor. Kulcs nélkül nem fut (kézi / CSV marad).
  * Forrás: developers.google.com/youtube/v3/docs
  */
 type Fetch = typeof fetch;
@@ -9,6 +10,7 @@ export function setYoutubeFetchForTests(f: Fetch | null) { fetchImpl = f; }
 const API = 'https://www.googleapis.com/youtube/v3';
 export const youtubeKey = () => process.env.YOUTUBE_API_KEY ?? '';
 
+export async function ytGet<T>(path: string): Promise<T> { return get<T>(path); }
 async function get<T>(path: string): Promise<T> {
   const key = youtubeKey();
   if (!key) throw new Error('Nincs beállítva a YOUTUBE_API_KEY.');
@@ -54,7 +56,7 @@ export async function ytRecentVideos(uploads: string): Promise<{ id: string; tit
   }));
 }
 
-/** Csatornakeresés kulcsszóra (100 kvótaegység). */
+/** Csatornakeresés kulcsszóra (a napi 100 keresés keretéből 1). */
 export async function ytSearchChannels(query: string): Promise<{ id: string; title: string; description: string }[]> {
   const r = await get<{ items?: { id: { channelId: string }; snippet: { title: string; description: string } }[] }>(`/search?part=snippet&type=channel&maxResults=10&q=${encodeURIComponent(query)}`);
   return (r.items ?? []).map((i) => ({ id: i.id.channelId, title: i.snippet.title, description: i.snippet.description }));

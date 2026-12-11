@@ -118,6 +118,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    d) ráér (a letöltő kód kész, csak a kulcs kell – `docs/TARTALOM-BEALLITAS.md`): Meta-app → `META_ACCESS_TOKEN` + `META_PAGE_ID`
       (utána „Meta-kapcsolat ellenőrzése”), Discord bot → `DISCORD_BOT_TOKEN`, X (fizetős, 0,005 $ / poszt; döntés) → `X_BEARER_TOKEN`;
       TikTok Accounts API jelentkezés (2–3 munkanap) – a TikTok-letöltő csak utána készül.
+   e) ráér: Twitch-app → `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` (web + worker) a mély creator-felderítéshez – lépések: `docs/CREATOR-FELDERITES.md`.
    A reggeli ütemezett feladat promptja kiegészítve a `monthlyReports` feldolgozásával (3b lépés, 2026-12-11 este; élesítésig nincs mit feldolgoznia).
    **CLAUDE TEENDŐI összevonás után:** élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
@@ -129,3 +130,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    és titok, bizalmas üzleti adat sem.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.
+   **Kész a munkaágon (2026-12-11 éjjel, Dani: „kezdj bele nagyobb munkába”):** `src/lib/influencers/discovery.ts`, migráció 037,
+   Creatorok → Keresés → „Mély felderítés”; leírás `docs/CREATOR-FELDERITES.md`. Daninak kell: `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`
+   (Render, web + worker), a YouTube-kulcs ugyanaz, mint a Tartalmaknál. Hivatalos tény (2026-12-11): a YouTube search.list külön keret,
+   napi 100 hívás; a többi 10 000 egység; PT éjfélkor áll vissza.

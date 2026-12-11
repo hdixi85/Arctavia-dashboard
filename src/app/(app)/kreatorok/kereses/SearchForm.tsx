@@ -6,7 +6,7 @@ import { api } from '@/components/api';
 import type { SearchRow } from '@/lib/influencers';
 import { CHANNEL_LABEL, CHANNELS, HARDWARE_LABEL, type Channel, type Hardware } from '@/lib/influencers/util';
 
-const ST: Record<string, [string, string]> = { sorban: ['Sorban', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'], chatre_var: ['A chatre vár', 'b-warn'] };
+const ST: Record<string, [string, string]> = { sorban: ['Sorban / fut', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'], chatre_var: ['A chatre vár', 'b-warn'] };
 const LANGS: [string, string][] = [['en', 'Angol'], ['hu', 'Magyar'], ['de', 'Német'], ['fr', 'Francia'], ['es', 'Spanyol'], ['ja', 'Japán']];
 
 export function SearchForm({ items, keys, canSearch = true, external = false }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean }; canSearch?: boolean; external?: boolean }) {
@@ -18,7 +18,7 @@ export function SearchForm({ items, keys, canSearch = true, external = false }: 
   const [refresh, setRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const running = items.some((s) => s.status === 'sorban' || s.status === 'fut');
+  const running = items.some((s) => s.kind !== 'api' && (s.status === 'sorban' || s.status === 'fut'));
   return (
     <div className="stack" data-testid="inf-search">
       {!canSearch && <div className="alert info small" data-testid="inf-no-start">Új keresést (AI-költség) csak Admin vagy Csapattag indíthat – a korábbi találatokat és az adatbázist látod.</div>}
@@ -58,7 +58,7 @@ export function SearchForm({ items, keys, canSearch = true, external = false }: 
         const [l, c] = ST[s.status] ?? [s.status, 'b-info'];
         return (
           <Link key={s.id} href={`/kreatorok/kereses/${s.id}`} className="card small dlink" data-testid="inf-past">
-            <div className="row" style={{ gap: 6 }}><b style={{ flex: 1 }}>{s.hardware.toUpperCase()} · {s.channels.map((x) => CHANNEL_LABEL[x] ?? x).join(', ')}</b><span className={`badge ${c}`}>{l}</span></div>
+            <div className="row" style={{ gap: 6 }}><b style={{ flex: 1 }}>{s.kind === 'api' ? 'Mély felderítés (API) · ' : ''}{s.hardware.toUpperCase()} · {s.channels.map((x) => CHANNEL_LABEL[x] ?? x).join(', ')}</b><span className={`badge ${c}`}>{l}</span></div>
             <div className="tiny muted">{new Date(s.created_at).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' })} · {s.language} · {s.results ?? 0} találat{s.demo ? ' · DEMÓ' : ''}{Number(s.cost_usd) ? ` · ≈ $${Number(s.cost_usd).toFixed(2)}` : ''}</div>
           </Link>
         );

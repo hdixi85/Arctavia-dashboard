@@ -1195,6 +1195,17 @@ try {
   await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
   check('„frissítéssel”: az ismertek is megjelennek, „már ismert” jelöléssel', (await page.locator('[data-testid=inf-known]').count()) === 15 && (await page.locator('[data-testid=inf-new]').count()) === 0);
 
+  // 22b) Mély felderítés (hivatalos API): kulcs nélkül nem indul, a cél célhardverenként (VR 100 / PS VR2 50 / PC 100)
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.waitForSelector('[data-testid=disc]', { timeout: 10000 }).catch(() => null);
+  await page.locator('[data-testid=disc] > summary').click();
+  check('mély felderítés: kulcs nélkül figyelmeztet, az indítás tiltva, a napi YouTube-keret látszik', await page.isVisible('[data-testid=disc-nokey]') && await page.isDisabled('[data-testid=disc-start]') && ((await page.textContent('[data-testid=disc-quota]')) ?? '').includes('keresés 0 / 80'));
+  await page.locator('[data-testid=disc-hw-psvr]').check();
+  check('mély felderítés: PS VR2 alap cél 50, PS VR2-es kulcsszavak', (await page.inputValue('[data-testid=disc-target]')) === '50' && (await page.inputValue('[data-testid=disc-queries]')).includes('PSVR2'));
+  const discRes = await page.evaluate(async () => { const r = await fetch('/api/influencers/felderites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hardware: 'vr' }) }); return { status: r.status, body: await r.json() }; });
+  check('mély felderítés: a szerver is elutasítja kulcs nélkül (409, a kulcs nevével)', discRes.status === 409 && String(discRes.body.error).includes('YOUTUBE_API_KEY'), JSON.stringify(discRes));
+  check('mobilon nincs vízszintes túlcsordulás (felderítés)', await noOverflow());
+
   // 23) Influencer-adatbázis: csomag betöltése (admin), piac-címkék, felvétel a Creator-listába, ingyenes frissítés, Excel
   const bundle = { csomag: [
     { hardware: 'vr', channel: 'tiktok', label: 'e2e-tiktok', data: { lekeres: '2026-12-03', forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/virtual_reality_tiktok_influencers/' } },
@@ -1211,6 +1222,12 @@ try {
   await page.waitForSelector('[data-testid=inf-db]', { timeout: 10000 }).catch(() => null);
   const toast = page.locator('[data-testid=inf-row]:has-text("E2E Toast")');
   check('adatbázis: ugyanaz a profil egyszer, VR + PS VR2 címkével, a legfrissebb számmal', (await toast.count()) === 1 && ((await toast.textContent()) ?? '').includes('PS VR2') && ((await toast.textContent()) ?? '').includes('650'));
+  // YouTube-kereszthivatkozás megjelenítése (a háttérfolyamat kulccsal tölti; itt az adatbázisba írjuk)
+  await db.query(`UPDATE influencer_results SET yt_link = $1, yt_checked_at = now() WHERE name = 'E2E Toast'`, [JSON.stringify({ status: 'megerositett', at: new Date().toISOString(), url: 'https://www.youtube.com/channel/UCe2etoaste2etoaste2etoa', title: 'E2E Toast YT', evidence: 'A YouTube-csatorna leírásában: „tiktok.com/@e2etoast”', subscribers: 12345, avgViews: null })]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=inf-ytlink]', { timeout: 10000 }).catch(() => null);
+  const ytl = ((await page.textContent('[data-testid=inf-row]:has-text("E2E Toast") [data-testid=inf-ytlink]').catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  check('TikTok-profil YouTube-csatornája: megerősítve, bizonyítékkal és hivatalos feliratkozószámmal', ytl.includes('megerősítve') && ytl.includes('tiktok.com/@e2etoast') && /12.345/.test(ytl), ytl.slice(0, 200));
   await page.locator('[data-testid=db-hw-psvr]').dispatchEvent('click');
   await page.waitForFunction(() => !document.body.innerText.includes('E2E Road'), null, { timeout: 10000 }).catch(() => null);
   check('piac-szűrő (PS VR2)', (await page.locator('[data-testid=inf-row]:has-text("E2E Toast")').count()) === 1 && (await page.locator('[data-testid=inf-row]:has-text("E2E Road")').count()) === 0);

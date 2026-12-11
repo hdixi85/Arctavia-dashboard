@@ -30,7 +30,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
 | 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
-| 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts` | – |
+| 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
 | **14 Social Inbox, analitika** | **részben (14.1, munkaágon)** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés, analitika-nézet |
@@ -252,6 +252,27 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
 
 **Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
 Összevonás után: a reggeli (H–P) ütemezett feladat kiegészítése a havi elemzéssel; mivel hétvégén a hétfő a futás napja, külön futás nem kell.
+
+## 11. Mély creator-felderítés (CLAUDE.md 4. pont) – munkaágon (2026-12-11 éjjel)
+- **Felderítés hivatalos API-val, AI és költség nélkül** (`src/lib/influencers/discovery.ts`, migráció 037):
+  - YouTube: videókeresés a kulcsszavakra (utolsó 90 nap); jelölt csak célhardveres videócímmel (ez a bizonyíték, linkkel). Utána hivatalos feliratkozó- és nézettségmérés.
+  - Twitch: pontos nevű játékkategóriák havi legnézettebb VOD-jai és élő adásai; más nyelvű élő adás kimarad.
+  - Cél csatornánként: VR 100 / PS VR2 50 / PC 100. Rangsor a meglévő pontozással, a legjobbak az Influencer-adatbázisba („már ismert” jelöléssel).
+- **Lépésenként a workerben**, a YouTube napi keretén belül (alap: 80 keresés + 4000 egység; env-ben átírható). Ha elfogy, másnap folytatja.
+  A keret hivatalos adatai (100 keresés külön keret, 10 000 egység, PT éjféli visszaállás) a Google leírásából, 2026-12-11.
+- **YouTube-kereszthivatkozás TikTok / Instagram / X profiloknál:**
+  - megerősített csak akkor, ha a YouTube-csatorna leírása a profil linkjére hivatkozik (ekkor számokkal);
+  - ha csak a felhasználónév egyezik: „nem megerősített”, szám nélkül;
+  - a forrásban talált YouTube-link csak visszahivatkozással számít;
+  - 30 naponként újraellenőriz; külön napi keret (1000 egység). Megjelenik a listában és a CSV-ben.
+- Felület: Creatorok → Keresés → „Mély felderítés” (Admin / Csapattag; kulcs nélkül tiltva, a szerver is 409-et ad); állapot a találati oldalon.
+- Beállítás: `docs/CREATOR-FELDERITES.md` (Twitch-app lépései a hivatalos leírásból). Daninak kell: `YOUTUBE_API_KEY` (már a listán), `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`.
+- Tesztek: `tests/influencer-discovery.test.ts` (10). 8 szándékos hibából mind a 8-at elkapják (címszűrő, visszahivatkozás, nem megerősített szám nélkül,
+  keresési keret, élő adás nyelve, régi kereső elkülönítése, 30 napos újraellenőrzés, forrásbeli link). e2e: felderítés űrlapja kulcs nélkül, 409, PS VR2 cél, kereszthivatkozás megjelenítése.
+- Korlátok:
+  - a Twitch-követőszám alkalmazáskulccsal a leírás szerint nem biztos (ekkor „nem ismert”);
+  - a „Gaming” kategóriaszűrőt nem használjuk (az azonosítója hivatalosan nincs megerősítve);
+  - valódi kulccsal még nincs kipróbálva.
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
