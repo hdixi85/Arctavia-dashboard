@@ -50,6 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card small" data-testid="my-role"><b>{user.name}</b> <span className="muted">{user.email}</span><div>Szerep: <b>{ROLE_LABEL[user.role]}</b> – {ROLE_DESC[user.role]}</div></div>
         <div className="section-title">Jelszó</div>
         <div className="card"><PasswordForm /></div>
+        {user.role === 'tesztelo' && <><div className="section-title">Értesítések</div>
+        <div className="card"><PushToggle /></div></>}
         <LogoutButton />
       </div>
     </>
@@ -94,6 +96,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
 
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
+        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/slack" data-testid="slack-link">💬 <b>Slack (játéktesztelés)</b> – csatorna, próbaüzem / éles, STOP<span className="spacer" />›</a>}
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/sajat-adatok" data-testid="own-data-link">📊 <b>Saját eladási adatok (Steam / Meta)</b> – havi import, bizalmas<span className="spacer" />›</a>}
 
         {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Felhasználók és meghívók</div>

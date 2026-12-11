@@ -8,8 +8,9 @@ import { seed } from '../scripts/seed';
 
 describe('szerepek (tiszta függvények)', () => {
   it('fülek szerepenként; olvasó csak a kiválasztottakat (levelek soha); kezdőoldal', () => {
-    expect(areasOf({ role: 'admin' })).toEqual(['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok']);
-    expect(areasOf({ role: 'csapattag' })).toHaveLength(5);
+    expect(areasOf({ role: 'admin' })).toEqual(['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok', 'teszteles']);
+    expect(areasOf({ role: 'csapattag' })).toHaveLength(6);   // a Tesztelés a Játékok fül alnézete (QA-beérkező)
+    expect(areasOf({ role: 'tesztelo' })).toEqual(['teszteles']);
     expect(areasOf({ role: 'kozremukodo' })).toEqual(['jatekok', 'kreatorok']);
     expect(areasOf({ role: 'olvaso', tabs: ['kreatorok', 'levelek', 'projektek'] })).toEqual(['projektek', 'kreatorok']);
     expect(homeOf({ role: 'kozremukodo' })).toBe('/jatekok');

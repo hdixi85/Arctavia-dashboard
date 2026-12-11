@@ -340,6 +340,12 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     await c.query(`UPDATE competitor_alerts SET game_id = CASE WHEN game_id = $2 THEN $1 ELSE game_id END, competitor_id = CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END
       WHERE $2 IN (game_id, competitor_id)`, [keepId, dropId]);
     await c.query(`UPDATE games SET release_on = $2 WHERE id = $1 AND release_on IS NULL`, [keepId, drop.release_on ?? null]);
+    // játékteszt (8.): ütköző nyitott feladat (ugyanaz a tesztelő mindkét játéknál) visszavonva, a többi átkerül; az értékelés változatlan marad
+    await c.query(`UPDATE qa_assignments SET status = 'cancelled', updated_at = now() WHERE game_id = $2 AND status IN ('assigned','in_progress')
+      AND tester_id IN (SELECT tester_id FROM qa_assignments WHERE game_id = $1 AND status IN ('assigned','in_progress'))`, [keepId, dropId]);
+    await c.query(`UPDATE qa_assignments SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE qa_reports SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    await c.query(`UPDATE game_keys d SET game_id = $1 WHERE d.game_id = $2 AND NOT EXISTS (SELECT 1 FROM game_keys k WHERE k.game_id = $1 AND k.key_hash = d.key_hash)`, [keepId, dropId]);
     // versenytárs-kapcsolatok átkerülnek (önmagára mutató és ismétlődő kapcsolat nélkül)
     await c.query(`INSERT INTO game_competitors (game_id, competitor_id, status, position, note, added_by, added_at, archived_at)
       SELECT CASE WHEN game_id = $2 THEN $1 ELSE game_id END, CASE WHEN competitor_id = $2 THEN $1 ELSE competitor_id END, status, position, note, added_by, added_at, archived_at

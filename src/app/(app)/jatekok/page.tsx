@@ -20,7 +20,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ]);
   return (
     <>
-      <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'))} />
+      <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
       <GamesBoard sp={sp} games={JSON.parse(JSON.stringify(games))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
     </>
   );

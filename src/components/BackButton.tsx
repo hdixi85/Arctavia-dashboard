@@ -25,7 +25,7 @@ export function BackButton({ href }: { href: string }) {
 }
 
 /** A fő fülek gyökéroldalain nincs vissza gomb – máshol a szülő a tartalék cél. */
-export const ROOTS = ['/ma', '/levelek', '/projektek', '/jatekok', '/kreatorok'];
+export const ROOTS = ['/ma', '/levelek', '/projektek', '/jatekok', '/kreatorok', '/teszteles'];
 const PARENT: [RegExp, string][] = [
   [/^\/asztalon$/, '/jatekok'], [/^\/kreatorok\/(megkeresesek|sablonok)$/, '/kreatorok'], [/^\/kampanyok$/, '/kreatorok'],
 ];
