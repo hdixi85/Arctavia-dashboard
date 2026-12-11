@@ -237,7 +237,7 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   (csak teljes idősornál), a régebbi tartalmak havi nézésnövekedése, a CSV-importált havi adat. Lefedettség: betöltött napok száma.
 - A szöveget a chat írja (`/api/ingest/pending` → `monthlyReports`); a lekéréskor a tények frissülnek. Az app minden számot ellenőriz
   (a tények értékeiből; azonosítók, linkek, időbélyeg számjegyei nem számítanak) – ismeretlen szám vagy appid → elutasítás, oka mentve.
-- Próba-elemzés bármikor (egy hónapra egy váró próba; újrakérés a számait frissíti). Hivatalos: minden hónap 2-án, Budapest szerint 6 óra után
+- Próba-elemzés bármikor (egy hónapra egy váró próba; újrakérés a számait frissíti). Hivatalos: minden hónap 2-án (ha hétvége, az utána következő hétfőn), Budapest szerint 6 óra után
   az előző hónapra, egyszer (worker). Kész elemzés → értesítés + push csak adminoknak.
 - Ok-okozatot nem állít; a javaslatok belső javaslatok, ember dönt.
 
@@ -245,7 +245,7 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
 (a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 321/321, e2e 346/346.
 
 **Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
-Összevonás után: a reggeli ütemezett feladat kiegészítése a havi elemzéssel + külön futás minden hónap 2-án (hétvégére is eshet).
+Összevonás után: a reggeli (H–P) ütemezett feladat kiegészítése a havi elemzéssel; mivel hétvégén a hétfő a futás napja, külön futás nem kell.
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.

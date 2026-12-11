@@ -82,5 +82,5 @@ A számok kézzel vagy a Reddit Pro exportjából vihetők fel. Ezt a forrást c
 - A szöveget a chat (Claude) írja meg.
 - Az app ellenőrzi, hogy a szövegben minden szám a tényekből jön; ami nem onnan jön, azt elutasítja.
 - **Próba-elemzés** bármikor kérhető.
-- A **hivatalos havi elemzés** minden hónap 2-án reggel (6 óra után) készül az előző hónapról, értesítéssel.
+- A **hivatalos havi elemzés** minden hónap 2-án (ha hétvége, az utána következő hétfőn) reggel (6 óra után) készül az előző hónapról, értesítéssel.
 - Ok-okozatot nem állít: a tartalom és az eladás együttmozgása nem bizonyítja, hogy a tartalom okozta.

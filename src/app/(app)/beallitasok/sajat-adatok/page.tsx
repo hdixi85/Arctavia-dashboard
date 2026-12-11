@@ -22,7 +22,7 @@ export default async function Page() {
   return (
     <>
       <TopBar title="Saját eladási adatok" back="/beallitasok" />
-      <Link className="card small" href="/beallitasok/sajat-adatok/havi-elemzes" data-testid="monthly-link"><b>Havi elemzés →</b> <span className="tiny muted">eladás, kívánságlista és kiment tartalmak; próba bármikor, a hivatalos minden hónap 2-án</span></Link>
+      <Link className="card small" href="/beallitasok/sajat-adatok/havi-elemzes" data-testid="monthly-link"><b>Havi elemzés →</b> <span className="tiny muted">eladás, kívánságlista és kiment tartalmak; próba bármikor, a hivatalos minden hónap 2-án (ha hétvége, az utána következő hétfőn)</span></Link>
       <SteamAuto v={JSON.parse(JSON.stringify(steam))} />
       <OwnDataImport imports={JSON.parse(JSON.stringify(imports))} games={games} />
     </>

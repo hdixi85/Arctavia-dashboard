@@ -9,7 +9,7 @@ import { unknownNumbers } from './games/review-analysis';
  * Havi elemzés (leírás 15. + 14.1): az app kiszámolja a tényeket a saját adatokból (Steam-eladás, kívánságlista, kiment tartalmak),
  * a chat (Claude) megírja a szöveget, az app ellenőrzi, hogy minden szám a tényekből jön. BIZALMAS – csak admin.
  * Ok-okozatot nem állítunk: a tartalom és az eladás együttmozgása nem bizonyítja, hogy a tartalom okozta.
- * Havi futás: minden hónap 2-án (Budapest, 6 óra után) az előző hónapra; addig „próba-elemzés” (demo) bármikor kérhető.
+ * Havi futás: minden hónap 2-án (ha hétvége: az utána következő hétfőn), Budapest szerint 6 óra után, az előző hónapra; addig „próba-elemzés” (demo) bármikor kérhető.
  */
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -139,11 +139,19 @@ export async function requestReport(monthIn: string, kind: 'demo' | 'havi', user
   return { id: r.id, created: true };
 }
 
-/** Minden hónap 2-án (Budapest, 6 óra után) az előző hónap havi elemzése – egyszer. */
+/** A havi elemzés napja egy hónapban: 2-a; ha az hétvége, az utána következő hétfő (Dani döntése, 2026-12-11). */
+export function monthlyRunDay(monthIn: string): string {
+  const d2 = new Date(`${monthStart(monthIn).slice(0, 8)}02T00:00:00Z`);
+  const dow = d2.getUTCDay();   // 0 = vasárnap, 6 = szombat
+  d2.setUTCDate(d2.getUTCDate() + (dow === 6 ? 2 : dow === 0 ? 1 : 0));
+  return d2.toISOString().slice(0, 10);
+}
+/** Az előző hónap havi elemzése a futás napján (Budapest, 6 óra után) vagy utána – egyszer. */
 export async function monthlyDue(now = new Date()): Promise<string | null> {
   const day = budapestDay(now);
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Budapest', hour: '2-digit', hour12: false }).format(now));
-  if (Number(day.slice(8, 10)) < 2 || hour < 6) return null;
+  const run = monthlyRunDay(day);
+  if (day < run || (day === run && hour < 6)) return null;
   const prev = addMonths(day, -1);
   const ex = await q1(`SELECT 1 FROM monthly_reports WHERE kind = 'havi' AND month = $1`, [prev]);
   return ex ? null : prev;

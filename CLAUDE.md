@@ -110,7 +110,14 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Munkaágon (2026-12-11 este): 14.1 posztnapló (Tartalmak fül) + YouTube automatikus számok + havi elemzés (próba bármikor), migráció 036,
    leírás `docs/TARTALOM-BEALLITAS.md`, állapot `IMPLEMENTATION_STATUS.md`. Daninak kell: `YOUTUBE_API_KEY` (web + worker), Meta-app,
    TikTok Accounts API jelentkezés, X (fizetős) döntés, Discord bot. Reddit: új API-hozzáférés 2026-10-31 óta nincs → kézi.
-   Összevonás után: a reggeli ütemezett feladat (H–P) promptja még nem ismeri a `monthlyReports`-ot → kiegészíteni, és kell egy futás minden hónap 2-án.
+   Havi elemzés napja (Dani, 2026-12-11): a hónap 2-a; ha hétvége, az utána következő hétfő → a H–P reggeli ütemezett feladat elég (külön futás nem kell).
+   **DANI TEENDŐI (felírva 2026-12-11 este, Dani kérésére):**
+   a) `YOUTUBE_API_KEY` a Renderben (web + worker) – lépések: `docs/TARTALOM-BEALLITAS.md` 1. pont;
+   b) kipróbálás (Tartalmak fül: YouTube + TikTok link, játék, számok; Havi elemzés: november próba – számok = Steam-kártyák);
+   c) ha jó: engedély az összevonásra (PR) – csak utána élesítünk;
+   d) ráér: Meta-app (Instagram + Facebook), TikTok Accounts API jelentkezés (2–3 munkanap), X (fizetős) döntés, Discord bot.
+   **CLAUDE TEENDŐI összevonás után:** a reggeli ütemezett feladat promptjába a `monthlyReports` feldolgozása (a próbát is);
+   élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;

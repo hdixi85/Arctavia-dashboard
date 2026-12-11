@@ -5,7 +5,7 @@ import { addLink, createGame } from '@/lib/games';
 import { apiArea, apiDenied } from '@/lib/permissions';
 import { pendingForChat } from '@/lib/ingest';
 import { addManualMetrics, addPost } from '@/lib/content';
-import { buildFacts, discardReport, factValues, ingestMonthly, listReports, monthlyDue, monthlyPayload, requestReport } from '@/lib/monthly-report';
+import { buildFacts, discardReport, factValues, ingestMonthly, listReports, monthlyDue, monthlyPayload, monthlyRunDay, requestReport } from '@/lib/monthly-report';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -115,6 +115,16 @@ describe('kérés és ütemezés', () => {
     expect(await monthlyDue(new Date('2026-07-02T04:30:00Z'))).toBe('2026-06-01');   // nyári idő: 6:30 Budapest
     await requestReport('2026-11', 'havi', null, NOW);
     expect(await monthlyDue(new Date('2026-12-05T10:00:00Z'))).toBeNull();
+  });
+  it('ha a 2-a hétvégére esik: az utána következő hétfő (Dani döntése)', async () => {
+    expect(monthlyRunDay('2026-12')).toBe('2026-12-02');   // szerda
+    expect(monthlyRunDay('2027-01')).toBe('2027-01-04');   // 2-a szombat → hétfő 4-e
+    expect(monthlyRunDay('2026-08')).toBe('2026-08-03');   // 2-a vasárnap → hétfő 3-a
+    expect(await monthlyDue(new Date('2027-01-02T10:00:00Z'))).toBeNull();   // szombat
+    expect(await monthlyDue(new Date('2027-01-03T10:00:00Z'))).toBeNull();   // vasárnap
+    expect(await monthlyDue(new Date('2027-01-04T04:30:00Z'))).toBeNull();   // hétfő 5:30
+    expect(await monthlyDue(new Date('2027-01-04T05:30:00Z'))).toBe('2026-12-01');
+    expect(await monthlyDue(new Date('2027-01-06T03:00:00Z'))).toBe('2026-12-01');   // ha a hétfő kimaradt: utána is
   });
   it('a chat a várakozó elemzést látja a betöltési listán; a lekérés frissíti a tényeket', async () => {
     const r = await requestReport('2026-10', 'demo', userId, NOW);

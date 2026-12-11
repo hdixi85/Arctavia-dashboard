@@ -26,7 +26,7 @@ function Report({ r }: { r: ReportRow }) {
         <div className="tiny muted">
           {f.monthComplete ? 'A hónap lezárult.' : 'A hónap még nem zárult le – részleges adat.'} Eladási adat: {f.coverage.salesDaysLoaded}/{f.daysInMonth} nap · kívánságlista: {f.coverage.wishlistDaysLoaded}/{f.daysInMonth} nap · követett tartalom: {f.content.postsTracked}
         </div>
-        {r.kind === 'demo' && <div className="tiny b-warn">Próba: a hivatalos havi elemzés minden hónap 2-án reggel készül az előző hónapról, és értesítést kapsz róla.</div>}
+        {r.kind === 'demo' && <div className="tiny b-warn">Próba: a hivatalos havi elemzés minden hónap 2-án (ha hétvége, az utána következő hétfőn) reggel készül az előző hónapról, és értesítést kapsz róla.</div>}
         {r.status === 'chatre_var' && <div className="tiny" data-testid="monthly-waiting">A számok kész; a szöveges elemzést a chat (Claude) írja meg a következő feldolgozáskor (hétköznap reggel), vagy ha szólsz neki. Az app ellenőrzi, hogy minden szám a lenti tényekből jön.</div>}
         {r.last_error && <div className="tiny b-bad">Legutóbbi elutasított szöveg: {r.last_error}</div>}
       </div>
@@ -84,7 +84,7 @@ export function MonthlyReports({ reports, selected, defaultMonth, maxMonth }: { 
   };
   return (
     <div className="stack" data-testid="monthly">
-      <div className="tiny muted">BIZALMAS – csak admin látja. Az app kiszámolja a hónap tényeit (Steam-eladás, kívánságlista, kiment tartalmak), a szöveget a chat (Claude) írja meg, és az app ellenőrzi, hogy minden szám a tényekből jön. Havi elemzés: minden hónap 2-án reggel az előző hónapról, értesítéssel.</div>
+      <div className="tiny muted">BIZALMAS – csak admin látja. Az app kiszámolja a hónap tényeit (Steam-eladás, kívánságlista, kiment tartalmak), a szöveget a chat (Claude) írja meg, és az app ellenőrzi, hogy minden szám a tényekből jön. Havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) reggel az előző hónapról, értesítéssel.</div>
       {msg && <div className={`card small ${msg.ok ? '' : 'b-bad'}`} role="status" data-testid="monthly-msg">{msg.text}</div>}
       <div className="card row" style={{ gap: 6 }}>
         <label className="small">Hónap <input type="month" value={month} max={maxMonth} onChange={(e) => setMonth(e.target.value)} data-testid="monthly-month" /></label>

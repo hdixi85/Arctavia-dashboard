@@ -229,7 +229,7 @@ async function steamParts() {
     if (await youtubeStatsDue()) console.log(new Date().toISOString(), 'YouTube-nézettség:', JSON.stringify(await syncYoutubeStats()));
   } catch (e) { console.error(new Date().toISOString(), 'tartalom-mérés hiba:', (e as Error).message.slice(0, 200)); }
   try {
-    // havi elemzés: minden hónap 2-án az előző hónapra (a szöveget a chat írja a reggeli futásban)
+    // havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) az előző hónapra (a szöveget a chat írja a reggeli futásban)
     const m = await monthlyDue();
     if (m) console.log(new Date().toISOString(), 'havi elemzés kérve:', m, JSON.stringify(await requestReport(m, 'havi', null)));
   } catch (e) { console.error(new Date().toISOString(), 'havi elemzés hiba:', (e as Error).message.slice(0, 200)); }
