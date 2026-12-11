@@ -82,7 +82,9 @@ async function notifyManagers(title: string, body: string, url: string) {
 }
 
 function needManager(u: Who) { if (!isQaManager(u)) throw new ConflictError('FORBIDDEN', 'Ehhez Admin vagy Csapattag jogosultság kell.'); }
-function needAdmin(u: Who) { if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'A kulcstárat csak Admin kezelheti.'); }
+function needAdmin(u: Who) { if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'A kulcs kiadását csak Admin hagyhatja jóvá.'); }
+/** Kulcstár (feltöltés, lista utolsó 4 karakterrel, csatolás, visszavonás): Admin és Csapattag (Dani döntése, 2026-12-11). A kiadás jóváhagyása csak Admin. */
+function needKeyManager(u: Who) { if (!isQaManager(u)) throw new ConflictError('FORBIDDEN', 'A kulcstárat csak Admin vagy Csapattag kezelheti.'); }
 
 // ---------------------------------------------------------------------------------------------
 // Kiosztás
@@ -165,7 +167,7 @@ export async function cancelAssignment(id: string, by: Actor) {
 // Kulcstár (csak Admin)
 // ---------------------------------------------------------------------------------------------
 export async function addKeys(input: { gameId: string; platform: KeyPlatform; build?: string; expiresOn?: string | null; keys: string }, by: Actor) {
-  needAdmin(by);
+  needKeyManager(by);
   if (!(input.platform in PLATFORMS)) throw new ConflictError('BAD_PLATFORM', 'Ismeretlen platform.');
   const game = await q1<{ id: string }>(`SELECT id FROM games WHERE id = $1 AND deleted_at IS NULL AND merged_into IS NULL`, [input.gameId]);
   if (!game) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
@@ -190,7 +192,7 @@ export async function addKeys(input: { gameId: string; platform: KeyPlatform; bu
 export type KeyListItem = { id: string; game_id: string; game_name: string; platform: KeyPlatform; build: string; hint: string; expires_on: string | null; expired: boolean;
   status: keyof typeof KEY_STATUS; assignment_id: string | null; tester_name: string | null; revealed_count: number; created_at: Date };
 export async function listKeys(u: Who, gameId?: string | null): Promise<KeyListItem[]> {
-  needAdmin(u);
+  needKeyManager(u);
   return q<KeyListItem>(`SELECT k.id, k.game_id, g.name AS game_name, k.platform, k.build, '••••' || k.key_hint AS hint, k.expires_on,
       (k.expires_on IS NOT NULL AND k.expires_on < $2::date) AS expired, k.status, k.assignment_id, t.name AS tester_name, k.revealed_count, k.created_at
     FROM game_keys k JOIN games g ON g.id = k.game_id LEFT JOIN qa_assignments a ON a.id = k.assignment_id LEFT JOIN users t ON t.id = a.tester_id
@@ -198,7 +200,7 @@ export async function listKeys(u: Who, gameId?: string | null): Promise<KeyListI
 }
 
 export async function attachKey(assignmentId: string, keyId: string | null, by: Actor) {
-  needAdmin(by);
+  needKeyManager(by);
   await tx(async (c) => {
     const a = (await c.query<AssignmentRow>(`SELECT * FROM qa_assignments WHERE id = $1 FOR UPDATE`, [assignmentId])).rows[0];
     if (!a) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
@@ -255,7 +257,7 @@ export async function postToSlack(assignmentId: string, by: Actor) {
 }
 
 export async function revokeKey(keyId: string, by: Actor) {
-  needAdmin(by);
+  needKeyManager(by);
   const r = await q(`UPDATE game_keys SET status = 'visszavonva', revoked_at = now(), revoked_by = $2 WHERE id = $1 AND status <> 'visszavonva' RETURNING id`, [keyId, by.id]);
   if (!r.length) throw new ConflictError('NOT_FOUND', 'Nincs ilyen (vissza nem vont) kulcs.');
   await audit({ userId: by.id, action: 'qa_key_revoked', entityType: 'game_key', entityId: keyId });
@@ -390,7 +392,7 @@ export async function qaInbox(u: Who, f: { gameId?: string | null } = {}): Promi
   return rows.map((r) => {
     const { s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, ...rest } = r;
     const sc = { s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial };
-    return { ...rest, key_hint: isAdmin(u) ? rest.key_hint : null, score: s_gameplay === null ? null : qaScore(sc as Record<DimKey, number>) };
+    return { ...rest, key_hint: isQaManager(u) ? rest.key_hint : null, score: s_gameplay === null ? null : qaScore(sc as Record<DimKey, number>) };
   });
 }
 
@@ -417,7 +419,7 @@ export async function assignmentView(id: string, u: Actor) {
     id: a.id, gameId: a.game_id, gameName: a.game_name, testerId: a.tester_id, testerName: a.tester_name, assignedBy: a.assigned_by_name, status: a.status, dueOn: a.due_on,
     overdue: OPEN.includes(a.status) && a.due_on < today(), platform: a.platform, build: a.build, buildUrl: a.build_url, brief: a.brief, retestOf: a.retest_of,
     reviewNote: a.review_note, reviewedAt: a.reviewed_at, submittedAt: a.submitted_at,
-    keyState, keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: isAdmin(u) ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
+    keyState, keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: manager ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
     report: report ? { ...report, score: qaScore(report) } : null,
     mine, manager, admin: isAdmin(u),
     slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, slack,

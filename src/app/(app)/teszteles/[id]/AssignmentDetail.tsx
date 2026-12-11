@@ -189,19 +189,20 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         <Link className="btn" href={`/teszteles?game=${v.gameId}&retest=${v.id}&tester=${v.testerId}`} data-testid="qa-retest-new">Újrateszt kiosztása</Link>
       )}
 
-      {/* Kulcs csatolása és kiadásának jóváhagyása: csak Admin */}
-      {v.admin && open && (
+      {/* Kulcs csatolása: Admin, Csapattag; kiadásának jóváhagyása: csak Admin */}
+      {v.manager && open && (
         <>
-          <div className="section-title">Kulcs (csak Admin)</div>
+          <div className="section-title">Kulcs</div>
           <div className="card stack small" style={{ gap: 6 }} data-testid="qa-admin-key">
             <div>{KEY[v.keyState].replace('beváltottad', 'a tesztelő beváltotta')}{v.keyHint ? ` Kulcs: ${v.keyHint}.` : ''}{v.keyRevealed ? ` Megnézve: ${v.keyRevealed}×.` : ''}</div>
             {v.keyState === 'nincs' || v.keyState === 'jovahagyasra_var' ? (
               <div className="row" style={{ gap: 6 }}>
                 <select value={pick} onChange={(e) => setPick(e.target.value)} data-testid="qa-attach-select"><option value="">{freeKeys.length ? '– szabad kulcs –' : 'nincs szabad kulcs ehhez a játékhoz'}</option>{freeKeys.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
-                <button className="btn small" disabled={busy || !pick} onClick={() => post({ action: 'attach_key', keyId: pick }, 'Kulcs csatolva – most hagyd jóvá a kiadását.')} data-testid="qa-attach">Csatolás</button>
+                <button className="btn small" disabled={busy || !pick} onClick={() => post({ action: 'attach_key', keyId: pick }, v.admin ? 'Kulcs csatolva – most hagyd jóvá a kiadását.' : 'Kulcs csatolva – az Admin hagyja jóvá a kiadását.')} data-testid="qa-attach">Csatolás</button>
               </div>
             ) : null}
-            {v.keyState === 'jovahagyasra_var' && (
+            {v.keyState === 'jovahagyasra_var' && !v.admin && <div className="tiny muted" data-testid="qa-await-admin">A kiadást az Admin hagyja jóvá.</div>}
+            {v.keyState === 'jovahagyasra_var' && v.admin && (
               <button className="btn primary" disabled={busy} onClick={() => confirm(`Jóváhagyod, hogy ${v.testerName} megkapja a kulcsot?`) && post({ action: 'approve_key' }, 'Jóváhagyva – a tesztelő értesítést kapott, és most már látja a kulcsot.' + (v.slack?.inUse ? ' A feladat a Slack-csatornába is sorba került.' : ''))} data-testid="qa-approve-key">Kulcs kiadásának jóváhagyása</button>
             )}
             <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás küldi a feladatot a QA Slack-csatornába is (kulcs nélkül).' : ''}</div>

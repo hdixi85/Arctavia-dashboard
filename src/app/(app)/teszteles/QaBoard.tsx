@@ -88,10 +88,10 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
       })}
       {inbox.length === 0 && <div className="card small muted">Még nincs tesztfeladat.</div>}
 
-      {admin && <>
-        <div className="section-title" id="kulcstar">Kulcstár (csak Admin)</div>
+      {<>
+        <div className="section-title" id="kulcstar">Kulcstár (Admin, Csapattag)</div>
         <div className="card stack" style={{ gap: 8 }} data-testid="qa-keys">
-          <div className="tiny muted">A kulcsok titkosítva tárolódnak. Itt csak az utolsó 4 karakter látszik; a teljes kulcsot kizárólag a kijelölt tesztelő látja, miután a feladatnál jóváhagytad a kiadást. Naplóba, értesítésbe, AI-ba nem kerül.</div>
+          <div className="tiny muted">A kulcsok titkosítva tárolódnak. Itt csak az utolsó 4 karakter látszik; a teljes kulcsot kizárólag a kijelölt tesztelő látja, miután az Admin a feladatnál jóváhagyta a kiadást. Naplóba, értesítésbe, AI-ba nem kerül.</div>
           <label className="field"><span className="lbl">Játék</span>
             <select value={k.gameId} onChange={(e) => setK({ ...k, gameId: e.target.value })} data-testid="qa-key-game"><option value="">– válassz –</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
           <div className="row" style={{ gap: 6 }}>

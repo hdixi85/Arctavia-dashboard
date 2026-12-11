@@ -59,11 +59,12 @@ describe('kiosztás, kulcstár, jóváhagyás gombbal', () => {
     await expect(createAssignment({ gameId: g, testerId: tester.id }, mark)).rejects.toThrow(/már van nyitott/);
     await expect(createAssignment({ gameId: g, testerId: tester.id }, tester)).rejects.toThrow(/Admin vagy Csapattag/);
 
-    // kulcstár: csak admin
-    await expect(addKeys({ gameId: g, platform: 'steam', keys: KEY }, mark)).rejects.toThrow(/csak Admin/);
-    expect(await addKeys({ gameId: g, platform: 'steam', keys: `${KEY}\n${KEY}\nZZZZZ-YYYYY-XXXXX\n` }, admin)).toEqual({ added: 2, duplicates: 1 });
+    // kulcstár: Admin és Csapattag (Dani döntése, 2026-12-11); tesztelő nem
+    await expect(addKeys({ gameId: g, platform: 'steam', keys: KEY }, tester)).rejects.toThrow(/Admin vagy Csapattag/);
+    expect(await addKeys({ gameId: g, platform: 'steam', keys: `${KEY}\n${KEY}\nZZZZZ-YYYYY-XXXXX\n` }, mark)).toEqual({ added: 2, duplicates: 1 });
     expect(await addKeys({ gameId: g, platform: 'steam', keys: KEY }, admin)).toEqual({ added: 0, duplicates: 1 });
-    await expect(listKeys(mark, g)).rejects.toThrow(/csak Admin/);
+    await expect(listKeys(tester, g)).rejects.toThrow(/Admin vagy Csapattag/);
+    expect(JSON.stringify(await listKeys(mark, g))).not.toContain(KEY);   // Márk is csak az utolsó 4 karaktert látja
     const keys = await listKeys(admin, g);
     expect(keys.map((k) => k.hint).sort()).toEqual(['••••LMNO', '••••XXXX']);
     expect(JSON.stringify(keys)).not.toContain(KEY);
@@ -71,8 +72,8 @@ describe('kiosztás, kulcstár, jóváhagyás gombbal', () => {
     expect(raw!.key_box).not.toContain(KEY);   // titkosítva
 
     const keyId = keys.find((k) => k.hint.endsWith('LMNO'))!.id;
-    await expect(attachKey(a.id, keyId, mark)).rejects.toThrow(/csak Admin/);
-    await attachKey(a.id, keyId, admin);
+    await expect(attachKey(a.id, keyId, tester)).rejects.toThrow(/Admin vagy Csapattag/);
+    await attachKey(a.id, keyId, mark);
     await expect(revealKey(a.id, tester)).rejects.toThrow(/még nem hagyták jóvá/);
     await expect(approveKeyRelease(a.id, mark)).rejects.toThrow(/csak Admin/);
     expect(await approveKeyRelease(a.id, admin)).toEqual({ approved: true, slack: false });

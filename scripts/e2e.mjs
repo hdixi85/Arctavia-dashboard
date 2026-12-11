@@ -835,6 +835,22 @@ try {
   await page.goto(BASE + '/beallitasok');
   await page.click('[data-testid=own-data-link]');
   await page.waitForSelector('[data-testid=own-data]');
+  // 15.1 Automatikus Steam-letöltés: kulcs nélkül (e2e) csak jelzés, a gombok tiltva, a kulcs sosem jelenik meg
+  const stKey = (await page.textContent('[data-testid=steam-key]')) ?? '';
+  check('Steam-letöltés: kulcs nélkül „Nincs kulcs”, a gombok tiltva', stKey.includes('Nincs kulcs') && await page.isDisabled('[data-testid=steam-check]') && await page.isDisabled('[data-testid=steam-sync]'), stKey);
+  const stApi = await page.evaluate(async () => { const r = await fetch('/api/own-data/steam', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'ellenorzes' }) }); return { s: r.status, j: await r.json() }; });
+  check('Steam-ellenőrzés kulcs nélkül: érthető üzenet, hívás nincs', stApi.s === 200 && stApi.j.ok === false && /STEAM_FINANCIAL_API_KEY/.test(stApi.j.message), JSON.stringify(stApi));
+  // tesztadat (kitalált, csak a megjelenítés ellenőrzéséhez): két nap, egy app
+  await one(`INSERT INTO steam_fin_dates (date, date_text, status, rows, loaded_at) VALUES ('2025-04-28', '2025/04/28', 'done', 2, now()), ('2025-04-29', '2025/04/29', 'done', 1, now()) RETURNING 1`);
+  await one(`INSERT INTO steam_fin_rows (date, row_key, primary_appid, packageid, country_code, gross_units_sold, gross_units_returned, net_units_sold, gross_sales_usd, gross_returns_usd, net_tax_usd, net_sales_usd)
+    VALUES ('2025-04-28', 'a', 900001, 1, 'HU', 3, -1, 2, 29.97, -9.99, 4, 15.98), ('2025-04-28', 'b', 900001, 1, 'DE', 1, 0, 1, 9.99, 0, 1.6, 8.39), ('2025-04-29', 'c', 900001, 1, 'HU', 2, 0, 2, 19.98, 0, 3.2, 16.78) RETURNING 1`);
+  await one(`INSERT INTO steam_fin_names (kind, ref, name) VALUES ('app', '900001', 'E2E Steam App') RETURNING 1`);
+  await page.reload();
+  await page.waitForSelector('[data-testid=steam-months]', { timeout: 10000 }).catch(() => null);
+  const stM = (await page.textContent('[data-testid=steam-months]')) ?? '';
+  check('Steam havi összesítő: app neve, hónap, napok, darab és nettó USD a sorokból', stM.includes('E2E Steam App') && stM.includes('2025-04') && /\$41,15/.test(stM) && stM.includes('Eladott: 6 db') && stM.includes('2 nap adata'), stM.slice(0, 300));
+  check('Steam-blokk: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p16e-steam-automatikus.png`, fullPage: true });
   // két „Glacier Run” van (összevonási javaslat) → név alapján nem találgat, ezért a játékot a listából választjuk
   const odCsv = 'Hónap;Deviza;Eladott darab;Nettó bevétel;Wishlist adds\n2024-01;USD;120;1.234,50;300\n2024-02;USD;-3;10;5\n2024-03;;5;12,00;\nÖsszesen;USD;125;1246,5;300\n';
   await page.selectOption('[data-testid=od-game]', grId);
@@ -1203,6 +1219,8 @@ try {
   await p2.goto(BASE + '/jatekok/' + ownGame);
   await p2.waitForSelector('[data-testid=game]', { timeout: 15000 }).catch(() => null);
   const apiOwn = await p2.evaluate(async () => (await fetch('/api/own-data')).status);
+  const apiSteam = await p2.evaluate(async () => [(await fetch('/api/own-data/steam')).status, (await fetch('/api/own-data/steam', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'letoltes' }) })).status]);
+  check('Steam-eladások API: Csapattag 403 (olvasás és indítás)', apiSteam[0] === 403 && apiSteam[1] === 403, JSON.stringify(apiSteam));
   const ownSalesSeen = await p2.isVisible('[data-testid=own-sales]');
   await p2.goto(BASE + '/beallitasok/sajat-adatok');
   await p2.waitForURL((u) => !u.toString().includes('sajat-adatok'), { timeout: 10000 }).catch(() => null);
@@ -1245,6 +1263,23 @@ try {
     check('kulcstár: a kulcs titkosítva, az oldalon csak az utolsó 4 karakter', await page.isVisible('[data-testid=qa-key-hint]:has-text("••••WXYZ")') && !vaultHtml.includes(TKEY)
       && !(await one(`SELECT key_box FROM game_keys LIMIT 1`)).key_box.includes(TKEY));
     await shot('70-teszteles-admin');
+    {
+      // Dani döntése (2026-12-11): a Csapattag (Kata) is kezeli a kulcstárat – de csak az utolsó 4 karaktert látja, és kiadást nem hagyhat jóvá
+      const ctxK = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+      const pk = await ctxK.newPage();
+      await pk.goto(BASE + '/belepes');
+      await pk.fill('#email', 'kata@arctavia.games');
+      await pk.fill('#pw', 'kata-jelszo-123');
+      await pk.press('#pw', 'Enter');
+      await pk.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+      await pk.goto(BASE + '/teszteles');
+      await pk.waitForSelector('[data-testid=qa-keys]', { timeout: 10000 }).catch(() => null);
+      const kHtml = await pk.content();
+      const kKeys = await pk.evaluate(async () => { const r = await fetch('/api/qa/keys'); return { s: r.status, t: await r.text() }; });
+      check('Csapattag: látja a kulcstárat (csak utolsó 4 karakter), a teljes kulcsot nem', await pk.isVisible('[data-testid=qa-key-hint]:has-text("••••WXYZ")') && !kHtml.includes(TKEY)
+        && kKeys.s === 200 && !kKeys.t.includes(TKEY), String(kKeys.s));
+      await ctxK.close();
+    }
     const asg = (await one(`SELECT id FROM qa_assignments WHERE tester_id = $1`, [teoId])).id;
     await page.goto(BASE + '/teszteles/' + asg);
     await page.waitForSelector('[data-testid=qa-attach-select]', { timeout: 10000 }).catch(() => null);
