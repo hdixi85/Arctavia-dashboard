@@ -26,7 +26,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 6.1 Adatbekérés | részben | Info- / demóra-várunk állapotok, `src/lib/draft-tags.ts` | Külön adatbekérő folyamat |
 | 7 Market Intelligence | részben | Projektenkénti piacelemzés (a számok közvetlenül a forrásból jönnek): `src/lib/market/*`; teszt: `tests/market.test.ts` | Leadenkénti automatikus benchmark, release +7/+30/+90/+365, review-to-sales kalibráció |
 | **7.1 Versenytársak** | **részben (új)** | Lásd lent | Lásd lent |
-| **8 QA** | **részben (D1 + D2 Slack, munkaágon)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés; Slack éles próbája (Dani beállítása után) |
+| **8 QA** | **részben (D1 + D2 Slack, élesben)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés; Slack éles próbája (Dani beállítása után) |
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
 | 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
@@ -106,7 +106,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 - Heti belső riport versenytárs-deltával (a 16. fejezet heti riportjával együtt).
 - Meta Quest ár és szöveges értékelésszám: még nincs gyűjtve.
 
-## 8. QA & Playtesting – D1, Slack nélkül (2026-12-10, munkaágon, még nincs élesben)
+## 8. QA & Playtesting – D1, Slack nélkül (2026-12-10; élesben 2026-12-11, PR #32)
 
 **Hol:** Játékok → **Tesztelés** fül (Admin, Csapattag); a Tesztelő csak ezt az egy fület látja. A játék adatlapján „Játékteszt (emberi)”.
 **Kód:** `src/lib/qa.ts`, API `src/app/api/qa/**`, oldalak `src/app/(app)/teszteles/**`, migráció `032_qa_playtesting.sql`.
@@ -116,7 +116,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 **Működés**
 - **Tesztelő szerep:** csak a saját feladatai (játék neve, brief, build, link, határidő, jóváhagyás után a kulcs, űrlap). Levelet, játék-adatlapot, projektet, pénzügyet, más tesztelő adatát nem látja (oldal és API is tiltva).
 - **Kiosztás:** Admin vagy Csapattag, kézzel; alap határidő 3 munkanap; egy tesztelőnek egy játékhoz egyszerre egy nyitott feladata lehet. Állapot: kiosztva → folyamatban → beküldve → átnézve / újrateszt kell (vagy visszavonva).
-- **Kulcstár (csak Admin):** AES-256-GCM titkosítás; a felületen csak az utolsó 4 karakter; platform, build, lejárat, állapot (szabad / csatolva / kiadva / beváltva / visszavonva). A teljes kulcsot csak a kijelölt tesztelő látja, a jóváhagyás után, a saját nyitott feladatánál. Naplóba, értesítésbe, AI-ba nem kerül. Visszavont feladatnál a meg nem nézett kulcs újra szabad.
+- **Kulcstár (Admin és Csapattag – Dani döntése, 2026-12-11; a kiadás jóváhagyása csak Admin):** AES-256-GCM titkosítás; a felületen csak az utolsó 4 karakter; platform, build, lejárat, állapot (szabad / csatolva / kiadva / beváltva / visszavonva). A teljes kulcsot csak a kijelölt tesztelő látja, a jóváhagyás után, a saját nyitott feladatánál. Naplóba, értesítésbe, AI-ba nem kerül. Visszavont feladatnál a meg nem nézett kulcs újra szabad.
 - **Űrlap:** 7 kötelező egész pont 1–10, erősségek, gyengeségek, hibák, javaslatok, összbenyomás, eszköz, játékidő, build, dátum, „ténylegesen játszottam” megerősítés, kritikus-probléma jelölő. Beküldés után nem módosítható és nem törölhető (adatbázis-trigger).
 - **Összegzés:** QA-pont = a 7 pont átlaga × 10. Több tesztelőnél külön vélemények, dimenziónként medián és átlag, eltérés-jelzés (≥ 4 pont különbség – app-szabály, állítható).
 - **Kritikus probléma:** értesítés a csapatnak; átengedés csak indoklással, egyébként újrateszt.
@@ -125,7 +125,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 **Tesztek:** `tests/qa.test.ts` 9 teszt; e2e 16 új ellenőrzés (294 → 310).
 
-## 8. QA – D2: Slack (2026-12-10, munkaágon, még nincs élesben; alapból próbaüzem)
+## 8. QA – D2: Slack (2026-12-10; élesben 2026-12-11, PR #32; alapból próbaüzem, titok nélkül a Slack-végpontok 503-at adnak)
 
 **Hol:** Beállítások → **Slack (játéktesztelés)** (csak Admin); a feladat oldalán „Slack (csak Admin)” blokk és „Vélemények a Slack-threadből”.
 **Kód:** `src/lib/slack/*` (kliens, beállítás, üzenetek, kimenő sor, bejövő események, admin), végpontok `src/app/api/slack/events`, `src/app/api/slack/interactions`,

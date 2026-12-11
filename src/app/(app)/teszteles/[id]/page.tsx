@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
-import { isAdmin } from '@/lib/permissions';
+import { isQaManager } from '@/lib/permissions';
 import { assignmentView, DIMENSIONS, listKeys } from '@/lib/qa';
 import { budapestDay } from '@/lib/time';
 import { AssignmentDetail } from './AssignmentDetail';
@@ -14,7 +14,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const u = await requirePageUser();
   const v = await assignmentView(id, u);
   if (!v) notFound();   // más tesztelő feladata: nem létezőként kezeljük
-  const freeKeys = isAdmin(u) ? (await listKeys(u, v.gameId)).filter((k) => k.status === 'szabad' && !k.expired) : [];
+  const freeKeys = isQaManager(u) ? (await listKeys(u, v.gameId)).filter((k) => k.status === 'szabad' && !k.expired) : [];
   return (
     <>
       <TopBar title={v.gameName} back="/teszteles" />

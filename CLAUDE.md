@@ -55,7 +55,8 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
   rögzített felhasználói jóváhagyás után. Márk (mark.ablonczy@arctavia.games) alapból CC-ben (V1.8);
   admin a Beállításokban BCC-re állíthatja (egyszerre csak az egyik), levelenként kivehető; creator-megkeresésnél CC. Napi max. 25 megkeresés.
 - „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot.
-- Tesztkulcsok, bizalmas anyagok: csak admin látja. Leveleket csak Admin és Csapattag lát.
+- Tesztkulcsok: Admin és Csapattag kezeli (Dani döntése, 2026-12-11), de a felületen csak az utolsó 4 karakter látszik; a kiadást
+  csak Admin hagyja jóvá, a teljes kulcsot csak a kijelölt tesztelő látja. Bizalmas anyagok (saját eladási adat stb.): csak admin. Leveleket csak Admin és Csapattag lát.
 - Creatorokat az app nem keres meg magától; publikálás/megkeresés soha nem automatikus; nincs árígéret.
 - Számok csak idézettel ellenőrizve (`quoteFound`); kitalált összeg (`guardInventedFigures`) → a tervezet nem teljes.
 - **V1.8 levélszabály:** csak teljes, azonnal küldhető választerv kerülhet elénk; kitöltendő rész (`[date]`, `{{név}}`, TODO)
@@ -95,7 +96,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a `/api/ingest/competitors` végponton, az app ellenőriz; migráció 029) összevonva, PR #29. 7.1 3. rész – lista/akciós ár, időablakos %,
    trend, megjelenés óta, bejelentések, jelzések (migráció 030) összevonva, PR #30. 7.1 4. rész – javaslatból
    feladat, fontos versenytárs-változás a Ma oldalon (migráció 031) összevonva, PR #31.
-   Munkaágon, NINCS összevonva: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
+   **8. QA D1 + D2 összevonva** (Dani jóváhagyta, 2026-12-11, PR #32; élesítés ellenőrizve: `/api/slack/events` → 503 titok nélkül).
+   Munkaágon utána: Márk (Csapattag) is kezeli a kulcstárat (Dani döntése 2026-12-11); vitest 285/285, e2e 319/319.
+   Dani 2026-12-11: a döntési szakaszok listája jó; a Steam „Financial API Group”-ot ő hozza létre.
+   Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;
    migráció 033; `src/lib/slack/*`; beállítás: `docs/SLACK-BEALLITAS.md`, leírófájl `docs/slack-app-manifest.json`);

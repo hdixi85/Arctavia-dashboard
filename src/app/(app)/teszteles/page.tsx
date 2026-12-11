@@ -37,7 +37,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const [inbox, testers, games, keys] = await Promise.all([
     qaInbox(u), listTesters(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL ORDER BY lower(name) LIMIT 1000`),
-    isAdmin(u) ? listKeys(u) : Promise.resolve([]),
+    isQaManager(u) ? listKeys(u) : Promise.resolve([]),
   ]);
   return (
     <>

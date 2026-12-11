@@ -1245,6 +1245,23 @@ try {
     check('kulcstár: a kulcs titkosítva, az oldalon csak az utolsó 4 karakter', await page.isVisible('[data-testid=qa-key-hint]:has-text("••••WXYZ")') && !vaultHtml.includes(TKEY)
       && !(await one(`SELECT key_box FROM game_keys LIMIT 1`)).key_box.includes(TKEY));
     await shot('70-teszteles-admin');
+    {
+      // Dani döntése (2026-12-11): a Csapattag (Kata) is kezeli a kulcstárat – de csak az utolsó 4 karaktert látja, és kiadást nem hagyhat jóvá
+      const ctxK = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+      const pk = await ctxK.newPage();
+      await pk.goto(BASE + '/belepes');
+      await pk.fill('#email', 'kata@arctavia.games');
+      await pk.fill('#pw', 'kata-jelszo-123');
+      await pk.press('#pw', 'Enter');
+      await pk.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+      await pk.goto(BASE + '/teszteles');
+      await pk.waitForSelector('[data-testid=qa-keys]', { timeout: 10000 }).catch(() => null);
+      const kHtml = await pk.content();
+      const kKeys = await pk.evaluate(async () => { const r = await fetch('/api/qa/keys'); return { s: r.status, t: await r.text() }; });
+      check('Csapattag: látja a kulcstárat (csak utolsó 4 karakter), a teljes kulcsot nem', await pk.isVisible('[data-testid=qa-key-hint]:has-text("••••WXYZ")') && !kHtml.includes(TKEY)
+        && kKeys.s === 200 && !kKeys.t.includes(TKEY), String(kKeys.s));
+      await ctxK.close();
+    }
     const asg = (await one(`SELECT id FROM qa_assignments WHERE tester_id = $1`, [teoId])).id;
     await page.goto(BASE + '/teszteles/' + asg);
     await page.waitForSelector('[data-testid=qa-attach-select]', { timeout: 10000 }).catch(() => null);

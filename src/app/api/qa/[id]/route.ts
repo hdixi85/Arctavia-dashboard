@@ -23,7 +23,7 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('slack_post') }),
   z.object({ action: z.literal('draft'), report: Report.partial() }),
 ]);
-const MANAGER = ['review', 'cancel'], ADMIN = ['attach_key', 'approve_key', 'slack_post'];
+const MANAGER = ['review', 'cancel', 'attach_key'], ADMIN = ['approve_key', 'slack_post'];
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   const { id } = await params;
@@ -31,7 +31,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
   if (badId(id) || !b.success) return Response.json({ error: 'Hibás kérés – ellenőrizd, hogy minden pont 1 és 10 közötti egész szám.' }, { status: 400 });
   const a = b.data;
   if (MANAGER.includes(a.action) && !isQaManager(u)) return Response.json({ error: 'Ehhez Admin vagy Csapattag jogosultság kell.' }, { status: 403 });
-  if (ADMIN.includes(a.action) && !isAdmin(u)) return Response.json({ error: 'A kulcsot csak Admin csatolhatja és adhatja ki.' }, { status: 403 });
+  if (ADMIN.includes(a.action) && !isAdmin(u)) return Response.json({ error: 'A kulcs kiadását és a Slack-küldést csak Admin indíthatja.' }, { status: 403 });
   switch (a.action) {
     case 'start': await startAssignment(id, u); break;
     case 'reveal': return Response.json({ ok: true, ...(await revealKey(id, u)) }, { headers: { 'cache-control': 'no-store' } });
