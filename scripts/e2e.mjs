@@ -919,6 +919,14 @@ try {
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=game-content]', { timeout: 10000 }).catch(() => null);
   check('játék adatlapja: „Kiment tartalmak” a játékhoz kötött posztokkal + link', ((await page.textContent('[data-testid=game-content]')) ?? '').includes('YouTube') && (await page.getAttribute('[data-testid=game-content-link]', 'href')) === `/tartalmak?game=${grId}`);
+  // havi elemzés: platformonkénti összesítő – az áprilisi TikTok-poszt mérése ma készült (a hónap után) → „0/1 mérve”, nem 0
+  await page.goto(BASE + '/beallitasok/sajat-adatok/havi-elemzes');
+  await page.waitForSelector('[data-testid=monthly]', { timeout: 10000 }).catch(() => null);
+  await page.fill('[data-testid=monthly-month]', '2025-04');
+  await page.click('[data-testid=monthly-request]');
+  await page.waitForSelector('[data-testid=monthly-platforms]', { timeout: 15000 }).catch(() => null);
+  const mPl = ((await page.textContent('[data-testid=monthly-platforms]').catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  check('havi elemzés: platformonkénti tartalom-összesítő; hónapon belül nem mért poszt nem 0', mPl.includes('TikTok') && mPl.includes('0/1 mérve') && !mPl.includes('YouTube'), mPl.slice(0, 200));
   await page.goto(BASE + '/tartalmak');
   await page.waitForSelector('[data-testid=content-item]', { timeout: 10000 }).catch(() => null);
   await page.locator('[data-testid=content-item][data-platform=tiktok] [data-testid=content-delete]').click();

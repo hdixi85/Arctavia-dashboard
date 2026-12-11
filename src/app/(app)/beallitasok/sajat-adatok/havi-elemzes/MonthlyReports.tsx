@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { ReportRow } from '@/lib/monthly-report';
+import { PLATFORM_LABEL } from '@/lib/content/shared';
 
 const nf = new Intl.NumberFormat('hu-HU');
 const n = (x: number | null | undefined) => (x === null || x === undefined ? '—' : nf.format(x));
@@ -54,6 +55,14 @@ function Report({ r }: { r: ReportRow }) {
       ))}
       <div className="card small stack" style={{ gap: 3 }} data-testid="monthly-content">
         <b>Kiment tartalmak a hónapban: {f.content.publishedInMonth.length}</b>
+        {(f.content.byPlatform ?? []).length > 0 && <div style={{ overflowX: 'auto' }}><table className="tiny" data-testid="monthly-platforms" style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead><tr><th style={{ textAlign: 'left' }}>Platform</th><th>Új poszt</th><th>Új posztok nézése a hónap végén</th><th>Régebbiek havi nézésnövekedése</th></tr></thead>
+          <tbody>{(f.content.byPlatform ?? []).map((b) => (
+            <tr key={b.platform}><td>{PLATFORM_LABEL[b.platform as keyof typeof PLATFORM_LABEL] ?? b.platform}</td><td style={{ textAlign: 'center' }}>{b.publishedInMonth}</td>
+              <td style={{ textAlign: 'center' }}>{n(b.newPostsViewsAtMonthEnd)}{b.publishedInMonth > b.newPostsWithViews ? ` (${b.newPostsWithViews}/${b.publishedInMonth} mérve)` : ''}</td>
+              <td style={{ textAlign: 'center' }}>{b.olderPostsViewsGained === null ? '—' : `+${n(b.olderPostsViewsGained)} (${b.olderPostsWithGain} poszt)`}</td></tr>
+          ))}</tbody></table>
+          <div className="tiny muted">Csak a mért posztok számítanak; a platformok „nézése” nem azonos fogalom (X: megjelenítés), ezért nincs összesen.</div></div>}
         {f.content.publishedInMonth.map((p, i) => (
           <div key={i} className="tiny" style={{ overflowWrap: 'anywhere' }}>
             {p.publishedAt} · {p.platform} · {p.title ?? p.url}{p.game ? ` (${p.game})` : ''} – nézés a hónap végén: {n(p.monthEnd?.views)}

@@ -80,7 +80,10 @@ export async function buildFacts(monthIn: string, now = new Date()) {
       WHERE p.deleted_at IS NULL AND (p.published_at IS NULL OR p.published_at < $1::timestamptz)`, [endTs]);
   const snaps = posts.length ? await q<{ post_id: string; measured_at: string; views: string | null; likes: string | null; comments: string | null; shares: string | null; saves: string | null }>(
     `SELECT post_id, ${ISO('measured_at')} AS measured_at, views, likes, comments, shares, saves FROM content_metrics WHERE post_id = ANY($1) AND measured_at < $2::timestamptz ORDER BY measured_at`, [posts.map((p) => p.id), endTs]) : [];
-  const lastBefore = (id: string, ts: string) => [...snaps].reverse().find((s) => s.post_id === id && s.measured_at < ts) ?? null;
+  // mérések posztonként, időrendben (a lekérdezés már rendez) – így nem kell minden posztnál az összes mérést végignézni
+  const byPost = new Map<string, typeof snaps>();
+  for (const s of snaps) { const l = byPost.get(s.post_id); if (l) l.push(s); else byPost.set(s.post_id, [s]); }
+  const lastBefore = (id: string, ts: string) => { const l = byPost.get(id) ?? []; for (let i = l.length - 1; i >= 0; i--) if (l[i].measured_at < ts) return l[i]; return null; };
   const metricsOf = (s: (typeof snaps)[number] | null) => s ? { views: n(s.views), likes: n(s.likes), comments: n(s.comments), shares: n(s.shares), saves: n(s.saves), measuredAt: s.measured_at.slice(0, 10) } : null;
   const wlDaily = await q<{ appid: string; date: string; adds: number | null }>(`SELECT appid::text, date::text, adds FROM steam_wl_days WHERE date >= $1::date - 8 AND date < $2::date + 4`, [month, next]);
   const around = (gameId: string | null, published: string | null) => {
@@ -99,7 +102,19 @@ export async function buildFacts(monthIn: string, now = new Date()) {
   const older = posts.filter((p) => !p.published_at || p.published_at < startTs).map((p) => {
     const a = metricsOf(lastBefore(p.id, startTs)), z = metricsOf(lastBefore(p.id, endTs));
     return { platform: p.platform, title: p.title, game: p.game, url: p.url, publishedAt: p.published_at?.slice(0, 10) ?? null, viewsGainedInMonth: a?.views !== null && a?.views !== undefined && z?.views !== null && z?.views !== undefined && z.measuredAt > a.measuredAt ? z.views - a.views : null };
-  }).filter((p) => p.viewsGainedInMonth !== null).sort((x, y) => (y.viewsGainedInMonth ?? 0) - (x.viewsGainedInMonth ?? 0)).slice(0, 10);
+  }).filter((p) => p.viewsGainedInMonth !== null).sort((x, y) => (y.viewsGainedInMonth ?? 0) - (x.viewsGainedInMonth ?? 0));
+  // platformonkénti összesítő – az app adja össze, mert a chat számot nem adhat össze (MONTHLY_RULES);
+  // csak a mért értékek számítanak, a hiányzó mérés nem 0; platformok között nem összegzünk (a „nézés” nem azonos fogalom)
+  const platforms = [...new Set([...inMonth.map((p) => p.platform), ...older.map((p) => p.platform)])].sort();
+  const byPlatform = platforms.map((pl) => {
+    const nw = inMonth.filter((p) => p.platform === pl), ol = older.filter((p) => p.platform === pl);
+    const withViews = nw.filter((p) => p.monthEnd?.views !== null && p.monthEnd?.views !== undefined);
+    return {
+      platform: pl, publishedInMonth: nw.length,
+      newPostsWithViews: withViews.length, newPostsViewsAtMonthEnd: withViews.length ? withViews.reduce((t, p) => t + p.monthEnd!.views!, 0) : null,
+      olderPostsWithGain: ol.length, olderPostsViewsGained: ol.length ? ol.reduce((t, p) => t + p.viewsGainedInMonth!, 0) : null,
+    };
+  });
   const csv = await q<{ game: string | null; platform: string; units: number | null; net: string | null; currency: string | null }>(
     `SELECT g.name AS game, s.platform, s.units, s.net::text AS net, s.currency FROM sales_monthly s LEFT JOIN games g ON g.id = s.game_id WHERE s.month = $1 AND s.superseded_at IS NULL`, [month]);
 
@@ -112,7 +127,7 @@ export async function buildFacts(monthIn: string, now = new Date()) {
       complete ? 'A hónap lezárult.' : 'A hónap még nem zárult le: részleges adat.',
     ],
     apps: perApp,
-    content: { publishedInMonth: inMonth, olderTopByViewsGained: older, postsTracked: posts.length },
+    content: { publishedInMonth: inMonth, olderTopByViewsGained: older.slice(0, 10), byPlatform, postsTracked: posts.length },
     csvImports: csv.map((c) => ({ game: c.game, platform: c.platform, units: n(c.units), net: c.net === null ? null : r2(Number(c.net)), currency: c.currency })),
   };
 }
@@ -163,6 +178,7 @@ export const MONTHLY_RULES = [
   'A számokat szóközös ezres tagolás nélkül írd, pontosan úgy, ahogy a facts-ban vannak, mert az ellenőrzés a számjegyeket veti össze.',
   'Ha a hónap nem zárult le, vagy kevés a nap / a mérés, mondd ki, hogy részleges vagy kicsi a minta. Hiányzó adatot ne pótolj és ne becsülj.',
   'A „wishlistAround” a megjelenés előtti 7 nap és utáni 3 nap napi átlagos új kívánságlistás száma – csak együttmozgás.',
+  'A „content.byPlatform” platformonként összesít (az app számolta): a hónapban megjelent posztok száma, ezek nézése a hónap végén, és a régebbi posztok havi nézésnövekedése – csak a mért posztokból. A platformok nézésszámát ne hasonlítsd egymáshoz egy az egyben (az X-nél a „nézés” megjelenítés), és ne add össze őket.',
   'Ne ígérj és ne javasolj árazást, kedvezményt vagy publikálást automatikusan; a javaslatok belső javaslatok, ember dönt.',
 ];
 export async function pendingMonthly() {

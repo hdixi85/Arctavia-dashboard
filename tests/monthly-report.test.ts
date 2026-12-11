@@ -81,6 +81,19 @@ describe('tények', () => {
       wishlistAround: { appid: String(APP), wishlistAddsPerDayBefore7: 2, wishlistAddsPerDayAfter3: 5 } })]);
     expect(f.content.olderTopByViewsGained).toEqual([expect.objectContaining({ title: 'Szept klip', viewsGainedInMonth: 600 })]);
   });
+  it('platformonkénti összesítő: csak a mért posztok, hiányzó mérés nem 0, platformok külön', async () => {
+    await fixture();
+    const c = await addPost({ url: 'https://www.tiktok.com/@a/video/333333333333', gameId, publishedAt: '2026-10-20T10:00:00Z', title: 'Okt klip 2' }, userId);
+    await addManualMetrics(c.id, { views: 40 }, userId, '2026-10-30T10:00:00Z');
+    await addPost({ url: 'https://www.youtube.com/watch?v=abcdefghijk', gameId, publishedAt: '2026-10-05T10:00:00Z', title: 'YT mérés nélkül' }, userId);
+    const d = await addPost({ url: 'https://www.tiktok.com/@a/video/444444444444', gameId, publishedAt: '2026-08-01T10:00:00Z', title: 'Aug klip' }, userId);
+    await addManualMetrics(d.id, { views: 300 }, userId, '2026-10-10T10:00:00Z');   // csak a hónapon belül mérve: nincs növekedés
+    const f = await buildFacts('2026-10', NOW);
+    expect(f.content.byPlatform).toEqual([
+      { platform: 'tiktok', publishedInMonth: 2, newPostsWithViews: 2, newPostsViewsAtMonthEnd: 140, olderPostsWithGain: 1, olderPostsViewsGained: 600 },
+      { platform: 'youtube', publishedInMonth: 1, newPostsWithViews: 0, newPostsViewsAtMonthEnd: null, olderPostsWithGain: 0, olderPostsViewsGained: null },
+    ]);
+  });
   it('hiányos kívánságlista-idősornál nincs „előtte/utána” (nem becsülünk); folyó hónap: részleges', async () => {
     await fixture();
     await q(`DELETE FROM steam_wl_days WHERE date = '2026-10-10'`);
