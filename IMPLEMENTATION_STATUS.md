@@ -182,9 +182,9 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 - XLSX közvetlenül: most Excelből CSV-be mentve kell feltölteni.
 - Review-to-sales és wishlist-to-sales kalibráció.
 - Előrejelzés és tény összevetése (+30 / +90 / +365 nap).
-- Meta automatikus szinkron (15.1) – a Steam-rész kész a munkaágon, lásd lent.
+- Meta automatikus szinkron (15.1) – a Steam-rész kész (PR #33), lásd lent.
 
-## 15.1 Saját Steam-eladások automatikus letöltése – munkaágon (2026-12-11)
+## 15.1 Saját Steam-eladások automatikus letöltése – élesben (2026-12-11, PR #33)
 
 **Hol:** Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés (napi)”. **Ki látja:** csak admin.
 **Forrás:** Steamworks `IPartnerFinancialsService` (GetChangedDatesForPartner + GetDetailedSales), kulcs: `STEAM_FINANCIAL_API_KEY` (Render env, web + worker).

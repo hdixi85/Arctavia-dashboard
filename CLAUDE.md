@@ -97,12 +97,12 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    trend, megjelenés óta, bejelentések, jelzések (migráció 030) összevonva, PR #30. 7.1 4. rész – javaslatból
    feladat, fontos versenytárs-változás a Ma oldalon (migráció 031) összevonva, PR #31.
    **8. QA D1 + D2 összevonva** (Dani jóváhagyta, 2026-12-11, PR #32; élesítés ellenőrizve: `/api/slack/events` → 503 titok nélkül).
-   Munkaágon utána: Márk (Csapattag) is kezeli a kulcstárat (Dani döntése 2026-12-11); vitest 285/285, e2e 319/319.
+   Utána: Márk (Csapattag) is kezeli a kulcstárat (Dani döntése 2026-12-11) – összevonva, PR #33.
    Dani 2026-12-11: a döntési szakaszok listája jó. Slack: titkok a Renderben (ellenőrizve: aláírás nélkül 401).
    Steam-automatika (15.1): a XREAL Games Kft. eladásai kellenek. Dani 2026-12-11-én kulcsot készített (Steamworks → ADMIN TEAM csoport →
    Web API Key, „Financial” jog bejelölve) és beírta a Renderbe: `STEAM_FINANCIAL_API_KEY` (web + worker). A kulcs SOHA nem kerül a repóba,
    naplóba, hibaüzenetbe. Nyitott kérdés: a Steam leírása külön „Financial API Group” kulcsot említ – hogy a csoportkulcs Financial joggal
-   elég-e, az első „Kapcsolat ellenőrzése” mutatja meg (403 → külön Financial API Group kulcs kell). Munkaágon kész: napi letöltés
+   elég-e, az első „Kapcsolat ellenőrzése” mutatja meg (403 → külön Financial API Group kulcs kell). Összevonva (Dani jóváhagyta, 2026-12-11, PR #33): napi letöltés
    (`src/lib/steam-financial.ts`, migráció 034, worker `steam()`), Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés”.
    A havi elemzés „a kiment tartalmakkal” a 14. fejezet (posztkövetés) nélkül nem készíthető el – az még nincs megépítve.
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
