@@ -11,6 +11,7 @@ import type { MessageRow, ThreadRow } from './inbox';
 import { getSendConfig } from './settings';
 import { budapestDay } from './time';
 import { addBudapest, budapestParts } from './tz';
+import { optedOutAmong } from './optout';
 
 /** Budapesti munkanapok (H–P) száma a `from` napja UTÁN, a `to` napjáig bezárólag. Ünnepnapokat nem ismer. */
 export function workdaysBetween(from: Date, to: Date): number {
@@ -73,6 +74,14 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x) && !isTeamAddress(x));   // belső (csapat) levélre nincs utánkövetés
       const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x) && !isTeamAddress(x));   // a BCC-t soha nem másoljuk át
       if (!to.length) return false;
+      // leiratkozott címzettnek nincs utánkövetés (másolatból is kimarad)
+      const out = new Set(await optedOutAmong([...to, ...cc]));
+      if (to.some((x) => out.has(x))) {
+        // ezt a levelet „lezártnak” jelöljük, hogy a következő körökben ne kerüljön újra sorra
+        await cx.query(`UPDATE mail_threads SET followup_for_message_id = $2 WHERE id = $1`, [c.id, lastOut.id]);
+        return false;
+      }
+      cc.splice(0, cc.length, ...cc.filter((x) => !out.has(x)));
       const subject = /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`;
       const d = await cx.query<{ id: string }>(
         `INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, risk_flags, risk_note, source, ai_fallback, guarded, tags)

@@ -4,6 +4,7 @@ import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, uniq } from './email';
 import { type DraftRow, markThreadRead, type MessageRow, type ThreadRow } from './inbox';
 import { incompleteParts } from './placeholders';
+import { optedOutAmong } from './optout';
 import { mailProvider } from './mail';
 import { ProviderTimeoutError } from './mail/types';
 import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
@@ -11,12 +12,13 @@ import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
 // ---------------------------------------------------------------------------------------------
 // Előnézet és ellenőrzések
 // ---------------------------------------------------------------------------------------------
-export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet';
+export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet' | 'leiratkozott';
 export const INDIVIDUAL_LABEL: Record<IndividualReason, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
   frissult_szal: 'A szálba a tervezet óta új levél érkezett',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy tisztázatlan vállalás',
   kezi_tervezet: 'Üres vagy kézi tervezet',
+  leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
 };
 
 export type Preview = {
@@ -28,6 +30,8 @@ export type Preview = {
   riskFlags: string[];
   /** Márk hogyan kap másolatot ebben a levélben: CC, BCC, már címzett, vagy nem kap (kivették). */
   markCopy: 'cc' | 'bcc' | 'cimzett' | null;
+  /** Leiratkozott címzettek: csak egyenként, tudatos megerősítéssel küldhető nekik (pl. ha ő írt nekünk kérdést). */
+  optedOut: string[];
 };
 
 let cachedCanSend: { at: number; from: string; ok: boolean } | null = null;
@@ -90,12 +94,15 @@ export async function preview(draftId: string): Promise<Preview | null> {
   if (!isFresh(d, t)) reasons.push('frissult_szal');
   if (d.risk_flags.length) reasons.push('kockazat');
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
+  const optedOut = await optedOutAmong([...to, ...ownCc]);
+  if (optedOut.length) reasons.push('leiratkozott');
 
   return {
     draftId: d.id, threadId: t.id, version: d.version, expectedLastMessageId: t.last_message_id ?? '',
     from: normEmail(cfg.fromAddress), to, cc, bcc, subject: d.subject, body: d.body,
     problems, blockers, individualReasons: reasons, riskFlags: d.risk_flags,
     markCopy: !mark ? null : markListed ? 'cimzett' : cfg.copyMode,
+    optedOut,
   };
 }
 
@@ -123,6 +130,8 @@ const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex
 export async function approveAndSend(args: {
   userId: string; draftId: string; version: number; expectedLastMessageId: string; idempotencyKey: string;
   batchId?: string; mode: 'egyedi' | 'koteg';
+  /** A leiratkozott címzettek, akiknek a felhasználó tudatosan mégis küld (egyedi nézetből). */
+  optOutAck?: string[];
 }): Promise<SendOutcome> {
   const { userId, draftId } = args;
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.idempotencyKey)) return { draftId, ok: false, status: 'elutasitva', code: 'BAD_KEY', message: 'Hibás kérésazonosító.' };
@@ -137,6 +146,9 @@ export async function approveAndSend(args: {
   if (pv.blockers.length) return { draftId, ok: false, status: 'elutasitva', code: 'BLOCKED', message: pv.blockers.join(' ') };
   if (args.mode === 'koteg' && pv.individualReasons.length)
     return { draftId, ok: false, status: 'elutasitva', code: 'INDIVIDUAL_REQUIRED', message: 'Külön, megnyitott levélnézetből hagyható jóvá: ' + pv.individualReasons.map((r) => INDIVIDUAL_LABEL[r]).join('; ') };
+  const ack = new Set((args.optOutAck ?? []).map(normEmail));
+  if (pv.optedOut.length && (args.mode !== 'egyedi' || pv.optedOut.some((a) => !ack.has(a))))
+    return { draftId, ok: false, status: 'elutasitva', code: 'OPTED_OUT', message: `Leiratkozott címzett: ${pv.optedOut.join(', ')}. Csak a megnyitott levélnézetből, külön megerősítéssel küldhető (pl. ha ő írt nekünk kérdést).` };
   if (pv.individualReasons.includes('frissult_szal'))
     return { draftId, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.' };
 
@@ -156,14 +168,15 @@ export async function approveAndSend(args: {
       const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
       const a = await c.query<{ id: string }>(
         `INSERT INTO send_approvals (draft_id, draft_version, thread_id, thread_last_message_id, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, body_sha256,
-           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds],
+           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds, optout_ack)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds, pv.optedOut],
       );
       const marker = 'ad' + randomBytes(10).toString('hex');
       const j = await c.query<{ id: string }>(`INSERT INTO send_jobs (approval_id, marker) VALUES ($1, $2) RETURNING id`, [a.rows[0].id, marker]);
       await audit({ userId, action: 'send_approved', entityType: 'draft', entityId: draftId,
-        details: { version: d.version, mode: args.mode, to: pv.to, cc: pv.cc, bcc: pv.bcc, from: pv.from, approvalId: a.rows[0].id, batchId: args.batchId ?? null } }, c);
+        details: { version: d.version, mode: args.mode, to: pv.to, cc: pv.cc, bcc: pv.bcc, from: pv.from, approvalId: a.rows[0].id, batchId: args.batchId ?? null,
+          ...(pv.optedOut.length ? { optOutAck: pv.optedOut } : {}) } }, c);
       return j.rows[0].id;
     });
   } catch (e) {

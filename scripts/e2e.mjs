@@ -1597,6 +1597,73 @@ try {
     await ctxM.close();
   }
 
+  // 24) Leiratkozási lista: felismert kérés → javaslat → jóváhagyás; kézi felvétel; válasz csak megerősítéssel
+  {
+    await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+      VALUES ('e2e-oo', 't-e2e-oo', 'in', 'lena@pixelpress.example', 'Lena', '{info@arctavia.games}', '{}', 'Re: Lantern Drift for Pixel Press', 'Hi, thanks, but please remove me from your mailing list. Best, Lena', '[]', '{"Message-ID":"<e2e-oo@demo.example>"}', now())`);
+    await page.goto(BASE + '/levelek');
+    await page.click('button:has-text("Frissítés")');
+    await page.waitForTimeout(1200);
+    const sug = await one(`SELECT id, status, excerpt FROM contact_optouts WHERE pattern = 'lena@pixelpress.example'`);
+    check('leiratkozási kérés felismerve – csak javaslat (nem tilt magától)', sug?.status === 'javaslat' && sug.excerpt.includes('please remove me'), JSON.stringify(sug));
+    await page.goto(BASE + '/beallitasok');
+    check('Beállítások: „Leiratkozott címek” – 1 jóváhagyásra vár', ((await page.textContent('[data-testid=optout-link]').catch(() => '')) ?? '').includes('1 jóváhagyásra vár'));
+    const ooThread = (await one(`SELECT id FROM mail_threads WHERE subject = 'Re: Lantern Drift for Pixel Press'`)).id;
+    await page.goto(BASE + '/levelek/' + ooThread);
+    await page.waitForSelector('[data-testid=optout-suggestion]', { timeout: 10000 }).catch(() => null);
+    check('levélnézet: a felismert mondat és a döntés gombjai látszanak', ((await page.textContent('[data-testid=optout-suggestion]').catch(() => '')) ?? '').includes('please remove me from your mailing list'));
+    await page.screenshot({ path: `${SHOTS}/85-leiratkozas-javaslat.png` });
+    await page.click('[data-testid=optout-approve]');
+    await page.waitForSelector('[data-testid=optout-active]', { timeout: 10000 }).catch(() => null);
+    check('jóváhagyás után a levélnézet jelzi: leiratkozott', await page.isVisible('[data-testid=optout-active]')
+      && (await one(`SELECT status FROM contact_optouts WHERE id = $1`, [sug.id])).status === 'aktiv');
+
+    // kézi felvétel: ingyenes levelező domainje nem, céges domain igen
+    await page.goto(BASE + '/beallitasok/leiratkozas');
+    await page.fill('[data-testid=optout-input]', '@gmail.com');
+    await page.click('[data-testid=optout-add]');
+    await page.waitForSelector('[data-testid=optout-msg]', { timeout: 10000 }).catch(() => null);
+    check('kézi felvétel: ingyenes levelező egész domainje elutasítva', ((await page.textContent('[data-testid=optout-msg]')) ?? '').includes('Ingyenes levelezőnél'));
+    await page.fill('[data-testid=optout-input]', '@bigco.example');
+    await page.fill('[data-testid=optout-note]', 'telefonon kérte');
+    await page.click('[data-testid=optout-add]');
+    await page.waitForSelector('[data-testid=optout-row]:has-text("@bigco.example")', { timeout: 10000 }).catch(() => null);
+    check('kézi felvétel: céges domain felkerül (megjegyzéssel)', ((await page.textContent('[data-testid=optout-row]:has-text("@bigco.example")').catch(() => '')) ?? '').includes('telefonon kérte')
+      && await page.isVisible('[data-testid=optout-row]:has-text("lena@pixelpress.example")'));
+    check('mobilon nincs vízszintes túlcsordulás (Leiratkozott címek)', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/86-leiratkozott-cimek.png`, fullPage: true });
+
+    // válasz leiratkozott címzettnek: egyedi nézetben csak a megerősítő pipával
+    const dr = await one(`SELECT d.thread_id, d.to_addrs FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND d.source <> 'utankovetes'
+      AND NOT EXISTS (SELECT 1 FROM contact_optouts o WHERE o.pattern = ANY(d.to_addrs)) AND cardinality(d.risk_flags) = 0 ORDER BY t.updated_at DESC LIMIT 1`);
+    if (!dr) check('van küldhető tervezet a leiratkozás-próbához', false);
+    else {
+      await page.fill('[data-testid=optout-input]', dr.to_addrs[0]);
+      await page.click('[data-testid=optout-add]');
+      await page.waitForSelector(`[data-testid=optout-row]:has-text("${dr.to_addrs[0]}")`, { timeout: 10000 }).catch(() => null);
+      await page.goto(BASE + '/levelek/' + dr.thread_id);
+      await page.waitForSelector('[data-testid=detail-send]');
+      await page.click('[data-testid=detail-send]');
+      await page.waitForSelector('[data-testid=pv-optout]', { timeout: 10000 }).catch(() => null);
+      const disabledBefore = await page.isDisabled('[data-testid=confirm-send]');
+      await page.locator('[data-testid=pv-optout]').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/87-kuldes-leiratkozottnak.png` });
+      await page.check('[data-testid=pv-optout-ack]');
+      const enabledAfter = !(await page.isDisabled('[data-testid=confirm-send]'));
+      await page.click('[data-testid=confirm-send]');
+      await page.waitForSelector('[data-testid=send-result]', { timeout: 15000 }).catch(() => null);
+      const ap = await one(`SELECT a.optout_ack FROM send_approvals a JOIN drafts d ON d.id = a.draft_id WHERE d.thread_id = $1 ORDER BY a.approved_at DESC LIMIT 1`, [dr.thread_id]);
+      check('válasz leiratkozottnak: csak a megerősítő pipa után küldhető, a megerősítés rögzítve', disabledBefore && enabledAfter
+        && ((await page.textContent('[data-testid=send-result]').catch(() => '')) ?? '').includes('Elküldve') && ap?.optout_ack?.[0] === dr.to_addrs[0], JSON.stringify({ disabledBefore, enabledAfter, ap }));
+      await page.keyboard.press('Escape').catch(() => null);
+    }
+    // levétel a listáról
+    await page.goto(BASE + '/beallitasok/leiratkozas');
+    await page.click('[data-testid=optout-row]:has-text("@bigco.example") [data-testid=optout-remove]');
+    await page.waitForTimeout(800);
+    check('levétel a listáról', (await one(`SELECT status FROM contact_optouts WHERE pattern = '@bigco.example' ORDER BY created_at DESC LIMIT 1`)).status === 'visszavonva');
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

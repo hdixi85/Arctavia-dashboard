@@ -138,3 +138,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `docs/KETLEPCSOS-BELEPES.md`, állapot `IMPLEMENTATION_STATUS.md` 20.). Új függőség: `qrcode`. Kötelezővé tétel: Beállítások → Felhasználók
    (előbb az admin saját 2FA-ja kell). Vészhelyzet: `npm run user:mfa-reset -- --email …` (Render Shell). vitest 364/364, e2e 367/367.
    Utána (Dani jóváhagyta a sorrendet): Leiratkozási lista (opt-out), majd Tartalmak kimutatás nézet.
+6. **Leiratkozási lista (opt-out)** – Dani 2026-12-12 („Mehet a leiratkozási lista”): kész a munkaágon (migráció 039,
+   `src/lib/optout.ts`, leírás `docs/LEIRATKOZAS.md`, állapot `IMPLEMENTATION_STATUS.md` 21.). Felismerés csak javaslat (ember dönt);
+   megkeresés/emlékeztető/utánkövetés tiltva; válasz csak egyenként, megerősítéssel. vitest 374/374, e2e 376/376.
+   Következő: Tartalmak kimutatás nézet.

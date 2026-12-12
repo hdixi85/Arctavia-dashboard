@@ -57,7 +57,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
   const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
   const map: Record<string, Area | 'altalanos' | 'admin'> = {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
-    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
+    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', content: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',

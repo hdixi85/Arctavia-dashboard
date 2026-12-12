@@ -8,6 +8,7 @@ export type PreviewData = {
   from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string;
   problems: { code: string; message: string }[]; blockers: string[]; individualReasons: string[]; riskFlags: string[];
   markCopy?: 'cc' | 'bcc' | 'cimzett' | null;
+  optedOut?: string[];
 };
 const MARK_COPY: Record<string, string> = { cc: 'másolatban (CC)', bcc: 'titkos másolatban (BCC)', cimzett: 'címzettként' };
 export type Outcome = { ok: boolean; status: string; code?: string; message: string; jobId?: string; draftId: string };
@@ -17,6 +18,7 @@ const REASON: Record<string, string> = {
   frissult_szal: 'A szálba a tervezet óta új levél érkezett',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',
+  leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
 };
 
 export function statusBadge(s: string) {
@@ -37,6 +39,7 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [out, setOut] = useState<Outcome | null>(null);
+  const [ack, setAck] = useState(false);
   const key = useRef(newKey('s'));
   const sent = useRef(false);
 
@@ -44,13 +47,14 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
     api<PreviewData & { error?: string }>(`/api/drafts/${draftId}/preview`).then((r) => (r.ok ? setPv(r.data) : setErr(r.data?.error ?? 'Hiba')));
   }, [draftId]);
 
-  const blocked = !pv || pv.problems.length > 0 || pv.blockers.length > 0 || pv.individualReasons.includes('frissult_szal') || (mode === 'lista' && pv.individualReasons.length > 0);
+  const blocked = !pv || pv.problems.length > 0 || pv.blockers.length > 0 || pv.individualReasons.includes('frissult_szal') || (mode === 'lista' && pv.individualReasons.length > 0) || (!!pv.optedOut?.length && !ack);
 
   async function send() {
     if (!pv || sent.current) return; // dupla koppintás ellen
     sent.current = true; setBusy(true);
     const r = await api<Outcome & { error?: string }>(`/api/drafts/${draftId}/send`, 'POST', {
       version: pv.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key.current, mode,
+      ...(pv.optedOut?.length && ack ? { optOutAck: pv.optedOut } : {}),
     });
     setBusy(false);
     setOut(r.data?.status ? r.data : { ok: false, status: 'elutasitva', message: r.data?.error ?? 'Hiba', draftId });
@@ -89,6 +93,13 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
                 {mode === 'lista' ? 'Ezt a levelet a megnyitott levélnézetből kell jóváhagyni: ' : 'Figyelem: '}
                 {pv.individualReasons.map((r) => REASON[r] ?? r).join('; ')}.
                 {mode === 'lista' && <> <Link href={`/levelek/${pv.threadId}`}>Levél megnyitása ›</Link></>}
+              </div>
+            )}
+            {mode === 'egyedi' && !!pv.optedOut?.length && (
+              <div className="alert bad stack" style={{ gap: 6 }} data-testid="pv-optout">
+                <div><b>Leiratkozott címzett:</b> {pv.optedOut.join(', ')} – kérte, hogy ne keressük.</div>
+                <label className="checkline"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="pv-optout-ack" />
+                  <span>Tudom. Ő írt nekünk, és erre a levélre válasz kell (nem megkeresés, nem hírlevél).</span></label>
               </div>
             )}
             {out && (

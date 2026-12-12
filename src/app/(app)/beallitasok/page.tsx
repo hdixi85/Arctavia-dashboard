@@ -24,6 +24,7 @@ import { SettingsForm } from './SettingsForm';
 import { AiBudget } from './AiBudget';
 import { ExternalAi } from './ExternalAi';
 import { listIngestKeys } from '@/lib/ingest';
+import { pendingOptoutCount } from '@/lib/optout';
 import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 
@@ -38,6 +39,7 @@ const ACTION: Record<string, string> = {
   ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', user_role_changed: 'Szerep módosítva', invitation_created: 'Meghívó készült', invitation_sent: 'Meghívó elküldve', invitation_revoked: 'Meghívó visszavonva', invitation_accepted: 'Meghívó elfogadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
   login_password_ok: 'Jelszó jó – kódra vár (kétlépcsős)', login_mfa_failed: 'Hibás kétlépcsős kód', login_mfa_locked: 'Kétlépcsős belépés: túl sok hibás kód', mfa_enabled: 'Kétlépcsős belépés bekapcsolva', mfa_disabled: 'Kétlépcsős belépés kikapcsolva',
   mfa_recovery_used: 'Tartalékkóddal belépés', mfa_recovery_regenerated: 'Új tartalékkódok', mfa_reset_by_admin: 'Kétlépcsős belépés visszaállítva (admin)', mfa_required_on: 'Kétlépcsős belépés kötelező lett', mfa_required_off: 'Kétlépcsős belépés már nem kötelező',
+  optout_suggested: 'Leiratkozási kérés felismerve (javaslat)', optout_added: 'Leiratkozott cím felvéve', optout_approved: 'Leiratkozás jóváhagyva', optout_rejected: 'Leiratkozási javaslat elvetve', optout_removed: 'Leiratkozott cím levéve',
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
@@ -60,6 +62,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
     </>
   );
   const SOURCE: Record<string, string> = { asztalra: 'Asztalra került', futo_projekt: 'futó projekt lett', elvetve: 'elvetve', nincs_valasz: '„Nincs válasz”', visszajelzes: 'visszajelzés' };
+  const optoutPending = await pendingOptoutCount();
   const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
   const decisions = await recentDecisions(20).catch(() => []);
   const ai = await aiStatus();
@@ -111,6 +114,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
             : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}; Márk ({cfg.bccAddress}) {cfg.copyMode === 'cc' ? 'másolatban (CC)' : 'titkos másolatban (BCC)'}.</div>}
           <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
         </div>
+
+        <a className="card small row dlink" href="/beallitasok/leiratkozas" data-testid="optout-link">🚫 <b>Leiratkozott címek</b> – akiket nem keresünk{optoutPending > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }} data-testid="optout-pending-count">{optoutPending} jóváhagyásra vár</span>}<span className="spacer" />›</a>
 
         <div className="section-title">Feladói szabályok (Tájékoztató)</div>
         <div className="card"><SenderRules rules={rules} /></div>

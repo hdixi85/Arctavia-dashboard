@@ -16,6 +16,7 @@ import { onNoReply, trackPending } from './tracking';
 import { recordDecision } from './learning';
 import { historyCutoff } from './history';
 import { incompleteParts } from './placeholders';
+import { scanThreadForOptOuts } from './optout';
 export { historyCutoff } from './history';
 
 // ---------------------------------------------------------------------------------------------
@@ -89,7 +90,11 @@ export async function ingestThread(providerName: string, t: ProviderThread, opts
     return none;
   }
   const r = await upsertThread(providerName, t, !!opts.imported);
-  if (r.newMessages > 0) await touchLinkedProject(r.threadId);
+  if (r.newMessages > 0) {
+    await touchLinkedProject(r.threadId);
+    // leiratkozási kérés felismerése → csak javaslat (ember hagyja jóvá); előzmény-importnál értesítés nélkül
+    await scanThreadForOptOuts(r.threadId, { notify: !opts.imported }).catch((e) => console.error('optout scan', e));
+  }
   const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
   // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
   await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId, t.historyId ?? null]);

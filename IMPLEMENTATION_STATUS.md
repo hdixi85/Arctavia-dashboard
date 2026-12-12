@@ -293,6 +293,19 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   - teljes futás: vitest 364/364; e2e: bekapcsolás, belépés kóddal, rossz kód, kötelezővé tétel (Márk átirányítva, API 403), kikapcsolás tartalékkóddal.
 - **Korlát:** valódi telefonos appal még nincs kipróbálva (a kódszámítás az RFC tesztvektorain ellenőrizve).
 
+## 21. Leiratkozási lista (opt-out) – munkaágon (2026-12-12)
+- **Mi készült** (migráció 039, `src/lib/optout.ts`, leírás `docs/LEIRATKOZAS.md`):
+  - Beállítások → Leiratkozott címek (Admin + Csapattag): jóváhagyásra váró javaslatok, aktív lista, kézi felvétel, levétel, 90 napos előzmény;
+  - felismerés beérkező levélből (angol + magyar mondatok, csak az új rész, hírlevél / automatikus / csapat-levél kihagyva) → csak **javaslat**, értesítés + push; a levél oldalán jóváhagyó doboz;
+  - cím vagy egész céges domain (`@ceg.com`); ingyenes levelezők domainje és a csapat címei nem vehetők fel.
+- **Tiltás:** creator-megkeresés (készítés, jóváhagyás, sorba állítás, kiküldés, kézi „elküldtem”), emlékeztető, automatikus utánkövetés (CC-ből kimarad);
+  válasz csak egyenként, megerősítő jelölőnégyzettel (`send_approvals.optout_ack` + napló), kötegben soha (szerver is ellenőrzi: `OPTED_OUT`).
+- **Tesztek:**
+  - `tests/optout.test.ts` (10): felismerés igen/nem esetek, minták, javaslat-folyamat, küldési szabályok, utánkövetés, megkeresés;
+  - 17 szándékos hibából mind a 17-et elkapják;
+  - teljes futás: vitest 374/374, e2e 376/376 (javaslat levélből, jóváhagyás, kézi felvétel, @gmail.com elutasítva, küldés megerősítéssel, levétel).
+- **Korlát:** a felismerés kulcsmondat-alapú (angol, magyar); más nyelvű vagy körülírt kérést nem vesz észre – ilyenkor kézzel kell felvenni.
+
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).

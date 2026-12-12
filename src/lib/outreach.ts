@@ -8,6 +8,7 @@ import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
 import { hasMissing, renderTemplate, type TemplateField } from './outreach-template';
+import { creatorOptedOut, isOptedOut } from './optout';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
 
@@ -114,6 +115,8 @@ export async function createOutreachDrafts(creatorIds: string[], gameId: string,
     const c = await q1<{ blocked: boolean; business_email: string | null; name: string }>(`SELECT blocked, business_email, name FROM creators WHERE id = $1 AND deleted_at IS NULL`, [cid]);
     if (!c) { skipped.push({ creatorId: cid, reason: 'Nincs ilyen creator.' }); continue; }
     if (c.blocked) { skipped.push({ creatorId: cid, reason: `${c.name}: tiltólistán.` }); continue; }
+    const out = await creatorOptedOut(cid);
+    if (out) { skipped.push({ creatorId: cid, reason: `${c.name}: leiratkozott (${out}) – kérte, hogy ne keressük.` }); continue; }
     const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'kezi_atvetel', 'sorban', 'kuldes_alatt', 'ellenorizendo')`, [cid, gameId]);
     if (open) { skipped.push({ creatorId: cid, reason: `${c.name}: ehhez a játékhoz már van nyitott megkeresése.` }); continue; }
     const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);
@@ -139,6 +142,13 @@ export async function createOutreachDrafts(creatorIds: string[], gameId: string,
 }
 
 const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt'];
+
+/** Leiratkozott-e a megkeresés címzettje (a megadott cím vagy a creator bármely e-mail-címe). */
+async function draftOptedOut(creatorId: string, toEmail: string | null): Promise<string | null> {
+  if (toEmail && await isOptedOut(toEmail)) return normEmail(toEmail);
+  return creatorOptedOut(creatorId);
+}
+const OPTED_OUT_MSG = (a: string) => `A címzett leiratkozott (${a}) – kérte, hogy ne keressük. Nem küldhető.`;
 
 /** Szerkesztés: új verzió, a jóváhagyás elvész. Játékcserénél a szöveg újra készül az új játékkal. */
 export async function updateOutreach(id: string, expectedVersion: number, p: { subject?: string; body?: string; keyNote?: string; embargoAt?: string | null; gameId?: string; cc?: string[] }, userId: string) {
@@ -169,9 +179,11 @@ export async function updateOutreach(id: string, expectedVersion: number, p: { s
 
 /** Jóváhagyás – csak a megtekintett verzióra; kétszeri kattintás nem hoz létre második jóváhagyást. Kontakt nélkül és hiányzó adattal nem hagyható jóvá. */
 export async function approveOutreach(id: string, version: number, userId: string) {
-  const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean }>(
-    `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
+  const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean; creator_id: string }>(
+    `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked, d.creator_id FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
+  const oo = await draftOptedOut(d.creator_id, d.to_email);
+  if (oo) throw new ConflictError('OPTED_OUT', OPTED_OUT_MSG(oo));
   if (d.status === 'jovahagyva' && d.version === version) return { already: true };
   if (d.version !== version) throw new ConflictError('VERSION_CONFLICT', 'A szöveg közben változott – nézd át újra, és az új verziót hagyd jóvá.');
   if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
@@ -200,8 +212,10 @@ export async function queueOutreach(items: { id: string; version: number }[], us
   const queued: string[] = [];
   const skipped: { id: string; reason: string }[] = [];
   for (const it of items.slice(0, MAX_TEMPLATE_BATCH)) {
-    const d = await q1<{ status: string; version: number; channel: string; name: string }>(`SELECT d.status, d.version, d.channel, c.name FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [it.id]);
+    const d = await q1<{ status: string; version: number; channel: string; name: string; creator_id: string; to_email: string | null }>(`SELECT d.status, d.version, d.channel, c.name, d.creator_id, d.to_email FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [it.id]);
     if (!d) { skipped.push({ id: it.id, reason: 'Nincs ilyen megkeresés.' }); continue; }
+    const oo = await draftOptedOut(d.creator_id, d.to_email);
+    if (oo) { skipped.push({ id: it.id, reason: `${d.name}: ${OPTED_OUT_MSG(oo)}` }); continue; }
     if (d.channel !== 'email') { skipped.push({ id: it.id, reason: `${d.name}: nem e-mail – kézzel kell elküldeni.` }); continue; }
     try { if (d.status === 'piszkozat') await approveOutreach(it.id, it.version, userId); }
     catch (e) { skipped.push({ id: it.id, reason: `${d.name}: ${(e as Error).message}` }); continue; }
@@ -223,6 +237,9 @@ export async function unqueueOutreach(id: string, userId: string) {
 
 /** Nem e-mail csatorna: te küldöd el kézzel, utána itt jelölöd. Csak jóváhagyott verzióra. */
 export async function markManualSent(id: string, version: number, userId: string) {
+  const cur = await q1<{ creator_id: string; to_email: string | null }>(`SELECT creator_id, to_email FROM outreach_drafts WHERE id = $1`, [id]);
+  const oo = cur ? await draftOptedOut(cur.creator_id, cur.to_email) : null;
+  if (oo) throw new ConflictError('OPTED_OUT', OPTED_OUT_MSG(oo));
   const r = await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = now(), sent_manually = true, updated_at = now()
     WHERE id = $1 AND version = $2 AND approved_version = version AND status = 'jovahagyva' AND channel <> 'email' RETURNING creator_id, game_id`, [id, version]);
   if (!r.length) throw new ConflictError('NOT_APPROVED', 'Előbb hagyd jóvá ezt a verziót (csak nem e-mail csatornánál jelölhető kézi küldésnek).');
@@ -251,6 +268,8 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
   if (!claimed) return 'nincs';
   const fail = async (msg: string, status = 'sikertelen') => { await q(`UPDATE outreach_drafts SET status = $2, last_error = $3, updated_at = now() WHERE id = $1`, [claimed.id, status, msg]); return 'hiba' as const; };
   if (claimed.blocked) return fail('Közben tiltólistára került – nem küldtük el.');
+  const oo = await draftOptedOut(claimed.creator_id, claimed.to_email);
+  if (oo) return fail(`Közben leiratkozott (${oo}) – nem küldtük el.`);
   if (claimed.approved_version !== claimed.version || !claimed.to_email || !isValidEmail(claimed.to_email)) return fail('A jóváhagyott verzió vagy a cím nem érvényes – nem küldtük el.');
   if (hasMissing(claimed.subject) || hasMissing(claimed.body)) return fail('Hiányzó adat a szövegben – nem küldtük el.');
   const cfg = await getSendConfig();
@@ -301,6 +320,8 @@ export async function createReminderDraft(id: string, userId: string) {
   if (!d || d.status !== 'elkuldve') throw new ConflictError('NOT_SENT', 'Emlékeztető csak elküldött, válasz nélküli megkereséshez készíthető.');
   const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'sorban', 'kuldes_alatt')`, [d.creator_id, d.game_id]);
   if (open) throw new ConflictError('OPEN_EXISTS', 'Ehhez a creatorhoz és játékhoz már van nyitott megkeresés.');
+  const oo = await draftOptedOut(d.creator_id, d.to_email);
+  if (oo) throw new ConflictError('OPTED_OUT', `A címzett leiratkozott (${oo}) – emlékeztető nem készül.`);
   const body = `Hi ${d.creator_name},\n\nJust a short follow-up on my previous message about ${d.game_name} – happy to send more details if it sounds interesting.\n\n${SIGNATURE[d.brand]}`;
   const subject = (/^re:/i.test(d.subject) ? d.subject : `Re: ${d.subject}`).slice(0, 140);
   const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, status, created_by, channel, to_contact, contact_url, cc, mode)
