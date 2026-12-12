@@ -11,6 +11,9 @@ import { getThresholds } from '@/lib/games/competitor-alerts';
 import { PushToggle } from './PushToggle';
 import { AutoReadToggle } from './AutoReadToggle';
 import { autoReadEnabled } from '@/lib/auto-read';
+import { stopsView } from '@/lib/stops';
+import { workerJobs } from '@/lib/worker-jobs';
+import { StopsPanel } from './StopsPanel';
 import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
 import { GmailConnect } from './GmailConnect';
@@ -67,6 +70,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const optoutPending = await pendingOptoutCount();
   const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
   const decisions = await recentDecisions(20).catch(() => []);
+  const [stops, wj] = await Promise.all([stopsView(), workerJobs()]);
+  const when = (x: string | Date | null) => (x ? new Date(x).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
   const ai = await aiStatus();
   const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
   const [aiMode, ingestKeys] = user.role === 'admin' ? await Promise.all([refreshAiMode(), listIngestKeys()]) : ['kulso' as const, []];
@@ -85,6 +90,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
     <>
       <TopBar title="Beállítások" back="/levelek" />
       <div className="stack">
+        <div className="section-title" id="veszleallitas">Vészleállítás</div>
+        <div className="card"><StopsPanel initial={JSON.parse(JSON.stringify(stops))} isAdmin={user.role === 'admin'} /></div>
         <div className="section-title">Kapcsolatok</div>
         <div className="card stack small">
           <div className="row"><span className={`badge ${status.connected ? 'b-ok' : 'b-bad'}`}>{status.connected ? 'Él' : 'Nincs kapcsolat'}</span>
@@ -103,6 +110,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
           isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
         <div className="card"><AutoReadToggle on={await autoReadEnabled()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
+        <div className="section-title" id="hatter">Háttérfolyamatok állapota</div>
+        <div className="card small stack" data-testid="worker-health" style={{ gap: 4 }}>
+          <div>Háttérfeldolgozó utoljára jelentkezett: <b data-testid="worker-heartbeat">{wj.heartbeat ? when(wj.heartbeat) : 'még nem'}</b>
+            {wj.heartbeat && Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000 && <span className="b-bad"> – több mint 5 perce nem fut!</span>}
+            {stops.workers.on && <span className="b-bad"> · ⛔ leállítva (csak a Gmail-beolvasás fut)</span>}</div>
+          {wj.jobs.length === 0 ? <div className="muted">Még nincs adat (a háttérfeldolgozó első köre után jelenik meg).</div> : wj.jobs.map((j) => {
+            const bad = !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at));
+            return (
+              <div key={j.name} className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="worker-job" data-bad={bad ? '1' : '0'}>
+                <span className={`badge ${bad ? 'b-bad' : 'b-ok'}`}>{bad ? 'Hiba' : 'OK'}</span><b>{j.name}</b>
+                <span className="muted">utolsó futás {when(j.last_run_at)}{j.failures ? ` · ${j.failures} / ${j.runs} hibás kör` : ''}{j.skipped_at && stops.workers.on ? ' · szünetel' : ''}</span>
+                {bad && j.last_error && <div className="tiny b-bad" style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{j.last_error}</div>}
+              </div>
+            );
+          })}
+        </div>
 
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/slack" data-testid="slack-link">💬 <b>Slack (játéktesztelés)</b> – csatorna, próbaüzem / éles, STOP<span className="spacer" />›</a>}

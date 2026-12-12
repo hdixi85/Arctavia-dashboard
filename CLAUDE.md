@@ -167,3 +167,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    d) melyik hiányzó részt építsem elsőként (lista a fenti fájlban);
    e) összevonás után: Beállítások → Gmail-kapcsolat – nincs-e „olvasottság joga hiányzik” figyelmeztetés (ha van: Gmail újrakapcsolása).
    Ráér: Meta-app, Discord bot, X-döntés, TikTok-jelentkezés, Twitch-app (lásd a 2026-12-11-i listát fent).
+10. **Vészleállítás + háttérfolyamatok állapota (V1.8 20.)** – Dani 2026-12-12 este („amiket nélkülem meg tudsz csinálni, csináld”): kész a munkaágon
+   (migráció 042, `src/lib/stops.ts`, `src/lib/worker-jobs.ts`, Beállítások → Vészleállítás; állapot `IMPLEMENTATION_STATUS.md` 24.). Bekapcsolás Admin/Csapattag,
+   feloldás csak admin. vitest 399/399, e2e 400/400. Összevonás csak Dani engedélyével.

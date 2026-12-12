@@ -1753,6 +1753,36 @@ try {
     check('hibás érték: elutasítva', r.status() === 400);
   }
 
+  // 27) Vészleállítás (20.): STOP levélküldés – piros sáv minden oldalon, a küldés elutasítva, semmi nem megy ki; feloldás admin; háttérfolyamatok állapota
+  {
+    await page.goto(BASE + '/beallitasok#veszleallitas');
+    await page.waitForSelector('[data-testid=stops]');
+    check('vészleállítás: a kapcsolók látszanak, alapból minden fut', (await page.locator('[data-testid=stops] [data-on="1"]').count()) === 0
+      && (await page.locator('[data-testid^=stop-][data-on]').count()) === 4
+      && ((await page.textContent('[data-testid=stop-publish]')) ?? '').includes('nem publikál automatikusan'));
+    check('háttérfolyamatok állapota látszik', await page.isVisible('[data-testid=worker-health]'));
+    await page.click('[data-testid=stop-email-on]');
+    await page.waitForSelector('[data-testid=stop-email][data-on="1"]');
+    check('STOP levélküldés: mentve, ki és mikor', ((await page.textContent('[data-testid=stop-email]')) ?? '').includes('Leállította:'));
+    await page.locator('[data-testid=stops]').screenshot({ path: `${SHOTS}/94-veszleallitas.png` });
+    await page.goto(BASE + '/ma');
+    const banner = (await page.textContent('[data-testid=stop-banner]').catch(() => '')) ?? '';
+    check('piros sáv minden oldalon: „levélküldés leállítva”', banner.includes('levélküldés') && banner.includes('leállítva'), banner);
+    await page.screenshot({ path: `${SHOTS}/95-veszleallitas-sav.png` });
+    const d = await one(`SELECT d.id, d.version, t.last_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.hidden_at IS NULL ORDER BY d.created_at LIMIT 1`);
+    const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    const r = await page.request.post(BASE + `/api/drafts/${d.id}/send`, { data: { version: d.version, expectedLastMessageId: d.last_message_id, idempotencyKey: 'e2estop' + Date.now(), mode: 'egyedi' } });
+    const rj = await r.json();
+    check('STOP alatt a küldés elutasítva, semmi nem ment ki', r.status() === 409 && rj.code === 'STOPPED'
+      && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore, JSON.stringify(rj));
+    await page.goto(BASE + '/beallitasok#veszleallitas');
+    await page.waitForSelector('[data-testid=stop-email-off]');
+    await page.click('[data-testid=stop-email-off]');
+    await page.waitForSelector('[data-testid=stop-email][data-on="0"]');
+    await page.goto(BASE + '/ma');
+    check('feloldás után a sáv eltűnik', !(await page.isVisible('[data-testid=stop-banner]')));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

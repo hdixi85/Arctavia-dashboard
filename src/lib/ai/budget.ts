@@ -1,5 +1,6 @@
 import { q, q1 } from '../db';
 import { PRICE_PER_MTOK, WEB_SEARCH_USD } from './prices';
+import { spendStopped } from '../stops';
 
 /**
  * AI-költségvédelem:
@@ -53,6 +54,7 @@ export async function aiGate(purpose: string): Promise<Gate> {
   const mode = await q1<{ value: unknown }>(`SELECT value FROM app_settings WHERE key = 'ai.mode'`).catch(() => null);
   if ((mode?.value ?? (process.env.AI_MODE === 'api' ? 'api' : 'kulso')) === 'kulso')
     return { ok: false, code: 'PAUSED', message: 'Külső AI mód: az app nem hívja az AI-t – ezt a chat készíti (kérd a chatben, vagy a reggeli futás elvégzi).' };
+  if (await spendStopped()) return { ok: false, code: 'PAUSED', message: 'Vészleállítás: a költés le van állítva (Beállítások → Vészleállítás) – fizetős AI-hívás nincs.' };
   const until = await setting<string>('ai.paused_until');
   if (until && new Date(until) > new Date()) return { ok: false, code: 'PAUSED', message: `Az AI szünetel ${new Date(until).toLocaleTimeString('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' })}-ig (elfogyott kredit vagy fizetési hiba).` };
   const [spent, budget] = [await monthSpend(), await monthlyBudget()];

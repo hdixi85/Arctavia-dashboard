@@ -29,6 +29,7 @@ import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
 import { autoReadTick } from '../src/lib/auto-read';
+import { jobError, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
@@ -42,61 +43,63 @@ async function syncTick() {
   if (syncBusy) return;
   syncBusy = true;
   try {
-    const r = await syncInbox();
-    if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
-  } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
-  try {
-    const n = await autoReadTick();   // a feldolgozott levelezés olvasott lesz (itt és a Gmailben) – levelet nem küld
-    if (n) console.log(new Date().toISOString(), 'automatikusan olvasottra jelölve:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'olvasottra jelölés hiba:', (e as Error).message); }
-  finally { syncBusy = false; }
+    // olvasás: STOP workers alatt is fut (V1.8 20.: az olvasási modulok külön tovább működhetnek)
+    await runJob('Gmail-levelek beolvasása', async () => {
+      const r = await syncInbox();
+      if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
+    }, { always: true });
+    await runJob('Automatikus olvasottság', async () => {
+      const n = await autoReadTick();   // a feldolgozott levelezés olvasott lesz (itt és a Gmailben) – levelet nem küld; alapból KI
+      if (n) console.log(new Date().toISOString(), 'automatikusan olvasottra jelölve:', n);
+    });
+  } finally { syncBusy = false; }
 }
 /** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */
 async function tick() {
   try {
     const sp = await scanSpam();
     if (sp?.flagged) console.log(new Date().toISOString(), 'spam-ellenőrzés: lehet fontos', sp.flagged);
-  } catch (e) { console.error(new Date().toISOString(), 'spam-ellenőrzés hiba:', (e as Error).message); }
+  } catch (e) { jobError('spam-ellenőrzés hiba', e); }
   try {
     const n = await fillMissingTopics();
     if (n) console.log(new Date().toISOString(), 'témanév pótolva:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'témanév hiba:', (e as Error).message); }
+  } catch (e) { jobError('témanév hiba', e); }
   try {
     const n = await autoCloseQuiet();
     if (n) console.log(new Date().toISOString(), 'automatikusan lezárt csendes szál:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'lezárás hiba:', (e as Error).message); }
+  } catch (e) { jobError('lezárás hiba', e); }
   try {
     // Steam-felderítés naponta egyszer (a Steam terhelését kímélve)
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
-  } catch (e) { console.error(new Date().toISOString(), 'felderítés hiba:', (e as Error).message); }
+  } catch (e) { jobError('felderítés hiba', e); }
   try {
     // Versenytársak (7.1): naponta egy nyilvános bolti pillanatkép (5 percenként legfeljebb 8 játék, a forrásokat kímélve)
     const n = await refreshDueCompetitors(8);
     if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'versenytárs-pillanatkép hiba:', (e as Error).message); }
+  } catch (e) { jobError('versenytárs-pillanatkép hiba', e); }
   try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);
     if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'versenytárs-értékelésminta hiba:', (e as Error).message); }
+  } catch (e) { jobError('versenytárs-értékelésminta hiba', e); }
   try {
     // Játékteszt (8.): határidő-emlékeztető a tesztelőnek, lejártnál eszkaláció a kiosztónak és az adminnak (8–20 óra között)
     const r = await runQaReminders();
     if (r.reminded || r.overdue) console.log(new Date().toISOString(), 'QA-emlékeztető:', JSON.stringify(r));
-  } catch (e) { console.error(new Date().toISOString(), 'QA-emlékeztető hiba:', (e as Error).message); }
+  } catch (e) { jobError('QA-emlékeztető hiba', e); }
   try {
     const m = await remeasurePending(5);
     if (m) console.log(new Date().toISOString(), 'creator-mérés (YouTube):', m);
-  } catch (e) { console.error(new Date().toISOString(), 'creator-mérés hiba:', (e as Error).message); }
+  } catch (e) { jobError('creator-mérés hiba', e); }
   try {
     const n = await regenerateFallbackDrafts(5);
     if (n) console.log(new Date().toISOString(), 'tartalék-tervezet AI-ra cserélve:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'tartalék-tervezet hiba:', (e as Error).message); }
+  } catch (e) { jobError('tartalék-tervezet hiba', e); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);
-  } catch (e) { console.error(new Date().toISOString(), 'utánkövetés hiba:', (e as Error).message); }
+  } catch (e) { jobError('utánkövetés hiba', e); }
 }
 async function reminders() {
   try {
@@ -113,23 +116,23 @@ async function reminders() {
     const ev = await evaluatePending(3);
     if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
     if (await refreshSummary()) console.log(new Date().toISOString(), 'vezetői összefoglaló frissítve');
-  } catch (e) { console.error(new Date().toISOString(), 'összefoglaló/store hiba:', (e as Error).message); }
+  } catch (e) { jobError('összefoglaló/store hiba', e); }
   try {
     const t = await trackPending(10);
     const n = t.filter((x) => x.fields?.length || x.created).length;
     if (n) console.log(new Date().toISOString(), 'projektkövetés:', JSON.stringify(t.filter((x) => x.projectId)));
-  } catch (e) { console.error(new Date().toISOString(), 'projektkövetés hiba:', (e as Error).message); }
+  } catch (e) { jobError('projektkövetés hiba', e); }
   try {
     const r = await fireDueReminders();
     if (r.fired) console.log(new Date().toISOString(), 'emlékeztetők:', JSON.stringify(r));
-  } catch (e) { console.error(new Date().toISOString(), 'emlékeztető hiba:', (e as Error).message); }
+  } catch (e) { jobError('emlékeztető hiba', e); }
   try {
     const d = await dailySummary();
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
-  } catch (e) { console.error(new Date().toISOString(), 'összefoglaló hiba:', (e as Error).message); }
+  } catch (e) { jobError('összefoglaló hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
-  } catch (e) { console.error(new Date().toISOString(), 'csapat-összefoglaló hiba:', (e as Error).message); }
+  } catch (e) { jobError('csapat-összefoglaló hiba', e); }
 }
 async function oneTime() {
   try {
@@ -143,7 +146,7 @@ async function oneTime() {
     if (r5) console.log(new Date().toISOString(), 'egyszeri újrasorolás (v5: nem igényel választ) kész:', JSON.stringify(r5));
     const b = await trackingBackfillV1();
     if (b) console.log(new Date().toISOString(), 'egyszeri projektkövetés a meglévő projektekre:', JSON.stringify(b));
-  } catch (e) { console.error(new Date().toISOString(), 'újrasorolás hiba:', (e as Error).message); }
+  } catch (e) { jobError('újrasorolás hiba', e); }
 }
 let outreachBusy = false;
 /** Creator-megkeresések: a TE indításodra sorba állított e-mailek egyesével, napi limittel és 2–4 perc szünettel; válaszfelismerés. */
@@ -155,7 +158,7 @@ async function outreach() {
     if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
     const n = await detectOutreachReplies();
     if (n) console.log(new Date().toISOString(), 'creator-megkeresés: válasz érkezett:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'creator-megkeresés hiba:', (e as Error).message); }
+  } catch (e) { jobError('creator-megkeresés hiba', e); }
   finally { outreachBusy = false; }
 }
 
@@ -174,7 +177,7 @@ async function influencers() {
     for (let i = 0; i < 3 && await runDiscoveryStep(); i++) { /* a lépés maga ment */ }
     const x = await runCrossrefStep();
     if (x) console.log(new Date().toISOString(), 'YouTube-kereszthivatkozás ellenőrizve:', x);
-  } catch (e) { console.error(new Date().toISOString(), 'influencer-keresés hiba:', (e as Error).message); }
+  } catch (e) { jobError('influencer-keresés hiba', e); }
   finally { infBusy = false; }
 }
 
@@ -189,7 +192,7 @@ async function historyImport() {
     if (r && (r.listed || r.processed || r.failed)) console.log(new Date().toISOString(), 'előzmény-import:', JSON.stringify(r));
     const c = await cleanSlateV1();
     if (c) console.log(new Date().toISOString(), 'tiszta lap:', JSON.stringify(c));
-  } catch (e) { console.error(new Date().toISOString(), 'előzmény-import hiba:', (e as Error).message); }
+  } catch (e) { jobError('előzmény-import hiba', e); }
   finally { importBusy = false; }
 }
 let marketBusy = false;
@@ -200,7 +203,7 @@ async function market() {
   try {
     await failStale();
     for (let id = await runNextMarketJob(); id; id = await runNextMarketJob()) console.log(new Date().toISOString(), 'piacelemzés lefutott:', id);
-  } catch (e) { console.error(new Date().toISOString(), 'piacelemzés hiba:', (e as Error).message); }
+  } catch (e) { jobError('piacelemzés hiba', e); }
   finally { marketBusy = false; }
 }
 let slackBusy = false;
@@ -213,7 +216,7 @@ async function slack() {
     if (o.sent || o.dryRun || o.failed) console.log(new Date().toISOString(), 'Slack kimenő:', JSON.stringify(o));
     const n = await processInbox(20);
     if (n) console.log(new Date().toISOString(), 'Slack bejövő feldolgozva:', n);
-  } catch (e) { console.error(new Date().toISOString(), 'Slack hiba:', (e as Error).message); }
+  } catch (e) { jobError('Slack hiba', e); }
   finally { slackBusy = false; }
 }
 let steamBusy = false;
@@ -233,7 +236,7 @@ async function steamParts() {
       const w = await syncSteamWishlist();
       console.log(new Date().toISOString(), 'Steam-kívánságlista:', JSON.stringify(w));
     }
-  } catch (e) { console.error(new Date().toISOString(), 'Steam-eladások hiba:', (e as Error).message.slice(0, 200)); }
+  } catch (e) { jobError('Steam-eladások hiba', e); }
   try {
     // kiment tartalmak (14.1): saját YouTube-csatorna új feltöltései + napi nézettség (hivatalos API, kulccsal)
     if (await discoverDue()) console.log(new Date().toISOString(), 'YouTube-feltöltések:', JSON.stringify(await discoverYoutubeUploads()));
@@ -241,23 +244,27 @@ async function steamParts() {
     // Discord / X / Facebook / Instagram: csak ha a kulcs be van állítva; naponta egyszer posztonként
     const pl = await syncAllPlatforms();
     if (Object.keys(pl).length) console.log(new Date().toISOString(), 'posztszámok:', JSON.stringify(pl));
-  } catch (e) { console.error(new Date().toISOString(), 'tartalom-mérés hiba:', (e as Error).message.slice(0, 200)); }
+  } catch (e) { jobError('tartalom-mérés hiba', e); }
   try {
     // havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) az előző hónapra (a szöveget a chat írja a reggeli futásban)
     const m = await monthlyDue();
     if (m) console.log(new Date().toISOString(), 'havi elemzés kérve:', m, JSON.stringify(await requestReport(m, 'havi', null)));
-  } catch (e) { console.error(new Date().toISOString(), 'havi elemzés hiba:', (e as Error).message.slice(0, 200)); }
+  } catch (e) { jobError('havi elemzés hiba', e); }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
-oneTime().then(syncTick).then(tick);
-reminders();
+const every = (name: string, fn: () => Promise<unknown>) => () => { void runJob(name, fn); };
+const jobTick = every('Ritkább feladatok (5 percenként)', tick);
+const jobReminders = every('Emlékeztetők, feldolgozás, napi összefoglaló', reminders);
+const jobHistory = every('Előzmény-import', historyImport);
+void runJob('Egyszeri karbantartás', oneTime).then(syncTick).then(jobTick);
+jobReminders();
 setInterval(syncTick, minutes * 60_000);
-setInterval(tick, 5 * 60_000);
-setInterval(reminders, 60_000);
-setInterval(outreach, 30_000);
-setInterval(influencers, 20_000);
-setInterval(market, 20_000);
-setInterval(historyImport, 60_000);
-setInterval(slack, 15_000);
-setInterval(steam, 60_000);
-setTimeout(historyImport, 15_000);
+setInterval(jobTick, 5 * 60_000);
+setInterval(jobReminders, 60_000);
+setInterval(every('Creator-megkeresések küldési sora', outreach), 30_000);
+setInterval(every('Creator-keresés és -felderítés', influencers), 20_000);
+setInterval(every('Piacelemzés', market), 20_000);
+setInterval(jobHistory, 60_000);
+setInterval(every('Slack-sor', slack), 15_000);
+setInterval(every('Steam, kívánságlista, tartalom-számok', steam), 60_000);
+setTimeout(jobHistory, 15_000);
