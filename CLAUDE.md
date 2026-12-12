@@ -169,4 +169,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Ráér: Meta-app, Discord bot, X-döntés, TikTok-jelentkezés, Twitch-app (lásd a 2026-12-11-i listát fent).
 10. **Vészleállítás + háttérfolyamatok állapota (V1.8 20.)** – Dani 2026-12-12 este („amiket nélkülem meg tudsz csinálni, csináld”): kész a munkaágon
    (migráció 042, `src/lib/stops.ts`, `src/lib/worker-jobs.ts`, Beállítások → Vészleállítás; állapot `IMPLEMENTATION_STATUS.md` 24.). Bekapcsolás Admin/Csapattag,
-   feloldás csak admin. vitest 399/399, e2e 400/400. Összevonás csak Dani engedélyével.
+   feloldás csak admin. vitest 399/399, e2e 400/400. **Összevonva (Dani: „Mergeld a Livra”, 2026-12-12): PR #36**; élesítés ellenőrizve
+   (GitHub deployment: web + worker success 22:03 UTC; `/api/stops` belépés nélkül 401).
+11. **Közös feladatkezelő (V1.8 16.1)** – kész a munkaágon (migráció 043, `src/lib/tasks.ts`, `/feladatok`, Ma fejléc „📋”; állapot `IMPLEMENTATION_STATUS.md` 25.).
+   vitest 406/406, e2e 409/409. Összevonás csak Dani engedélyével.

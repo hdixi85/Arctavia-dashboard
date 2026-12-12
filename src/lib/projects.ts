@@ -250,8 +250,10 @@ export async function closeDecision(id: string, status: 'eldontve' | 'elvetve', 
 
 export async function addTodo(t: { projectId: string | null; title: string; owner: string; dueAt: string | null }, userId: string) {
   if (!t.title.trim()) throw new ConflictError('BAD_INPUT', 'Üres teendő.');
-  const r = await q<{ id: string }>(`INSERT INTO todos (project_id, title, owner, due_at, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+  const r = await q<{ id: string }>(`INSERT INTO todos (project_id, title, owner, due_at, created_by, source, owner_id) VALUES ($1,$2,$3,$4,$5, 'projekt',
+      (SELECT CASE WHEN count(*) = 1 THEN min(id::text)::uuid END FROM users WHERE $3 <> '' AND active AND role IN ('admin', 'csapattag') AND (lower(name) = lower($3) OR lower(email) = lower($3)))) RETURNING id`,
     [t.projectId, t.title.trim(), t.owner.trim(), t.dueAt || null, userId]);
+  await q(`INSERT INTO todo_events (todo_id, user_id, kind, to_value) VALUES ($1, $2, 'letrehozva', $3)`, [r[0].id, userId, t.title.trim()]);
   if (t.projectId) await addEvent(null, { projectId: t.projectId, userId, kind: 'teendo', text: `Új teendő: ${t.title.trim()}`, substantive: false });
   return r[0].id;
 }
@@ -264,10 +266,14 @@ export async function setTodo(id: string, patch: { done?: boolean; title?: strin
       await c.query('UPDATE todos SET deleted_at = now() WHERE id = $1', [id]);
       await c.query(`UPDATE reminders SET status = 'torolve' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
     } else {
+      // a közös feladatkezelő (16.1) státusza a pipával együtt mozog: kész ↔ (ha eddig kész volt) új
       await c.query(`UPDATE todos SET done_at = CASE WHEN $2::boolean IS NULL THEN done_at WHEN $2 THEN coalesce(done_at, now()) ELSE NULL END,
-                     title = coalesce($3, title), due_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE due_at END, owner = coalesce($6, owner) WHERE id = $1`,
+                     status = CASE WHEN $2::boolean IS NULL THEN status WHEN $2 THEN 'kesz' WHEN status = 'kesz' THEN 'uj' ELSE status END,
+                     title = coalesce($3, title), due_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE due_at END, owner = coalesce($6, owner), updated_at = now() WHERE id = $1`,
         [id, patch.done ?? null, patch.title?.trim() || null, patch.dueAt !== undefined, patch.dueAt ?? null, patch.owner ?? null]);
       if (patch.done) await c.query(`UPDATE reminders SET status = 'lefutott' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
+      if (patch.done !== undefined && patch.done !== !!t.done_at)
+        await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, from_value, to_value) VALUES ($1, $2, 'statusz', $3, $4)`, [id, userId, t.done_at ? 'kesz' : 'uj', patch.done ? 'kesz' : 'uj']);
     }
     if (t.project_id && (patch.done || patch.deleted))
       await addEvent(c, { projectId: t.project_id, userId, kind: 'teendo', text: `${patch.deleted ? 'Teendő törölve' : 'Teendő kész'}: ${t.title}`, substantive: !!patch.done });
