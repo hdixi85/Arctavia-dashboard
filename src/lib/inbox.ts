@@ -16,6 +16,7 @@ import { onNoReply, trackPending } from './tracking';
 import { recordDecision } from './learning';
 import { historyCutoff } from './history';
 import { incompleteParts } from './placeholders';
+import { scanThreadForOptOuts } from './optout';
 export { historyCutoff } from './history';
 
 // ---------------------------------------------------------------------------------------------
@@ -89,7 +90,11 @@ export async function ingestThread(providerName: string, t: ProviderThread, opts
     return none;
   }
   const r = await upsertThread(providerName, t, !!opts.imported);
-  if (r.newMessages > 0) await touchLinkedProject(r.threadId);
+  if (r.newMessages > 0) {
+    await touchLinkedProject(r.threadId);
+    // leiratkozási kérés felismerése → csak javaslat (ember hagyja jóvá); előzmény-importnál értesítés nélkül
+    await scanThreadForOptOuts(r.threadId, { notify: !opts.imported }).catch((e) => console.error('optout scan', e));
+  }
   const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
   // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
   await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId, t.historyId ?? null]);
@@ -434,7 +439,10 @@ export type Card = ThreadRow & {
   snooze_overdue: boolean; ai_pending: boolean; ai_pending_reason: string; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
   unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null; draft_bcc_on: boolean | null; key_points: string[];
   is_pitch: boolean; hidden_at: string | null;
+  /** 🧵 „Eddig”: a chat által írt összefoglaló a hosszú levelezésről (migráció 040) */
+  recap: Recap | null;
 };
+export type Recap = { text: string; messageId: string; count: number; at: string; by: string };
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
   key: string; at: string; verdict: 'erdemes' | 'nem' | 'bizonytalan'; reason: string; similar: { name: string; outcome: string }[];
@@ -500,8 +508,9 @@ export async function counts() {
 }
 
 /**
- * Olvasottra állítás itt és a postafiókban is – CSAK kézi „Olvasottnak jelölöm”, vagy jóváhagyott, sikeresen elküldött válasz után.
- * A megnyitás és az AI-feldolgozás nem változtat az olvasottságon.
+ * Olvasottra állítás itt és a postafiókban is: kézi „Olvasottnak jelölöm”, jóváhagyott, sikeresen elküldött válasz után, és
+ * (Dani döntése, 2026-12-12) az automatikus olvasottság a feldolgozott levelezésre (src/lib/auto-read.ts, kikapcsolható).
+ * A megnyitás nem változtat az olvasottságon.
  */
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);

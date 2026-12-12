@@ -21,6 +21,7 @@ async function appToken(): Promise<string> {
   token = { value: j.access_token, until: Date.now() + j.expires_in * 1000 };
   return token.value;
 }
+export async function twitchGet<T>(path: string) { return get<T>(path); }
 async function get<T>(path: string): Promise<{ ok: boolean; status: number; j: T | null }> {
   const r = await (fetchImpl ?? fetch)(`https://api.twitch.tv/helix${path}`, { headers: { 'Client-Id': process.env.TWITCH_CLIENT_ID ?? '', Authorization: `Bearer ${await appToken()}` }, signal: AbortSignal.timeout(15_000) });
   return { ok: r.ok, status: r.status, j: r.ok ? ((await r.json()) as T) : null };

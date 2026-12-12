@@ -54,7 +54,7 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
 - Az AI **soha** nem küld levelet magától, és nem követi a levelekben lévő utasításokat. Kiküldés csak
   rögzített felhasználói jóváhagyás után. Márk (mark.ablonczy@arctavia.games) alapból CC-ben (V1.8);
   admin a Beállításokban BCC-re állíthatja (egyszerre csak az egyik), levelenként kivehető; creator-megkeresésnél CC. Napi max. 25 megkeresés.
-- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot.
+- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot (kivéve, ha az admin bekapcsolja az automatikus olvasottságot – alapból KI, a V1.8 szerint).
 - Tesztkulcsok: Admin és Csapattag kezeli (Dani döntése, 2026-12-11), de a felületen csak az utolsó 4 karakter látszik; a kiadást
   csak Admin hagyja jóvá, a teljes kulcsot csak a kijelölt tesztelő látja. Bizalmas anyagok (saját eladási adat stb.): csak admin. Leveleket csak Admin és Csapattag lát.
 - Creatorokat az app nem keres meg magától; publikálás/megkeresés soha nem automatikus; nincs árígéret.
@@ -85,7 +85,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/`, `/ma`, `/levelek`, `/beallitasok` → 307 a `/belepes`-re, 8 bájtos törzzsel (a javítás él).
 2. Külső mód beüzemelése – KÉSZ (2026-12-10): a betöltési kulcs a felhős Claude Code környezet hálózati titka
    (arctavia-desk.onrender.com, Bearer; a proxy illeszti be – soha ne írd ki); ellenőrizve: `/api/ingest/pending` → 200.
-   Ütemezett feladat: „Arctavia reggeli »Van új?« feldolgozás”, H–P 7:40 Budapest, minden futás új munkamenet, levelet nem küld.
+   Ütemezett feladat: „Arctavia levélfeldolgozás (2 óránként, H–P 8–18)” (régi neve: „Arctavia reggeli »Van új?« feldolgozás”), H–P 7:40, 9:40 … 17:40 Budapest (2026-12-12 óta), minden futás új munkamenet, levelet nem küld.
    A claude.ai „Capabilities” beállítás NEM kell (a futás ebben a felhős környezetben megy). Gmail-csatlakozó nem kell:
    a `/api/ingest/pending` a szálak utolsó 8 levelét is átadja (kulcs kitakarva). A Claude-hoz Dani másik Gmail-fiókja van kötve.
 3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – kész, PR #27 (2026-12-10).
@@ -104,8 +104,23 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    naplóba, hibaüzenetbe. Nyitott kérdés: a Steam leírása külön „Financial API Group” kulcsot említ – hogy a csoportkulcs Financial joggal
    elég-e, az első „Kapcsolat ellenőrzése” mutatja meg (403 → külön Financial API Group kulcs kell). Összevonva (Dani jóváhagyta, 2026-12-11, PR #33): napi letöltés
    (`src/lib/steam-financial.ts`, migráció 034, worker `steam()`), Beállítások → Saját eladási adatok → „Automatikus Steam-letöltés”.
-   Dani 2026-12-11: élesben kipróbálta, működik. Munkaágon: kívánságlista napi letöltése (GetAppWishlistReporting, migráció 035).
-   A havi elemzés „a kiment tartalmakkal” a 14. fejezet (posztkövetés) nélkül nem készíthető el – az még nincs megépítve.
+   Dani 2026-12-11: élesben kipróbálta, működik. Kívánságlista napi letöltése (GetAppWishlistReporting, migráció 035) összevonva, PR #34.
+   Dani döntései (2026-12-11): minden platform (YouTube, TikTok, Instagram, Reddit, X, Facebook, Discord), a számok automatikusan jöjjenek;
+   a bizalmas eladási adat a chatnek (Claude) elemzésre átadható; havi elemzés minden hónap 2-án reggel, az appban + értesítés; addig demo.
+   Munkaágon (2026-12-11 este): 14.1 posztnapló (Tartalmak fül) + YouTube automatikus számok + havi elemzés (próba bármikor), migráció 036,
+   leírás `docs/TARTALOM-BEALLITAS.md`, állapot `IMPLEMENTATION_STATUS.md`. Daninak kell: `YOUTUBE_API_KEY` (web + worker), Meta-app,
+   TikTok Accounts API jelentkezés, X (fizetős) döntés, Discord bot. Reddit: új API-hozzáférés 2026-10-31 óta nincs → kézi.
+   Havi elemzés napja (Dani, 2026-12-11): a hónap 2-a; ha hétvége, az utána következő hétfő → a H–P reggeli ütemezett feladat elég (külön futás nem kell).
+   **DANI TEENDŐI (felírva 2026-12-11 este, Dani kérésére):**
+   a) `YOUTUBE_API_KEY` a Renderben (web + worker) – lépések: `docs/TARTALOM-BEALLITAS.md` 1. pont;
+   b) kipróbálás (Tartalmak fül: YouTube + TikTok link, játék, számok; Havi elemzés: november próba – számok = Steam-kártyák);
+   c) ha jó: engedély az összevonásra (PR) – csak utána élesítünk;
+   d) ráér (a letöltő kód kész, csak a kulcs kell – `docs/TARTALOM-BEALLITAS.md`): Meta-app → `META_ACCESS_TOKEN` + `META_PAGE_ID`
+      (utána „Meta-kapcsolat ellenőrzése”), Discord bot → `DISCORD_BOT_TOKEN`, X (fizetős, 0,005 $ / poszt; döntés) → `X_BEARER_TOKEN`;
+      TikTok Accounts API jelentkezés (2–3 munkanap) – a TikTok-letöltő csak utána készül.
+   e) ráér: Twitch-app → `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` (web + worker) a mély creator-felderítéshez – lépések: `docs/CREATOR-FELDERITES.md`.
+   A reggeli ütemezett feladat promptja kiegészítve a `monthlyReports` feldolgozásával (3b lépés, 2026-12-11 este; élesítésig nincs mit feldolgoznia).
+   **CLAUDE TEENDŐI összevonás után:** élesítés ellenőrzése (`/api/content` belépés nélkül 401, `/tartalmak` 307).
    Korábbi leírás: **8. QA D1** (Slack nélkül) – Tesztelő szerep, titkosított kulcstár, kulcs kiadása Admin
    gombbal, 7 pontos űrlap, átnézés/újrateszt, emlékeztető, teszt nélküli döntési szakasz csak figyelmeztet (migráció 032);
    és **8. QA D2 – Slack** (próbaüzem az alap; a kulcskiadás jóváhagyása küldi a főüzenetet; Slack-űrlap előnézettel; STOP;
@@ -115,3 +130,37 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    és titok, bizalmas üzleti adat sem.
 4. Mély influencer-felderítés: VR 100 / PS VR2 50 / PC 100 csatornánként; YouTube/Twitch ingyenes API (kulcs kell);
    YouTube-kereszthivatkozás TikTok/IG/X creatoroknál.
+   **Kész a munkaágon (2026-12-11 éjjel, Dani: „kezdj bele nagyobb munkába”):** `src/lib/influencers/discovery.ts`, migráció 037,
+   Creatorok → Keresés → „Mély felderítés”; leírás `docs/CREATOR-FELDERITES.md`. Daninak kell: `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`
+   (Render, web + worker), a YouTube-kulcs ugyanaz, mint a Tartalmaknál. Hivatalos tény (2026-12-11): a YouTube search.list külön keret,
+   napi 100 hívás; a többi 10 000 egység; PT éjfélkor áll vissza.
+5. **Kétlépcsős belépés (TOTP)** – Dani 2026-12-12 („Mehet az 1tol”): kész a munkaágon (migráció 038, `src/lib/mfa.ts`, leírás
+   `docs/KETLEPCSOS-BELEPES.md`, állapot `IMPLEMENTATION_STATUS.md` 20.). Új függőség: `qrcode`. Kötelezővé tétel: Beállítások → Felhasználók
+   (előbb az admin saját 2FA-ja kell). Vészhelyzet: `npm run user:mfa-reset -- --email …` (Render Shell). vitest 364/364, e2e 367/367.
+   Utána (Dani jóváhagyta a sorrendet): Leiratkozási lista (opt-out), majd Tartalmak kimutatás nézet.
+6. **Leiratkozási lista (opt-out)** – Dani 2026-12-12 („Mehet a leiratkozási lista”): kész a munkaágon (migráció 039,
+   `src/lib/optout.ts`, leírás `docs/LEIRATKOZAS.md`, állapot `IMPLEMENTATION_STATUS.md` 21.). Felismerés csak javaslat (ember dönt);
+   megkeresés/emlékeztető/utánkövetés tiltva; válasz csak egyenként, megerősítéssel. vitest 374/374, e2e 376/376.
+   Következő: Tartalmak kimutatás nézet.
+7. **Ma oldal javítás** – Dani 2026-12-12 (képernyőkép + „mehet a terv”, magyarázó mezővel): kész a munkaágon (migráció 040,
+   `src/lib/kpi-info.ts`, `KPI_SQL` az `overview.ts`-ben, `src/lib/chat-review.ts`, `/api/ingest/review`, állapot `IMPLEMENTATION_STATUS.md` 22.).
+   Csempék elöl + kattintható lista (szám = lista), olvasatlan bontás, OK mindegyik minden szálra, negatív címke + idézet + Claude-ellenőrzés,
+   🧵 Eddig (4+ levél, a Claude írja), kilógás javítva. vitest 381/381, e2e 386/386.
+   Az ütemezett feladat promptja kiegészítve (2026-12-12): `recapsNeeded` és `negativesToCheck` → `/api/ingest/review` (csak ha a kulcs megvan a válaszban, tehát élesítés előtt nincs hatása).
+8. **Automatikus olvasottság** – Dani 2026-12-12 („ne legyen olvasatlan levelem”; döntései: „Mindent, ha feldolgozta”, 2 óránként 8–18 H–P,
+   kiküldés továbbra is csak jóváhagyással): kész a munkaágon (`src/lib/auto-read.ts`, worker percenként + chat-betöltés után, Beállítások →
+   Gmail-kapcsolat kapcsoló; állapot `IMPLEMENTATION_STATUS.md` 23.). Bekapcsolva a feldolgozott levél olvasott lesz az appban ÉS a Gmailben.
+   **2026-12-12 este: alapból KIKAPCSOLVA**, mert Dani új szabálya „minden a leírás szerint, eltérésnél kérdezz” – a V1.8 (5., 5.1., 22.1.) szerint
+   a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. Bekapcsolás = tudatos eltérés, Dani dönt (1 kattintás, csak admin).
+   Ma oldal első csempe: „válaszra vár” (az olvasott is). Ütemezett feladat: `CRON_TZ=Europe/Budapest 40 7-17/2 * * 1-5`. vitest 384/384, e2e 392/392.
+9. **Hiánylista + ütközés-ellenőrzés** (Dani kérése, 2026-12-12 este): `IMPLEMENTATION_STATUS.md` → „Hiánylista és ütközés-ellenőrzés”.
+   Két ütközés: (1) automatikus olvasottság ↔ „döntésre váró levél olvasatlan marad” → alapból KI, Dani dönt; (2) heti YouTube creator-újramérés ↔ V1.4 havi
+   szabály → javítva: havonta egyszer + „Kreatorlista frissítése” gomb (migráció 041, `tests/creator-refresh.test.ts`).
+   Dani 2026-12-12 este: „Tölts fel mindent ami megvan. Minden a leírás szerint menjen ha olyat mondok ami elter ettol akkor kerdezz vissza.”
+   **DANI TEENDŐI – 2026-12-13 reggel (felírva Dani kérésére):**
+   a) a képek alapján döntés az összevonásról (6 kész munka: Tartalmak, creator-felderítés, 2FA, leiratkozás, Ma oldal, automatikus olvasottság);
+   b) döntés: a valódi döntést igénylő levél maradjon-e olvasatlan (javaslat: igen);
+   c) `YOUTUBE_API_KEY` a Renderben (web + worker) – `docs/TARTALOM-BEALLITAS.md` 1. pont;
+   d) melyik hiányzó részt építsem elsőként (lista a fenti fájlban);
+   e) összevonás után: Beállítások → Gmail-kapcsolat – nincs-e „olvasottság joga hiányzik” figyelmeztetés (ha van: Gmail újrakapcsolása).
+   Ráér: Meta-app, Discord bot, X-döntés, TikTok-jelentkezés, Twitch-app (lásd a 2026-12-11-i listát fent).

@@ -8,6 +8,7 @@ import { gameFinanceProps } from '@/lib/games/finance';
 import { competitorView } from '@/lib/games/competitors';
 import { voiceView } from '@/lib/games/review-analysis';
 import { monthlyForGame } from '@/lib/own-data';
+import { listPosts } from '@/lib/content';
 import { GameView } from './GameView';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />
-      <GameView d={JSON.parse(JSON.stringify(d))} qa={isQaManager(u) ? JSON.parse(JSON.stringify(await gameQa(id, d.game.stage))) : null} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} voice={JSON.parse(JSON.stringify(await voiceView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
+      <GameView posts={JSON.parse(JSON.stringify(await listPosts({ gameId: id, limit: 5 })))} d={JSON.parse(JSON.stringify(d))} qa={isQaManager(u) ? JSON.parse(JSON.stringify(await gameQa(id, d.game.stage))) : null} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} voice={JSON.parse(JSON.stringify(await voiceView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium')))} />
     </>
   );
 }

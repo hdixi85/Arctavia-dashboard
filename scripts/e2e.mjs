@@ -855,6 +855,85 @@ try {
   check('Steam-kívánságlista a hónap kártyáján (GMT napok összege, a táblából)', stWl.includes('Kívánságlista (2 nap)') && stWl.includes('+15 új') && stWl.includes('−3 törölt') && stWl.includes('1 megvásárolta') && stWl.includes('1 ajándék'), stWl);
   check('Steam-blokk: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p16e-steam-automatikus.png`, fullPage: true });
+  // 15. + 14. Havi elemzés (BIZALMAS, csak admin): próba bármikor; a tények az app számolja, a szöveget a chat írja
+  await page.click('[data-testid=monthly-link]');
+  await page.waitForSelector('[data-testid=monthly]', { timeout: 10000 }).catch(() => null);
+  check('havi elemzés: üres állapot', await page.isVisible('[data-testid=monthly-empty]'));
+  await page.fill('[data-testid=monthly-month]', '2025-04');
+  await page.click('[data-testid=monthly-request]');
+  await page.waitForSelector('[data-testid=monthly-report]', { timeout: 15000 }).catch(() => null);
+  const mApp = (await page.textContent('[data-testid=monthly-app]').catch(() => '')) ?? '';
+  check('havi elemzés (próba): a tények a Steam-sorokból (app, nettó, darab)', mApp.includes('E2E Steam App') && /\$41,15/.test(mApp) && mApp.includes('Eladott: 6 db'), mApp.slice(0, 200));
+  check('havi elemzés: PRÓBA jelzés + „a chat írja” állapot', ((await page.textContent('[data-testid=monthly-kind]')) ?? '').includes('PRÓBA') && await page.isVisible('[data-testid=monthly-waiting]'));
+  const mRep = await one(`SELECT id, kind, status FROM monthly_reports WHERE month = '2025-04-01'`);
+  check('havi elemzés: a kérés az adatbázisban (demo, a chatre vár)', mRep?.kind === 'demo' && mRep?.status === 'chatre_var', JSON.stringify(mRep));
+  // a chat szövegét itt az adatbázisba írjuk (a betöltés ellenőrzését a vitest fedi)
+  await db.query(`UPDATE monthly_reports SET status = 'kesz', finished_at = now(), result = $2 WHERE id = $1`, [mRep.id, JSON.stringify({ summary: 'E2E összefoglaló: az áprilisi nettó 41.15 USD.', perApp: [{ appid: '900001', text: 'E2E app-szöveg.' }], content: [], risks: ['E2E kockázat.'], nextSteps: [] })]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=monthly-text]', { timeout: 10000 }).catch(() => null);
+  const mTxt = (await page.textContent('[data-testid=monthly-text]').catch(() => '')) ?? '';
+  check('havi elemzés: a kész szöveg (összefoglaló, appok, kockázat) látszik', mTxt.includes('E2E összefoglaló') && mTxt.includes('E2E Steam App:') && mTxt.includes('E2E kockázat'), mTxt.slice(0, 200));
+  check('havi elemzés: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p16f-havi-elemzes.png`, fullPage: true });
+  // 14.1 Kiment tartalmak (posztnapló): link → platform, játékhoz kötés, kézi számok, mérföldkövek
+  await page.goto(BASE + '/tartalmak');
+  await page.waitForSelector('[data-testid=content]', { timeout: 10000 }).catch(() => null);
+  check('Tartalmak fül a Játékok alatt', await page.isVisible('[data-testid=tab-tartalmak]') && await page.isVisible('[data-testid=content-empty]'));
+  await page.fill('[data-testid=content-url]', 'https://youtu.be/dQw4w9WgXcQ?si=e2e');
+  await page.selectOption('[data-testid=content-add-game]', grId);
+  await page.click('[data-testid=content-add]');
+  await page.waitForSelector('[data-testid=content-item]', { timeout: 10000 }).catch(() => null);
+  const cMsg = (await page.textContent('[data-testid=content-msg]').catch(() => '')) ?? '';
+  check('YouTube-link felvéve; kulcs nélkül a számok kézzel', cMsg.includes('Felvéve (YouTube)') && cMsg.includes('kézzel'), cMsg);
+  check('a link követőkód nélkül, egységesen tárolva', !!(await one(`SELECT 1 AS x FROM content_posts WHERE url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' AND external_id = 'dQw4w9WgXcQ' AND game_id = $1`, [grId])));
+  await page.fill('[data-testid=content-url]', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.click('[data-testid=content-add]');
+  await page.waitForTimeout(800);
+  check('ugyanaz a tartalom kétszer nem vehető fel', ((await page.textContent('[data-testid=content-msg]')) ?? '').includes('már szerepel'));
+  await page.fill('[data-testid=content-url]', 'https://www.tiktok.com/@arctavia/video/7301234567890123456?is_from_webapp=1');
+  await page.fill('[data-testid=content-add-date]', '2025-04-20');
+  await page.click('[data-testid=content-add]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=content-item]').length === 2, null, { timeout: 10000 }).catch(() => null);
+  const tk = page.locator('[data-testid=content-item][data-platform=tiktok]');
+  await tk.locator('[data-testid=content-metrics-open]').click();
+  await tk.locator('[data-testid=content-m-views]').fill('12345');
+  await tk.locator('[data-testid=content-m-likes]').fill('678');
+  await tk.locator('[data-testid=content-metrics-save]').click();
+  await page.waitForFunction(() => /12\s?345/.test(document.querySelector('[data-testid=content-item][data-platform=tiktok] [data-testid=content-latest]')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => null);
+  const tkLatest = ((await tk.locator('[data-testid=content-latest]').textContent()) ?? '').replace(/\s/g, ' ');
+  check('kézi mérés: a beírt számok látszanak, a ki nem töltött nem 0', /Nézés: 12.345/.test(tkLatest) && tkLatest.includes('Lájk: 678') && !tkLatest.includes('Megosztás'), tkLatest);
+  const m = await one(`SELECT views, likes, shares FROM content_metrics m JOIN content_posts p ON p.id = m.post_id WHERE p.platform = 'tiktok'`);
+  check('kézi mérés az adatbázisban: üres mező = null', m?.views === '12345' && m?.likes === '678' && m?.shares === null, JSON.stringify(m));
+  check('mérföldkövek sora látszik (1/3/7/14/30 nap)', ((await tk.locator('[data-testid=content-milestones]').textContent()) ?? '').includes('30. nap'));
+  await page.selectOption('[data-testid=content-filter-platform]', 'tiktok');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=content-item]').length === 1, null, { timeout: 10000 }).catch(() => null);
+  check('platform-szűrő', (await page.locator('[data-testid=content-item]').count()) === 1 && page.url().includes('platform=tiktok'));
+  await page.goto(BASE + '/tartalmak');
+  await page.waitForSelector('[data-testid=content-item]', { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid=content-auto] > summary');
+  check('platformonként látszik, mi automatikus és mi kell hozzá', (await page.locator('[data-testid=content-auto-row]').count()) === 7 && ((await page.textContent('[data-testid=content-auto]')) ?? '').includes('Reddit'));
+  const autoTxt = (await page.textContent('[data-testid=content-auto]')) ?? '';
+  check('kulcs nélkül: minden platform „kézi”, a teendő a kulcs neve; a Meta-ellenőrzés tiltva', !/: automatikus/.test(autoTxt) && autoTxt.includes('DISCORD_BOT_TOKEN') && autoTxt.includes('META_PAGE_ID') && autoTxt.includes('0,005 $') && await page.isDisabled('[data-testid=content-meta-check]'), autoTxt.slice(0, 200));
+  check('Tartalmak: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p17-tartalmak.png`, fullPage: true });
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=game-content]', { timeout: 10000 }).catch(() => null);
+  check('játék adatlapja: „Kiment tartalmak” a játékhoz kötött posztokkal + link', ((await page.textContent('[data-testid=game-content]')) ?? '').includes('YouTube') && (await page.getAttribute('[data-testid=game-content-link]', 'href')) === `/tartalmak?game=${grId}`);
+  // havi elemzés: platformonkénti összesítő – az áprilisi TikTok-poszt mérése ma készült (a hónap után) → „0/1 mérve”, nem 0
+  await page.goto(BASE + '/beallitasok/sajat-adatok/havi-elemzes');
+  await page.waitForSelector('[data-testid=monthly]', { timeout: 10000 }).catch(() => null);
+  await page.fill('[data-testid=monthly-month]', '2025-04');
+  await page.click('[data-testid=monthly-request]');
+  await page.waitForSelector('[data-testid=monthly-platforms]', { timeout: 15000 }).catch(() => null);
+  const mPl = ((await page.textContent('[data-testid=monthly-platforms]').catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  check('havi elemzés: platformonkénti tartalom-összesítő; hónapon belül nem mért poszt nem 0', mPl.includes('TikTok') && mPl.includes('0/1 mérve') && !mPl.includes('YouTube'), mPl.slice(0, 200));
+  await page.goto(BASE + '/tartalmak');
+  await page.waitForSelector('[data-testid=content-item]', { timeout: 10000 }).catch(() => null);
+  await page.locator('[data-testid=content-item][data-platform=tiktok] [data-testid=content-delete]').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=content-item]').length === 1, null, { timeout: 10000 }).catch(() => null);
+  check('törlés a listából (csak az appból; a mérések megmaradnak)', (await page.locator('[data-testid=content-item]').count()) === 1 && !!(await one(`SELECT 1 AS x FROM content_metrics m JOIN content_posts p ON p.id = m.post_id WHERE p.platform = 'tiktok' AND p.deleted_at IS NOT NULL`)));
+  await page.goto(BASE + '/beallitasok/sajat-adatok');
+  await page.waitForSelector('[data-testid=own-data]');
   // két „Glacier Run” van (összevonási javaslat) → név alapján nem találgat, ezért a játékot a listából választjuk
   const odCsv = 'Hónap;Deviza;Eladott darab;Nettó bevétel;Wishlist adds\n2024-01;USD;120;1.234,50;300\n2024-02;USD;-3;10;5\n2024-03;;5;12,00;\nÖsszesen;USD;125;1246,5;300\n';
   await page.selectOption('[data-testid=od-game]', grId);
@@ -928,6 +1007,14 @@ try {
   await page.waitForTimeout(800);
   await page.goto(BASE + '/kreatorok');
   check('tiltólistás creator nem jelenik meg', !(await page.isVisible('[data-testid=creator-card] >> text=Big Gamer')));
+  {
+    const rt = (await page.textContent('[data-testid=creator-refresh]').catch(() => '')) ?? '';
+    check('creatorlista: havi frissítés jelezve + „Kreatorlista frissítése” gomb (kulcs nélkül tiltva)', rt.includes('magától havonta egyszer') && rt.includes('Kreatorlista frissítése') && (!!process.env.YOUTUBE_API_KEY || rt.includes('YouTube-kulcs nélkül nem fut'))
+      && (await page.isDisabled('[data-testid=creator-refresh-btn]')) === !process.env.YOUTUBE_API_KEY, rt);
+    const r = await page.request.post(BASE + '/api/creators/refresh', { data: {} });
+    check('kézi frissítés kulcs nélkül: elutasítva (400)', process.env.YOUTUBE_API_KEY ? true : r.status() === 400, String(r.status()));
+    await page.locator('[data-testid=creator-refresh]').screenshot({ path: `${SHOTS}/93-creator-frissites.png` });
+  }
 
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
   const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
@@ -1116,6 +1203,17 @@ try {
   await page.waitForSelector('[data-testid=inf-row]', { timeout: 15000 }).catch(() => null);
   check('„frissítéssel”: az ismertek is megjelennek, „már ismert” jelöléssel', (await page.locator('[data-testid=inf-known]').count()) === 15 && (await page.locator('[data-testid=inf-new]').count()) === 0);
 
+  // 22b) Mély felderítés (hivatalos API): kulcs nélkül nem indul, a cél célhardverenként (VR 100 / PS VR2 50 / PC 100)
+  await page.goto(BASE + '/kreatorok/kereses');
+  await page.waitForSelector('[data-testid=disc]', { timeout: 10000 }).catch(() => null);
+  await page.locator('[data-testid=disc] > summary').click();
+  check('mély felderítés: kulcs nélkül figyelmeztet, az indítás tiltva, a napi YouTube-keret látszik', await page.isVisible('[data-testid=disc-nokey]') && await page.isDisabled('[data-testid=disc-start]') && ((await page.textContent('[data-testid=disc-quota]')) ?? '').includes('keresés 0 / 80'));
+  await page.locator('[data-testid=disc-hw-psvr]').check();
+  check('mély felderítés: PS VR2 alap cél 50, PS VR2-es kulcsszavak', (await page.inputValue('[data-testid=disc-target]')) === '50' && (await page.inputValue('[data-testid=disc-queries]')).includes('PSVR2'));
+  const discRes = await page.evaluate(async () => { const r = await fetch('/api/influencers/felderites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hardware: 'vr' }) }); return { status: r.status, body: await r.json() }; });
+  check('mély felderítés: a szerver is elutasítja kulcs nélkül (409, a kulcs nevével)', discRes.status === 409 && String(discRes.body.error).includes('YOUTUBE_API_KEY'), JSON.stringify(discRes));
+  check('mobilon nincs vízszintes túlcsordulás (felderítés)', await noOverflow());
+
   // 23) Influencer-adatbázis: csomag betöltése (admin), piac-címkék, felvétel a Creator-listába, ingyenes frissítés, Excel
   const bundle = { csomag: [
     { hardware: 'vr', channel: 'tiktok', label: 'e2e-tiktok', data: { lekeres: '2026-12-03', forrasok: { FS: { cim: 'Feedspot', url: 'https://creators.feedspot.com/virtual_reality_tiktok_influencers/' } },
@@ -1132,6 +1230,12 @@ try {
   await page.waitForSelector('[data-testid=inf-db]', { timeout: 10000 }).catch(() => null);
   const toast = page.locator('[data-testid=inf-row]:has-text("E2E Toast")');
   check('adatbázis: ugyanaz a profil egyszer, VR + PS VR2 címkével, a legfrissebb számmal', (await toast.count()) === 1 && ((await toast.textContent()) ?? '').includes('PS VR2') && ((await toast.textContent()) ?? '').includes('650'));
+  // YouTube-kereszthivatkozás megjelenítése (a háttérfolyamat kulccsal tölti; itt az adatbázisba írjuk)
+  await db.query(`UPDATE influencer_results SET yt_link = $1, yt_checked_at = now() WHERE name = 'E2E Toast'`, [JSON.stringify({ status: 'megerositett', at: new Date().toISOString(), url: 'https://www.youtube.com/channel/UCe2etoaste2etoaste2etoa', title: 'E2E Toast YT', evidence: 'A YouTube-csatorna leírásában: „tiktok.com/@e2etoast”', subscribers: 12345, avgViews: null })]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=inf-ytlink]', { timeout: 10000 }).catch(() => null);
+  const ytl = ((await page.textContent('[data-testid=inf-row]:has-text("E2E Toast") [data-testid=inf-ytlink]').catch(() => '')) ?? '').replace(/\s+/g, ' ');
+  check('TikTok-profil YouTube-csatornája: megerősítve, bizonyítékkal és hivatalos feliratkozószámmal', ytl.includes('megerősítve') && ytl.includes('tiktok.com/@e2etoast') && /12.345/.test(ytl), ytl.slice(0, 200));
   await page.locator('[data-testid=db-hw-psvr]').dispatchEvent('click');
   await page.waitForFunction(() => !document.body.innerText.includes('E2E Road'), null, { timeout: 10000 }).catch(() => null);
   check('piac-szűrő (PS VR2)', (await page.locator('[data-testid=inf-row]:has-text("E2E Toast")').count()) === 1 && (await page.locator('[data-testid=inf-row]:has-text("E2E Road")').count()) === 0);
@@ -1225,6 +1329,13 @@ try {
   const apiOwn = await p2.evaluate(async () => (await fetch('/api/own-data')).status);
   const apiSteam = await p2.evaluate(async () => [(await fetch('/api/own-data/steam')).status, (await fetch('/api/own-data/steam', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'letoltes' }) })).status]);
   check('Steam-eladások API: Csapattag 403 (olvasás és indítás)', apiSteam[0] === 403 && apiSteam[1] === 403, JSON.stringify(apiSteam));
+  const apiMonthly = await p2.evaluate(async () => [(await fetch('/api/own-data/monthly')).status, (await fetch('/api/own-data/monthly', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'proba', month: '2025-04' }) })).status]);
+  check('havi elemzés API: Csapattag 403 (olvasás és kérés)', apiMonthly[0] === 403 && apiMonthly[1] === 403, JSON.stringify(apiMonthly));
+  await p2.goto(BASE + '/beallitasok/sajat-adatok/havi-elemzes');
+  await p2.waitForURL((u) => !u.toString().includes('havi-elemzes'), { timeout: 10000 }).catch(() => null);
+  check('havi elemzés oldal: Csapattag nem látja', !p2.url().includes('havi-elemzes') && !(await p2.isVisible('[data-testid=monthly]')), p2.url());
+  const apiContent = await p2.evaluate(async () => (await fetch('/api/content')).status);
+  check('Tartalmak API: Csapattag olvashatja (nem bizalmas)', apiContent === 200, String(apiContent));
   const ownSalesSeen = await p2.isVisible('[data-testid=own-sales]');
   await p2.goto(BASE + '/beallitasok/sajat-adatok');
   await p2.waitForURL((u) => !u.toString().includes('sajat-adatok'), { timeout: 10000 }).catch(() => null);
@@ -1393,6 +1504,253 @@ try {
       check('Slack-végpontok aláírás nélkül nem fogadnak el semmit', [401, 503].includes(ev.status()) && [401, 503].includes(it.status()), `${ev.status()} ${it.status()}`);
     }
     await ctx4.close();
+  }
+
+  // 23) Kétlépcsős belépés (TOTP): bekapcsolás, belépés kóddal, admin: kötelezővé tétel, kikapcsolás tartalékkóddal
+  {
+    const { createHmac } = await import('node:crypto');
+    const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const b32dec = (s) => { let bits = 0, v = 0; const out = []; for (const ch of s.toUpperCase().replace(/[\s=-]/g, '')) { v = (v << 5) | B32.indexOf(ch); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+    const totp = (secret, step) => { const m = Buffer.alloc(8); m.writeBigUInt64BE(BigInt(step)); const h = createHmac('sha1', b32dec(secret)).update(m).digest(); const o = h[19] & 15;
+      return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0'); };
+    const stepNow = () => Math.floor(Date.now() / 30000);
+    const ctxM = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pm = await ctxM.newPage();
+    pm.on('dialog', (d) => d.accept());
+    pm.on('pageerror', (e) => errors.push('2FA: ' + e.message));
+    const loginForm = async (p, email, pw) => { await p.goto(BASE + '/belepes'); await p.fill('#email', email); await p.fill('#pw', pw); await p.click('button:has-text("Belépés")'); };
+    await loginForm(pm, 'dani@arctavia.games', 'uj-jelszo-12345');
+    await pm.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pm.goto(BASE + '/beallitasok');
+    check('2FA: a Beállításokban látszik (kikapcsolva)', ((await pm.textContent('[data-testid=mfa-link]').catch(() => '')) ?? '').includes('kikapcsolva'));
+    await pm.click('[data-testid=mfa-link]');
+    await pm.waitForSelector('[data-testid=mfa-start]');
+    await pm.click('[data-testid=mfa-start]');
+    await pm.waitForSelector('[data-testid=mfa-qr]');
+    const secret = ((await pm.textContent('[data-testid=mfa-secret]')) ?? '').replace(/\s/g, '');
+    check('2FA bekapcsolás: QR-kód, hitelesítő-app link és kézi kulcs látszik', /^[A-Z2-7]{32}$/.test(secret)
+      && ((await pm.getAttribute('[data-testid=mfa-qr]', 'src')) ?? '').startsWith('data:image/png;base64,')
+      && ((await pm.getAttribute('[data-testid=mfa-otpauth]', 'href')) ?? '').startsWith('otpauth://totp/Arctavia%20Desk'), secret.length + ' karakter');
+    check('mobilon nincs vízszintes túlcsordulás (2FA beállítás)', await pm.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await pm.screenshot({ path: `${SHOTS}/80-ketlepcsos-bekapcsolas.png`, fullPage: true });
+    await pm.fill('[data-testid=mfa-confirm-code]', '000000');
+    await pm.click('[data-testid=mfa-confirm]');
+    await pm.waitForSelector('[data-testid=mfa-enroll] .alert.bad', { timeout: 10000 }).catch(() => null);
+    check('2FA: rossz kóddal nem kapcsol be', await pm.isVisible('[data-testid=mfa-enroll] .alert.bad') && !(await one(`SELECT mfa_enabled_at FROM users WHERE email = 'dani@arctavia.games'`)).mfa_enabled_at);
+    const s0 = stepNow();
+    await pm.fill('[data-testid=mfa-confirm-code]', totp(secret, s0));
+    await pm.click('[data-testid=mfa-confirm]');
+    await pm.waitForSelector('[data-testid=mfa-codes]', { timeout: 10000 }).catch(() => null);
+    const codes = (await pm.locator('[data-testid=mfa-code-item]').allTextContents()).map((c) => c.trim());
+    const u0 = await one(`SELECT mfa_enabled_at, mfa_secret_box, mfa_recovery FROM users WHERE email = 'dani@arctavia.games'`);
+    check('2FA bekapcsolva: 10 tartalékkód egyszer látszik; a kulcs titkosítva, a kódokból csak hash', codes.length === 10 && !!u0.mfa_enabled_at
+      && !u0.mfa_secret_box.includes(secret) && u0.mfa_recovery.length === 10 && !u0.mfa_recovery.join().includes(codes[0]), codes.length + ' kód');
+    await pm.screenshot({ path: `${SHOTS}/81-tartalekkodok.png`, fullPage: true });
+    await pm.click('[data-testid=mfa-codes-done]');
+    await pm.waitForSelector('[data-testid=mfa-status]:has-text("Bekapcsolva")', { timeout: 10000 }).catch(() => null);
+    check('2FA: állapot „Bekapcsolva”, 10 tartalékkód maradt', ((await pm.textContent('[data-testid=mfa-status]')) ?? '').includes('10 tartalékkód'));
+
+    // kilépés → belépés: jelszó után még nincs munkamenet, a kód kell
+    await pm.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+    await loginForm(pm, 'dani@arctavia.games', 'uj-jelszo-12345');
+    await pm.waitForSelector('[data-testid=login-mfa]', { timeout: 10000 }).catch(() => null);
+    const noSess = await pm.evaluate(async () => (await fetch('/api/threads')).status);
+    check('2FA belépés: jelszó után a kódot kéri, addig nincs belépés', await pm.isVisible('[data-testid=login-mfa]') && noSess === 401, String(noSess));
+    await pm.screenshot({ path: `${SHOTS}/82-belepes-kod.png`, fullPage: true });
+    await pm.fill('[data-testid=login-mfa-code]', '111111');
+    await pm.click('[data-testid=login-mfa-submit]');
+    await pm.waitForSelector('[data-testid=login-mfa] .alert.bad', { timeout: 10000 }).catch(() => null);
+    check('2FA belépés: rossz kód → hibaüzenet, hátralévő próbák', ((await pm.textContent('[data-testid=login-mfa] .alert.bad').catch(() => '')) ?? '').includes('Még 4 próbálkozás'));
+    await pm.fill('[data-testid=login-mfa-code]', totp(secret, s0 + 1));   // a bekapcsoló kód nem jó újra; a következő időlépésé igen
+    await pm.click('[data-testid=login-mfa-submit]');
+    await pm.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    check('2FA belépés: helyes kóddal belép (naplózva)', !pm.url().includes('/belepes')
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'login' AND details->>'mfa' = 'totp'`)), pm.url());
+
+    // admin: jelvény + kötelezővé tétel; Márk (még nincs 2FA) csak a beállító oldalt éri el
+    await pm.goto(BASE + '/beallitasok');
+    await pm.waitForSelector('[data-testid=mfa-required]');
+    check('Felhasználók: 2FA-jelvény (Dani bekapcsolva, Márk nem)', ((await pm.textContent('[data-testid=user-row]:has-text("dani@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('2FA')
+      && ((await pm.textContent('[data-testid=user-row]:has-text("mark.ablonczy@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('nincs'));
+    await pm.check('[data-testid=mfa-required]');
+    await pm.waitForTimeout(800);
+    check('Admin: kötelezővé tehető a csapatnak', (await one(`SELECT value FROM app_settings WHERE key = 'auth.mfa_required'`))?.value === true);
+    await pm.reload();
+    await pm.locator('[data-testid=mfa-required-row]').scrollIntoViewIfNeeded();
+    await pm.screenshot({ path: `${SHOTS}/83-felhasznalok-2fa.png` });
+    const ctxMk = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pmk = await ctxMk.newPage();
+    pmk.on('pageerror', (e) => errors.push('2FA Márk: ' + e.message));
+    await loginForm(pmk, 'mark.ablonczy@arctavia.games', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pmk.waitForURL('**/beallitasok/ketlepcsos', { timeout: 15000 }).catch(() => null);
+    await pmk.goto(BASE + '/levelek');
+    const mkApi = await pmk.evaluate(async () => { const a = await fetch('/api/threads'); const b = await fetch('/api/auth/mfa'); return { a: a.status, code: (await a.json()).code, b: b.status }; });
+    check('kötelező 2FA: beállítás nélkül csak a beállító oldal és a saját fiók API-ja érhető el', pmk.url().includes('/beallitasok/ketlepcsos') && await pmk.isVisible('[data-testid=mfa-must]')
+      && mkApi.a === 403 && mkApi.code === 'MFA_SETUP' && mkApi.b === 200, `${pmk.url()} ${JSON.stringify(mkApi)}`);
+    await pmk.screenshot({ path: `${SHOTS}/84-kotelezo-2fa.png`, fullPage: true });
+    await pm.uncheck('[data-testid=mfa-required]');
+    await pm.waitForTimeout(800);
+    await pmk.goto(BASE + '/levelek');
+    check('nem kötelező újra: Márk eléri a Leveleket', (await one(`SELECT value FROM app_settings WHERE key = 'auth.mfa_required'`))?.value === false && pmk.url().includes('/levelek'), pmk.url());
+    await ctxMk.close();
+
+    // kikapcsolás jelszóval + tartalékkóddal (a további futásokhoz is így marad tiszta)
+    await pm.goto(BASE + '/beallitasok/ketlepcsos');
+    await pm.fill('[data-testid=mfa-off-pw]', 'uj-jelszo-12345');
+    await pm.fill('[data-testid=mfa-off-code]', codes[0]);
+    await pm.click('[data-testid=mfa-off]');
+    await pm.waitForSelector('[data-testid=mfa-status]:has-text("Kikapcsolva")', { timeout: 10000 }).catch(() => null);
+    check('2FA kikapcsolható (jelszó + tartalékkód)', !(await one(`SELECT mfa_enabled_at FROM users WHERE email = 'dani@arctavia.games'`)).mfa_enabled_at
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'mfa_recovery_used'`)) && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'mfa_disabled'`)));
+    await ctxM.close();
+  }
+
+  // 24) Leiratkozási lista: felismert kérés → javaslat → jóváhagyás; kézi felvétel; válasz csak megerősítéssel
+  {
+    await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
+      VALUES ('e2e-oo', 't-e2e-oo', 'in', 'lena@pixelpress.example', 'Lena', '{info@arctavia.games}', '{}', 'Re: Lantern Drift for Pixel Press', 'Hi, thanks, but please remove me from your mailing list. Best, Lena', '[]', '{"Message-ID":"<e2e-oo@demo.example>"}', now())`);
+    await page.goto(BASE + '/levelek');
+    await page.click('button:has-text("Frissítés")');
+    await page.waitForTimeout(1200);
+    const sug = await one(`SELECT id, status, excerpt FROM contact_optouts WHERE pattern = 'lena@pixelpress.example'`);
+    check('leiratkozási kérés felismerve – csak javaslat (nem tilt magától)', sug?.status === 'javaslat' && sug.excerpt.includes('please remove me'), JSON.stringify(sug));
+    await page.goto(BASE + '/beallitasok');
+    check('Beállítások: „Leiratkozott címek” – 1 jóváhagyásra vár', ((await page.textContent('[data-testid=optout-link]').catch(() => '')) ?? '').includes('1 jóváhagyásra vár'));
+    const ooThread = (await one(`SELECT id FROM mail_threads WHERE subject = 'Re: Lantern Drift for Pixel Press'`)).id;
+    await page.goto(BASE + '/levelek/' + ooThread);
+    await page.waitForSelector('[data-testid=optout-suggestion]', { timeout: 10000 }).catch(() => null);
+    check('levélnézet: a felismert mondat és a döntés gombjai látszanak', ((await page.textContent('[data-testid=optout-suggestion]').catch(() => '')) ?? '').includes('please remove me from your mailing list'));
+    await page.screenshot({ path: `${SHOTS}/85-leiratkozas-javaslat.png` });
+    await page.click('[data-testid=optout-approve]');
+    await page.waitForSelector('[data-testid=optout-active]', { timeout: 10000 }).catch(() => null);
+    check('jóváhagyás után a levélnézet jelzi: leiratkozott', await page.isVisible('[data-testid=optout-active]')
+      && (await one(`SELECT status FROM contact_optouts WHERE id = $1`, [sug.id])).status === 'aktiv');
+
+    // kézi felvétel: ingyenes levelező domainje nem, céges domain igen
+    await page.goto(BASE + '/beallitasok/leiratkozas');
+    await page.fill('[data-testid=optout-input]', '@gmail.com');
+    await page.click('[data-testid=optout-add]');
+    await page.waitForSelector('[data-testid=optout-msg]', { timeout: 10000 }).catch(() => null);
+    check('kézi felvétel: ingyenes levelező egész domainje elutasítva', ((await page.textContent('[data-testid=optout-msg]')) ?? '').includes('Ingyenes levelezőnél'));
+    await page.fill('[data-testid=optout-input]', '@bigco.example');
+    await page.fill('[data-testid=optout-note]', 'telefonon kérte');
+    await page.click('[data-testid=optout-add]');
+    await page.waitForSelector('[data-testid=optout-row]:has-text("@bigco.example")', { timeout: 10000 }).catch(() => null);
+    check('kézi felvétel: céges domain felkerül (megjegyzéssel)', ((await page.textContent('[data-testid=optout-row]:has-text("@bigco.example")').catch(() => '')) ?? '').includes('telefonon kérte')
+      && await page.isVisible('[data-testid=optout-row]:has-text("lena@pixelpress.example")'));
+    check('mobilon nincs vízszintes túlcsordulás (Leiratkozott címek)', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/86-leiratkozott-cimek.png`, fullPage: true });
+
+    // válasz leiratkozott címzettnek: egyedi nézetben csak a megerősítő pipával
+    const dr = await one(`SELECT d.thread_id, d.to_addrs FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND d.source <> 'utankovetes'
+      AND NOT EXISTS (SELECT 1 FROM contact_optouts o WHERE o.pattern = ANY(d.to_addrs)) AND cardinality(d.risk_flags) = 0 ORDER BY t.updated_at DESC LIMIT 1`);
+    if (!dr) check('van küldhető tervezet a leiratkozás-próbához', false);
+    else {
+      await page.fill('[data-testid=optout-input]', dr.to_addrs[0]);
+      await page.click('[data-testid=optout-add]');
+      await page.waitForSelector(`[data-testid=optout-row]:has-text("${dr.to_addrs[0]}")`, { timeout: 10000 }).catch(() => null);
+      await page.goto(BASE + '/levelek/' + dr.thread_id);
+      await page.waitForSelector('[data-testid=detail-send]');
+      await page.click('[data-testid=detail-send]');
+      await page.waitForSelector('[data-testid=pv-optout]', { timeout: 10000 }).catch(() => null);
+      const disabledBefore = await page.isDisabled('[data-testid=confirm-send]');
+      await page.locator('[data-testid=pv-optout]').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/87-kuldes-leiratkozottnak.png` });
+      await page.check('[data-testid=pv-optout-ack]');
+      const enabledAfter = !(await page.isDisabled('[data-testid=confirm-send]'));
+      await page.click('[data-testid=confirm-send]');
+      await page.waitForSelector('[data-testid=send-result]', { timeout: 15000 }).catch(() => null);
+      const ap = await one(`SELECT a.optout_ack FROM send_approvals a JOIN drafts d ON d.id = a.draft_id WHERE d.thread_id = $1 ORDER BY a.approved_at DESC LIMIT 1`, [dr.thread_id]);
+      check('válasz leiratkozottnak: csak a megerősítő pipa után küldhető, a megerősítés rögzítve', disabledBefore && enabledAfter
+        && ((await page.textContent('[data-testid=send-result]').catch(() => '')) ?? '').includes('Elküldve') && ap?.optout_ack?.[0] === dr.to_addrs[0], JSON.stringify({ disabledBefore, enabledAfter, ap }));
+      await page.keyboard.press('Escape').catch(() => null);
+    }
+    // levétel a listáról
+    await page.goto(BASE + '/beallitasok/leiratkozas');
+    await page.click('[data-testid=optout-row]:has-text("@bigco.example") [data-testid=optout-remove]');
+    await page.waitForTimeout(800);
+    check('levétel a listáról', (await one(`SELECT status FROM contact_optouts WHERE pattern = '@bigco.example' ORDER BY created_at DESC LIMIT 1`)).status === 'visszavonva');
+  }
+
+  // 25) Ma oldal: csempék elöl, kattintható listák (szám = lista), magyarázó mező, negatív címke + idézet, 🧵 Eddig, OK mindegyik minden szálra, hosszú szöveg sem lóg ki
+  {
+    await db.query(`INSERT INTO projects (name, partner, kind, status, deal_health, deal_issue, deal_quote, deal_flagged_at)
+      VALUES ('Frost Hollow', 'Northlight', 'futo', 'aktiv', 'romlik', 'A partner a korábbinál kedvezőtlenebb feltételt kér.', 'We would need exclusivity on Quest for the first year.', now())`);
+    const lt = await one(`SELECT id, last_message_id FROM mail_threads WHERE hidden_at IS NULL AND state = 'valaszra_var' AND category = 'normal' ORDER BY last_message_at DESC LIMIT 1`);
+    await db.query(`UPDATE mail_threads SET recap = $2, key_points = $3 WHERE id = $1`, [lt.id,
+      JSON.stringify({ text: 'A partner a buildről érdeklődött, mi elküldtük a tesztkulcsot; most az ő visszajelzésükre várunk.', messageId: lt.last_message_id, count: 5, at: new Date().toISOString(), by: 'chat' }),
+      JSON.stringify(['Link: https://example.com/' + 'verylongpathsegment'.repeat(12)])]);
+    await db.query(`UPDATE mail_threads SET unread = true WHERE id = (SELECT id FROM mail_threads WHERE category = 'tajekoztato' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=kpis]');
+    check('Ma: a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
+    check('mobilon nincs vízszintes túlcsordulás nagyon hosszú link esetén sem (Ma)', await noOverflow());
+    const ub = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS vv FROM mail_threads WHERE unread`);
+    const vvAll = await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`);
+    const ubText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
+    check('olvasatlan sor: hány olvasatlan van még és miért; az automatikus olvasottság alapból ki (a leírás szerint)', ubText.includes(`Olvasatlan az appban: ${ub.total} levelezés`) && (ub.vv === 0 || ubText.includes(`${ub.vv} válaszra vár`)) && ubText.includes('tájékoztató')
+      && ubText.includes('ki van kapcsolva'), ubText);
+    check('első csempe: „válaszra vár” – minden válaszra váró levelezés, az olvasott is', Number(await page.textContent('[data-testid=kpi-valaszra] b')) === vvAll.n
+      && ((await page.textContent('[data-testid=kpi-valaszra] span')) ?? '').startsWith('válaszra vár'), `${await page.textContent('[data-testid=kpi-valaszra] b')} / ${vvAll.n}`);
+    await page.click('[data-testid=kpi-help] > summary');
+    const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
+    check('magyarázó mező: minden csempe, a Teendők és az OK mindegyik jelentése', ['válaszra vár', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Teendők', 'OK mindegyik', 'Eddig'].every((x) => help.includes(x)));
+    await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
+    const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
+    check('negatív fejlemény: 1–3 szavas címke + idézet a levélből', (await page.textContent('[data-testid=negative]:has-text("Frost Hollow") [data-testid=negative-label]').catch(() => '')) === 'kizárólagosság'
+      && negText.includes('„We would need exclusivity on Quest for the first year.”'), negText.slice(0, 160));
+    check('🧵 Eddig: rövid összefoglaló a hosszú levelezés kártyáján', ((await page.textContent('[data-testid=recap]').catch(() => '')) ?? '').includes('Eddig (5 levél):'));
+    const ready = await one(`SELECT count(*)::int AS n FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.hidden_at IS NULL AND t.category = 'normal'
+      AND t.state = 'valaszra_var' AND NOT t.no_reply_suggested AND cardinality(d.risk_flags) = 0 AND d.source IS DISTINCT FROM 'kezi'
+      AND NOT EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) a JOIN contact_optouts o ON o.status = 'aktiv' AND (o.pattern = lower(a) OR o.pattern = '@' || split_part(lower(a), '@', 2)))`);
+    const okAll = (await page.textContent('[data-testid=ov-ok-all]').catch(() => '')) ?? '';
+    check('OK mindegyik: az összes kész, kockázat nélküli válasz száma (nem csak a látható kártyáké)', ready.n === 0 ? okAll === '' : okAll.includes(`(${Math.min(ready.n, 50)}${ready.n > 50 ? ` / ${ready.n}` : ''} kész válasz)`), `${okAll} / ${ready.n}`);
+    await page.locator('[data-testid=negative]:has-text("Frost Hollow")').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/89-ma-negativ.png` });
+    await page.locator('[data-testid=ov-item]:has([data-testid=recap])').screenshot({ path: `${SHOTS}/91-ma-eddig.png` });
+    let allEq = true; const det = [];
+    for (const kind of ['valaszra', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes']) {
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector(`[data-testid=kpi-${kind}]`);
+      const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
+      await page.click(`[data-testid=kpi-${kind}]`);
+      await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
+      const rows = await page.locator('[data-testid=kpi-row]').count();
+      const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
+      det.push(`${kind}: ${n}/${rows}`);
+      if (n !== rows || cnt !== rows) allEq = false;
+      if (kind === 'valaszra') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-valaszra.png` }); }
+    }
+    check('Ma: minden csempe kattintható, a lista hossza = a csempe száma', allEq, det.join(' · '));
+    await page.goto(BASE + '/levelek/' + lt.id);
+    check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+  }
+
+  // 26) Automatikus olvasottság: kapcsoló a Beállításokban (a leírás szerint alapból KI, csak admin), a Ma oldal szövege követi
+  {
+    await page.goto(BASE + '/beallitasok#gmail');
+    await page.waitForSelector('[data-testid=auto-read-toggle]');
+    check('automatikus olvasottság: a kapcsoló látszik, a leírás szerint alapból kikapcsolva', !(await page.isChecked('[data-testid=auto-read-toggle]'))
+      && ((await page.textContent('[data-testid=auto-read]')) ?? '').includes('Levelet ettől semmi nem küld ki')
+      && ((await page.textContent('[data-testid=auto-read-spec]')) ?? '').includes('Alapból kikapcsolva'));
+    await page.locator('[data-testid=auto-read]').scrollIntoViewIfNeeded();
+    await page.locator('[data-testid=auto-read]').screenshot({ path: `${SHOTS}/92-automatikus-olvasottsag.png` });
+    await page.check('[data-testid=auto-read-toggle]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    check('bekapcsolás mentve (és naplózva)', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === true
+      && (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`)).n >= 1);
+    await db.query(`UPDATE mail_threads SET unread = true WHERE id = (SELECT id FROM mail_threads WHERE category = 'tajekoztato' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=kpis]');
+    const onText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
+    check('Ma: bekapcsolva ezt írja ki', onText.includes('maguktól olvasottak lesznek'), onText);
+    await page.goto(BASE + '/beallitasok#gmail');
+    await page.waitForSelector('[data-testid=auto-read-toggle]');
+    await page.uncheck('[data-testid=auto-read-toggle]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    check('kikapcsolás mentve', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === false);
+    const r = await page.request.put(BASE + '/api/settings/auto-read', { data: { on: 'igen' } });
+    check('hibás érték: elutasítva', r.status() === 400);
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));

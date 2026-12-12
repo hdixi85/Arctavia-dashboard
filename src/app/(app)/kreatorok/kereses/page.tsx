@@ -10,11 +10,13 @@ import Link from 'next/link';
 import { currentUser } from '@/lib/auth';
 import { canSendMail } from '@/lib/permissions';
 import { listDatabase } from '@/lib/influencers/database';
+import { activeDiscovery, ytLimits, ytQuota } from '@/lib/influencers/discovery';
+import { DiscoveryForm } from './DiscoveryForm';
 
 export const dynamic = 'force-dynamic';
 /** Influencer-kereső: célhardver + csatornák → a netről gyűjtött, forrással ellenőrzött, rangsorolt lista. Senkit nem keres meg. */
 export default async function Page() {
-  const [items, db, user] = await Promise.all([listSearches(), listDatabase(), currentUser()]);
+  const [items, db, user, active, quota] = await Promise.all([listSearches(), listDatabase(), currentUser(), activeDiscovery(), ytQuota()]);
   const total = db.counts.reduce((a, c) => a + c.n, 0);
   return (
     <>
@@ -22,6 +24,7 @@ export default async function Page() {
       <Link href="/kreatorok/kereses/adatbazis" className="card small dlink" data-testid="inf-db-link"><b>Influencer-adatbázis: {total} profil</b>
         <div className="tiny muted">Minden keresés és betöltés egy listában, piac-címkékkel (VR / PS VR2 / PC), ingyenes frissítéssel, Excel-letöltéssel ›</div></Link>
       {user?.role === 'admin' && <ImportForm />}
+      <DiscoveryForm keys={{ youtube: !!youtubeKey(), twitch: twitchConfigured() }} canStart={!!user && canSendMail(user)} active={active} quota={{ ...quota, limits: ytLimits() }} />
       <SearchForm items={JSON.parse(JSON.stringify(items))} keys={{ ai: aiProvider().name === 'anthropic', youtube: !!youtubeKey(), twitch: twitchConfigured() }} canSearch={!!user && canSendMail(user)} external={externalActive()} />
     </>
   );

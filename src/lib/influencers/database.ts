@@ -74,7 +74,7 @@ export async function importFile(input: { hardware: Hardware; channel: Channel; 
   return { id, rows: drafts.length, skipped };
 }
 
-async function insertRow(searchId: string, d: Omit<ResultRow, 'id' | 'search_id' | 'score' | 'confidence' | 'parts' | 'why' | 'known' | 'first_seen_at'> & { topics: string; tags: string[] },
+export async function insertRow(searchId: string, d: Omit<ResultRow, 'id' | 'search_id' | 'score' | 'confidence' | 'parts' | 'why' | 'known' | 'first_seen_at'> & { topics: string; tags: string[] },
   sc: { score: number | null; confidence: string; parts: unknown; why: string }) {
   const known = await q1<{ first: string }>(`SELECT min(created_at) AS first FROM influencer_results WHERE channel = $1 AND norm_key = $2 AND search_id <> $3 HAVING count(*) > 0`,
     [d.channel, normKey(d.channel, d.url, d.name), searchId]);

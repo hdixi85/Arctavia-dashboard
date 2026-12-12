@@ -13,6 +13,7 @@ import { OwnSales } from './OwnSales';
 import { QaSummary } from './QaSummary';
 import type { GameQa } from '@/lib/qa';
 import type { MonthRow } from '@/lib/own-data';
+import { PLATFORM_LABEL, type PostRow } from '@/lib/content/shared';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
@@ -22,7 +23,7 @@ const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', stor
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[] }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -97,6 +98,18 @@ export function GameView({ d, finance, competitors, sales, voice, qa }: { d: D; 
       </div>
 
       {sales && <OwnSales rows={sales} />}
+
+      <div className="sec">Kiment tartalmak</div>
+      <div className="card stack" style={{ gap: 4 }} data-testid="game-content">
+        {posts.length === 0 && <div className="tiny muted">Még nincs ehhez a játékhoz felvett tartalom.</div>}
+        {posts.map((p) => (
+          <div key={p.id} className="small" style={{ overflowWrap: 'anywhere' }}>
+            <span className="badge b-info">{PLATFORM_LABEL[p.platform]}</span> <a className="lnk" href={p.url} target="_blank" rel="noopener noreferrer">{p.title ?? p.url}</a>
+            <span className="tiny muted"> · {day(p.published_at)} · nézés: {p.latest?.views === null || p.latest?.views === undefined ? '—' : new Intl.NumberFormat('hu-HU').format(p.latest.views)}</span>
+          </div>
+        ))}
+        <Link className="lnk tiny" href={`/tartalmak?game=${g.id}`} data-testid="game-content-link">Összes tartalom és új felvétele →</Link>
+      </div>
 
       <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
       <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>

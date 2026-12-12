@@ -3,14 +3,26 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import type { ResultRow, SearchRow } from '@/lib/influencers';
+import type { YtLink } from '@/lib/influencers/discovery';
 import { CHANNEL_LABEL, FOLLOWER_WORD, HARDWARE_LABEL, type Channel } from '@/lib/influencers/util';
 
 const n = (x: number | null | undefined) => (x === null || x === undefined ? null : Number(x).toLocaleString('hu-HU'));
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') : null);
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
+const PHASE: Record<string, string> = { yt_search: 'YouTube-keresés', yt_enrich: 'YouTube-csatornák mérése', tw_games: 'Twitch-kategóriák', tw_collect: 'Twitch-adások gyűjtése', tw_enrich: 'Twitch-csatornák mérése', rank: 'rangsorolás' };
 const KIND: Record<string, string> = { reszleges: 'Részleges (maszkolt)', email: 'E-mail', contact_page: 'Kapcsolati oldal', x: 'X', instagram: 'Instagram', discord: 'Discord', website: 'Weboldal' };
 
-export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string }; rank: number; extra?: React.ReactNode }) {
+function YtLinkLine({ y }: { y: YtLink }) {
+  if (y.status === 'megerositett') return (
+    <div className="tiny" data-testid="inf-ytlink" data-status="megerositett">YouTube: <a className="lnk" href={y.url} target="_blank" rel="noopener noreferrer">{y.title}</a> – <b className="b-ok">megerősítve</b> <span className="muted">({y.evidence})</span>
+      {' · '}feliratkozók: {y.subscribers !== null && y.subscribers !== undefined ? <b>{n(y.subscribers)}</b> : <span className="muted">rejtett</span>} <span className="muted">(YouTube API)</span>
+      {y.avgViews !== null && y.avgViews !== undefined ? <> · átlag nézés <b>{n(y.avgViews)}</b> · medián <b>{n(y.medianViews)}</b> · {y.sampleN} videó <span className="muted">({y.viewsNote})</span></> : null}</div>);
+  if (y.status === 'nem_megerositett') return (
+    <div className="tiny" data-testid="inf-ytlink" data-status="nem_megerositett">Lehetséges YouTube-csatorna: <a className="lnk" href={y.url} target="_blank" rel="noopener noreferrer">{y.title}</a> <span className="b-warn">nem megerősített</span> <span className="muted">({y.how}) – a számait ezért nem vesszük át.</span></div>);
+  return <div className="tiny muted" data-testid="inf-ytlink" data-status="nincs">YouTube-csatorna: nem találtunk ({y.how}).</div>;
+}
+
+export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string; yt_link?: YtLink | null }; rank: number; extra?: React.ReactNode }) {
   return (
     <article className="card small stack" style={{ gap: 4 }} data-testid="inf-row">
       <div className="row" style={{ gap: 6, alignItems: 'baseline' }}>
@@ -32,6 +44,7 @@ export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string }; ra
         <dd data-testid="inf-contacts">{r.contacts.length ? r.contacts.map((c, i) => <div key={i}>{KIND[c.kind] ?? c.kind}: <b style={{ overflowWrap: 'anywhere' }}>{c.value}</b> <span className="tiny muted">(forrás: {c.source.startsWith('http') ? <a className="lnk" href={c.source.split(' ')[0]} target="_blank" rel="noopener noreferrer">{c.source.includes('(') ? c.source.slice(c.source.indexOf('(') + 1, -1) : new URL(c.source).hostname}</a> : c.source})</span></div>)
           : <span className="muted">nincs nyilvános elérhetőség</span>}</dd>
       </dl>
+      {r.yt_link && <YtLinkLine y={r.yt_link} />}
       {r.relevance.length > 0 && <div className="tiny">Releváns tartalom: {r.relevance.map((x, i) => <span key={i}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a>{x.date ? ` (${day(x.date)})` : ''}</span>)}</div>}
       <details className="tiny"><summary className="muted">Források ({r.sources.length}) és pontozás</summary>
         {r.sources.map((x, i) => <div key={i}><a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.title}</a></div>)}
@@ -46,7 +59,8 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
   const router = useRouter();
   const s = d.search;
   const running = s.status === 'sorban' || s.status === 'fut';
-  useEffect(() => { if (!running) return; const t = setInterval(() => router.refresh(), 5000); return () => clearInterval(t); }, [running, router]);
+  const api = s.kind === 'api';
+  useEffect(() => { if (!running) return; const t = setInterval(() => router.refresh(), api ? 15000 : 5000); return () => clearInterval(t); }, [running, api, router]);
   const href = (p: Record<string, string | undefined>) => { const x = { ...sp, ...p }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/kreatorok/kereses/${s.id}${qs ? '?' + qs : ''}`; };
   const total = d.counts.reduce((a, c) => a + c.n, 0);
   const qs = Object.entries(sp).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
@@ -56,11 +70,17 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
       <div className="card small">
         <b>{HARDWARE_LABEL[s.hardware]}</b> · {s.channels.map((c) => CHANNEL_LABEL[c] ?? c).join(', ')} · nyelv: {s.language}
         <div className="tiny muted">{new Date(s.created_at).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' })} · {total} találat{s.searches ? ` · ${s.searches} webes keresés` : ''}{Number(s.cost_usd) ? ` · költség ≈ $${Number(s.cost_usd).toFixed(2)}` : ''}</div>
-        {running && <div className="tiny b-info" data-testid="inf-running">Fut… {s.progress.current ? `most: ${CHANNEL_LABEL[s.progress.current]}` : 'indul'} · kész: {(s.progress.done ?? []).length} / {s.channels.length} csatorna. Az oldal magától frissül.</div>}
+        {api && running && <div className="tiny b-info" data-testid="inf-running">Felderítés folyamatban – {PHASE[s.progress.phase ?? ''] ?? 'indul'}{Object.entries(s.progress.pool ?? {}).filter(([, v]) => v).map(([c, v]) => ` · ${CHANNEL_LABEL[c as Channel]}: ${v} jelölt`).join('')}. Több órát, nagy célnál több napot is igénybe vehet (a YouTube napi keretén belül); az oldal magától frissül.</div>}
+        {api && s.progress.waiting && <div className="tiny b-warn" data-testid="inf-waiting-quota">{s.progress.waiting}</div>}
+        {!api && running && <div className="tiny b-info" data-testid="inf-running">Fut… {s.progress.current ? `most: ${CHANNEL_LABEL[s.progress.current]}` : 'indul'} · kész: {(s.progress.done ?? []).length} / {s.channels.length} csatorna. Az oldal magától frissül.</div>}
         {s.status === 'hiba' && <div className="alert bad small">{s.error}</div>}
         {s.status === 'chatre_var' && <div className="alert info small" data-testid="inf-waiting">A keresés a chatre vár: a reggeli futás elvégzi, vagy azonnal, ha a chatben szólsz („futtasd a creator-kéréseket”). Az eredmény magától betöltődik ide.</div>}
         {Object.entries(s.progress.errors ?? {}).map(([c, e]) => <div key={c} className="tiny b-bad">{CHANNEL_LABEL[c as Channel]}: {e}</div>)}
-        <div className="tiny muted" data-testid="inf-mode">{s.refresh_known ? 'Mód: a már ismerteket is mutatja, frissített számokkal.' : 'Mód: csak új jelöltek.'}{Object.entries(s.progress.known ?? {}).filter(([, v]) => v).map(([c, v]) => ` ${CHANNEL_LABEL[c as Channel]}: ${v} már ismert ${s.refresh_known ? 'frissítve' : 'kihagyva'}.`).join('')}</div>
+        {api && <div className="tiny muted" data-testid="inf-mode">Mély felderítés a hivatalos API-val (AI és költség nélkül) · cél csatornánként: {s.per_channel}
+          {s.params?.queries?.length ? ` · YouTube-kulcsszavak: ${s.params.queries.join(', ')}` : ''}{s.params?.twitchGames?.length ? ` · Twitch-kategóriák: ${s.params.twitchGames.join(', ')}` : ''}
+          {s.progress.tw?.missing?.length ? ` · nem található Twitch-kategória: ${s.progress.tw.missing.join(', ')}` : ''}. Csak az került be, akinek a célhardverre utaló friss tartalma van; a már ismertek „már ismert” jelölést kapnak.</div>}
+        {api && (s.progress.notes ?? []).map((x, i) => <div key={i} className="tiny muted">{x}</div>)}
+        {!api && <div className="tiny muted" data-testid="inf-mode">{s.refresh_known ? 'Mód: a már ismerteket is mutatja, frissített számokkal.' : 'Mód: csak új jelöltek.'}{Object.entries(s.progress.known ?? {}).filter(([, v]) => v).map(([c, v]) => ` ${CHANNEL_LABEL[c as Channel]}: ${v} már ismert ${s.refresh_known ? 'frissítve' : 'kihagyva'}.`).join('')}</div>}
         {Object.entries(s.progress.filtered ?? {}).filter(([, v]) => v).map(([c, v]) => <div key={c} className="tiny muted">{CHANNEL_LABEL[c as Channel]}: {v} jelölt kimaradt, mert nem volt hozzá forrás.</div>)}
       </div>
       <nav className="chips2" aria-label="Csatorna">

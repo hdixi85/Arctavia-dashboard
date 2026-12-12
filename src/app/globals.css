@@ -8,7 +8,7 @@
   :root { --bg: #151514; --panel: #1f1e1c; --fg: #f1efe9; --muted: #a29f98; --line: #34322e; --ok: #4cc272; --warn: #e7a33b; --bad: #f2776b; --info: #7aa8f0; --accent: #f1efe9; color-scheme: dark; }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; -webkit-text-size-adjust: 100%; }
+html, body { overflow-wrap: anywhere; margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; -webkit-text-size-adjust: 100%; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .shell { max-width: 760px; margin: 0 auto; min-height: 100dvh; padding: 0 12px calc(var(--tabbar) + 24px + env(safe-area-inset-bottom)); }
@@ -20,7 +20,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tabbar a[aria-current="page"] { color: var(--fg); font-weight: 600; }
 .tabbar .ico { font-size: 20px; line-height: 1; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-.stack { display: grid; gap: 10px; }
+/* minmax(0,1fr): egy hosszú, szóköz nélküli szöveg (pl. link) se tolhassa szélesebbre az oldalt a képernyőnél (iPhone: a fejléc „lerövidült”) */
+.stack { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.stack > *, .row > * { min-width: 0; }
+table { overflow-wrap: normal; }   /* a táblázat inkább görgessen, mint hogy betűnként törjön */
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .muted { color: var(--muted); }
@@ -39,7 +42,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.small { min-height: 36px; padding: 6px 10px; font-size: 14px; }
 .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; margin: 16px 0 6px; }
 .dontes { border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--panel); border-radius: var(--radius); padding: 12px 14px; }
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .kpi { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; text-decoration: none; display: block; }
 .kpi .n { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kpi .l { font-size: 12px; color: var(--muted); }
@@ -152,7 +155,7 @@ details.box > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 
 /* --- tömör „játék-adatok” sor a levélkártyán és a levélnézet tetején --- */
 .facts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; line-height: 1.4; }
-.facts .fact { white-space: nowrap; }
+.facts .fact { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .facts .prio { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; border: 1px solid currentColor; }
 .facts .prio.surgos { color: var(--ok); } .facts .prio.fontos { color: var(--warn); } .facts .prio.alacsony { color: var(--muted); }
 .mailcard { display: grid; gap: 6px; }
@@ -185,9 +188,11 @@ details > summary { cursor: pointer; padding: 4px 0; }
 [id^="sec-"], #piacelemzes { scroll-margin-top: 120px; }
 
 /* --- Áttekintés („Ma”) – színek: zöld = magas prioritás, narancs = közepes, piros = kockázat / negatív, szürke = várakozó --- */
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-decoration: none; color: var(--fg); display: grid; gap: 2px; }
 .kpi b { font-size: 26px; line-height: 1.1; } .kpi span { font-size: 11.5px; color: var(--muted); }
+.kpi-per { display: block; font-style: normal; font-size: 10.5px; color: var(--muted); opacity: .85; white-space: nowrap; }
+.recap { background: color-mix(in srgb, var(--info) 6%, transparent); border-left: 3px solid color-mix(in srgb, var(--info) 45%, transparent); padding: 4px 8px; border-radius: 6px; }
 .kpi.g b { color: #16A34A; } .kpi.r b { color: var(--bad); } .kpi.o b { color: #EA8A10; }
 .exec { background: color-mix(in srgb, #2F6FED 8%, var(--panel)); border: 1px solid color-mix(in srgb, #2F6FED 25%, var(--line)); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
 .exec b { color: #2F6FED; }

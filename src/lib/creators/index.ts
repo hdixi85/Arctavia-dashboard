@@ -220,11 +220,45 @@ export async function creatorDetail(id: string) {
   return { creator: c, channels: channels.map((ch) => ({ ...ch, stats: stats.filter((s) => s.channel_id === ch.id), videos: videos.filter((v) => v.channel_id === ch.id) })), outreach, contacts };
 }
 
-/** A worker hívja: a YouTube-csatornák hetente újramérve (API-kulccsal), kis adagokban. */
+/** A worker hívja: a YouTube-csatornák újramérése havonta egyszer (a Budapest szerinti hónap elejétől) vagy kézi kérésre – API-kulccsal, kis adagokban (V1.4). */
+/**
+ * A creatorlista általános frissítése (V1.8 11. fejezet, V1.4): havonta egyszer – minden hónap 1-jétől (Budapest) adagokban –,
+ * vagy kézi „Kreatorlista frissítése” után. Nincs napi / heti általános frissítés. A sikertelen csatornát legfeljebb 6 óránként
+ * próbálja újra; amíg van sikertelen, az „utolsó sikeres frissítés” dátuma nem változik.
+ */
+type RefreshState = { lastSuccessAt: string | null; cycle: string | null; requestedAt: string | null; requestedBy: string | null };
+export async function creatorRefreshState(): Promise<RefreshState & { pending: number; cutoff: string }> {
+  const st = (await q1<{ value: RefreshState }>(`SELECT value FROM app_settings WHERE key = 'creators.refresh'`))?.value ?? { lastSuccessAt: null, cycle: null, requestedAt: null, requestedBy: null };
+  const r = (await q1<{ cutoff: string; pending: number }>(`WITH c AS (SELECT greatest(date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest',
+        coalesce($1::timestamptz, '-infinity')) AS cutoff)
+      SELECT c.cutoff, (SELECT count(*)::int FROM creator_channels WHERE platform = 'youtube' AND external_id IS NOT NULL AND (measured_at IS NULL OR measured_at < c.cutoff)) AS pending FROM c`,
+    [st.requestedAt]))!;
+  return { ...st, cutoff: new Date(r.cutoff).toISOString(), pending: r.pending };
+}
+async function saveRefreshState(st: RefreshState) {
+  await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('creators.refresh', $1, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(st)]);
+}
+/** Kézi „Kreatorlista frissítése”: az összes YouTube-csatorna újramérése most (adagokban, a kvótát kímélve). */
+export async function requestCreatorRefresh(userId: string) {
+  const st = await creatorRefreshState();
+  await saveRefreshState({ lastSuccessAt: st.lastSuccessAt, cycle: st.cycle, requestedAt: new Date().toISOString(), requestedBy: userId });
+  await q(`UPDATE creator_channels SET measure_attempt_at = NULL WHERE platform = 'youtube'`);
+  await audit({ userId, action: 'creator_refresh_requested', entityType: 'creator', entityId: null, details: {} });
+}
 export async function remeasurePending(limit = 5): Promise<number> {
   if (!youtubeKey()) return 0;
-  const rows = await q<{ id: string }>(`SELECT id FROM creator_channels WHERE platform = 'youtube' AND external_id IS NOT NULL AND (measured_at IS NULL OR measured_at < now() - interval '7 days') ORDER BY measured_at NULLS FIRST LIMIT $1`, [limit]);
-  for (const r of rows) await measureYoutube(r.id).catch(() => {});
+  const st = await creatorRefreshState();
+  const rows = await q<{ id: string }>(`SELECT id FROM creator_channels WHERE platform = 'youtube' AND external_id IS NOT NULL AND (measured_at IS NULL OR measured_at < $1)
+      AND (measure_attempt_at IS NULL OR measure_attempt_at < now() - interval '6 hours') ORDER BY measured_at NULLS FIRST LIMIT $2`, [st.cutoff, limit]);
+  for (const r of rows) {
+    await q(`UPDATE creator_channels SET measure_attempt_at = now() WHERE id = $1`, [r.id]);
+    await measureYoutube(r.id).catch(() => {});
+  }
+  // a kör akkor sikeres, ha minden csatorna friss (egy sikertelen is visszatartja a dátumot)
+  const after = await creatorRefreshState();
+  if (after.pending === 0 && (rows.length > 0 || after.lastSuccessAt === null)) {
+    await saveRefreshState({ lastSuccessAt: new Date().toISOString(), cycle: after.cutoff, requestedAt: null, requestedBy: null });
+  }
   return rows.length;
 }
 

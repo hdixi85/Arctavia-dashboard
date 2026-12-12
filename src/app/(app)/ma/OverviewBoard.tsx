@@ -11,7 +11,9 @@ import { EvaluationPanel, FeaturedCards, ScoreBadge } from '@/components/Evaluat
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
+import { RecapLine } from '@/components/RecapLine';
 import type { SyncStatus } from '@/lib/inbox';
+import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, OK_ALL_EXPLAIN } from '@/lib/kpi-info';
 
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
@@ -23,8 +25,9 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
   const k = data.kpis;
-  // „OK mindegyik”: csak a ténylegesen kötegben küldhető tervezetek (a kockázatos és a kézi tervezet külön jóváhagyást kér)
-  const withDraft = data.items.filter((c) => c.draft_id && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
+  // „OK mindegyik”: minden válaszra váró levelezés kész, kockázat nélküli tervezete (a szerver számolja, nem csak a látható 20 kártyából)
+  const ready = data.ready ?? { ids: [], total: 0 };
+  const ub = data.unread;
 
   // ha az összefoglaló épp frissül, pár másodperc múlva újratöltjük
   useEffect(() => {
@@ -46,27 +49,42 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
     router.refresh();
   };
 
-  const kpi = (n: number, label: string, cls = '', href?: string) => {
-    const inner = <><b>{n}</b><span>{label}</span></>;
-    return href ? <Link href={href} className={`kpi ${cls}`}>{inner}</Link> : <div className={`kpi ${cls}`}>{inner}</div>;
-  };
+  const KN: Record<KpiKind, [number, string]> = { valaszra: [k.newEmails, ''], jatek: [k.newPitches, k.newPitches ? 'g' : ''], projekt: [k.projectUpdates, ''],
+    lehetoseg: [k.opportunities, k.opportunities ? 'g' : ''], negativ: [k.negatives, k.negatives ? 'r' : ''], dontes: [k.decisions, k.decisions ? 'o' : ''] };
+  // az appban látható, de a csempén nem szereplő olvasatlan levelezések (a Gmail számával összevetéshez)
+  const notOnTile = ub ? [[ub.tajekoztato, 'tájékoztató / hírlevél'], [ub.nemIgenyel, '„Nem kell válasz”'], [ub.kesobbre, '„Később”'], [ub.torolt, 'törölve az appból'], [ub.egyeb, 'egyéb (pl. megválaszolt)']]
+    .filter(([n]) => (n as number) > 0).map(([n, l]) => `${n} ${l}`) : [];
 
   return (
     <div className="stack" data-testid="overview">
-      <div className="row"><span className="tiny muted">Utolsó 24 óra</span><span className="spacer" />
+      <div className="kpis" data-testid="kpis">
+        {KPI_KINDS.map((kind) => (
+          <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
+        ))}
+      </div>
+      {ub && ub.total > 0 && (
+        <div className="tiny muted" data-testid="unread-breakdown">Olvasatlan az appban: {ub.total} levelezés ({[ub.valaszra ? `${ub.valaszra} válaszra vár` : '', ...notOnTile].filter(Boolean).join(', ')}).{' '}
+          {data.autoRead
+            ? 'Feldolgozás után maguktól olvasottak lesznek – itt és a Gmailben: a hírlevél, a „Nem kell válasz”, a „Később” és a törölt levelezés a következő percben, a válaszra váró akkor, amikor elkészül hozzá az összefoglaló és a választerv.'
+            : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
+      )}
+      {ub && ub.total === 0 && data.autoRead && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
+      <details className="card small kpi-help" data-testid="kpi-help">
+        <summary><b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span></summary>
+        <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+          {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
+          <li><b>Teendők</b> – {ITEMS_EXPLAIN}</li>
+          <li><b>OK mindegyik</b> – {OK_ALL_EXPLAIN}</li>
+          <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>
+          <li><b>🧵 Eddig</b> – 4 vagy több levélből álló levelezésnél rövid összefoglaló arról, miről beszéltünk eddig. A Claude írja; szám csak akkor lehet benne, ha a levelekben is szerepel.</li>
+        </ul>
+      </details>
+      <div className="row"><span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {syncState && <SyncStatusLine s={syncState} />}
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
       {briefing && <BriefingCard b={briefing} />}
-      <div className="kpis" data-testid="kpis">
-        {kpi(k.newEmails, 'olvasatlan, válaszra váró', '', '/levelek')}
-        {kpi(k.newPitches, 'új játék-megkeresés', k.newPitches ? 'g' : '')}
-        {kpi(k.projectUpdates, 'projekt-fejlemény', '', '/projektek')}
-        {kpi(k.opportunities, 'kiemelt lehetőség', k.opportunities ? 'g' : '')}
-        {kpi(k.negatives, 'negatív fejlemény', k.negatives ? 'r' : '')}
-        {kpi(k.decisions, 'döntésre vár', k.decisions ? 'o' : '')}
-      </div>
       <Link href="/ma/osszefoglalo" className="card small row dlink" data-testid="digest-link">
         <span>📨 <b>Csapat-összefoglaló</b> Márknak és az info@-ra{data.digestPending ? ' – jóváhagyásra vár' : ''}</span><span className="spacer" /><span aria-hidden>›</span></Link>
       <div className="exec" data-testid="exec-summary">
@@ -84,7 +102,10 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
           <div className="sec">Negatív fejlemények</div>
           {data.negatives.map((n, i) => (
             <Link key={i} href={`/${n.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${n.project_id}`} className="card small neg" data-testid="negative">
-              <b>{n.name}</b> – {n.issue}<div className="tiny muted">{fmtShort(n.at)}</div></Link>
+              <div className="row" style={{ gap: 6 }}><b>{n.name}</b><span className="badge b-bad" data-testid="negative-label">{n.label}</span>{n.checked && <span className="tiny muted" title="A Claude a reggeli futáskor ellenőrizte">✓ ellenőrizve</span>}</div>
+              <div className="small">{n.issue}</div>
+              {n.quote && <div className="tiny muted" data-testid="negative-quote">„{n.quote}”</div>}
+              <div className="tiny muted">{fmtShort(n.at)}</div></Link>
           ))}
         </section>
       )}
@@ -104,13 +125,13 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
       {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
 
-      {withDraft.length > 0 && (
+      {ready.ids.length > 0 && (
         <nav className="actionbar" aria-label="Jóváhagyás">
-          <button className="tbtn" onClick={() => setBatch(true)} data-testid="ov-ok-all">OK mindegyik ({withDraft.length})</button>
+          <button className="tbtn" onClick={() => setBatch(true)} data-testid="ov-ok-all">OK mindegyik ({ready.total > ready.ids.length ? `${ready.ids.length} / ${ready.total}` : ready.ids.length} kész válasz)</button>
         </nav>
       )}
       {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
-      {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
+      {batch && <BatchSheet draftIds={ready.ids} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
     </div>
   );
 }
@@ -162,6 +183,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
         <span aria-hidden className="muted">{open ? '▴' : '▾'}</span>
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
+      <RecapLine c={c} />
       <GameFacts c={c} compact />
       {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
       {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
@@ -212,3 +234,4 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
     </article>
   );
 }
+

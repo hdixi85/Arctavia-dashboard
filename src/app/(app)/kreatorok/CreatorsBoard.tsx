@@ -12,8 +12,8 @@ const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('hu-HU') :
 const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const CK: Record<string, string> = { x: 'X', instagram: 'Instagram DM', discord: 'Discord', tiktok: 'TikTok DM', egyeb: 'egyéb kontakt' };
 
-export function CreatorsBoard({ sp, data, games, youtube, templates }: { sp: SP; data: { items: CreatorListItem[]; profile: Profile; game: { name: string } | null; truncated?: boolean }; games: { id: string; name: string }[]; youtube: boolean;
-  templates: { id: string; name: string }[] }) {
+export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: { sp: SP; data: { items: CreatorListItem[]; profile: Profile; game: { name: string } | null; truncated?: boolean }; games: { id: string; name: string }[]; youtube: boolean;
+  templates: { id: string; name: string }[]; refresh?: { lastSuccessAt: string | null; pending: number; requested: boolean } }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -38,6 +38,14 @@ export function CreatorsBoard({ sp, data, games, youtube, templates }: { sp: SP;
   return (
     <div className="stack" data-testid="creators">
       {msg && <div className="card small" role="status" data-testid="creators-msg">{msg}</div>}
+      {refresh && (
+        <div className="row tiny muted" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="creator-refresh">
+          <span>Creatorlista utolsó teljes frissítése: <b>{refresh.lastSuccessAt ? new Date(refresh.lastSuccessAt).toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' }) : 'még nem volt'}</b>
+            {' '}· magától havonta egyszer (a hónap 1-jétől){refresh.pending > 0 && youtube ? ` · ${refresh.requested ? 'kézi frissítés folyamatban' : 'frissítésre vár'}: ${refresh.pending} csatorna` : ''}{!youtube ? ' · YouTube-kulcs nélkül nem fut' : ''}</span>
+          <button className="btn ghost small" disabled={busy || !youtube} title={youtube ? '' : 'YOUTUBE_API_KEY kell'} data-testid="creator-refresh-btn"
+            onClick={() => run(api('/api/creators/refresh', 'POST', {}), () => 'A frissítés elindult – adagokban, a YouTube-keretet kímélve.')}>↻ Kreatorlista frissítése</button>
+        </div>
+      )}
       <div className="chips2" role="group" aria-label="Profil">
         {(['vr', 'pc', 'mobil', 'egyeb'] as Profile[]).map((p) => <Link key={p} href={href({ prof: p })} className={`chip2 ${data.profile === p ? 'on' : ''}`} data-testid={`prof-${p}`}>{PROFILE_LABEL[p]}</Link>)}
       </div>

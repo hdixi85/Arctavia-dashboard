@@ -8,7 +8,7 @@ A leírás nincs a repóban, mert a repó nyilvános. A fejezetszámok a leírá
 - **részben**: egy része megvan.
 - **nincs**: nincs a kódban.
 
-Felmérve: 2026-12-10, ág `claude/keen-carson-05w184`. Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
+Felmérve: 2026-12-10, ág `claude/keen-carson-05w184` (a 14. és 15.1 sor frissítve 2026-12-11). Kódolvasással készült; a jelölt pontokat szúrópróbával is ellenőriztem.
 Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 | Fejezet | Állapot | Ami megvan (fájl) | Ami hiányzik |
@@ -16,7 +16,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 3 Jogosultságok | részben | 5 szerep (Admin / Csapattag / Közreműködő / Olvasó / Tesztelő): `src/lib/permissions.ts`, `src/proxy.ts`, migráció 024, 032; teszt: `tests/roles-invite.test.ts`, `tests/qa.test.ts` | Marketing szerep, játékonkénti scope, döntési zár |
 | 4.1 Ma nézet | részben | `src/lib/overview.ts`, `src/lib/summary.ts` (napi összefoglaló 08:30) | Pénzügyi, marketing és agent blokk |
 | 4.2 Képernyők | részben | Levelek, Projektek, Játékok, Creatorok, Kampányok, Beállítások | QA, Social Inbox, Analytics, Döntések; worker-állapot és vészleállítás |
-| 5 Gmail | részben (nagyrészt) | Szinkron, kétirányú olvasottság, küldés jóváhagyással: `src/lib/mail/*`, `src/lib/send.ts`. Márk alapból CC, BCC-re állítható | Leiratkozási (opt-out) lista |
+| 5 Gmail | részben (nagyrészt) | Szinkron, kétirányú olvasottság, küldés jóváhagyással: `src/lib/mail/*`, `src/lib/send.ts`. Márk alapból CC, BCC-re állítható; leiratkozási lista (21.); automatikus olvasottság (23.) | Globális „STOP levélküldés” kapcsoló |
 | 5.1 / 5.4 AI Inbox, tömör nézet | részben | Kártyák, kötegelt küldés, „Van új?” összefoglaló: `src/lib/inbox.ts`, `src/lib/briefing.ts` | Az összes szűrőt nem ellenőriztem |
 | 5.2 Beszélgetéses iteráció | nincs | – | Kártyánkénti AI-chat, szabálytanulás |
 | 5.3 Betanítás → AUTO | részben | Csak jóváhagyásos mód; mérőszámok: `send.ts` `metrics()` | Kategóriánkénti pilot, AUTO mód |
@@ -30,14 +30,14 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
 | 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts` | Havi bontás, marketingbüdzsé |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
-| 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts` | – |
+| 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| 14 Social Inbox, analitika | nincs | – | Egész fejezet |
+| **14 Social Inbox, analitika** | **részben (14.1, munkaágon)** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés, analitika-nézet |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
-| 15.1 Folyamatos platformadat, AI-memória | nincs | Csak döntési napló az AI-nak: `src/lib/learning.ts`, `game_decisions` | Steamworks/Meta szinkron, verziózott memória |
+| **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
-| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
+| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló; kétlépcsős belépés (TOTP) – munkaágon; Slack STOP; AI-költség vészfék | Modulonkénti vészfék (levélküldés, worker), monitoring, mentés-visszaállítási próba |
 
 ## 7.1 Versenytársak – 1. rész (2026-12-10, élesben, PR #28)
 
@@ -203,15 +203,142 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 
 **Élő ellenőrzés:** Dani 2026-12-11-én kipróbálta (kapcsolat + letöltés): működik.
 
-**Kívánságlista (munkaágon, 2026-12-11):** `GetAppWishlistReporting`, ugyanazzal a kulccsal; az appid-k a saját eladási sorokból (primary_appid).
+**Kívánságlista (élesben, PR #34, 2026-12-11):** `GetAppWishlistReporting`, ugyanazzal a kulccsal; az appid-k a saját eladási sorokból (primary_appid).
 - App első alkalommal: a Steam `app_min_date`-je mondja meg a kezdőnapot; onnan tegnapig napi lekérés (GMT szerinti nap), 10 percenként legfeljebb 200 hívás, amíg be nem éri.
 - A tegnapi napot másnap újra lekéri (a Steam szerint a lezárt nap már nem változik). Hiányzó érték = null.
 - Egy app hibája nem állítja meg a többit (6 óra múlva újra); kulcs-/keret-/hálózati hiba megállítja a futást (óránként újra).
 - Megjelenés: a hónap kártyáján „Kívánságlista (N nap): +új · −törölt · megvásárolta · ajándék”; migráció `035_steam_wishlist.sql`.
 
-**Nyitott:** a havi elemzés a kiment tartalmakkal (14. fejezet, posztkövetés) még nincs.
+**Havi elemzés a kiment tartalmakkal:** lásd lent (14.1 + 15.).
 
 **Tesztek:** `tests/steam-financial.test.ts` 17 teszt (hamis Steam-szerverrel); e2e 7 ellenőrzés.
+
+## 14.1 Kiment tartalmak (posztnapló) + havi elemzés – munkaágon (2026-12-11)
+
+**Hol:** Játékok → **Tartalmak** fül (`/tartalmak`; Admin, Csapattag, Közreműködő szerkeszt, Olvasó lát); a játék adatlapján „Kiment tartalmak”;
+Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, bizalmas). Beállítási leírás: `docs/TARTALOM-BEALLITAS.md`.
+
+**Kód:** `src/lib/content/` (index.ts szerveroldal, shared.ts kliensbiztos konstansok), `src/lib/monthly-report.ts`, API `api/content`, `api/own-data/monthly` (admin),
+`api/ingest/monthly` + `api/ingest/monthly/[id]` (betöltési kulccsal), oldalak `tartalmak/`, `beallitasok/sajat-adatok/havi-elemzes/`, migráció `036_content_posts.sql`, worker `steam()`.
+
+**Posztnapló**
+- Link → platform + poszt-azonosító (YouTube, TikTok, Instagram, Facebook, Reddit, X, Discord, egyéb); a követőkódokat levágja; ugyanaz a poszt kétszer nem vehető fel.
+- Játékhoz kötés, cím, megjelenés napja; törlés csak a listából (a mérések megmaradnak, a platformon semmi nem változik).
+- Kézi mérés: legalább egy szám, nemnegatív egész; az üres mező null (nem 0); nem lehet jövőbeli vagy a megjelenés előtti.
+- Mérföldkövek: 1/3/7/14/30 nap – az N. nap utáni első mérés, legfeljebb N/2+1 nap késéssel; különben „—” (nem becsül).
+- **YouTube automatikusan** (`YOUTUBE_API_KEY`, web + worker): naponta egyszer `videos.list` (statistics, 50 videó / hívás): nézés, lájk, komment;
+  a cím (ha nincs kézi), formátum (≤180 s short / long / live) és megjelenés a YouTube-tól. Megosztást a YouTube Data API nem ad → null.
+  Saját csatorna (`@nev`) megadásával az új feltöltések naponta bekerülnek (játék nélkül; a törölt nem jön vissza).
+- **Discord / X / Facebook / Instagram automatikusan** (kód kész, a kulcsra vár; `src/lib/content/platforms.ts`; a végpontok a hivatalos leírásokból, 2026-12-11):
+  Discord – saját bot (`DISCORD_BOT_TOKEN`): reakciók összege, a szál válaszai (szál nélkül null); X – `X_BEARER_TOKEN`, `public_metrics`,
+  0,005 $ / poszt, naponta legfeljebb 50 poszt (`X_DAILY_MAX_POSTS`), csak 90 napnál fiatalabb; Facebook – `META_ACCESS_TOKEN` + `META_PAGE_ID`,
+  /published_posts permalinkkel párosítva, reakció, komment (stream), megosztás, nézés, egyedi nézők; Instagram – ugyanaz a kulcs (vagy `META_IG_ACCESS_TOKEN`),
+  shortcode alapján, insights (nézés, elérés, lájk, komment, megosztás, mentés), album esetén a média saját lájk/komment száma.
+  Admin „Meta-kapcsolat ellenőrzése” gomb (lépésenként, nem ment). A kulcs kitakarva minden hibaüzenetben. Platform-dátum kézzel nem írható át.
+- TikTok: a hozzáférésig kézi (a letöltés még nincs megírva). Reddit: kézi (új API-hozzáférés nincs).
+
+**Havi elemzés (15. + 14.)**
+- Az app számolja a tényeket: Steam-eladás appok szerint (nettó/bruttó USD, darab, visszaküldés, előző hónap, tavaly ugyanez, változás %, top 5 ország),
+  kívánságlista (és változás), a hónapban kiment tartalmak hónap végi számai, „előtte 7 nap / utána 3 nap” napi új kívánságlistás átlag
+  (csak teljes idősornál), a régebbi tartalmak havi nézésnövekedése, a CSV-importált havi adat. Lefedettség: betöltött napok száma.
+- A szöveget a chat írja (`/api/ingest/pending` → `monthlyReports`); a lekéréskor a tények frissülnek. Az app minden számot ellenőriz
+  (a tények értékeiből; azonosítók, linkek, időbélyeg számjegyei nem számítanak) – ismeretlen szám vagy appid → elutasítás, oka mentve.
+- Próba-elemzés bármikor (egy hónapra egy váró próba; újrakérés a számait frissíti). Hivatalos: minden hónap 2-án (ha hétvége, az utána következő hétfőn), Budapest szerint 6 óra után
+  az előző hónapra, egyszer (worker). Kész elemzés → értesítés + push csak adminoknak.
+- Ok-okozatot nem állít; a javaslatok belső javaslatok, ember dönt.
+
+**Tesztek:** `tests/content.test.ts` 11, `tests/monthly-report.test.ts` 9, `tests/content-platforms.test.ts` 10 (hamis szerverekkel); platform-letöltők mutációs próbája: 14/14; mutációs próba: 18-ból 17 elkapva
+(a 18. egyenértékű: a hónap végi határt az SQL is levágja). e2e: havi elemzés, Tartalmak, adatlap, jogosultság (Csapattag 403). Teljes futás: vitest 337/337, e2e 348/348. Havi elemzés: platformonkénti tartalom-összesítő (az app adja össze, csak a mért posztokból; platformok között nincs összeg). Független kódátnézés (2026-12-11 este): 2 fontos + 4 kisebb hiba, mind javítva, tesztelve (X-keret körforgás, számellenőrzés érték szerint tizedesjellel, ismeretlen visszaküldés = null, csatorna-hiba utáni szünet, 300-as listakorlát jelzése, Facebook megosztási link tipp).
+
+**Nyitott (Dani):** `YOUTUBE_API_KEY` a Renderben; Meta-app, TikTok Accounts API jelentkezés, X döntés, Discord bot.
+Összevonás után: a reggeli (H–P) ütemezett feladat kiegészítése a havi elemzéssel; mivel hétvégén a hétfő a futás napja, külön futás nem kell.
+
+## 11. Mély creator-felderítés (CLAUDE.md 4. pont) – munkaágon (2026-12-11 éjjel)
+- **Felderítés hivatalos API-val, AI és költség nélkül** (`src/lib/influencers/discovery.ts`, migráció 037):
+  - YouTube: videókeresés a kulcsszavakra (utolsó 90 nap); jelölt csak célhardveres videócímmel (ez a bizonyíték, linkkel). Utána hivatalos feliratkozó- és nézettségmérés.
+  - Twitch: pontos nevű játékkategóriák havi legnézettebb VOD-jai és élő adásai; más nyelvű élő adás kimarad.
+  - Cél csatornánként: VR 100 / PS VR2 50 / PC 100. Rangsor a meglévő pontozással, a legjobbak az Influencer-adatbázisba („már ismert” jelöléssel).
+- **Lépésenként a workerben**, a YouTube napi keretén belül (alap: 80 keresés + 4000 egység; env-ben átírható). Ha elfogy, másnap folytatja.
+  A keret hivatalos adatai (100 keresés külön keret, 10 000 egység, PT éjféli visszaállás) a Google leírásából, 2026-12-11.
+- **YouTube-kereszthivatkozás TikTok / Instagram / X profiloknál:**
+  - megerősített csak akkor, ha a YouTube-csatorna leírása a profil linkjére hivatkozik (ekkor számokkal);
+  - ha csak a felhasználónév egyezik: „nem megerősített”, szám nélkül;
+  - a forrásban talált YouTube-link csak visszahivatkozással számít;
+  - 30 naponként újraellenőriz; külön napi keret (1000 egység). Megjelenik a listában és a CSV-ben.
+- Felület: Creatorok → Keresés → „Mély felderítés” (Admin / Csapattag; kulcs nélkül tiltva, a szerver is 409-et ad); állapot a találati oldalon.
+- Beállítás: `docs/CREATOR-FELDERITES.md` (Twitch-app lépései a hivatalos leírásból). Daninak kell: `YOUTUBE_API_KEY` (már a listán), `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`.
+- Tesztek: `tests/influencer-discovery.test.ts` (10); teljes futás: vitest 347/347, e2e 353/353. 8 szándékos hibából mind a 8-at elkapják (címszűrő, visszahivatkozás, nem megerősített szám nélkül,
+  keresési keret, élő adás nyelve, régi kereső elkülönítése, 30 napos újraellenőrzés, forrásbeli link). e2e: felderítés űrlapja kulcs nélkül, 409, PS VR2 cél, kereszthivatkozás megjelenítése.
+- Korlátok:
+  - a Twitch-követőszám alkalmazáskulccsal a leírás szerint nem biztos (ekkor „nem ismert”);
+  - a „Gaming” kategóriaszűrőt nem használjuk (az azonosítója hivatalosan nincs megerősítve);
+  - valódi kulccsal még nincs kipróbálva.
+
+## 20. Kétlépcsős belépés (TOTP) – munkaágon (2026-12-12)
+- **Mi készült** (migráció 038, `src/lib/mfa.ts`, leírás `docs/KETLEPCSOS-BELEPES.md`):
+  - minden szerep bekapcsolhatja magának (Beállítások → Kétlépcsős belépés): QR-kód / app-link / kézi kulcs, megerősítés kóddal;
+  - 10 egyszer használható tartalékkód; új tartalékkódok kérhetők; kikapcsolás jelszóval + kóddal;
+  - belépés két lépésben: a jelszó után még nincs munkamenet, csak egy 5 perces, egyszer használható kihívás;
+  - Admin: 2FA-jelvény felhasználónként, „kötelező a csapatnak” (előbb a saját 2FA kell), visszaállítás elveszett telefonnál;
+  - vészhelyzeti parancs: `npm run user:mfa-reset -- --email …`.
+- **Védelem:**
+  - a kulcs titkosítva, a tartalékkódokból csak hash;
+  - egy kód csak egyszer fogadható el;
+  - körönként 5 hibás kód, felhasználónként 15 percen belül max. 10;
+  - kötelező állapotban beállítás nélkül csak a beállító oldal és a saját fiók / értesítés API-ja érhető el (403 `MFA_SETUP`).
+- Új függőség: `qrcode` (MIT) a QR-képhez.
+- **Tesztek:**
+  - `tests/mfa.test.ts` (17): RFC 6238 és RFC 4226 hivatalos tesztvektorok, folyamatok;
+  - 14 szándékos hibából mind a 14-et elkapják;
+  - teljes futás: vitest 364/364; e2e: bekapcsolás, belépés kóddal, rossz kód, kötelezővé tétel (Márk átirányítva, API 403), kikapcsolás tartalékkóddal.
+- **Korlát:** valódi telefonos appal még nincs kipróbálva (a kódszámítás az RFC tesztvektorain ellenőrizve).
+
+## 21. Leiratkozási lista (opt-out) – munkaágon (2026-12-12)
+- **Mi készült** (migráció 039, `src/lib/optout.ts`, leírás `docs/LEIRATKOZAS.md`):
+  - Beállítások → Leiratkozott címek (Admin + Csapattag): jóváhagyásra váró javaslatok, aktív lista, kézi felvétel, levétel, 90 napos előzmény;
+  - felismerés beérkező levélből (angol + magyar mondatok, csak az új rész, hírlevél / automatikus / csapat-levél kihagyva) → csak **javaslat**, értesítés + push; a levél oldalán jóváhagyó doboz;
+  - cím vagy egész céges domain (`@ceg.com`); ingyenes levelezők domainje és a csapat címei nem vehetők fel.
+- **Tiltás:** creator-megkeresés (készítés, jóváhagyás, sorba állítás, kiküldés, kézi „elküldtem”), emlékeztető, automatikus utánkövetés (CC-ből kimarad);
+  válasz csak egyenként, megerősítő jelölőnégyzettel (`send_approvals.optout_ack` + napló), kötegben soha (szerver is ellenőrzi: `OPTED_OUT`).
+- **Tesztek:**
+  - `tests/optout.test.ts` (10): felismerés igen/nem esetek, minták, javaslat-folyamat, küldési szabályok, utánkövetés, megkeresés;
+  - 17 szándékos hibából mind a 17-et elkapják;
+  - teljes futás: vitest 374/374, e2e 376/376 (javaslat levélből, jóváhagyás, kézi felvétel, @gmail.com elutasítva, küldés megerősítéssel, levétel).
+- **Korlát:** a felismerés kulcsmondat-alapú (angol, magyar); más nyelvű vagy körülírt kérést nem vesz észre – ilyenkor kézzel kell felvenni.
+
+## 22. Ma oldal: csempék, magyarázat, negatív címke, „Eddig” – munkaágon (2026-12-12)
+Dani kérése (képernyőkép, 2026-12-12): a Ma a csempékkel kezdődjön, kattinthatók legyenek, a számok jöjjenek össze, a negatívumnál látszódjon röviden, mi a gond, a hosszú levelezésnél legyen rövid összefoglaló, és legyen magyarázó mező.
+- **Csempék elöl**, mindegyik kattintható → `/ma/lista/[kind]`. A csempe száma és a lista ugyanabból az SQL-ből jön (`src/lib/overview.ts` → `KPI_SQL`), ezért mindig egyezik.
+- **Feliratok:** a félrevezető „Utolsó 24 óra” fejléc helyett csak a valóban 24 órás csempén van „24 óra”. „ℹ️ Mit jelentenek a számok?” lenyitható magyarázó mező (`src/lib/kpi-info.ts`).
+- **Olvasatlan bontás:** ha az appban több olvasatlan levelezés van, mint a csempén, kiírja, mi nincs rajta (tájékoztató, „Nem kell válasz”, „Később”, törölt). A Gmail a saját szabálya szerint számol – teljes egyezést nem ígérünk.
+- **OK mindegyik:** minden válaszra váró levelezés kész, kockázat nélküli tervezete (korábban csak a látható első 20 kártyából számolt); leiratkozott címzett tervezete nincs benne; egyszerre max. 50.
+- **Negatív fejlemény:** 1–3 szavas címke (pl. „kizárólagosság”) + a levélből idézett mondat. Külső AI módban a jelzést egy kulcsszó-kereső adja (`demo-ai` → `track`), ezért a reggeli futáskor a Claude átnézi (`negativesToCheck` → `/api/ingest/review`): valós → saját címke; téves → a jelzés és a hozzá tartozó AI-döntés visszavonva, projekt-eseményben indoklással. Új jelzésnél az ellenőrzés nullázódik. Migráció 040.
+- **🧵 Eddig:** 4+ levelű válaszra váró levelezésnél 2–3 mondatos összefoglaló a kártyán és a levél oldalán. A Claude írja (`recapsNeeded` → `/api/ingest/review`); az app elutasítja az elavultat, a kitöltendő részt és a levelekben nem szereplő számot. Ha közben új levél jött: „(a legutóbbi levél még nincs benne)”. API módban nem készül.
+- **Kilógás javítva:** egy hosszú, szóköz nélküli szöveg (pl. link) szélesebbre tolta az oldalt (iPhone-on a fejléc „rövidebb” lett). Mérés: a régi CSS-sel 935 px széles volt az oldal a 390 px-es képernyőn, az újjal 390 px (`globals.css`: `.stack` → `minmax(0,1fr)`, `overflow-wrap: anywhere`, a táblázatok továbbra is görgethetők).
+- **Tesztek:** `tests/overview-kpi.test.ts` (7) + `tests/tracking.test.ts` bővítve; 24 szándékos hibából 24-et elkapnak; vitest 381/381, e2e 386/386.
+- **Összevonás után teendő:** a reggeli ütemezett feladat promptjába a `recapsNeeded` és `negativesToCheck` feldolgozása (élesítés előtt a végpont még nem létezik).
+
+## 23. Automatikus olvasottság – munkaágon (2026-12-12)
+Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és ne legyen olvasatlan levelem”. Döntései: olvasott lesz minden, amit a rendszer feldolgozott; a futás 2 óránként 8–18 között, H–P; **automatikus kiküldés nincs**, a válasz továbbra is jóváhagyással megy.
+- **Mi lesz olvasott** (az appban és a Gmailben is, `src/lib/auto-read.ts` → `autoReadTick`): hírlevél / tájékoztató, „Nem kell válasz”, „Később”, megválaszolt, „Törlés innen”-nel kivett; a válaszra váró levelezés akkor, ha a legutolsó levélhez elkészült az összefoglaló és a teljes választerv (külső AI módban: a chat (Claude) betöltötte, és nem „AI-feldolgozásra vár” – ugyanaz a határ, mint a `/api/ingest/pending` listában; API módban: teljes, nem tartalék AI-tervezet a legutolsó bejövő levélre).
+- **Mi marad olvasatlan:** amit még senki nem dolgozott fel, és ami AI-feldolgozásra vár (pl. nem teljes választerv). Új bejövő levél → újra olvasatlan, amíg arra is el nem készül a terv.
+- **Mikor fut:** a worker percenként (a Gmail-szinkron után), és a chat betöltése (`/api/ingest/briefing`) után azonnal. Egy körben legfeljebb 50 levelezés.
+- **A teendő megmarad:** az olvasottság és az üzleti állapot külön; a válaszra váró levelezés a Ma oldalon és a Levelekben „válaszra vár” marad, amíg el nem küldöd / el nem döntöd.
+- **Ma oldal:** az első csempe mostantól „válaszra vár” (minden válaszra váró levelezés, az olvasott is – ugyanannyi, mint a Teendők), mert az „olvasatlan” szám automatikus olvasottság mellett többnyire 0 lenne. Alatta: hány olvasatlan levelezés van még (és miért), vagy „✓ Nincs olvasatlan levél az appban”.
+- **Beállítás:** Beállítások → Gmail-kapcsolat → „Feldolgozott levél automatikusan olvasott” (**alapból KI** a leírás 5., 5.1., 22.1. pontja szerint – Dani 2026-12-12 esti szabálya: „minden a leírás szerint”; bekapcsolni csak admin tudja, tudatos eltérésként; naplózva). Ha a Gmail-kapcsolatnak nincs olvasottság-joga, figyelmeztet: ekkor csak az appban lesz olvasott.
+- **Ami nem változott:** levelet semmi nem küld ki magától; a „Törlés innen” továbbra sem töröl a Gmailből. A korábbi „az AI nem változtat az olvasottságon” és „az előzmény-import megtartja az olvasottságot” szabály a feldolgozott levelezésre már nem érvényes (az import maga továbbra sem jelöl olvasottnak semmit; a feldolgozás után a fenti szabály dönt).
+- **Ütemezett futás:** H–P 7:40, 9:40, 11:40, 13:40, 15:40, 17:40 (Budapest) – így a nap közben jött levél is 2 órán belül feldolgozott és olvasott lesz.
+- **Tesztek:** `tests/auto-read.test.ts` (3: API/demó mód, új levél + kikapcsolás, külső mód), a Ma-tesztek az új csempéhez igazítva; 19 szándékos hibából 19-et elkapnak; vitest 384/384, e2e 392/392 (e2e 26. rész: kapcsoló, mentés, napló, Ma-szöveg).
+
+## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
+**Ütközések (a mostani kódban):**
+1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
+2. **Creator-mérés hetente ↔ 11. és V1.4:** `remeasurePending` 7 naponta újramért minden YouTube-csatornát; a leírás szerint havonta egyszer + kézi gomb. **Javítva (2026-12-12 este):** havonta egyszer (a Budapest szerinti hónap elejétől, adagokban, sikertelen mérést 6 óránként próbál újra), Creatorok → „Kreatorlista frissítése” gomb (Admin, Csapattag), „utolsó teljes frissítés” dátuma; migráció 041; `tests/creator-refresh.test.ts` (6 teszt, 5 szándékos hibából 5-öt elkap).
+3. Nem ütközés, csak eltérés az alapértéktől (a leírás szerint állítható): napi 25 megkeresés (javasolt 10); napi összefoglaló 08:30 (javasolt 07:00); bizalmas eladási adat a chatnek (Dani döntése, számot a jelentés nem tartalmaz).
+
+**Hiányzik, és kulcs / fiók nélkül megépíthető:** 5.2 kártyánkénti „Mit változtassak?” + közös utasítássor + verziózott szabálytár (külső módban a chat a következő futáskor dolgozza fel); 20 vészleállítás modulonként + worker-állapot; 16.1 közös feladatkezelő (Nekem / Csapat / Elakadt); 4.1 Ma: pénzügy (Steam-adatból), problémák, agent blokk; 9 Publisher Score 7 dimenzióval + Automation Score + adatbizalom + döntési kártya (Kell / Nem kell / További adat), 6 állapotgép; 10 havi bontás, recoup-vízesés, marketingbüdzsé 80/100% kerettel; 16 heti belső játékriport; 3 marketinges szerep és játékonkénti hozzáférés; 5.3 kategóriánkénti betanítási mérőszámok (AUTO küldés nélkül); 14.3 Social Inbox váz (képesség-mátrix, kézi átadás).
+
+**Hiányzik, és Dani / külső fél kell hozzá:** 13 tartalomgyártás (GPU-gép, TTS, zenejogok, nyers felvételek, tárhely); 14.3 valódi social olvasás / válasz (Meta-app, TikTok Business, Reddit engedély, Discord bot); 2.1 beépített AI-chat (API-kredit, vagy marad a claude.ai chat); 8 / 12 képek-videók feltöltése (tárhely-döntés); Meta Quest eladás (nincs API → export); mentés-visszaállítási próba (Render).
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.

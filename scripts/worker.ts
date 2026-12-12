@@ -24,10 +24,15 @@ import { processOutbox } from '../src/lib/slack/outbox';
 import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
 import { steamSyncDue, syncSteamSales, syncSteamWishlist, wishlistDue } from '../src/lib/steam-financial';
+import { discoverDue, discoverYoutubeUploads, syncYoutubeStats, youtubeStatsDue } from '../src/lib/content';
+import { syncAllPlatforms } from '../src/lib/content/platforms';
+import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
+import { autoReadTick } from '../src/lib/auto-read';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
+import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
 
 /** Háttérfeldolgozó: szinkron + AI-triázs + tervezet + „Későbbre” ébresztés + utánkövetés; percenként emlékeztetők és napi összefoglaló. */
 const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 1);       // a Gmail-szinkron percenként (History API – olcsó)
@@ -40,6 +45,10 @@ async function syncTick() {
     const r = await syncInbox();
     if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  try {
+    const n = await autoReadTick();   // a feldolgozott levelezés olvasott lesz (itt és a Gmailben) – levelet nem küld
+    if (n) console.log(new Date().toISOString(), 'automatikusan olvasottra jelölve:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'olvasottra jelölés hiba:', (e as Error).message); }
   finally { syncBusy = false; }
 }
 /** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */
@@ -161,6 +170,10 @@ async function influencers() {
     if (id) console.log(new Date().toISOString(), 'influencer-keresés kész:', id);
     const n = await refreshPending(15);
     if (n) console.log(new Date().toISOString(), 'influencer-adatbázis frissítve:', n);
+    // mély felderítés (hivatalos API): lépésenként, legfeljebb 3 lépés / kör; YouTube-kereszthivatkozás adagokban
+    for (let i = 0; i < 3 && await runDiscoveryStep(); i++) { /* a lépés maga ment */ }
+    const x = await runCrossrefStep();
+    if (x) console.log(new Date().toISOString(), 'YouTube-kereszthivatkozás ellenőrizve:', x);
   } catch (e) { console.error(new Date().toISOString(), 'influencer-keresés hiba:', (e as Error).message); }
   finally { infBusy = false; }
 }
@@ -208,6 +221,9 @@ let steamBusy = false;
 async function steam() {
   if (steamBusy) return;
   steamBusy = true;
+  try { await steamParts(); } finally { steamBusy = false; }
+}
+async function steamParts() {
   try {
     if (await steamSyncDue()) {
       const r = await syncSteamSales();
@@ -218,7 +234,19 @@ async function steam() {
       console.log(new Date().toISOString(), 'Steam-kívánságlista:', JSON.stringify(w));
     }
   } catch (e) { console.error(new Date().toISOString(), 'Steam-eladások hiba:', (e as Error).message.slice(0, 200)); }
-  finally { steamBusy = false; }
+  try {
+    // kiment tartalmak (14.1): saját YouTube-csatorna új feltöltései + napi nézettség (hivatalos API, kulccsal)
+    if (await discoverDue()) console.log(new Date().toISOString(), 'YouTube-feltöltések:', JSON.stringify(await discoverYoutubeUploads()));
+    if (await youtubeStatsDue()) console.log(new Date().toISOString(), 'YouTube-nézettség:', JSON.stringify(await syncYoutubeStats()));
+    // Discord / X / Facebook / Instagram: csak ha a kulcs be van állítva; naponta egyszer posztonként
+    const pl = await syncAllPlatforms();
+    if (Object.keys(pl).length) console.log(new Date().toISOString(), 'posztszámok:', JSON.stringify(pl));
+  } catch (e) { console.error(new Date().toISOString(), 'tartalom-mérés hiba:', (e as Error).message.slice(0, 200)); }
+  try {
+    // havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) az előző hónapra (a szöveget a chat írja a reggeli futásban)
+    const m = await monthlyDue();
+    if (m) console.log(new Date().toISOString(), 'havi elemzés kérve:', m, JSON.stringify(await requestReport(m, 'havi', null)));
+  } catch (e) { console.error(new Date().toISOString(), 'havi elemzés hiba:', (e as Error).message.slice(0, 200)); }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
 oneTime().then(syncTick).then(tick);

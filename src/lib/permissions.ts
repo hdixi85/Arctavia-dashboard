@@ -48,7 +48,7 @@ export function homeOf(u: Who): string {
 /** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
 export function pageArea(pathname: string): Area | null {
   const seg = pathname.split('/')[1] ?? '';
-  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles' };
+  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok' };
   return map[seg] ?? null;
 }
 
@@ -57,9 +57,9 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
   const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
   const map: Record<string, Area | 'altalanos' | 'admin'> = {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
-    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
+    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    qa: 'teszteles', games: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', content: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',
   };
   return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)
@@ -75,5 +75,9 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method !== 'GET' && /^\/api\/outreach\/queue\/?$/.test(pathname) && !canSendMail(u)) return 'E-mailt csak Admin vagy Csapattag küldhet.';
   // fizetős webes keresés (AI-költség) indítása: csak Admin és Csapattag
   if (method === 'POST' && /^\/api\/influencers\/?$/.test(pathname) && !canSendMail(u)) return 'Új keresést csak Admin vagy Csapattag indíthat (AI-költség).';
+  // mély felderítés (hivatalos API, a közös YouTube-kvótát használja): csak Admin és Csapattag
+  if (method === 'POST' && /^\/api\/influencers\/felderites\/?$/.test(pathname) && !canSendMail(u)) return 'Felderítést csak Admin vagy Csapattag indíthat.';
+  // a creatorlista kézi frissítése (a közös YouTube-kvótát használja): csak Admin és Csapattag
+  if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
   return null;
 }

@@ -32,7 +32,7 @@ export async function firstAdmin(input: { code: string; email: string; name: str
 }
 
 export async function listUsers() {
-  return q<{ id: string; email: string; name: string; role: Role; tabs: string[]; active: boolean; created_at: string }>('SELECT id, email, name, role, tabs, active, created_at FROM users ORDER BY active DESC, name');
+  return q<{ id: string; email: string; name: string; role: Role; tabs: string[]; active: boolean; created_at: string; mfa: boolean }>('SELECT id, email, name, role, tabs, active, created_at, mfa_enabled_at IS NOT NULL AS mfa FROM users ORDER BY active DESC, name');
 }
 
 export async function addUser(input: { email: string; name: string; role: Role }, by: string) {
