@@ -11,6 +11,7 @@ import { hasMissing, renderTemplate, type TemplateField } from './outreach-templ
 import { creatorOptedOut, isOptedOut } from './optout';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
+import { emailStopped } from './stops';
 
 /**
  * Creator-megkeresések. Alapállapot a piszkozat; jóváhagyni csak az aktuális verziót lehet, minden módosítás új jóváhagyást kér.
@@ -260,6 +261,7 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
     WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))`, [now.toISOString()]);
   const next = await q1<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'sorban' ORDER BY queued_at, id LIMIT 1`);
   if (!next) return 'nincs';
+  if (await emailStopped()) return 'szunet';                 // 20. vészleállítás: a sor megmarad, semmi nem megy ki
   if ((used?.n ?? 0) >= dailyLimit()) return 'limit';
   if (used?.last && now.getTime() - new Date(used.last).getTime() < gapSeconds(next.id) * 1000) return 'szunet';
   const claimed = await q1<{ id: string; to_email: string | null; cc: string[]; subject: string; body: string; marker: string; version: number; approved_version: number | null; creator_id: string; game_id: string; blocked: boolean }>(

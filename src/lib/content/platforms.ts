@@ -1,6 +1,7 @@
 import { q, q1 } from '../db';
 import { budapestDay } from '../time';
 import { ContentError, parsePostUrl, type Metric } from './shared';
+import { spendStopped } from '../stops';
 
 /**
  * Leírás 14.1 – automatikus posztszámok a YouTube-on kívül, csak hivatalos API-val (nincs scraping).
@@ -297,7 +298,9 @@ export async function checkMeta(): Promise<{ steps: { name: string; ok: boolean;
 export async function syncAllPlatforms(now = new Date()) {
   const out: Record<string, RunResult> = {};
   const runs: [string, () => Promise<RunResult>][] = [['discord', () => syncDiscord({ now })], ['x', () => syncX({ now })], ['facebook', () => syncFacebook({ now })], ['instagram', () => syncInstagram({ now })]];
+  const noSpend = await spendStopped();                       // 20. STOP spend: az X fizetős (posztonként) – kimarad
   for (const [k, f] of runs) {
+    if (k === 'x' && noSpend) continue;
     try { const r = await f(); if (r.calls || r.failed) out[k] = r; }
     catch (e) { out[k] = { ok: false, measured: 0, failed: 0, calls: 0, error: scrub((e as Error).message) }; }
   }

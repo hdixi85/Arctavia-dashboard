@@ -37,7 +37,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
-| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló; kétlépcsős belépés (TOTP) – munkaágon; Slack STOP; AI-költség vészfék | Modulonkénti vészfék (levélküldés, worker), monitoring, mentés-visszaállítási próba |
+| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló; kétlépcsős belépés (TOTP); vészleállítás modulonként (levélküldés, költés, háttérfolyamatok, Slack) + háttérfolyamat-állapot – munkaágon (24.); AI-költség vészfék | Mentés-visszaállítási próba (Render), részletes monitoring (sorhossz, tárhely) |
 
 ## 7.1 Versenytársak – 1. rész (2026-12-10, élesben, PR #28)
 
@@ -330,13 +330,22 @@ Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és n
 - **Ütemezett futás:** H–P 7:40, 9:40, 11:40, 13:40, 15:40, 17:40 (Budapest) – így a nap közben jött levél is 2 órán belül feldolgozott és olvasott lesz.
 - **Tesztek:** `tests/auto-read.test.ts` (3: API/demó mód, új levél + kikapcsolás, külső mód), a Ma-tesztek az új csempéhez igazítva; 19 szándékos hibából 19-et elkapnak; vitest 384/384, e2e 392/392 (e2e 26. rész: kapcsoló, mentés, napló, Ma-szöveg).
 
+## 24. Vészleállítás + háttérfolyamatok állapota (20.) – munkaágon (2026-12-12 este)
+- **Kapcsolók:** Beállítások → Vészleállítás (legfelül): STOP levélküldés / költés / háttérfolyamatok / Slack. Bekapcsolni Admin és Csapattag tudja (vészfék), **feloldani csak admin**. Ki, mikor, miért: naplózva (`stop_on`, `stop_off`), a kártyán is látszik. Publikálás: az app nem publikál automatikusan – a felület ezt írja ki, nincs kapcsoló.
+- **Levélküldés:** két ponton áll meg – a jóváhagyásnál (nem rögzül jóváhagyás, kód `STOPPED`) és a levelezőszolgáltatónál, minden küldés előtt (válasz, creator-megkeresés, csapat-összefoglaló, továbbítás, meghívó). A creator-megkeresés sora megmarad. Ha a STOP-állapot nem olvasható: tiltva (fail closed). Az olvasás nem érintett.
+- **Költés:** az AI-kapu (`aiGate`) nem enged fizetős hívást; az X posztszám-lekérés kimarad. Az ingyenes adatgyűjtés fut.
+- **Háttérfolyamatok:** minden worker-feladat szünetel, kivéve a Gmail-levelek beolvasását (a leírás: „az olvasási modulok külön tovább működhetnek”).
+- **Piros sáv** minden oldalon, amíg bármelyik STOP be van kapcsolva (Admin, Csapattag látja).
+- **Háttérfolyamatok állapota:** Beállítások → „Háttérfolyamatok állapota”: utolsó jelentkezés (5 percnél régebbi → piros), feladatonként utolsó futás, OK / Hiba, hibás körök száma, utolsó hiba (kulcs, token kitakarva). Tábla: `worker_jobs` (migráció 042), `src/lib/worker-jobs.ts`.
+- **Tesztek:** `tests/stops.test.ts` (9); 10 szándékos hibából 9-et elkap (a 10. – az API-jogosultság külön sora – kettős védelem: Közreműködő, Olvasó, Tesztelő a Levelek területhez sem fér hozzá). vitest 399/399, e2e 400/400 (27. rész).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
 2. **Creator-mérés hetente ↔ 11. és V1.4:** `remeasurePending` 7 naponta újramért minden YouTube-csatornát; a leírás szerint havonta egyszer + kézi gomb. **Javítva (2026-12-12 este):** havonta egyszer (a Budapest szerinti hónap elejétől, adagokban, sikertelen mérést 6 óránként próbál újra), Creatorok → „Kreatorlista frissítése” gomb (Admin, Csapattag), „utolsó teljes frissítés” dátuma; migráció 041; `tests/creator-refresh.test.ts` (6 teszt, 5 szándékos hibából 5-öt elkap).
 3. Nem ütközés, csak eltérés az alapértéktől (a leírás szerint állítható): napi 25 megkeresés (javasolt 10); napi összefoglaló 08:30 (javasolt 07:00); bizalmas eladási adat a chatnek (Dani döntése, számot a jelentés nem tartalmaz).
 
-**Hiányzik, és kulcs / fiók nélkül megépíthető:** 5.2 kártyánkénti „Mit változtassak?” + közös utasítássor + verziózott szabálytár (külső módban a chat a következő futáskor dolgozza fel); 20 vészleállítás modulonként + worker-állapot; 16.1 közös feladatkezelő (Nekem / Csapat / Elakadt); 4.1 Ma: pénzügy (Steam-adatból), problémák, agent blokk; 9 Publisher Score 7 dimenzióval + Automation Score + adatbizalom + döntési kártya (Kell / Nem kell / További adat), 6 állapotgép; 10 havi bontás, recoup-vízesés, marketingbüdzsé 80/100% kerettel; 16 heti belső játékriport; 3 marketinges szerep és játékonkénti hozzáférés; 5.3 kategóriánkénti betanítási mérőszámok (AUTO küldés nélkül); 14.3 Social Inbox váz (képesség-mátrix, kézi átadás).
+**Hiányzik, és kulcs / fiók nélkül megépíthető:** 5.2 kártyánkénti „Mit változtassak?” + közös utasítássor + verziózott szabálytár (külső módban a chat a következő futáskor dolgozza fel); 16.1 közös feladatkezelő (Nekem / Csapat / Elakadt); 4.1 Ma: pénzügy (Steam-adatból), problémák, agent blokk; 9 Publisher Score 7 dimenzióval + Automation Score + adatbizalom + döntési kártya (Kell / Nem kell / További adat), 6 állapotgép; 10 havi bontás, recoup-vízesés, marketingbüdzsé 80/100% kerettel; 16 heti belső játékriport; 3 marketinges szerep és játékonkénti hozzáférés; 5.3 kategóriánkénti betanítási mérőszámok (AUTO küldés nélkül); 14.3 Social Inbox váz (képesség-mátrix, kézi átadás).
 
 **Hiányzik, és Dani / külső fél kell hozzá:** 13 tartalomgyártás (GPU-gép, TTS, zenejogok, nyers felvételek, tárhely); 14.3 valódi social olvasás / válasz (Meta-app, TikTok Business, Reddit engedély, Discord bot); 2.1 beépített AI-chat (API-kredit, vagy marad a claude.ai chat); 8 / 12 képek-videók feltöltése (tárhely-döntés); Meta Quest eladás (nincs API → export); mentés-visszaállítási próba (Render).
 

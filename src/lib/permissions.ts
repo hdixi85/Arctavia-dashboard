@@ -57,7 +57,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
   const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
   const map: Record<string, Area | 'altalanos' | 'admin'> = {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
-    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
+    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', content: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',
@@ -79,5 +79,7 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/influencers\/felderites\/?$/.test(pathname) && !canSendMail(u)) return 'Felderítést csak Admin vagy Csapattag indíthat.';
   // a creatorlista kézi frissítése (a közös YouTube-kvótát használja): csak Admin és Csapattag
   if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
+  // vészleállítás (20.): bekapcsolni Admin vagy Csapattag, feloldani csak admin (ezt a setStop ellenőrzi)
+  if (method !== 'GET' && /^\/api\/stops\/?$/.test(pathname) && !canSendMail(u)) return 'Vészleállítást csak Admin vagy Csapattag kapcsolhat.';
   return null;
 }

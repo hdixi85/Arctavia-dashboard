@@ -8,6 +8,7 @@ import { optedOutAmong } from './optout';
 import { mailProvider } from './mail';
 import { ProviderTimeoutError } from './mail/types';
 import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
+import { EMAIL_STOP_MESSAGE, emailStopped } from './stops';
 
 // ---------------------------------------------------------------------------------------------
 // Előnézet és ellenőrzések
@@ -139,6 +140,9 @@ export async function approveAndSend(args: {
   // 1) Ugyanazzal a kulccsal már jóváhagyták? (dupla koppintás / újraküldött kérés)
   const prior = await jobByKey(args.idempotencyKey);
   if (prior) return { draftId, ok: prior.status === 'elkuldve', status: prior.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId: prior.id, message: 'Ezt a jóváhagyást már rögzítettük – nem küldjük el újra.' };
+
+  // 20. vészleállítás: jóváhagyás sem rögzül, ha a levélküldés le van állítva
+  if (await emailStopped()) return { draftId, ok: false, status: 'elutasitva', code: 'STOPPED', message: EMAIL_STOP_MESSAGE };
 
   const pv = await preview(draftId);
   if (!pv) return { draftId, ok: false, status: 'elutasitva', code: 'NOT_FOUND', message: 'A tervezet nem található.' };
