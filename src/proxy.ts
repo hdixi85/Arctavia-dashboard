@@ -17,9 +17,13 @@ export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (PUBLIC.some((r) => r.test(path))) return NextResponse.next();
   const token = req.cookies.get('ad_session')?.value;
-  const u = token ? await q1<{ role: Role; tabs: string[] | null }>(
-    `SELECT u.role, u.tabs FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [hash(token)]).catch(() => null) : null;
+  const u = token ? await q1<{ role: Role; tabs: string[] | null; mfa: boolean; mfa_required: boolean }>(
+    `SELECT u.role, u.tabs, u.mfa_enabled_at IS NOT NULL AS mfa,
+       coalesce((SELECT value = 'true'::jsonb FROM app_settings WHERE key = 'auth.mfa_required'), false) AS mfa_required
+     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [hash(token)]).catch(() => null) : null;
   if (!u) return NextResponse.redirect(new URL('/belepes', req.url));
+  // kötelező kétlépcsős belépés: amíg be nem állítja, csak a beállító oldal érhető el
+  if (u.mfa_required && !u.mfa && !/^\/beallitasok\/ketlepcsos(\/|$)/.test(path)) return NextResponse.redirect(new URL('/beallitasok/ketlepcsos', req.url));
   const area = pageArea(path);
   if (area && !hasArea(u, area)) return NextResponse.redirect(new URL(homeOf(u), req.url));
   // Beállítások: mindenki eléri (a saját fiókját); a csapatbeállításokat az oldal maga szűri szerep szerint

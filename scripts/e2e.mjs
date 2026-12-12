@@ -1498,6 +1498,105 @@ try {
     await ctx4.close();
   }
 
+  // 23) Kétlépcsős belépés (TOTP): bekapcsolás, belépés kóddal, admin: kötelezővé tétel, kikapcsolás tartalékkóddal
+  {
+    const { createHmac } = await import('node:crypto');
+    const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const b32dec = (s) => { let bits = 0, v = 0; const out = []; for (const ch of s.toUpperCase().replace(/[\s=-]/g, '')) { v = (v << 5) | B32.indexOf(ch); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+    const totp = (secret, step) => { const m = Buffer.alloc(8); m.writeBigUInt64BE(BigInt(step)); const h = createHmac('sha1', b32dec(secret)).update(m).digest(); const o = h[19] & 15;
+      return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0'); };
+    const stepNow = () => Math.floor(Date.now() / 30000);
+    const ctxM = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pm = await ctxM.newPage();
+    pm.on('dialog', (d) => d.accept());
+    pm.on('pageerror', (e) => errors.push('2FA: ' + e.message));
+    const loginForm = async (p, email, pw) => { await p.goto(BASE + '/belepes'); await p.fill('#email', email); await p.fill('#pw', pw); await p.click('button:has-text("Belépés")'); };
+    await loginForm(pm, 'dani@arctavia.games', 'uj-jelszo-12345');
+    await pm.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pm.goto(BASE + '/beallitasok');
+    check('2FA: a Beállításokban látszik (kikapcsolva)', ((await pm.textContent('[data-testid=mfa-link]').catch(() => '')) ?? '').includes('kikapcsolva'));
+    await pm.click('[data-testid=mfa-link]');
+    await pm.waitForSelector('[data-testid=mfa-start]');
+    await pm.click('[data-testid=mfa-start]');
+    await pm.waitForSelector('[data-testid=mfa-qr]');
+    const secret = ((await pm.textContent('[data-testid=mfa-secret]')) ?? '').replace(/\s/g, '');
+    check('2FA bekapcsolás: QR-kód, hitelesítő-app link és kézi kulcs látszik', /^[A-Z2-7]{32}$/.test(secret)
+      && ((await pm.getAttribute('[data-testid=mfa-qr]', 'src')) ?? '').startsWith('data:image/png;base64,')
+      && ((await pm.getAttribute('[data-testid=mfa-otpauth]', 'href')) ?? '').startsWith('otpauth://totp/Arctavia%20Desk'), secret.length + ' karakter');
+    check('mobilon nincs vízszintes túlcsordulás (2FA beállítás)', await pm.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await pm.screenshot({ path: `${SHOTS}/80-ketlepcsos-bekapcsolas.png`, fullPage: true });
+    await pm.fill('[data-testid=mfa-confirm-code]', '000000');
+    await pm.click('[data-testid=mfa-confirm]');
+    await pm.waitForSelector('[data-testid=mfa-enroll] .alert.bad', { timeout: 10000 }).catch(() => null);
+    check('2FA: rossz kóddal nem kapcsol be', await pm.isVisible('[data-testid=mfa-enroll] .alert.bad') && !(await one(`SELECT mfa_enabled_at FROM users WHERE email = 'dani@arctavia.games'`)).mfa_enabled_at);
+    const s0 = stepNow();
+    await pm.fill('[data-testid=mfa-confirm-code]', totp(secret, s0));
+    await pm.click('[data-testid=mfa-confirm]');
+    await pm.waitForSelector('[data-testid=mfa-codes]', { timeout: 10000 }).catch(() => null);
+    const codes = (await pm.locator('[data-testid=mfa-code-item]').allTextContents()).map((c) => c.trim());
+    const u0 = await one(`SELECT mfa_enabled_at, mfa_secret_box, mfa_recovery FROM users WHERE email = 'dani@arctavia.games'`);
+    check('2FA bekapcsolva: 10 tartalékkód egyszer látszik; a kulcs titkosítva, a kódokból csak hash', codes.length === 10 && !!u0.mfa_enabled_at
+      && !u0.mfa_secret_box.includes(secret) && u0.mfa_recovery.length === 10 && !u0.mfa_recovery.join().includes(codes[0]), codes.length + ' kód');
+    await pm.screenshot({ path: `${SHOTS}/81-tartalekkodok.png`, fullPage: true });
+    await pm.click('[data-testid=mfa-codes-done]');
+    await pm.waitForSelector('[data-testid=mfa-status]:has-text("Bekapcsolva")', { timeout: 10000 }).catch(() => null);
+    check('2FA: állapot „Bekapcsolva”, 10 tartalékkód maradt', ((await pm.textContent('[data-testid=mfa-status]')) ?? '').includes('10 tartalékkód'));
+
+    // kilépés → belépés: jelszó után még nincs munkamenet, a kód kell
+    await pm.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+    await loginForm(pm, 'dani@arctavia.games', 'uj-jelszo-12345');
+    await pm.waitForSelector('[data-testid=login-mfa]', { timeout: 10000 }).catch(() => null);
+    const noSess = await pm.evaluate(async () => (await fetch('/api/threads')).status);
+    check('2FA belépés: jelszó után a kódot kéri, addig nincs belépés', await pm.isVisible('[data-testid=login-mfa]') && noSess === 401, String(noSess));
+    await pm.screenshot({ path: `${SHOTS}/82-belepes-kod.png`, fullPage: true });
+    await pm.fill('[data-testid=login-mfa-code]', '111111');
+    await pm.click('[data-testid=login-mfa-submit]');
+    await pm.waitForSelector('[data-testid=login-mfa] .alert.bad', { timeout: 10000 }).catch(() => null);
+    check('2FA belépés: rossz kód → hibaüzenet, hátralévő próbák', ((await pm.textContent('[data-testid=login-mfa] .alert.bad').catch(() => '')) ?? '').includes('Még 4 próbálkozás'));
+    await pm.fill('[data-testid=login-mfa-code]', totp(secret, s0 + 1));   // a bekapcsoló kód nem jó újra; a következő időlépésé igen
+    await pm.click('[data-testid=login-mfa-submit]');
+    await pm.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    check('2FA belépés: helyes kóddal belép (naplózva)', !pm.url().includes('/belepes')
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'login' AND details->>'mfa' = 'totp'`)), pm.url());
+
+    // admin: jelvény + kötelezővé tétel; Márk (még nincs 2FA) csak a beállító oldalt éri el
+    await pm.goto(BASE + '/beallitasok');
+    await pm.waitForSelector('[data-testid=mfa-required]');
+    check('Felhasználók: 2FA-jelvény (Dani bekapcsolva, Márk nem)', ((await pm.textContent('[data-testid=user-row]:has-text("dani@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('2FA')
+      && ((await pm.textContent('[data-testid=user-row]:has-text("mark.ablonczy@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('nincs'));
+    await pm.check('[data-testid=mfa-required]');
+    await pm.waitForTimeout(800);
+    check('Admin: kötelezővé tehető a csapatnak', (await one(`SELECT value FROM app_settings WHERE key = 'auth.mfa_required'`))?.value === true);
+    await pm.reload();
+    await pm.locator('[data-testid=mfa-required-row]').scrollIntoViewIfNeeded();
+    await pm.screenshot({ path: `${SHOTS}/83-felhasznalok-2fa.png` });
+    const ctxMk = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pmk = await ctxMk.newPage();
+    pmk.on('pageerror', (e) => errors.push('2FA Márk: ' + e.message));
+    await loginForm(pmk, 'mark.ablonczy@arctavia.games', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pmk.waitForURL('**/beallitasok/ketlepcsos', { timeout: 15000 }).catch(() => null);
+    await pmk.goto(BASE + '/levelek');
+    const mkApi = await pmk.evaluate(async () => { const a = await fetch('/api/threads'); const b = await fetch('/api/auth/mfa'); return { a: a.status, code: (await a.json()).code, b: b.status }; });
+    check('kötelező 2FA: beállítás nélkül csak a beállító oldal és a saját fiók API-ja érhető el', pmk.url().includes('/beallitasok/ketlepcsos') && await pmk.isVisible('[data-testid=mfa-must]')
+      && mkApi.a === 403 && mkApi.code === 'MFA_SETUP' && mkApi.b === 200, `${pmk.url()} ${JSON.stringify(mkApi)}`);
+    await pmk.screenshot({ path: `${SHOTS}/84-kotelezo-2fa.png`, fullPage: true });
+    await pm.uncheck('[data-testid=mfa-required]');
+    await pm.waitForTimeout(800);
+    await pmk.goto(BASE + '/levelek');
+    check('nem kötelező újra: Márk eléri a Leveleket', (await one(`SELECT value FROM app_settings WHERE key = 'auth.mfa_required'`))?.value === false && pmk.url().includes('/levelek'), pmk.url());
+    await ctxMk.close();
+
+    // kikapcsolás jelszóval + tartalékkóddal (a további futásokhoz is így marad tiszta)
+    await pm.goto(BASE + '/beallitasok/ketlepcsos');
+    await pm.fill('[data-testid=mfa-off-pw]', 'uj-jelszo-12345');
+    await pm.fill('[data-testid=mfa-off-code]', codes[0]);
+    await pm.click('[data-testid=mfa-off]');
+    await pm.waitForSelector('[data-testid=mfa-status]:has-text("Kikapcsolva")', { timeout: 10000 }).catch(() => null);
+    check('2FA kikapcsolható (jelszó + tartalékkód)', !(await one(`SELECT mfa_enabled_at FROM users WHERE email = 'dani@arctavia.games'`)).mfa_enabled_at
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'mfa_recovery_used'`)) && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'mfa_disabled'`)));
+    await ctxM.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

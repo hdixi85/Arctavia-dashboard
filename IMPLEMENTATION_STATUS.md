@@ -37,7 +37,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
-| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló | Kétlépcsős belépés (MFA), modulonkénti vészfék, monitoring |
+| 20 Biztonság | részben | Titkosított titkok (`src/lib/secrets.ts`), szerveroldali beléptetés, audit napló; kétlépcsős belépés (TOTP) – munkaágon | Modulonkénti vészfék, monitoring |
 
 ## 7.1 Versenytársak – 1. rész (2026-12-10, élesben, PR #28)
 
@@ -273,6 +273,25 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   - a Twitch-követőszám alkalmazáskulccsal a leírás szerint nem biztos (ekkor „nem ismert”);
   - a „Gaming” kategóriaszűrőt nem használjuk (az azonosítója hivatalosan nincs megerősítve);
   - valódi kulccsal még nincs kipróbálva.
+
+## 20. Kétlépcsős belépés (TOTP) – munkaágon (2026-12-12)
+- **Mi készült** (migráció 038, `src/lib/mfa.ts`, leírás `docs/KETLEPCSOS-BELEPES.md`):
+  - minden szerep bekapcsolhatja magának (Beállítások → Kétlépcsős belépés): QR-kód / app-link / kézi kulcs, megerősítés kóddal;
+  - 10 egyszer használható tartalékkód; új tartalékkódok kérhetők; kikapcsolás jelszóval + kóddal;
+  - belépés két lépésben: a jelszó után még nincs munkamenet, csak egy 5 perces, egyszer használható kihívás;
+  - Admin: 2FA-jelvény felhasználónként, „kötelező a csapatnak” (előbb a saját 2FA kell), visszaállítás elveszett telefonnál;
+  - vészhelyzeti parancs: `npm run user:mfa-reset -- --email …`.
+- **Védelem:**
+  - a kulcs titkosítva, a tartalékkódokból csak hash;
+  - egy kód csak egyszer fogadható el;
+  - körönként 5 hibás kód, felhasználónként 15 percen belül max. 10;
+  - kötelező állapotban beállítás nélkül csak a beállító oldal és a saját fiók / értesítés API-ja érhető el (403 `MFA_SETUP`).
+- Új függőség: `qrcode` (MIT) a QR-képhez.
+- **Tesztek:**
+  - `tests/mfa.test.ts` (17): RFC 6238 és RFC 4226 hivatalos tesztvektorok, folyamatok;
+  - 14 szándékos hibából mind a 14-et elkapják;
+  - teljes futás: vitest 364/364; e2e: bekapcsolás, belépés kóddal, rossz kód, kötelezővé tétel (Márk átirányítva, API 403), kikapcsolás tartalékkóddal.
+- **Korlát:** valódi telefonos appal még nincs kipróbálva (a kódszámítás az RFC tesztvektorain ellenőrizve).
 
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.

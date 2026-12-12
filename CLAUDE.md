@@ -134,3 +134,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Creatorok → Keresés → „Mély felderítés”; leírás `docs/CREATOR-FELDERITES.md`. Daninak kell: `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET`
    (Render, web + worker), a YouTube-kulcs ugyanaz, mint a Tartalmaknál. Hivatalos tény (2026-12-11): a YouTube search.list külön keret,
    napi 100 hívás; a többi 10 000 egység; PT éjfélkor áll vissza.
+5. **Kétlépcsős belépés (TOTP)** – Dani 2026-12-12 („Mehet az 1tol”): kész a munkaágon (migráció 038, `src/lib/mfa.ts`, leírás
+   `docs/KETLEPCSOS-BELEPES.md`, állapot `IMPLEMENTATION_STATUS.md` 20.). Új függőség: `qrcode`. Kötelezővé tétel: Beállítások → Felhasználók
+   (előbb az admin saját 2FA-ja kell). Vészhelyzet: `npm run user:mfa-reset -- --email …` (Render Shell). vitest 364/364, e2e 367/367.
+   Utána (Dani jóváhagyta a sorrendet): Leiratkozási lista (opt-out), majd Tartalmak kimutatás nézet.
