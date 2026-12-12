@@ -77,5 +77,7 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/influencers\/?$/.test(pathname) && !canSendMail(u)) return 'Új keresést csak Admin vagy Csapattag indíthat (AI-költség).';
   // mély felderítés (hivatalos API, a közös YouTube-kvótát használja): csak Admin és Csapattag
   if (method === 'POST' && /^\/api\/influencers\/felderites\/?$/.test(pathname) && !canSendMail(u)) return 'Felderítést csak Admin vagy Csapattag indíthat.';
+  // a creatorlista kézi frissítése (a közös YouTube-kvótát használja): csak Admin és Csapattag
+  if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
   return null;
 }

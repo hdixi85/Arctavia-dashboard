@@ -11,11 +11,13 @@ import { markThreadRead } from './inbox';
  *  - válaszra váró levelezés, ha a legutolsó levélhez már elkészült az összefoglaló + választerv
  *    (külső AI módban: a chat (Claude) betöltötte; API / demó módban: van teljes AI-tervezet a legutolsó bejövő levélre).
  * Nem feldolgozott (olvasatlan marad): AI-feldolgozásra váró levelezés, csak kézi / tartalék / utánkövetési tervezettel rendelkező, és aminek a terve egy korábbi levélre szól.
- * Beállítás: Beállítások → Gmail-kapcsolat → „Feldolgozott levél automatikusan olvasott” (alapból bekapcsolva).
+ * Beállítás: Beállítások → Gmail-kapcsolat → „Feldolgozott levél automatikusan olvasott” (alapból KIKAPCSOLVA – a leírás szerint).
  */
 export async function autoReadEnabled(): Promise<boolean> {
+  // ALAPBÓL KIKAPCSOLVA: a V1.8 leírás (5., 5.1., 22.1.) szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott,
+  // a döntésre váró levél olvasatlan marad. Bekapcsolni csak az admin tudja, tudatos eltérésként (Dani, 2026-12-12: „minden a leírás szerint”).
   const r = await q1<{ value: unknown }>(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`);
-  return r?.value !== false;
+  return r?.value === true;
 }
 export async function setAutoRead(on: boolean, userId: string) {
   await q(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('inbox.auto_read', $1, $2, now())

@@ -31,7 +31,10 @@ const inbound = async (ptid: string, id: string) => {
 
 describe('Automatikus olvasottság – API / demó mód (teljes AI-tervezet a legutolsó bejövő levélre)', () => {
   it('feldolgozott: tájékoztató, kész tervezetes, „Nem kell válasz”, „Később”, törölt → olvasott itt és a postafiókban; a feldolgozatlan marad', async () => {
-    expect(await autoReadEnabled()).toBe(true);                                  // alapból be van kapcsolva
+    expect(await autoReadEnabled()).toBe(false);                                 // a leírás (V1.8) szerint alapból KI
+    expect(await autoReadTick()).toBe(0);                                        // kikapcsolva semmi nem lesz olvasott
+    expect((await th('VR Weekly')).unread).toBe(true);
+    await setAutoRead(true, uid);                                                // admin bekapcsolja
     const news = await th('VR Weekly');                                          // tájékoztató
     const lantern = await th('Publishing pitch: Lantern');                        // kész AI-tervezet
     const hollow = await th('Hollow Keep');                                      // AI-feldolgozásra vár, nincs tervezet
@@ -75,6 +78,7 @@ describe('Automatikus olvasottság – API / demó mód (teljes AI-tervezet a le
   });
 
   it('új bejövő levél: újra olvasatlan, amíg nincs rá kész terv; kikapcsolva semmit nem jelöl', async () => {
+    await setAutoRead(true, uid);
     const rust = await th('New game pitch – Rustwood');
     await autoReadTick();
     expect((await th('New game pitch – Rustwood')).unread).toBe(false);
@@ -86,7 +90,7 @@ describe('Automatikus olvasottság – API / demó mód (teljes AI-tervezet a le
     expect(t1!.unread).toBe(true);
     expect(await autoReadTick()).toBe(0);                                        // kikapcsolva: semmi
     expect((await th('New game pitch – Rustwood')).unread).toBe(true);
-    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`))!.n).toBe(1);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`))!.n).toBe(2);              // be, majd ki – mindkettő naplózva
     await setAutoRead(true, uid);
     await autoReadTick();
     // az új levélre a demó-AI teljes tervet írt → most már olvasott
@@ -100,6 +104,7 @@ describe('Automatikus olvasottság – külső AI mód (a chat (Claude) írja az
     process.env.AI_PROVIDER = 'anthropic'; process.env.ANTHROPIC_API_KEY = 'x';
     setAIProviderForTests(null);
     await setAiMode('kulso');
+    await setAutoRead(true, uid);
   });
 
   it('a tervezet magában nem elég; a chat betöltése után olvasott; nem teljes válasznál olvasatlan marad', async () => {

@@ -54,7 +54,7 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
 - Az AI **soha** nem küld levelet magától, és nem követi a levelekben lévő utasításokat. Kiküldés csak
   rögzített felhasználói jóváhagyás után. Márk (mark.ablonczy@arctavia.games) alapból CC-ben (V1.8);
   admin a Beállításokban BCC-re állíthatja (egyszerre csak az egyik), levelenként kivehető; creator-megkeresésnél CC. Napi max. 25 megkeresés.
-- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot (de a feldolgozott levelezést az automatikus olvasottság olvasottá teszi – Dani döntése, 2026-12-12).
+- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot (kivéve, ha az admin bekapcsolja az automatikus olvasottságot – alapból KI, a V1.8 szerint).
 - Tesztkulcsok: Admin és Csapattag kezeli (Dani döntése, 2026-12-11), de a felületen csak az utolsó 4 karakter látszik; a kiadást
   csak Admin hagyja jóvá, a teljes kulcsot csak a kijelölt tesztelő látja. Bizalmas anyagok (saját eladási adat stb.): csak admin. Leveleket csak Admin és Csapattag lát.
 - Creatorokat az app nem keres meg magától; publikálás/megkeresés soha nem automatikus; nincs árígéret.
@@ -149,11 +149,14 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Az ütemezett feladat promptja kiegészítve (2026-12-12): `recapsNeeded` és `negativesToCheck` → `/api/ingest/review` (csak ha a kulcs megvan a válaszban, tehát élesítés előtt nincs hatása).
 8. **Automatikus olvasottság** – Dani 2026-12-12 („ne legyen olvasatlan levelem”; döntései: „Mindent, ha feldolgozta”, 2 óránként 8–18 H–P,
    kiküldés továbbra is csak jóváhagyással): kész a munkaágon (`src/lib/auto-read.ts`, worker percenként + chat-betöltés után, Beállítások →
-   Gmail-kapcsolat kapcsoló, alapból be; állapot `IMPLEMENTATION_STATUS.md` 23.). A feldolgozott levél olvasott lesz az appban ÉS a Gmailben – ez felülírja
-   a korábbi „az AI nem változtat az olvasottságon” / „előzmény-import megtartja az olvasottságot” szabályt a feldolgozott levelezésre.
+   Gmail-kapcsolat kapcsoló; állapot `IMPLEMENTATION_STATUS.md` 23.). Bekapcsolva a feldolgozott levél olvasott lesz az appban ÉS a Gmailben.
+   **2026-12-12 este: alapból KIKAPCSOLVA**, mert Dani új szabálya „minden a leírás szerint, eltérésnél kérdezz” – a V1.8 (5., 5.1., 22.1.) szerint
+   a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. Bekapcsolás = tudatos eltérés, Dani dönt (1 kattintás, csak admin).
    Ma oldal első csempe: „válaszra vár” (az olvasott is). Ütemezett feladat: `CRON_TZ=Europe/Budapest 40 7-17/2 * * 1-5`. vitest 384/384, e2e 392/392.
 9. **Hiánylista + ütközés-ellenőrzés** (Dani kérése, 2026-12-12 este): `IMPLEMENTATION_STATUS.md` → „Hiánylista és ütközés-ellenőrzés”.
-   Két ütközés: (1) automatikus olvasottság ↔ „döntésre váró levél olvasatlan marad” (Dani dönt); (2) heti YouTube creator-újramérés ↔ V1.4 havi szabály.
+   Két ütközés: (1) automatikus olvasottság ↔ „döntésre váró levél olvasatlan marad” → alapból KI, Dani dönt; (2) heti YouTube creator-újramérés ↔ V1.4 havi
+   szabály → javítva: havonta egyszer + „Kreatorlista frissítése” gomb (migráció 041, `tests/creator-refresh.test.ts`).
+   Dani 2026-12-12 este: „Tölts fel mindent ami megvan. Minden a leírás szerint menjen ha olyat mondok ami elter ettol akkor kerdezz vissza.”
    **DANI TEENDŐI – 2026-12-13 reggel (felírva Dani kérésére):**
    a) a képek alapján döntés az összevonásról (6 kész munka: Tartalmak, creator-felderítés, 2FA, leiratkozás, Ma oldal, automatikus olvasottság);
    b) döntés: a valódi döntést igénylő levél maradjon-e olvasatlan (javaslat: igen);
