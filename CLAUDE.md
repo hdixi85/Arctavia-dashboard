@@ -152,3 +152,12 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Gmail-kapcsolat kapcsoló, alapból be; állapot `IMPLEMENTATION_STATUS.md` 23.). A feldolgozott levél olvasott lesz az appban ÉS a Gmailben – ez felülírja
    a korábbi „az AI nem változtat az olvasottságon” / „előzmény-import megtartja az olvasottságot” szabályt a feldolgozott levelezésre.
    Ma oldal első csempe: „válaszra vár” (az olvasott is). Ütemezett feladat: `CRON_TZ=Europe/Budapest 40 7-17/2 * * 1-5`. vitest 384/384, e2e 392/392.
+9. **Hiánylista + ütközés-ellenőrzés** (Dani kérése, 2026-12-12 este): `IMPLEMENTATION_STATUS.md` → „Hiánylista és ütközés-ellenőrzés”.
+   Két ütközés: (1) automatikus olvasottság ↔ „döntésre váró levél olvasatlan marad” (Dani dönt); (2) heti YouTube creator-újramérés ↔ V1.4 havi szabály.
+   **DANI TEENDŐI – 2026-12-13 reggel (felírva Dani kérésére):**
+   a) a képek alapján döntés az összevonásról (6 kész munka: Tartalmak, creator-felderítés, 2FA, leiratkozás, Ma oldal, automatikus olvasottság);
+   b) döntés: a valódi döntést igénylő levél maradjon-e olvasatlan (javaslat: igen);
+   c) `YOUTUBE_API_KEY` a Renderben (web + worker) – `docs/TARTALOM-BEALLITAS.md` 1. pont;
+   d) melyik hiányzó részt építsem elsőként (lista a fenti fájlban);
+   e) összevonás után: Beállítások → Gmail-kapcsolat – nincs-e „olvasottság joga hiányzik” figyelmeztetés (ha van: Gmail újrakapcsolása).
+   Ráér: Meta-app, Discord bot, X-döntés, TikTok-jelentkezés, Twitch-app (lásd a 2026-12-11-i listát fent).
