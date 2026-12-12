@@ -439,7 +439,10 @@ export type Card = ThreadRow & {
   snooze_overdue: boolean; ai_pending: boolean; ai_pending_reason: string; topic: string | null; gist: string; links: { label: string; url: string }[]; no_reply_suggested: boolean; no_reply_reason: string; draft_source: string | null; draft_ai_fallback: boolean | null; draft_guarded: string[] | null;
   unread: boolean; summary: ThreadSummary | null; store_check: StoreCheck | null; draft_tags: string[] | null; draft_bcc_on: boolean | null; key_points: string[];
   is_pitch: boolean; hidden_at: string | null;
+  /** 🧵 „Eddig”: a chat által írt összefoglaló a hosszú levelezésről (migráció 040) */
+  recap: Recap | null;
 };
+export type Recap = { text: string; messageId: string; count: number; at: string; by: string };
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
   key: string; at: string; verdict: 'erdemes' | 'nem' | 'bizonytalan'; reason: string; similar: { name: string; outcome: string }[];

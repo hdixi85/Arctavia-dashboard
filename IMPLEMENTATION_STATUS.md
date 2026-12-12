@@ -306,6 +306,18 @@ Beállítások → Saját eladási adatok → **Havi elemzés** (csak admin, biz
   - teljes futás: vitest 374/374, e2e 376/376 (javaslat levélből, jóváhagyás, kézi felvétel, @gmail.com elutasítva, küldés megerősítéssel, levétel).
 - **Korlát:** a felismerés kulcsmondat-alapú (angol, magyar); más nyelvű vagy körülírt kérést nem vesz észre – ilyenkor kézzel kell felvenni.
 
+## 22. Ma oldal: csempék, magyarázat, negatív címke, „Eddig” – munkaágon (2026-12-12)
+Dani kérése (képernyőkép, 2026-12-12): a Ma a csempékkel kezdődjön, kattinthatók legyenek, a számok jöjjenek össze, a negatívumnál látszódjon röviden, mi a gond, a hosszú levelezésnél legyen rövid összefoglaló, és legyen magyarázó mező.
+- **Csempék elöl**, mindegyik kattintható → `/ma/lista/[kind]`. A csempe száma és a lista ugyanabból az SQL-ből jön (`src/lib/overview.ts` → `KPI_SQL`), ezért mindig egyezik.
+- **Feliratok:** a félrevezető „Utolsó 24 óra” fejléc helyett csak a valóban 24 órás csempén van „24 óra”. „ℹ️ Mit jelentenek a számok?” lenyitható magyarázó mező (`src/lib/kpi-info.ts`).
+- **Olvasatlan bontás:** ha az appban több olvasatlan levelezés van, mint a csempén, kiírja, mi nincs rajta (tájékoztató, „Nem kell válasz”, „Később”, törölt). A Gmail a saját szabálya szerint számol – teljes egyezést nem ígérünk.
+- **OK mindegyik:** minden válaszra váró levelezés kész, kockázat nélküli tervezete (korábban csak a látható első 20 kártyából számolt); leiratkozott címzett tervezete nincs benne; egyszerre max. 50.
+- **Negatív fejlemény:** 1–3 szavas címke (pl. „kizárólagosság”) + a levélből idézett mondat. Külső AI módban a jelzést egy kulcsszó-kereső adja (`demo-ai` → `track`), ezért a reggeli futáskor a Claude átnézi (`negativesToCheck` → `/api/ingest/review`): valós → saját címke; téves → a jelzés és a hozzá tartozó AI-döntés visszavonva, projekt-eseményben indoklással. Új jelzésnél az ellenőrzés nullázódik. Migráció 040.
+- **🧵 Eddig:** 4+ levelű válaszra váró levelezésnél 2–3 mondatos összefoglaló a kártyán és a levél oldalán. A Claude írja (`recapsNeeded` → `/api/ingest/review`); az app elutasítja az elavultat, a kitöltendő részt és a levelekben nem szereplő számot. Ha közben új levél jött: „(a legutóbbi levél még nincs benne)”. API módban nem készül.
+- **Kilógás javítva:** egy hosszú, szóköz nélküli szöveg (pl. link) szélesebbre tolta az oldalt (iPhone-on a fejléc „rövidebb” lett). Mérés: a régi CSS-sel 935 px széles volt az oldal a 390 px-es képernyőn, az újjal 390 px (`globals.css`: `.stack` → `minmax(0,1fr)`, `overflow-wrap: anywhere`, a táblázatok továbbra is görgethetők).
+- **Tesztek:** `tests/overview-kpi.test.ts` (7) + `tests/tracking.test.ts` bővítve; 24 szándékos hibából 24-et elkapnak; vitest 381/381, e2e 386/386.
+- **Összevonás után teendő:** a reggeli ütemezett feladat promptjába a `recapsNeeded` és `negativesToCheck` feldolgozása (élesítés előtt a végpont még nem létezik).
+
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).

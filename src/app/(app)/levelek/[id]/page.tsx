@@ -8,6 +8,7 @@ import { aiPendingNote } from '@/lib/ai-pending';
 import { refreshAiMode } from '@/lib/ai';
 import { threadOptouts } from '@/lib/optout';
 import { OptoutBanner } from './OptoutBanner';
+import { RecapLine } from '@/components/RecapLine';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     <>
       <TopBar title="Levél" back="/levelek" />
       <OptoutBanner suggestion={oo.suggestion && { id: oo.suggestion.id, pattern: oo.suggestion.pattern, excerpt: oo.suggestion.excerpt }} active={oo.active} />
+      {t.card.recap && <div className="card"><RecapLine c={t.card} /></div>}
       <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} />
     </>
   );

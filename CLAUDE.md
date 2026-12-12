@@ -142,3 +142,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `src/lib/optout.ts`, leírás `docs/LEIRATKOZAS.md`, állapot `IMPLEMENTATION_STATUS.md` 21.). Felismerés csak javaslat (ember dönt);
    megkeresés/emlékeztető/utánkövetés tiltva; válasz csak egyenként, megerősítéssel. vitest 374/374, e2e 376/376.
    Következő: Tartalmak kimutatás nézet.
+7. **Ma oldal javítás** – Dani 2026-12-12 (képernyőkép + „mehet a terv”, magyarázó mezővel): kész a munkaágon (migráció 040,
+   `src/lib/kpi-info.ts`, `KPI_SQL` az `overview.ts`-ben, `src/lib/chat-review.ts`, `/api/ingest/review`, állapot `IMPLEMENTATION_STATUS.md` 22.).
+   Csempék elöl + kattintható lista (szám = lista), olvasatlan bontás, OK mindegyik minden szálra, negatív címke + idézet + Claude-ellenőrzés,
+   🧵 Eddig (4+ levél, a Claude írja), kilógás javítva. vitest 381/381, e2e 386/386.
+   **CLAUDE TEENDŐJE összevonás után:** a reggeli ütemezett feladat promptjába: `recapsNeeded` és `negativesToCheck` → `/api/ingest/review`.

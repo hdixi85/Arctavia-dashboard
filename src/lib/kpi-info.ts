@@ -1,0 +1,43 @@
+/**
+ * A „Ma” csempéinek neve és magyarázata – kliensből is használható (nincs szerveroldali import).
+ * A csempe száma és a mögötte lévő lista ugyanabból a lekérdezésből jön (src/lib/overview.ts → KPI_SQL).
+ */
+export type KpiKind = 'olvasatlan' | 'jatek' | 'projekt' | 'lehetoseg' | 'negativ' | 'dontes';
+export const KPI_KINDS: KpiKind[] = ['olvasatlan', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes'];
+
+export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: string; explain: string }> = {
+  olvasatlan: { label: 'olvasatlan, válaszra vár', title: 'Olvasatlan levelek',
+    explain: 'Olvasatlan levelezés, amelyre az app szerint válasz kell. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél. Nem 24 órás szám.' },
+  jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
+    explain: 'Az utolsó 24 órában először beérkezett levelezés, amely játék-megkeresésnek (pitch) látszik.' },
+  projekt: { label: 'projekt-fejlemény', period: '24 óra', title: 'Projekt-fejlemények',
+    explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől.' },
+  lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
+    explain: 'Válaszra váró levelezés, amelynél a bolti ellenőrzés szerint „érdemes” megnézni, vagy sürgős játék-megkeresés. Nem 24 órás szám.' },
+  negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
+    explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
+  dontes: { label: 'döntésre vár', title: 'Döntésre vár',
+    explain: 'Nyitott döntés egy aktív projektnél, és kockázatos (jogi, pénzügyi, szerződéses…) választerv, amely külön jóváhagyást kér. Nem 24 órás szám.' },
+};
+
+/** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */
+export const OK_ALL_EXPLAIN = 'Kész, kockázat nélküli választervek a válaszra váró levelezésekben – ezeket egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne.';
+export const ITEMS_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is), a legfrissebb elöl.';
+
+/**
+ * Negatív fejlemény 1–3 szóban. Ha a chat (Claude) már ellenőrizte és címkét adott, az; különben a levélből idézett mondatból
+ * (ugyanazok a kulcsszavak, amelyek alapján a jelzés készült), végül általános „romló feltétel”.
+ */
+export function negativeLabel(n: { label?: string | null; issue: string; quote?: string | null }): string {
+  if (n.label?.trim()) return n.label.trim();
+  const issue = n.issue ?? '';
+  if (/^AI-követés: (Elvetett|Lezárt)/.test(issue)) return /partner visszalépett/.test(issue) ? 'visszalépett' : /nem folytatjuk/.test(issue) ? 'mi elutasítottuk' : 'lezárva';
+  const q = `${n.quote ?? ''} ${issue}`;
+  if (/exclusiv/i.test(q)) return 'kizárólagosság';
+  if (/unpaid/i.test(q)) return 'díjazás nélkül';
+  if (/budget (was )?cut/i.test(q)) return 'keretcsökkentés';
+  if (/(lower|reduce)[^.!?]{0,15}\bshare\b/i.test(q)) return 'kisebb részesedés';
+  if (/(lower|reduce)[^.!?]{0,15}\b(fee|rate)\b/i.test(q)) return 'alacsonyabb díj';
+  if (/can only (offer|pay)/i.test(q)) return 'kevesebbet ajánl';
+  return 'romló feltétel';
+}

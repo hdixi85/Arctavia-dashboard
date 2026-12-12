@@ -160,7 +160,7 @@ async function applyToProject(p: P, t: ThreadRow, messageId: string, v: Track, o
     const keys = Object.keys(after);
     if (!keys.length) return { tracked: true, projectId: cur.id };
     const before = Object.fromEntries(keys.map((k) => [k, (cur as unknown as Record<string, unknown>)[k]]));
-    await c.query(`UPDATE projects SET ${keys.map((k, n) => `${k} = $${n + 2}`).join(', ')}${flagged ? ', deal_flagged_at = now()' : ''}, updated_at = now() WHERE id = $1`,
+    await c.query(`UPDATE projects SET ${keys.map((k, n) => `${k} = $${n + 2}`).join(', ')}${flagged ? ", deal_flagged_at = now(), deal_label = '', deal_checked_at = NULL" : after.deal_health === 'rendben' ? ", deal_label = '', deal_checked_at = NULL" : ''}, updated_at = now() WHERE id = $1`,
       [cur.id, ...keys.map((k) => after[k])]);
 
     const shown = keys.filter((k) => k !== 'deal_issue' && k !== 'deal_quote');
@@ -304,7 +304,7 @@ async function backfillInner(days: number) {
 /** „Kezeltük” – a romló deal jelzésének törlése kézzel. */
 export async function clearDealFlag(projectId: string, userId: string) {
   await tx(async (c) => {
-    const r = await c.query(`UPDATE projects SET deal_health = 'rendben', deal_issue = '', deal_quote = '', updated_at = now() WHERE id = $1 AND deal_health = 'romlik'`, [projectId]);
+    const r = await c.query(`UPDATE projects SET deal_health = 'rendben', deal_issue = '', deal_quote = '', deal_label = '', deal_checked_at = NULL, updated_at = now() WHERE id = $1 AND deal_health = 'romlik'`, [projectId]);
     if (r.rowCount) await addEvent(c, { projectId, userId, kind: 'allapot', text: 'Romló deal jelzése lezárva (kezeltük).' });
   });
 }

@@ -91,16 +91,20 @@ describe('AI-projektkövetés', () => {
   it('romló deal: jelzés a projekten + AI-kérdés a döntések között; „Kezeltük” törli', async () => {
     await mail('t-hollow', 'in', 'sam@emberforge.example', 'Sam Ortiz', 'Re: Hollow Keep VR – Quest performance notes', 'Budget update: we can only offer a 15% revenue share instead of 30%.');
     mockTrack(base({ deal: 'romlik', dealIssue: 'A partner 30% helyett 15% revenue share-t ajánl.', dealQuote: 'we can only offer a 15% revenue share instead of 30%.', question: 'Elfogadjuk a 15%-ot a korábbi 30% helyett?' }));
+    await q(`UPDATE projects SET deal_label = 'régi címke', deal_checked_at = now() WHERE name = 'Hollow Keep VR'`);   // egy korábbi Claude-ellenőrzés nyoma
     const o = await trackThread(await threadId('Hollow Keep VR%'), { force: true });
     expect(o.dealFlagged).toBe(true);
     const p = await project('Hollow Keep VR');
     expect(p.deal_health).toBe('romlik');
+    expect(await q1(`SELECT deal_label, deal_checked_at FROM projects WHERE id = $1`, [p.id])).toEqual({ deal_label: '', deal_checked_at: null });   // új jelzés → újra ellenőrizendő
     expect(p.status).toBe('aktiv');                                 // tárgyalás közben nem zárjuk le magától
     expect(p.ball).toBe('nalunk');
     expect(await q1(`SELECT 1 FROM project_decisions WHERE project_id = $1 AND source = 'ai' AND title LIKE 'Elfogadjuk a 15%%'`, [p.id])).toBeTruthy();
     expect(await q1(`SELECT 1 FROM notifications WHERE title LIKE '⚠ Romló deal%'`)).toBeTruthy();
+    await q(`UPDATE projects SET deal_label = 'kisebb részesedés', deal_checked_at = now() WHERE id = $1`, [p.id]);
     await clearDealFlag(p.id, userId);
     expect((await project('Hollow Keep VR')).deal_health).toBe('rendben');
+    expect(await q1(`SELECT deal_label, deal_checked_at FROM projects WHERE id = $1`, [p.id])).toEqual({ deal_label: '', deal_checked_at: null });
   });
 
   it('üres projektadatokat kitölt, a kitöltötteket nem írja felül', async () => {

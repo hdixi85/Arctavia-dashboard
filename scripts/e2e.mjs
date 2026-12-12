@@ -1664,6 +1664,57 @@ try {
     check('levétel a listáról', (await one(`SELECT status FROM contact_optouts WHERE pattern = '@bigco.example' ORDER BY created_at DESC LIMIT 1`)).status === 'visszavonva');
   }
 
+  // 25) Ma oldal: csempék elöl, kattintható listák (szám = lista), magyarázó mező, negatív címke + idézet, 🧵 Eddig, OK mindegyik minden szálra, hosszú szöveg sem lóg ki
+  {
+    await db.query(`INSERT INTO projects (name, partner, kind, status, deal_health, deal_issue, deal_quote, deal_flagged_at)
+      VALUES ('Frost Hollow', 'Northlight', 'futo', 'aktiv', 'romlik', 'A partner a korábbinál kedvezőtlenebb feltételt kér.', 'We would need exclusivity on Quest for the first year.', now())`);
+    const lt = await one(`SELECT id, last_message_id FROM mail_threads WHERE hidden_at IS NULL AND state = 'valaszra_var' AND category = 'normal' ORDER BY last_message_at DESC LIMIT 1`);
+    await db.query(`UPDATE mail_threads SET recap = $2, key_points = $3 WHERE id = $1`, [lt.id,
+      JSON.stringify({ text: 'A partner a buildről érdeklődött, mi elküldtük a tesztkulcsot; most az ő visszajelzésükre várunk.', messageId: lt.last_message_id, count: 5, at: new Date().toISOString(), by: 'chat' }),
+      JSON.stringify(['Link: https://example.com/' + 'verylongpathsegment'.repeat(12)])]);
+    await db.query(`UPDATE mail_threads SET unread = true WHERE id = (SELECT id FROM mail_threads WHERE category = 'tajekoztato' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=kpis]');
+    check('Ma: a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
+    check('mobilon nincs vízszintes túlcsordulás nagyon hosszú link esetén sem (Ma)', await noOverflow());
+    const ub = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS tile FROM mail_threads WHERE unread`);
+    const ubText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
+    check('olvasatlan bontás: összes és a csempén lévő szám, ami nincs rajta, külön', ubText.includes(`összesen ${ub.total} olvasatlan`) && ubText.includes(`${ub.tile} válaszra vár`) && ubText.includes('tájékoztató')
+      && Number(await page.textContent('[data-testid=kpi-olvasatlan] b')) === ub.tile, ubText);
+    await page.click('[data-testid=kpi-help] > summary');
+    const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
+    check('magyarázó mező: minden csempe, a Teendők és az OK mindegyik jelentése', ['olvasatlan, válaszra vár', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Teendők', 'OK mindegyik', 'Eddig'].every((x) => help.includes(x)));
+    await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
+    const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
+    check('negatív fejlemény: 1–3 szavas címke + idézet a levélből', (await page.textContent('[data-testid=negative]:has-text("Frost Hollow") [data-testid=negative-label]').catch(() => '')) === 'kizárólagosság'
+      && negText.includes('„We would need exclusivity on Quest for the first year.”'), negText.slice(0, 160));
+    check('🧵 Eddig: rövid összefoglaló a hosszú levelezés kártyáján', ((await page.textContent('[data-testid=recap]').catch(() => '')) ?? '').includes('Eddig (5 levél):'));
+    const ready = await one(`SELECT count(*)::int AS n FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.hidden_at IS NULL AND t.category = 'normal'
+      AND t.state = 'valaszra_var' AND NOT t.no_reply_suggested AND cardinality(d.risk_flags) = 0 AND d.source IS DISTINCT FROM 'kezi'
+      AND NOT EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) a JOIN contact_optouts o ON o.status = 'aktiv' AND (o.pattern = lower(a) OR o.pattern = '@' || split_part(lower(a), '@', 2)))`);
+    const okAll = (await page.textContent('[data-testid=ov-ok-all]').catch(() => '')) ?? '';
+    check('OK mindegyik: az összes kész, kockázat nélküli válasz száma (nem csak a látható kártyáké)', ready.n === 0 ? okAll === '' : okAll.includes(`(${Math.min(ready.n, 50)}${ready.n > 50 ? ` / ${ready.n}` : ''} kész válasz)`), `${okAll} / ${ready.n}`);
+    await page.locator('[data-testid=negative]:has-text("Frost Hollow")').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/89-ma-negativ.png` });
+    await page.locator('[data-testid=ov-item]:has([data-testid=recap])').screenshot({ path: `${SHOTS}/91-ma-eddig.png` });
+    let allEq = true; const det = [];
+    for (const kind of ['olvasatlan', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes']) {
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector(`[data-testid=kpi-${kind}]`);
+      const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
+      await page.click(`[data-testid=kpi-${kind}]`);
+      await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
+      const rows = await page.locator('[data-testid=kpi-row]').count();
+      const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
+      det.push(`${kind}: ${n}/${rows}`);
+      if (n !== rows || cnt !== rows) allEq = false;
+      if (kind === 'olvasatlan') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-olvasatlan.png` }); }
+    }
+    check('Ma: minden csempe kattintható, a lista hossza = a csempe száma', allEq, det.join(' · '));
+    await page.goto(BASE + '/levelek/' + lt.id);
+    check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
