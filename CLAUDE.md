@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `szerepek-meghivo-2` (PR #24, 2026-12-10), előtte `influencer-kereso`.
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #35, 2026-12-12). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -157,9 +157,12 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Két ütközés: (1) automatikus olvasottság ↔ „döntésre váró levél olvasatlan marad” → alapból KI, Dani dönt; (2) heti YouTube creator-újramérés ↔ V1.4 havi
    szabály → javítva: havonta egyszer + „Kreatorlista frissítése” gomb (migráció 041, `tests/creator-refresh.test.ts`).
    Dani 2026-12-12 este: „Tölts fel mindent ami megvan. Minden a leírás szerint menjen ha olyat mondok ami elter ettol akkor kerdezz vissza.”
+   **ÖSSZEVONVA (Dani: „Tölts fel mindent”, 2026-12-12 este): PR #35** – a 6 kész munka + creatorlista havonta; az automatikus olvasottság alapból KI.
+   vitest 390/390, e2e 394/394. Élesítés ellenőrizve kívülről (2026-12-12 21:06): `/api/health` 200; `/api/content`, `/api/creators/refresh`,
+   `/api/settings/auto-read` belépés nélkül 401; `/tartalmak`, `/ma`, `/beallitasok` 307 (8 bájt); `/api/ingest/pending` az új kulcsokkal (`recapsNeeded`, `negativesToCheck`).
    **DANI TEENDŐI – 2026-12-13 reggel (felírva Dani kérésére):**
-   a) a képek alapján döntés az összevonásról (6 kész munka: Tartalmak, creator-felderítés, 2FA, leiratkozás, Ma oldal, automatikus olvasottság);
-   b) döntés: a valódi döntést igénylő levél maradjon-e olvasatlan (javaslat: igen);
+   a) ~~döntés az összevonásról~~ (kész, PR #35);
+   b) döntés: bekapcsolja-e az automatikus olvasottságot (eltérés a leírástól; alapból KI);
    c) `YOUTUBE_API_KEY` a Renderben (web + worker) – `docs/TARTALOM-BEALLITAS.md` 1. pont;
    d) melyik hiányzó részt építsem elsőként (lista a fenti fájlban);
    e) összevonás után: Beállítások → Gmail-kapcsolat – nincs-e „olvasottság joga hiányzik” figyelmeztetés (ha van: Gmail újrakapcsolása).
