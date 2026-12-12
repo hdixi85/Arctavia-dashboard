@@ -318,6 +318,18 @@ Dani kérése (képernyőkép, 2026-12-12): a Ma a csempékkel kezdődjön, katt
 - **Tesztek:** `tests/overview-kpi.test.ts` (7) + `tests/tracking.test.ts` bővítve; 24 szándékos hibából 24-et elkapnak; vitest 381/381, e2e 386/386.
 - **Összevonás után teendő:** a reggeli ütemezett feladat promptjába a `recapsNeeded` és `negativesToCheck` feldolgozása (élesítés előtt a végpont még nem létezik).
 
+## 23. Automatikus olvasottság – munkaágon (2026-12-12)
+Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és ne legyen olvasatlan levelem”. Döntései: olvasott lesz minden, amit a rendszer feldolgozott; a futás 2 óránként 8–18 között, H–P; **automatikus kiküldés nincs**, a válasz továbbra is jóváhagyással megy.
+- **Mi lesz olvasott** (az appban és a Gmailben is, `src/lib/auto-read.ts` → `autoReadTick`): hírlevél / tájékoztató, „Nem kell válasz”, „Később”, megválaszolt, „Törlés innen”-nel kivett; a válaszra váró levelezés akkor, ha a legutolsó levélhez elkészült az összefoglaló és a teljes választerv (külső AI módban: a chat (Claude) betöltötte, és nem „AI-feldolgozásra vár” – ugyanaz a határ, mint a `/api/ingest/pending` listában; API módban: teljes, nem tartalék AI-tervezet a legutolsó bejövő levélre).
+- **Mi marad olvasatlan:** amit még senki nem dolgozott fel, és ami AI-feldolgozásra vár (pl. nem teljes választerv). Új bejövő levél → újra olvasatlan, amíg arra is el nem készül a terv.
+- **Mikor fut:** a worker percenként (a Gmail-szinkron után), és a chat betöltése (`/api/ingest/briefing`) után azonnal. Egy körben legfeljebb 50 levelezés.
+- **A teendő megmarad:** az olvasottság és az üzleti állapot külön; a válaszra váró levelezés a Ma oldalon és a Levelekben „válaszra vár” marad, amíg el nem küldöd / el nem döntöd.
+- **Ma oldal:** az első csempe mostantól „válaszra vár” (minden válaszra váró levelezés, az olvasott is – ugyanannyi, mint a Teendők), mert az „olvasatlan” szám automatikus olvasottság mellett többnyire 0 lenne. Alatta: hány olvasatlan levelezés van még (és miért), vagy „✓ Nincs olvasatlan levél az appban”.
+- **Beállítás:** Beállítások → Gmail-kapcsolat → „Feldolgozott levél automatikusan olvasott” (alapból be; csak admin kapcsolja; naplózva). Ha a Gmail-kapcsolatnak nincs olvasottság-joga, figyelmeztet: ekkor csak az appban lesz olvasott.
+- **Ami nem változott:** levelet semmi nem küld ki magától; a „Törlés innen” továbbra sem töröl a Gmailből. A korábbi „az AI nem változtat az olvasottságon” és „az előzmény-import megtartja az olvasottságot” szabály a feldolgozott levelezésre már nem érvényes (az import maga továbbra sem jelöl olvasottnak semmit; a feldolgozás után a fenti szabály dönt).
+- **Ütemezett futás:** H–P 7:40, 9:40, 11:40, 13:40, 15:40, 17:40 (Budapest) – így a nap közben jött levél is 2 órán belül feldolgozott és olvasott lesz.
+- **Tesztek:** `tests/auto-read.test.ts` (3: API/demó mód, új levél + kikapcsolás, külső mód), a Ma-tesztek az új csempéhez igazítva; 19 szándékos hibából 19-et elkapnak; vitest 384/384, e2e 392/392 (e2e 26. rész: kapcsoló, mentés, napló, Ma-szöveg).
+
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).

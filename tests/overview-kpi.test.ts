@@ -73,7 +73,7 @@ describe('csempe = lista (ugyanaz a lekérdezés)', () => {
     await q(`INSERT INTO project_events (project_id, kind, text) VALUES ($1, 'allapot', 'AI-követés: Lezárt – a partner visszalépett.\nIdézet: „We signed with another publisher.”')`, [del]);
     await q(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [del]);         // törölt projekt se a számban, se a listában
     const k = await kpis();
-    const byKind = { olvasatlan: k.newEmails, jatek: k.newPitches, projekt: k.projectUpdates, lehetoseg: k.opportunities, negativ: k.negatives, dontes: k.decisions };
+    const byKind = { valaszra: k.newEmails, jatek: k.newPitches, projekt: k.projectUpdates, lehetoseg: k.opportunities, negativ: k.negatives, dontes: k.decisions };
     for (const kind of KPI_KINDS) expect((await kpiList(kind)).length, kind).toBe(byKind[kind]);
     expect(k.newEmails).toBeGreaterThan(0);
     expect(k.negatives).toBe(1);
@@ -84,7 +84,7 @@ describe('csempe = lista (ugyanaz a lekérdezés)', () => {
     expect(neg[0].href).toBe(`/projektek/${neg[0].id}`);
   });
 
-  it('olvasatlan bontás: a csempe + ami nincs rajta = összes olvasatlan', async () => {
+  it('olvasatlan bontás: válaszra vár + ami nem = összes olvasatlan; a csempe az olvasottat is számolja', async () => {
     const a = await thread('Tájékoztató levél', 1);
     const b = await thread('Törölt levelezés', 1);
     await q(`UPDATE mail_threads SET category = 'tajekoztato', unread = true WHERE id = $1`, [a.id]);
@@ -92,12 +92,12 @@ describe('csempe = lista (ugyanaz a lekérdezés)', () => {
     await q(`UPDATE mail_threads SET unread = false WHERE id = (SELECT id FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
     const vv = (await q1<{ all: number; unread: number }>(`SELECT count(*)::int AS all, count(*) FILTER (WHERE unread)::int AS unread FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND hidden_at IS NULL`))!;
     expect(vv.unread).toBeLessThan(vv.all);
-    expect((await kpis()).newEmails).toBe(vv.unread);                    // az olvasott levelezés nem számít bele
+    expect((await kpis()).newEmails).toBe(vv.all);                       // „válaszra vár”: az olvasott levelezés is benne van
     const u = await unreadBreakdown();
-    expect(u.tile).toBe((await kpis()).newEmails);
+    expect(u.valaszra).toBe(vv.unread);                                  // a bontásban csak az olvasatlan
     expect(u.tajekoztato).toBeGreaterThanOrEqual(1);
     expect(u.torolt).toBe(1);
-    expect(u.total).toBe(u.tile + u.tajekoztato + u.nemIgenyel + u.kesobbre + u.torolt + u.egyeb);
+    expect(u.total).toBe(u.valaszra + u.tajekoztato + u.nemIgenyel + u.kesobbre + u.torolt + u.egyeb);
     const n = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads WHERE unread`))!.n;
     expect(u.total).toBe(n);
   });

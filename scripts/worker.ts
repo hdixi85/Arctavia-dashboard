@@ -28,6 +28,7 @@ import { discoverDue, discoverYoutubeUploads, syncYoutubeStats, youtubeStatsDue 
 import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
+import { autoReadTick } from '../src/lib/auto-read';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
@@ -44,6 +45,10 @@ async function syncTick() {
     const r = await syncInbox();
     if (r.threads || r.newMessages || r.limited) console.log(new Date().toISOString(), 'szinkron:', JSON.stringify(r));
   } catch (e) { console.error(new Date().toISOString(), 'szinkron hiba:', (e as Error).message); }
+  try {
+    const n = await autoReadTick();   // a feldolgozott levelezés olvasott lesz (itt és a Gmailben) – levelet nem küld
+    if (n) console.log(new Date().toISOString(), 'automatikusan olvasottra jelölve:', n);
+  } catch (e) { console.error(new Date().toISOString(), 'olvasottra jelölés hiba:', (e as Error).message); }
   finally { syncBusy = false; }
 }
 /** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */

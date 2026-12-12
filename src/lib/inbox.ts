@@ -508,8 +508,9 @@ export async function counts() {
 }
 
 /**
- * Olvasottra állítás itt és a postafiókban is – CSAK kézi „Olvasottnak jelölöm”, vagy jóváhagyott, sikeresen elküldött válasz után.
- * A megnyitás és az AI-feldolgozás nem változtat az olvasottságon.
+ * Olvasottra állítás itt és a postafiókban is: kézi „Olvasottnak jelölöm”, jóváhagyott, sikeresen elküldött válasz után, és
+ * (Dani döntése, 2026-12-12) az automatikus olvasottság a feldolgozott levelezésre (src/lib/auto-read.ts, kikapcsolható).
+ * A megnyitás nem változtat az olvasottságon.
  */
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);

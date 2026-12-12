@@ -21,7 +21,7 @@ const tid = async (s: string) => (await q1<{ id: string }>(`SELECT id FROM mail_
 describe('Áttekintés', () => {
   it('számok, játékmegkeresés felismerése, teendők: a legfrissebb levél elöl', async () => {
     const k = await kpis();
-    expect(k.newEmails).toBe((await counts()).uj);
+    expect(k.newEmails).toBe((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`))!.n);  // „válaszra vár” csempe
     expect(k.newPitches).toBeGreaterThan(0);                     // a demóadatban van pitch (Lantern Drift)
     expect((await q1<{ is_pitch: boolean }>(`SELECT is_pitch FROM mail_threads WHERE subject LIKE 'Publishing pitch: Lantern Drift%'`))!.is_pitch).toBe(true);
     const its = await items();

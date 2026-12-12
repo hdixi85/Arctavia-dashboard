@@ -5,12 +5,14 @@ import { runOverview } from './ai/index';
 import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
 import { KPI_KINDS, type KpiKind, negativeLabel } from './kpi-info';
 import { aiPendingNote } from './ai-pending';
+import { autoReadEnabled } from './auto-read';
 import { type Evaluation, type Featured, featured } from './evaluation';
 
 /**
  * Áttekintés („Ma”): a nap számai, legfeljebb 3 mondatos vezetői összefoglaló és a prioritás szerinti teendők.
  * Időablak: az utolsó 24 óra (reggel a tegnap esti levelek is benne vannak).
  */
+/** newEmails: válaszra váró levelezések száma (a mező neve a régi, a jelentése 2026-12-12 óta ez). */
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string; quote: string; label: string; checked: boolean };
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
@@ -20,7 +22,9 @@ export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]
   /** 7.1: stratégiailag fontos versenytárs-változás az utolsó 7 napból (értékelés-romlás/-javulás, megugrás) */
   competitorAlerts?: { gameId: string; game: string; title: string; body: string; at: string }[];
   /** az appban látható olvasatlan levelezések bontása (a Gmail számához) és az „OK mindegyik” kész tervezetei */
-  unread?: UnreadBreakdown; ready?: { ids: string[]; total: number } };
+  unread?: UnreadBreakdown; ready?: { ids: string[]; total: number };
+  /** a feldolgozott levél automatikusan olvasott (src/lib/auto-read.ts) */
+  autoRead?: boolean };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -43,7 +47,7 @@ const projHref = (alias: string) => `CASE WHEN ${alias}.kind = 'asztalon' THEN '
  * A csempék lekérdezései: a szám = a lista sorainak száma (ugyanaz az SQL), így a csempe és a mögötte lévő lista mindig egyezik.
  */
 export const KPI_SQL: Record<KpiKind, string> = {
-  olvasatlan: `${T_ROW} WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND t.unread`,
+  valaszra: `${T_ROW} WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var'`,
   jatek: `${T_ROW} WHERE t.hidden_at IS NULL AND t.is_pitch AND t.first_seen_at > now() - interval '24 hours'`,
   projekt: `SELECT 'level' AS type, t.id::text AS id, '/levelek/' || t.id AS href, coalesce(p.name, t.subject) AS title, t.subject AS sub, t.last_message_at AS at, t.unread
     FROM mail_threads t LEFT JOIN projects p ON p.id = t.project_id
@@ -60,7 +64,7 @@ export const KPI_SQL: Record<KpiKind, string> = {
 
 export async function kpis(): Promise<Kpis> {
   const r = await q1<Record<KpiKind, number>>(`SELECT ${KPI_KINDS.map((k) => `(SELECT count(*) FROM (${KPI_SQL[k]}) x)::int AS ${k}`).join(', ')}`);
-  return { newEmails: r?.olvasatlan ?? 0, newPitches: r?.jatek ?? 0, projectUpdates: r?.projekt ?? 0, opportunities: r?.lehetoseg ?? 0, negatives: r?.negativ ?? 0, decisions: r?.dontes ?? 0 };
+  return { newEmails: r?.valaszra ?? 0, newPitches: r?.jatek ?? 0, projectUpdates: r?.projekt ?? 0, opportunities: r?.lehetoseg ?? 0, negatives: r?.negativ ?? 0, decisions: r?.dontes ?? 0 };
 }
 
 /** A csempe mögötti lista (legfrissebb elöl). A negatív fejleménynél a sor alcíme: „címke – leírás”. */
@@ -72,17 +76,17 @@ export async function kpiList(kind: KpiKind): Promise<KpiRow[]> {
 }
 
 /** Olvasatlan levelezések az appban: mennyi van a csempén, és mi nincs rajta (hogy a Gmail számával összevethető legyen). */
-export type UnreadBreakdown = { total: number; tile: number; tajekoztato: number; nemIgenyel: number; kesobbre: number; torolt: number; egyeb: number };
+export type UnreadBreakdown = { total: number; valaszra: number; tajekoztato: number; nemIgenyel: number; kesobbre: number; torolt: number; egyeb: number };
 export async function unreadBreakdown(): Promise<UnreadBreakdown> {
   const r = await q1<Record<string, number>>(`SELECT count(*)::int AS total,
-      count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS tile,
+      count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS valaszra,
       count(*) FILTER (WHERE hidden_at IS NULL AND category = 'tajekoztato')::int AS tajekoztato,
       count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'nem_igenyel')::int AS nem_igenyel,
       count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'kesobbre')::int AS kesobbre,
       count(*) FILTER (WHERE hidden_at IS NOT NULL)::int AS torolt
     FROM mail_threads WHERE unread`);
-  const x = { total: r?.total ?? 0, tile: r?.tile ?? 0, tajekoztato: r?.tajekoztato ?? 0, nemIgenyel: r?.nem_igenyel ?? 0, kesobbre: r?.kesobbre ?? 0, torolt: r?.torolt ?? 0 };
-  return { ...x, egyeb: Math.max(0, x.total - x.tile - x.tajekoztato - x.nemIgenyel - x.kesobbre - x.torolt) };
+  const x = { total: r?.total ?? 0, valaszra: r?.valaszra ?? 0, tajekoztato: r?.tajekoztato ?? 0, nemIgenyel: r?.nem_igenyel ?? 0, kesobbre: r?.kesobbre ?? 0, torolt: r?.torolt ?? 0 };
+  return { ...x, egyeb: Math.max(0, x.total - x.valaszra - x.tajekoztato - x.nemIgenyel - x.kesobbre - x.torolt) };
 }
 
 /** „OK mindegyik”: minden válaszra váró levelezés kész, kockázat nélküli tervezete (nem csak a Ma oldalon látható első 20). */
@@ -120,7 +124,7 @@ export async function negatives(limit = 10): Promise<NegativeItem[]> {
 /** Az összefoglaló alapja: ha ez nem változott, nem kérünk újat (költség). */
 function basisOf(k: Kpis, its: (Card | OverviewItem)[], neg: NegativeItem[]): { text: string; hash: string } {
   const lines = [
-    `Számok (utolsó 24 óra): ${k.newEmails} olvasatlan levél, ${k.newPitches} új játékmegkeresés, ${k.projectUpdates} projektfejlemény, ${k.opportunities} kiemelt lehetőség, ${k.negatives} negatív fejlemény, ${k.decisions} döntésre váró ügy.`,
+    `Számok: ${k.newEmails} válaszra váró levelezés, ${k.newPitches} új játékmegkeresés (24 óra), ${k.projectUpdates} projektfejlemény (24 óra), ${k.opportunities} kiemelt lehetőség, ${k.negatives} negatív fejlemény, ${k.decisions} döntésre váró ügy.`,
     'Teendők (prioritás szerint):',
     ...its.slice(0, 8).map((c) => {
       const st = c.store_check?.items.find((i) => i.steam)?.steam;
@@ -164,6 +168,6 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
      JOIN games g ON g.id = a.game_id AND g.merged_into IS NULL AND g.deleted_at IS NULL
     WHERE a.kind IN ('ertekeles_romlas', 'ertekeles_javulas', 'ertekeles_ugras') AND a.created_at > now() - interval '7 days' ORDER BY a.created_at DESC LIMIT 5`);
   const competitorAlerts = ca.map((x) => ({ gameId: x.game_id, game: x.game, title: x.title, body: x.body, at: new Date(x.created_at).toISOString() }));
-  const [unread, ready] = await Promise.all([unreadBreakdown(), readyDrafts()]);
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready };
+  const [unread, ready, autoRead] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadEnabled()]);
+  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead };
 }

@@ -49,7 +49,7 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
     router.refresh();
   };
 
-  const KN: Record<KpiKind, [number, string]> = { olvasatlan: [k.newEmails, ''], jatek: [k.newPitches, k.newPitches ? 'g' : ''], projekt: [k.projectUpdates, ''],
+  const KN: Record<KpiKind, [number, string]> = { valaszra: [k.newEmails, ''], jatek: [k.newPitches, k.newPitches ? 'g' : ''], projekt: [k.projectUpdates, ''],
     lehetoseg: [k.opportunities, k.opportunities ? 'g' : ''], negativ: [k.negatives, k.negatives ? 'r' : ''], dontes: [k.decisions, k.decisions ? 'o' : ''] };
   // az appban látható, de a csempén nem szereplő olvasatlan levelezések (a Gmail számával összevetéshez)
   const notOnTile = ub ? [[ub.tajekoztato, 'tájékoztató / hírlevél'], [ub.nemIgenyel, '„Nem kell válasz”'], [ub.kesobbre, '„Később”'], [ub.torolt, 'törölve az appból'], [ub.egyeb, 'egyéb (pl. megválaszolt)']]
@@ -62,9 +62,13 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
           <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
         ))}
       </div>
-      {ub && ub.total > ub.tile && (
-        <div className="tiny muted" data-testid="unread-breakdown">Az appban összesen {ub.total} olvasatlan levelezés van: {ub.tile} válaszra vár{notOnTile.length ? `, továbbá ${notOnTile.join(', ')}` : ''}. A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
+      {ub && ub.total > 0 && (
+        <div className="tiny muted" data-testid="unread-breakdown">Olvasatlan az appban: {ub.total} levelezés ({[ub.valaszra ? `${ub.valaszra} válaszra vár` : '', ...notOnTile].filter(Boolean).join(', ')}).{' '}
+          {data.autoRead
+            ? 'Feldolgozás után maguktól olvasottak lesznek – itt és a Gmailben: a hírlevél, a „Nem kell válasz”, a „Később” és a törölt levelezés a következő percben, a válaszra váró akkor, amikor elkészül hozzá az összefoglaló és a választerv.'
+            : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
       )}
+      {ub && ub.total === 0 && data.autoRead && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
       <details className="card small kpi-help" data-testid="kpi-help">
         <summary><b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span></summary>
         <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>

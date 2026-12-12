@@ -10,6 +10,7 @@ import { maskKeys } from './keys';
 import { pendingAnalyses } from './games/review-analysis';
 import { pendingMonthly } from './monthly-report';
 import { pendingNegatives, pendingRecaps, RECAP_MIN_MESSAGES } from './chat-review';
+import { autoReadTick } from './auto-read';
 
 /**
  * Külső AI mód – betöltési kulcs és a chat (Claude) felőli végpontok.
@@ -106,7 +107,9 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
   }
   if (ids.length) await q(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES (NULL, $1, $2)`, [`Chat-összefoglaló (${ids.length})`, ids]);
   await audit({ action: 'ingest_briefing', entityType: 'ingest_key', entityId: keyId, details: { ok: ids.length, skipped: results.length - ids.length } });
-  return { loaded: ids.length, results };
+  // a most feldolgozott levelezés rögtön olvasott lesz (itt és a Gmailben), nem csak a worker következő körében
+  const markedRead = await autoReadTick(60).catch(() => 0);
+  return { loaded: ids.length, results, markedRead };
 }
 
 const Part = z.object({ hardware: z.enum(['vr', 'psvr', 'pc']), channel: z.enum(CHANNELS as unknown as [string, ...string[]]), label: z.string().max(120).default(''),

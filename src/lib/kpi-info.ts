@@ -2,12 +2,12 @@
  * A „Ma” csempéinek neve és magyarázata – kliensből is használható (nincs szerveroldali import).
  * A csempe száma és a mögötte lévő lista ugyanabból a lekérdezésből jön (src/lib/overview.ts → KPI_SQL).
  */
-export type KpiKind = 'olvasatlan' | 'jatek' | 'projekt' | 'lehetoseg' | 'negativ' | 'dontes';
-export const KPI_KINDS: KpiKind[] = ['olvasatlan', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes'];
+export type KpiKind = 'valaszra' | 'jatek' | 'projekt' | 'lehetoseg' | 'negativ' | 'dontes';
+export const KPI_KINDS: KpiKind[] = ['valaszra', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes'];
 
 export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: string; explain: string }> = {
-  olvasatlan: { label: 'olvasatlan, válaszra vár', title: 'Olvasatlan levelek',
-    explain: 'Olvasatlan levelezés, amelyre az app szerint válasz kell. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél. Nem 24 órás szám.' },
+  valaszra: { label: 'válaszra vár', title: 'Válaszra vár',
+    explain: 'Minden levelezés, amelyre az app szerint válasz kell (az olvasott is) – ugyanaz, mint a Teendők. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél. Nem 24 órás szám.' },
   jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
     explain: 'Az utolsó 24 órában először beérkezett levelezés, amely játék-megkeresésnek (pitch) látszik.' },
   projekt: { label: 'projekt-fejlemény', period: '24 óra', title: 'Projekt-fejlemények',

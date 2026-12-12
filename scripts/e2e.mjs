@@ -1677,13 +1677,16 @@ try {
     await page.waitForSelector('[data-testid=kpis]');
     check('Ma: a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
     check('mobilon nincs vízszintes túlcsordulás nagyon hosszú link esetén sem (Ma)', await noOverflow());
-    const ub = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS tile FROM mail_threads WHERE unread`);
+    const ub = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS vv FROM mail_threads WHERE unread`);
+    const vvAll = await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`);
     const ubText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
-    check('olvasatlan bontás: összes és a csempén lévő szám, ami nincs rajta, külön', ubText.includes(`összesen ${ub.total} olvasatlan`) && ubText.includes(`${ub.tile} válaszra vár`) && ubText.includes('tájékoztató')
-      && Number(await page.textContent('[data-testid=kpi-olvasatlan] b')) === ub.tile, ubText);
+    check('olvasatlan sor: hány olvasatlan van még és miért; feldolgozás után maguktól olvasottak', ubText.includes(`Olvasatlan az appban: ${ub.total} levelezés`) && (ub.vv === 0 || ubText.includes(`${ub.vv} válaszra vár`)) && ubText.includes('tájékoztató')
+      && ubText.includes('maguktól olvasottak lesznek'), ubText);
+    check('első csempe: „válaszra vár” – minden válaszra váró levelezés, az olvasott is', Number(await page.textContent('[data-testid=kpi-valaszra] b')) === vvAll.n
+      && ((await page.textContent('[data-testid=kpi-valaszra] span')) ?? '').startsWith('válaszra vár'), `${await page.textContent('[data-testid=kpi-valaszra] b')} / ${vvAll.n}`);
     await page.click('[data-testid=kpi-help] > summary');
     const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
-    check('magyarázó mező: minden csempe, a Teendők és az OK mindegyik jelentése', ['olvasatlan, válaszra vár', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Teendők', 'OK mindegyik', 'Eddig'].every((x) => help.includes(x)));
+    check('magyarázó mező: minden csempe, a Teendők és az OK mindegyik jelentése', ['válaszra vár', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Teendők', 'OK mindegyik', 'Eddig'].every((x) => help.includes(x)));
     await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
     const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
     check('negatív fejlemény: 1–3 szavas címke + idézet a levélből', (await page.textContent('[data-testid=negative]:has-text("Frost Hollow") [data-testid=negative-label]').catch(() => '')) === 'kizárólagosság'
@@ -1698,7 +1701,7 @@ try {
     await page.screenshot({ path: `${SHOTS}/89-ma-negativ.png` });
     await page.locator('[data-testid=ov-item]:has([data-testid=recap])').screenshot({ path: `${SHOTS}/91-ma-eddig.png` });
     let allEq = true; const det = [];
-    for (const kind of ['olvasatlan', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes']) {
+    for (const kind of ['valaszra', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes']) {
       await page.goto(BASE + '/ma');
       await page.waitForSelector(`[data-testid=kpi-${kind}]`);
       const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
@@ -1708,11 +1711,36 @@ try {
       const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
       det.push(`${kind}: ${n}/${rows}`);
       if (n !== rows || cnt !== rows) allEq = false;
-      if (kind === 'olvasatlan') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-olvasatlan.png` }); }
+      if (kind === 'valaszra') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-valaszra.png` }); }
     }
     check('Ma: minden csempe kattintható, a lista hossza = a csempe száma', allEq, det.join(' · '));
     await page.goto(BASE + '/levelek/' + lt.id);
     check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+  }
+
+  // 26) Automatikus olvasottság: kapcsoló a Beállításokban (alapból be, csak admin), a Ma oldal szövege követi
+  {
+    await page.goto(BASE + '/beallitasok#gmail');
+    await page.waitForSelector('[data-testid=auto-read-toggle]');
+    check('automatikus olvasottság: a kapcsoló látszik, alapból bekapcsolva', await page.isChecked('[data-testid=auto-read-toggle]')
+      && ((await page.textContent('[data-testid=auto-read]')) ?? '').includes('Levelet ettől semmi nem küld ki'));
+    await page.locator('[data-testid=auto-read]').scrollIntoViewIfNeeded();
+    await page.locator('[data-testid=auto-read]').screenshot({ path: `${SHOTS}/92-automatikus-olvasottsag.png` });
+    await page.uncheck('[data-testid=auto-read-toggle]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    const off = await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`);
+    check('kikapcsolás mentve (és naplózva)', off?.value === false && (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`)).n >= 1);
+    await db.query(`UPDATE mail_threads SET unread = true WHERE id = (SELECT id FROM mail_threads WHERE category = 'tajekoztato' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=kpis]');
+    check('Ma: kikapcsolva ezt írja ki', ((await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '').includes('ki van kapcsolva'));
+    await page.goto(BASE + '/beallitasok#gmail');
+    await page.waitForSelector('[data-testid=auto-read-toggle]');
+    await page.check('[data-testid=auto-read-toggle]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    check('visszakapcsolás mentve', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === true);
+    const r = await page.request.put(BASE + '/api/settings/auto-read', { data: { on: 'igen' } });
+    check('hibás érték: elutasítva', r.status() === 400);
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
