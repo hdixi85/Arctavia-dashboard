@@ -57,6 +57,13 @@ async function syncTick() {
 }
 /** Ritkább feladatok (5 percenként): spam, témanév, lezárás, felderítés, utánkövetés. */
 async function tick() {
+  // Ingyenes levelező (gmail stb.) partner domainként rossz projekthez kötötte a leveleket: takarítás + gyanús szálak listája.
+  // 5 percenként, mert a migrációt a web előtelepítése futtatja, és a worker hamarabb indulhat (2026-12-13: így bukott el induláskor).
+  // Ha nincs mit takarítani, nem csinál semmit.
+  try {
+    const pd = await cleanupFreePartnerDomains();
+    if (pd) console.log(new Date().toISOString(), 'javítás: ingyenes levelezőcím törölve a partner domainek közül:', JSON.stringify(pd));
+  } catch (e) { jobError('partner domain javítás hiba', e); }
   try {
     const sp = await scanSpam();
     if (sp?.flagged) console.log(new Date().toISOString(), 'spam-ellenőrzés: lehet fontos', sp.flagged);
@@ -136,11 +143,6 @@ async function reminders() {
   } catch (e) { jobError('csapat-összefoglaló hiba', e); }
 }
 async function oneTime() {
-  // elsőként: amíg ingyenes levelező (gmail stb.) partner domain, minden ilyen levél rossz projekthez kerülhet
-  try {
-    const pd = await cleanupFreePartnerDomains();
-    if (pd) console.log(new Date().toISOString(), 'egyszeri javítás: ingyenes levelezőcím törölve a partner domainek közül:', JSON.stringify(pd));
-  } catch (e) { jobError('partner domain javítás hiba', e); }
   try {
     const r = await retriageV2();
     if (r) console.log(new Date().toISOString(), 'egyszeri újrasorolás kész:', JSON.stringify(r));

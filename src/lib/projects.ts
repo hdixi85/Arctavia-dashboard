@@ -125,6 +125,7 @@ export function cleanPartnerDomains(list: string[]): string[] {
     const d = normDomain(raw);
     if (!d) continue;
     if (isFreeMailDomain(d)) throw new ConflictError('FREE_DOMAIN', `A(z) ${d} ingyenes levelezőcím, nem lehet partner domain: bárki írhat róla, így minden ilyen levél ehhez a projekthez kerülne.`);
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw new ConflictError('BAD_DOMAIN', `A(z) „${d}” nem érvényes domain (pl. studio.hu).`);
     if (!out.includes(d)) out.push(d);
   }
   return out;
