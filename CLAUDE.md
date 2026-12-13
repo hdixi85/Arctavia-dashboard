@@ -180,6 +180,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Összevonva: PR #37, #38 (2026-12-13); a chat 27 szálat leválasztott, 3 maradt. 2. kör (Dani: „te csináld”): forrásszál-felismerés szűkítve +
    újranézés, rossz játék javítása (`/api/ingest/game-reviews`, migráció 045; a szál adatai lekerülnek az adatlapról, amit más szál is alátámaszt, marad) – PR #39.
    3. kör: a téves projekt nevéből lett „téma” törlése (különben ebből új, rossz nevű játék lett), rossz pár nem köthető újra, üres adatlap rejtve (PR #40, #41).
-   Elvégezve élesben (2026-12-13 este): +3 szál leválasztva (Neemah Sein, Elvlin, FIRE STRIKE); 13 rossz játék-hozzárendelés javítva
+   Elvégezve élesben (2026-12-13 este): +3 szál leválasztva (Neemah Sein, Elvlin, FIRE STRIKE); 7 szál rossz játéka javítva (két körben, 13 döntés)
    (Snowball VR, Galaxy Fall, Shark Game, Iron Forge, Last Flame of Pars, Neemah, METAL RAGE saját szála); METAL RAGE romló-deal jelzés téves (tagadó, idézett mondat).
    Danira hagyva: Liyah („Independent game scout referrals”) szál játéka METAL RAGE – a levélrészletből nem dönthető el; Kokingstudio („Feed the Baby”) → „Deep Clean ASMR”.
