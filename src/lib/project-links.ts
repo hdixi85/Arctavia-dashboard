@@ -2,10 +2,51 @@
 // „biztosra” ugyanahhoz a projekthez kötött. Itt: (1) a hibás domainek egyszeri kitörlése a projektekből, (2) az emiatt
 // valószínűleg rosszul kapcsolt szálak listája, (3) emberi döntés: Marad / Leválasztom. Magától semmit nem választ le.
 import { audit } from './audit';
-import { q, q1, tx } from './db';
+import { q, q1, tx, type Tx } from './db';
 import { isFreeMailDomain, isTeamAddress, normEmail } from './email';
 import { ConflictError } from './errors';
 import { maskKeys } from './keys';
+
+/**
+ * Az az esemény, amely a projekt LÉTREHOZÁSÁT jelzi egy levélből (kézzel vagy érdeklődő válaszunkból).
+ * Az „AI-követés” állapotfrissítései NEM ilyenek: azokat a tévesen ide kötött levél is írhatta (2026-12-13: így maradt ki 2 szál).
+ */
+export const ORIGIN_EVENT_SQL = `(e.text LIKE 'Levélből létrehozva%' OR e.text LIKE 'AI-követés: automatikusan az Asztalra került%')`;
+
+/**
+ * A projekt azon szálai, amelyek utolsó bejövő levele a megadott (ingyenes) domainekről jött, ellenőrzésre jelölve.
+ * Kivétel: a forrásszál, a forrásszál feladójától jövő további szálak, és a csapat levelei. Meglévő döntést nem ír felül.
+ */
+async function flagSuspects(c: Tx, projectId: string, freeDomains: string[]): Promise<number> {
+  const cand = (await c.query<{ id: string; from_addr: string }>(
+    `SELECT DISTINCT ON (t.id) t.id, m.from_addr FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id AND m.direction = 'in'
+      WHERE t.project_id = $1 ORDER BY t.id, m.sent_at DESC`, [projectId])).rows;
+  const origin = (await c.query<{ tid: string }>(
+    `SELECT e.data->>'threadId' AS tid FROM project_events e WHERE e.project_id = $1 AND e.data ? 'threadId' AND ${ORIGIN_EVENT_SQL}`, [projectId])).rows.map((r) => r.tid);
+  const originSenders = new Set((origin.length ? (await c.query<{ a: string }>(
+    `SELECT DISTINCT lower(m.from_addr) AS a FROM mail_messages m WHERE m.thread_id = ANY($1::uuid[]) AND m.direction = 'in'`, [origin])).rows : []).map((r) => normEmail(r.a)));
+  let n = 0;
+  for (const t of cand) {
+    const dom = normEmail(t.from_addr).split('@')[1] ?? '';
+    if (origin.includes(t.id) || originSenders.has(normEmail(t.from_addr)) || isTeamAddress(t.from_addr) || !freeDomains.includes(dom)) continue;
+    const r = await c.query(`INSERT INTO project_link_reviews (thread_id, project_id, domain) VALUES ($1, $2, $3) ON CONFLICT (thread_id) DO NOTHING`, [t.id, projectId, dom]);
+    n += r.rowCount ?? 0;
+  }
+  return n;
+}
+
+/**
+ * Újraellenőrzés a már takarított projekteknél (az első változat a hibás forrás-felismerés miatt kihagyott szálakat).
+ * Idempotens: csak új jelölést tesz, meglévő döntést nem módosít.
+ */
+export async function rescanCleanedProjects(): Promise<number> {
+  const ps = await q<{ project_id: string; domains: string[] }>(
+    `SELECT e.project_id, array_agg(DISTINCT d) AS domains FROM project_events e, jsonb_array_elements_text(e.data->'removedDomains') d
+      WHERE e.data ? 'removedDomains' GROUP BY e.project_id`);
+  let n = 0;
+  for (const p of ps) n += await tx((c) => flagSuspects(c, p.project_id, p.domains));
+  return n;
+}
 
 /**
  * Egyszeri (idempotens) takarítás: ahol a projekt partner domainjei között ingyenes levelező van, azt kitörli, eseményt ír a
@@ -21,19 +62,7 @@ export async function cleanupFreePartnerDomains(): Promise<{ projects: number; t
     await tx(async (c) => {
       const keep = p.partner_domains.filter((d) => !isFreeMailDomain(d));
       await c.query(`UPDATE projects SET partner_domains = $2, updated_at = now() WHERE id = $1`, [p.id, keep]);
-      // a projekt szálai, amelyekben ezekről a domainekről jött (nem csapat-) levél
-      const cand = (await c.query<{ id: string; from_addr: string }>(
-        `SELECT DISTINCT ON (t.id) t.id, m.from_addr FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id AND m.direction = 'in'
-          WHERE t.project_id = $1 ORDER BY t.id, m.sent_at DESC`, [p.id])).rows;
-      // az a szál, amelyből a projekt létrejött, nem gyanús (abból lett a projekt)
-      const origin = new Set((await c.query<{ tid: string }>(
-        `SELECT data->>'threadId' AS tid FROM project_events WHERE project_id = $1 AND data ? 'threadId' AND (text LIKE 'Levélből létrehozva%' OR data->>'auto' = 'true')`, [p.id])).rows.map((r) => r.tid));
-      for (const t of cand) {
-        const dom = normEmail(t.from_addr).split('@')[1] ?? '';
-        if (origin.has(t.id) || isTeamAddress(t.from_addr) || !p.free.includes(dom)) continue;
-        const r = await c.query(`INSERT INTO project_link_reviews (thread_id, project_id, domain) VALUES ($1, $2, $3) ON CONFLICT (thread_id) DO NOTHING`, [t.id, p.id, dom]);
-        threads += r.rowCount ?? 0;
-      }
+      threads += await flagSuspects(c, p.id, p.free);
       await c.query(`INSERT INTO project_events (project_id, kind, text, data, substantive) VALUES ($1, 'allapot', $2, $3, false)`,
         [p.id, `Partner domain törölve: ${p.free.join(', ')} – ingyenes levelezőcím, bárki írhat róla, ezért nem köthet levelet ehhez a projekthez. Az emiatt ide került levelek ellenőrzésre várnak (Projektek oldal).`,
           JSON.stringify({ removedDomains: p.free })]);
@@ -94,8 +123,84 @@ export async function linkReviewsForChat() {
        LEFT JOIN LATERAL (SELECT m.from_addr, m.from_name, m.body_text FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.sent_at DESC LIMIT 1) li ON true
        LEFT JOIN LATERAL (SELECT ot.subject, (SELECT m.from_addr FROM mail_messages m WHERE m.thread_id = ot.id AND m.direction = 'in' ORDER BY m.sent_at LIMIT 1) AS from_addr
            FROM project_events e JOIN mail_threads ot ON ot.id = (e.data->>'threadId')::uuid
-          WHERE e.project_id = r.project_id AND e.data ? 'threadId' AND (e.text LIKE 'Levélből létrehozva%' OR e.data->>'auto' = 'true') ORDER BY e.at LIMIT 1) o ON true
+          WHERE e.project_id = r.project_id AND e.data ? 'threadId' AND ${ORIGIN_EVENT_SQL} ORDER BY e.at LIMIT 1) o ON true
       WHERE r.decided_at IS NULL AND t.project_id = r.project_id AND t.hidden_at IS NULL
       ORDER BY p.name, t.last_message_at DESC NULLS LAST LIMIT 200`);
   return rows.map((r) => ({ ...r, body: maskKeys((r.body ?? '').slice(0, 800)) }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Játék-hozzárendelés: a tévesen projekthez kötött szál a projekt játékát is átvehette.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A chatnek: azok a szálak, amelyek egy érintett projekthez tartoztak / tartoznak (ellenőrzött vagy takarított projekt),
+ * és van játékuk, amiről még nincs döntés. A döntéshez: a szál tárgya, feladója, utolsó bejövő levele, a játék neve és fejlesztője.
+ */
+export async function gameReviewsForChat() {
+  const rows = await q<{ thread_id: string; subject: string; from_addr: string | null; body: string | null; game_id: string; game_name: string; developer: string;
+    project_name: string | null; game_threads: number }>(
+    `SELECT t.id AS thread_id, t.subject, li.from_addr, li.body_text AS body, g.id AS game_id, g.name AS game_name, g.developer, p.name AS project_name,
+            (SELECT count(*)::int FROM mail_threads x WHERE x.game_id = g.id) AS game_threads
+       FROM mail_threads t JOIN games g ON g.id = t.game_id LEFT JOIN projects p ON p.id = t.project_id
+       LEFT JOIN LATERAL (SELECT m.from_addr, m.body_text FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.sent_at DESC LIMIT 1) li ON true
+      WHERE (t.id IN (SELECT thread_id FROM project_link_reviews)
+             OR t.project_id IN (SELECT project_id FROM project_link_reviews)
+             OR t.project_id IN (SELECT project_id FROM project_events WHERE data ? 'removedDomains'))
+        AND NOT EXISTS (SELECT 1 FROM thread_game_reviews r WHERE r.thread_id = t.id AND r.game_id = t.game_id)
+      ORDER BY g.name, t.last_message_at DESC NULLS LAST LIMIT 200`);
+  return rows.map((r) => ({ ...r, body: maskKeys((r.body ?? '').slice(0, 800)) }));
+}
+
+/**
+ * Rossz játék: a szál hozzájárulásait leszedi a játék-adatlapról, a szálat leválasztja a játékról (a háttérfolyamat újra keres),
+ * és a projektet is, ha csak emiatt volt ez a játéka. Amit egy másik (megmaradó) szál is alátámaszt, az marad.
+ */
+async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
+  const ids = (await c.query<{ id: string }>(`SELECT id::text FROM mail_messages WHERE thread_id = $1`, [threadId])).rows.map((r) => r.id);
+  const senders = [...new Set((await c.query<{ a: string; r: string | null }>(`SELECT from_addr AS a, reply_to AS r FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [threadId])).rows
+    .map((m) => normEmail(m.r || m.a)))];
+  const others = (await c.query<{ id: string }>(`SELECT id FROM mail_threads WHERE game_id = $1 AND id <> $2`, [gameId, threadId])).rows.map((r) => r.id);
+  const otherMsgs = others.length ? (await c.query<{ body: string; a: string; r: string | null; dir: string }>(
+    `SELECT body_text AS body, from_addr AS a, reply_to AS r, direction AS dir FROM mail_messages WHERE thread_id = ANY($1::uuid[])`, [others])).rows : [];
+  const otherText = otherMsgs.map((m) => m.body).join('\n').toLowerCase();
+  const otherSenders = new Set(otherMsgs.filter((m) => m.dir === 'in').map((m) => normEmail(m.r || m.a)));
+  const decks = (await c.query<{ name: string }>(`SELECT x.name FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = $1`, [threadId])).rows.map((r) => r.name);
+  const otherDecks = others.length ? (await c.query<{ name: string }>(`SELECT x.name FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = ANY($1::uuid[])`, [others])).rows.map((r) => r.name) : [];
+
+  const ev = await c.query(`DELETE FROM game_events WHERE game_id = $1 AND source_ref = ANY($2)`, [gameId, ids]);
+  const fa = await c.query(`DELETE FROM game_facts WHERE game_id = $1 AND (source_ref = ANY($2) OR (source_type = 'deck' AND source_ref = ANY($3) AND NOT (source_ref = ANY($4))))`,
+    [gameId, ids, decks, otherDecks]);
+  const links = (await c.query<{ id: string; url: string }>(`SELECT id, url FROM game_links WHERE game_id = $1 AND source_type = 'email' AND source_ref = ANY($2)`, [gameId, ids])).rows
+    .filter((l) => !otherText.includes(l.url.toLowerCase()));
+  if (links.length) await c.query(`DELETE FROM game_links WHERE id = ANY($1::uuid[])`, [links.map((l) => l.id)]);
+  const contacts = senders.filter((e) => !otherSenders.has(e));
+  const co = contacts.length ? await c.query(`DELETE FROM game_contacts WHERE game_id = $1 AND email = ANY($2)`, [gameId, contacts]) : { rowCount: 0 };
+  await c.query(`UPDATE mail_threads SET game_id = NULL, game_checked_message_id = NULL WHERE id = $1`, [threadId]);
+  await c.query(`UPDATE games SET rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [gameId]);
+  // a projekt játéka is ebből jött, ha a projektnek már nincs ilyen játékú szála (csak az érintett projekteknél)
+  const pr = await c.query(`UPDATE projects p SET game_id = NULL WHERE p.game_id = $1
+      AND (p.id IN (SELECT project_id FROM project_link_reviews) OR p.id IN (SELECT project_id FROM project_events WHERE data ? 'removedDomains'))
+      AND NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.project_id = p.id AND t.game_id = $1)`, [gameId]);
+  return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0 };
+}
+
+/** Döntés a szál játékáról (a chat Dani kérésére, vagy ember). Rossznál takarítás; mindkettő naplózva. */
+export async function decideGameReview(threadId: string, gameId: string, outcome: 'jo' | 'rossz', reason: string, by: { userId?: string | null; keyId?: string } = {}) {
+  return tx(async (c) => {
+    const t = (await c.query<{ game_id: string | null; subject: string }>(`SELECT game_id, subject FROM mail_threads WHERE id = $1 FOR UPDATE`, [threadId])).rows[0];
+    if (!t) throw new ConflictError('NOT_FOUND', 'Nincs ilyen levélszál.');
+    if (t.game_id !== gameId) throw new ConflictError('CHANGED', 'A levél játéka közben megváltozott – kérd le újra a listát.');
+    const g = (await c.query<{ name: string }>(`SELECT name FROM games WHERE id = $1`, [gameId])).rows[0];
+    const removed: Partial<Awaited<ReturnType<typeof resetThreadGame>>> = outcome === 'rossz' ? await resetThreadGame(c, threadId, gameId) : {};
+    await c.query(`INSERT INTO thread_game_reviews (thread_id, game_id, outcome, reason, removed, decided_by) VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (thread_id, game_id) DO NOTHING`, [threadId, gameId, outcome, reason, JSON.stringify(removed), by.userId ?? null]);
+    if (outcome === 'rossz') {
+      await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type, source_ref, dedupe_key) VALUES ($1, now(), 'javitas', $2, 'kezi', $3, $4) ON CONFLICT DO NOTHING`,
+        [gameId, `Levél leválasztva erről az adatlapról${by.keyId ? ' (Claude, Dani kérésére)' : ''}: „${t.subject}” – csak a téves projektkapcsolás miatt került ide. Indok: ${reason}`, threadId, `reset:${threadId}`]);
+    }
+    await audit({ userId: by.userId ?? null, action: 'thread_game_review', entityType: 'thread', entityId: threadId,
+      details: { gameId, game: g?.name ?? null, outcome, reason, removed, ...(by.keyId ? { by: 'chat', ingestKeyId: by.keyId } : {}) } }, c);
+    return removed;
+  });
 }
