@@ -1846,6 +1846,68 @@ try {
     check('Projektek: üres lista nem jelenik meg', !(await page.isVisible('[data-testid=link-review-list]')));
   }
 
+  // 30. 5.2 Tanítható agent: „Mit változtassak?” a kártyán, közös utasítássor, szabálytár (levél nem megy ki)
+  {
+    const t = await one(`SELECT t.id, d.id AS draft_id, d.version, d.to_addrs, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last_inbound
+      FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
+      WHERE t.state = 'valaszra_var' AND t.category = 'normal' AND NOT t.internal AND t.hidden_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))
+      ORDER BY t.created_at LIMIT 1`);
+    const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    await page.goto(BASE + `/levelek/${t.id}`);
+    await page.waitForSelector('[data-testid=coach-box]');
+    check('levélnézet: „Mit változtassak?” doboz gyorsgombokkal', (await page.locator('[data-testid=coach-quick]').count()) === 4);
+    await page.fill('[data-testid=coach-text]', 'Mostantól mindig kérj store linket a pitcheknél');
+    await page.click('[data-testid=coach-send]');
+    await page.waitForSelector('[data-testid=coach-item]:has-text("Feldolgozásra vár")');
+    const cr = await one(`SELECT id, status, draft_version FROM coach_requests WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [t.id]);
+    check('kérés rögzítve a látott tervezet-verzióval', cr?.status === 'var' && cr.draft_version === t.version);
+    // a chat (Claude) feldolgozása – a valódi betöltési végponton, betöltési kulccsal
+    const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const ingestKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${me.id}', 'e2e-coach')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const body = 'Hi,\n\nThank you for reaching out. Could you share the store link and a short gameplay video so we can take a closer look?\n\nBest regards,\nThe Arctavia Team';
+    const r = await page.request.post(BASE + '/api/ingest/coach', { headers: { authorization: `Bearer ${ingestKey}` }, data: { items: [{ requestId: cr.id, answer: 'Beletettem a store link kérését.',
+      drafts: [{ threadId: t.id, expectVersion: t.version, lastInboundMessageId: t.last_inbound, summary: 'Megköszönjük, store linket és videót kérünk.', body, lang: 'en' }],
+      rule: { text: 'Játék-pitchnél mindig kérj store linket.', scope: 'játék-pitch', exceptions: '' } }] } });
+    const rj = await r.json();
+    check('chat-betöltés: új tervezet-verzió elfogadva', r.status() === 200 && rj.results?.[0]?.drafts?.[0]?.ok === true, JSON.stringify(rj));
+    const d = await one(`SELECT version, body, to_addrs FROM drafts WHERE id = $1`, [t.draft_id]);
+    check('tervezet: új verzió, a címzett nem változott', d.version === t.version + 1 && d.body === body && JSON.stringify(d.to_addrs) === JSON.stringify(t.to_addrs));
+    await page.reload();
+    await page.waitForSelector('[data-testid=coach-item]:has-text("Kész")');
+    check('a válasz és a szabályjavaslat a kártyán', ((await page.textContent('[data-testid=coach-items]')) ?? '').includes('Beletettem') && await page.isVisible('[data-testid=rule-suggestion]'));
+    check('a levél szövege az új változat', (await page.inputValue('[data-testid=draft-body]')).includes('store link'));
+    await page.locator('[data-testid=coach-box]').screenshot({ path: `${SHOTS}/99-mit-valtoztassak.png` });
+    await page.click('[data-testid=rule-save-common]');
+    await page.waitForSelector('[data-testid=rule-suggestion]', { state: 'detached' });
+    check('„Mentés közös szabályként”: aktív közös szabály', (await one(`SELECT status, kind FROM reply_rules WHERE text = 'Játék-pitchnél mindig kérj store linket.'`))?.status === 'aktiv');
+    await page.click('[data-testid=draft-history] > summary');
+    check('tervezet változatai visszanézhetők', (await page.locator('[data-testid=draft-history] details').count()) >= 1);
+    check('levélnézet (coach): nincs vízszintes túlcsordulás', await noOverflow());
+    // közös utasítássor a Levelek tetején
+    await page.goto(BASE + '/levelek');
+    await page.waitForSelector('[data-testid=command-bar]');
+    await page.click('[data-testid=command-bar] > summary');
+    await page.fill('[data-testid=command-text]', 'A VR-pitcheknél kérdezz rá a Quest-verzióra');
+    await page.click('[data-testid=command-send]');
+    await page.waitForSelector('[data-testid=command-recent]:has-text("Quest-verzióra")');
+    check('közös utasítás rögzítve (célpont nélkül a chat választ)', (await one(`SELECT thread_id, status FROM coach_requests WHERE text LIKE 'A VR-pitcheknél%'`))?.status === 'var');
+    check('levelek (utasítássor): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=command-bar]').screenshot({ path: `${SHOTS}/100-kozos-utasitas.png` });
+    // szabálytár
+    await page.click('[data-testid=rules-link]');
+    await page.waitForSelector('[data-testid=rule]');
+    check('szabálytár: a közös szabály aktív, jóváhagyóval', ((await page.textContent('[data-testid=rule]:has-text("store linket")')) ?? '').includes('jóváhagyta'));
+    await page.fill('[data-testid=rule-new-text]', 'Magyar partnernek tegezve írj.');
+    await page.selectOption('[data-testid=rule-new-kind]', 'szemelyes');
+    await page.click('[data-testid=rule-new-save]');
+    await page.waitForSelector('[data-testid=rule]:has-text("tegezve")');
+    check('saját szabály mentve és aktív', (await one(`SELECT status, kind FROM reply_rules WHERE text = 'Magyar partnernek tegezve írj.'`))?.kind === 'szemelyes');
+    check('szabálytár: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/101-szabalyok.png`, fullPage: true });
+    check('5.2: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

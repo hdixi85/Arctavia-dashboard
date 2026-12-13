@@ -10,6 +10,7 @@ import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
 import { aiGate } from './ai/budget';
 import { quoteFound } from './tracking';
+import { companyRuleLines, RULES_HEADER } from './reply-rules';
 
 /**
  * „Van új?” (csak gombnyomásra): az olvasatlan, válaszra váró levélszálakat az erősebb modell a játék TELJES előzményével
@@ -23,7 +24,7 @@ export type BriefItem = BriefingItemAI & { threadId: string; lastMessageId: stri
   /** a választervben kitöltetlen rész maradt → nem lett tervezet, a szál AI-feldolgozásra vár */
   replyIncomplete?: string[] };
 
-async function contextFor(threadId: string) {
+export async function contextFor(threadId: string) {
   const t = await q1<{ id: string; subject: string; game_id: string | null; last_message_id: string }>(`SELECT id, subject, game_id, last_message_id FROM mail_threads WHERE id = $1`, [threadId]);
   if (!t) return null;
   const threadIds = t.game_id ? (await q<{ id: string }>(`SELECT id FROM mail_threads WHERE game_id = $1`, [t.game_id])).map((r) => r.id) : [threadId];
@@ -33,7 +34,9 @@ async function contextFor(threadId: string) {
   const game = t.game_id ? await q1<{ name: string; stage: string; next_step: string }>(`SELECT name, stage, next_step FROM games WHERE id = $1`, [t.game_id]) : null;
   const facts = t.game_id ? await q<{ field: string; value: string; kind: string }>(`SELECT field, value, kind FROM game_facts WHERE game_id = $1 AND superseded_at IS NULL`, [t.game_id]) : [];
   const recent = msgs.slice(-24);
+  const rules = await companyRuleLines();
   const text = [
+    rules.length ? `${RULES_HEADER}\n${rules.join('\n')}` : '',
     `Game: ${game?.name ?? t.subject}`, game ? `Current stage: ${game.stage}; next step: ${game.next_step || '-'}` : '',
     facts.length ? `<data>\n${facts.map((f) => `${f.field}: ${f.value} (${f.kind})`).join('\n')}\n</data>` : '',
     `THREAD TO ANSWER: "${t.subject}" (the last message in it is the new one)`,

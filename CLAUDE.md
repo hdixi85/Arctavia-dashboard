@@ -183,3 +183,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Elvégezve élesben (2026-12-13 este): +3 szál leválasztva (Neemah Sein, Elvlin, FIRE STRIKE); 7 szál rossz játéka javítva (két körben, 13 döntés)
    (Snowball VR, Galaxy Fall, Shark Game, Iron Forge, Last Flame of Pars, Neemah, METAL RAGE saját szála); METAL RAGE romló-deal jelzés téves (tagadó, idézett mondat).
    Danira hagyva: Liyah („Independent game scout referrals”) szál játéka METAL RAGE – a levélrészletből nem dönthető el; Kokingstudio („Feed the Baby”) → „Deep Clean ASMR”.
+13. **Tanítható agent (V1.8 5.2)** – Dani 2026-12-13 („csináld amiket nélkülem tudsz”; cél: az agent magától levelez, csak az érdekes jön elé – ez az 5.3, utána):
+   kész a munkaágon (migráció 046, `src/lib/coach.ts`, `src/lib/reply-rules.ts`, `/api/ingest/coach`, `/levelek/szabalyok`; állapot `IMPLEMENTATION_STATUS.md` 27.).
+   „Mit változtassak?” a levél oldalán, közös utasítássor a Levelek tetején, verziózott szabálytár (közös csak admin, személyes). Levelet nem küld.
+   vitest 431/431, e2e 432/432. Összevonás csak Dani engedélyével; utána az ütemezett feladat promptjába a `coachRequests` lépés.
+   Következő: 5.3 önállósági kapu (kategóriánként pilot ≥30 eset, ≥90% változtatás nélkül elfogadva, 0 kritikus hiba; AUTO-t csak admin kapcsol; alapból KI).

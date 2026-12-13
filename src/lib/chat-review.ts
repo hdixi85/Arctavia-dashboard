@@ -26,12 +26,12 @@ export function unknownFigures(text: string, sources: string[]): string[] {
   return [...new Set(out)];
 }
 
-type Msg = { thread_id: string; provider_message_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string; sent_at: string; body_text: string };
-const lastMessages = (ids: string[], n: number) => ids.length ? q<Msg>(
+export type Msg = { thread_id: string; provider_message_id: string; direction: 'in' | 'out'; from_addr: string; from_name: string; sent_at: string; body_text: string };
+export const lastMessages = (ids: string[], n: number) => ids.length ? q<Msg>(
   `SELECT * FROM (SELECT m.thread_id, m.provider_message_id, m.direction, m.from_addr, m.from_name, m.sent_at, m.body_text,
           row_number() OVER (PARTITION BY m.thread_id ORDER BY m.sent_at DESC, m.created_at DESC) AS rn
      FROM mail_messages m WHERE m.thread_id = ANY($1)) x WHERE rn <= $2 ORDER BY sent_at, rn DESC`, [ids, n]) : Promise.resolve([] as Msg[]);
-const forChat = (m: Msg, len: number) => ({ providerMessageId: m.provider_message_id, direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: m.sent_at, body: maskKeys(m.body_text).slice(0, len) });
+export const forChat = (m: Msg, len: number) => ({ providerMessageId: m.provider_message_id, direction: m.direction, from: m.from_addr, fromName: m.from_name, sentAt: m.sent_at, body: maskKeys(m.body_text).slice(0, len) });
 
 /** Hosszú levelezések, amelyekhez nincs (vagy elavult) az „Eddig” összefoglaló. */
 export async function pendingRecaps(limit = 15) {

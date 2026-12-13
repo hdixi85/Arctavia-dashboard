@@ -33,7 +33,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
 
-export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc' }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc' }) {
+export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc', coach }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc'; coach?: React.ReactNode }) {
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
@@ -263,6 +263,8 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
           </div>
         </>
       )}
+
+      {coach}
 
       {data.jobs.length > 0 && (
         <>
