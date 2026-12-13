@@ -5,7 +5,7 @@ import { domainMatches, isFreeMailDomain, normDomain } from '@/lib/email';
 import { DemoAI } from '@/lib/ai/demo-ai';
 import type { TriageInput } from '@/lib/ai/types';
 import { createProject, updateProject } from '@/lib/projects';
-import { clearDetachedTopics, cleanupFreePartnerDomains, decideGameReview, decideLinkReview, gameReviewsForChat, linkReviewFor, openLinkReviewCount, openLinkReviews, rescanCleanedProjects } from '@/lib/project-links';
+import { clearDetachedTopics, cleanupFreePartnerDomains, hideEmptiedGames, decideGameReview, decideLinkReview, gameReviewsForChat, linkReviewFor, openLinkReviewCount, openLinkReviews, rescanCleanedProjects } from '@/lib/project-links';
 import { threadAction } from '@/lib/inbox';
 import { linkThread } from '@/lib/games';
 import { createIngestKey } from '@/lib/ingest';
@@ -231,18 +231,32 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
     await q(`UPDATE mail_threads SET game_id = $1 WHERE id = $2`, [real, own]);
     await q(`UPDATE mail_threads SET game_id = $1, topic = 'METAL RAGE' WHERE id = $2`, [ghost, snow]);
     await q(`INSERT INTO game_contacts (game_id, email) VALUES ($1, 'tim@gmail.com')`, [ghost]);
+    // a levelekből számolt adatok (AI-állapot, bolti pillanatkép) nem akadályozzák az elrejtést
+    await q(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'allapot', 'Állapot: x', 'ai')`, [ghost]);
+    await q(`INSERT INTO game_metrics (game_id, store, day) VALUES ($1, 'quest', current_date)`, [ghost]);
     const r = await decideGameReview(snow, ghost, 'rossz', 'Snowball VR, nem Metal Rage');
     expect(r).toMatchObject({ contacts: 1, hiddenGame: 1 });
     expect((await q1<{ d: string | null }>(`SELECT deleted_at AS d FROM games WHERE id = $1`, [ghost]))!.d).not.toBeNull();
     expect((await q1<{ s: string }>(`SELECT status AS s FROM game_merge_suggestions`))!.s).toBe('elutasitva');
     expect((await q1<{ t: string | null }>(`SELECT topic AS t FROM mail_threads WHERE id = $1`, [snow]))!.t).toBeNull();
-    // nem üres adatlap (van bolti mérése) → a rossz szál lekerül róla, de az adatlap marad
-    const kept = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Kept', 'kept') RETURNING id`))!.id;
-    await q(`INSERT INTO game_metrics (game_id, store, day) VALUES ($1, 'steam', current_date)`, [kept]);
-    const other = await thread('Other', 'x@gmail.com', null);
-    await q(`UPDATE mail_threads SET game_id = $1 WHERE id = $2`, [kept, other]);
-    expect((await decideGameReview(other, kept, 'rossz', 'teszt')).hiddenGame).toBe(0);
-    expect((await q1<{ d: string | null }>(`SELECT deleted_at AS d FROM games WHERE id = $1`, [kept]))!.d).toBeNull();
+    // nem üres adatlap → a rossz szál lekerül róla, de az adatlap marad: versenytárs-követés (A), kézi bejegyzés (B), nem levélből lett (C)
+    const mk = async (name: string, origin = 'pitch') => (await q1<{ id: string }>(`INSERT INTO games (name, norm_name, origin) VALUES ($1, lower($1), $2) RETURNING id`, [name, origin]))!.id;
+    const kA = await mk('Kept A'), kB = await mk('Kept B'), kC = await mk('Kept C', 'scout');
+    await q(`INSERT INTO game_store_checks (game_id, store, last_try_at) VALUES ($1, 'steam', now())`, [kA]);
+    await q(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'allapot', 'Állapot kézzel', 'kezi')`, [kB]);
+    for (const [g, n] of [[kA, 'OA'], [kB, 'OB'], [kC, 'OC']]) {
+      const t = await thread(n, `${n.toLowerCase()}@gmail.com`, null);
+      await q(`UPDATE mail_threads SET game_id = $1 WHERE id = $2`, [g, t]);
+      expect((await decideGameReview(t, g, 'rossz', 'teszt')).hiddenGame).toBe(0);
+    }
+    expect((await q<{ d: string | null }>(`SELECT deleted_at AS d FROM games WHERE id = ANY($1::uuid[])`, [[kA, kB, kC]])).every((x) => x.d === null)).toBe(true);
+    // pótlás: ha később kiürül, az 5 percenkénti kör elrejti (egyszer)
+    expect(await hideEmptiedGames()).toBe(0);
+    await q(`DELETE FROM game_store_checks WHERE game_id = $1`, [kA]);
+    expect(await hideEmptiedGames()).toBe(1);
+    await q(`DELETE FROM game_events WHERE game_id = $1 AND source_type = 'kezi'`, [kB]);
+    expect(await hideEmptiedGames()).toBe(1);
+    expect(await hideEmptiedGames()).toBe(0);
 
     // visszakötés-tiltás: a szál bolti linkje egy olyan játéké, amelyről már kimondták, hogy rossz
     const bb = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Brick by Brick', 'brick by brick') RETURNING id`))!.id;
