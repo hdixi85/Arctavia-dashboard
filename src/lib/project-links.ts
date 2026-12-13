@@ -5,6 +5,7 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { isFreeMailDomain, isTeamAddress, normEmail } from './email';
 import { ConflictError } from './errors';
+import { maskKeys } from './keys';
 
 /**
  * Egyszeri (idempotens) takarítás: ahol a projekt partner domainjei között ingyenes levelező van, azt kitörli, eseményt ír a
@@ -59,7 +60,7 @@ export async function linkReviewFor(threadId: string): Promise<LinkReview | null
 }
 
 /** Döntés: „marad” = a kapcsolás jó; „levalaszt” = a szál kikerül a projektből (a levél és a projekt is megmarad). */
-export async function decideLinkReview(threadId: string, outcome: 'marad' | 'levalaszt', userId: string) {
+export async function decideLinkReview(threadId: string, outcome: 'marad' | 'levalaszt', userId: string | null, by: { chat?: { keyId: string; reason: string } } = {}) {
   await tx(async (c) => {
     const r = (await c.query<{ project_id: string; decided_at: string | null; subject: string; cur: string | null }>(
       `SELECT r.project_id, r.decided_at, t.subject, t.project_id AS cur FROM project_link_reviews r JOIN mail_threads t ON t.id = r.thread_id WHERE r.thread_id = $1 FOR UPDATE OF r`, [threadId])).rows[0];
@@ -68,14 +69,33 @@ export async function decideLinkReview(threadId: string, outcome: 'marad' | 'lev
     if (outcome === 'levalaszt') {
       await c.query(`UPDATE mail_threads SET project_id = NULL, project_suggestion = NULL, linked_at = NULL, updated_at = now() WHERE id = $1`, [threadId]);
       await c.query(`INSERT INTO project_events (project_id, user_id, kind, text, data, substantive) VALUES ($1, $2, 'level', $3, $4, false)`,
-        [r.project_id, userId, `Levélszál leválasztva (tévesen került ide, ingyenes levelezőcím miatt): „${r.subject}”`, JSON.stringify({ threadId })]);
+        [r.project_id, userId, `Levélszál leválasztva${by.chat ? ' (Claude, Dani kérésére)' : ''} – tévesen került ide, ingyenes levelezőcím miatt: „${r.subject}”${by.chat ? `\nIndok: ${by.chat.reason}` : ''}`, JSON.stringify({ threadId })]);
     }
     await c.query(`UPDATE project_link_reviews SET decided_at = now(), decided_by = $2, outcome = $3 WHERE thread_id = $1`, [threadId, userId, outcome === 'marad' ? 'marad' : 'levalasztva']);
-    await audit({ userId, action: 'project_link_review', entityType: 'thread', entityId: threadId, details: { outcome, projectId: r.project_id } }, c);
+    await audit({ userId, action: 'project_link_review', entityType: 'thread', entityId: threadId, details: { outcome, projectId: r.project_id, ...(by.chat ? { by: 'chat', ingestKeyId: by.chat.keyId, reason: by.chat.reason } : {}) } }, c);
   });
 }
 
 export async function openLinkReviewCount(): Promise<number> {
   return (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM project_link_reviews r JOIN mail_threads t ON t.id = r.thread_id
     WHERE r.decided_at IS NULL AND t.project_id = r.project_id AND t.hidden_at IS NULL`))?.n ?? 0;
+}
+
+/**
+ * A chatnek (Claude, betöltési kulccsal): a nyitott ellenőrzések a döntéshez szükséges adatokkal – a projekt neve, kulcsszavai,
+ * annak a levélnek a feladója, amelyből a projekt létrejött, és a gyanús szál feladója, tárgya, utolsó bejövő levele (rövidítve, kulcs kitakarva).
+ */
+export async function linkReviewsForChat() {
+  const rows = await q<{ thread_id: string; subject: string; from_addr: string | null; from_name: string | null; body: string | null; project_id: string; project_name: string;
+    keywords: string[]; domain: string; origin_from: string | null; origin_subject: string | null }>(
+    `SELECT r.thread_id, t.subject, li.from_addr, li.from_name, li.body_text AS body, r.project_id, p.name AS project_name, p.keywords, r.domain,
+            o.from_addr AS origin_from, o.subject AS origin_subject
+       FROM project_link_reviews r JOIN mail_threads t ON t.id = r.thread_id JOIN projects p ON p.id = r.project_id
+       LEFT JOIN LATERAL (SELECT m.from_addr, m.from_name, m.body_text FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.sent_at DESC LIMIT 1) li ON true
+       LEFT JOIN LATERAL (SELECT ot.subject, (SELECT m.from_addr FROM mail_messages m WHERE m.thread_id = ot.id AND m.direction = 'in' ORDER BY m.sent_at LIMIT 1) AS from_addr
+           FROM project_events e JOIN mail_threads ot ON ot.id = (e.data->>'threadId')::uuid
+          WHERE e.project_id = r.project_id AND e.data ? 'threadId' AND (e.text LIKE 'Levélből létrehozva%' OR e.data->>'auto' = 'true') ORDER BY e.at LIMIT 1) o ON true
+      WHERE r.decided_at IS NULL AND t.project_id = r.project_id AND t.hidden_at IS NULL
+      ORDER BY p.name, t.last_message_at DESC NULLS LAST LIMIT 200`);
+  return rows.map((r) => ({ ...r, body: maskKeys((r.body ?? '').slice(0, 800)) }));
 }

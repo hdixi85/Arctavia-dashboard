@@ -7,6 +7,8 @@ import type { TriageInput } from '@/lib/ai/types';
 import { createProject, updateProject } from '@/lib/projects';
 import { cleanupFreePartnerDomains, decideLinkReview, linkReviewFor, openLinkReviewCount, openLinkReviews } from '@/lib/project-links';
 import { threadAction } from '@/lib/inbox';
+import { createIngestKey } from '@/lib/ingest';
+import { GET as lrGET, POST as lrPOST } from '@/app/api/ingest/link-reviews/route';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -101,5 +103,28 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
     expect((await q1<{ o: string }>(`SELECT outcome AS o FROM project_link_reviews WHERE thread_id = $1`, [c]))!.o).toBe('levalasztva');
     expect(await openLinkReviewCount()).toBe(0);
     await expect(decideLinkReview('33333333-3333-4333-8333-333333333333', 'marad', dani)).rejects.toThrow(/nincs ellenőrzendő/);
+  });
+
+  it('a chat (betöltési kulccsal) látja a döntéshez kellő adatokat, és dönthet; kulcs nélkül nem', async () => {
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, kind, partner_domains, keywords) VALUES ('METAL RAGE', 'asztalon', '{gmail.com}', '{Metal Rage}') RETURNING id`))!.id;
+    const origin = await thread('Metal Rage pitch', 'metal.dev@gmail.com', p);
+    await q(`INSERT INTO project_events (project_id, kind, text, data) VALUES ($1, 'level', 'Levélből létrehozva', $2)`, [p, JSON.stringify({ threadId: origin })]);
+    const snow = await thread('Snowball VR', 'snowball.dev@gmail.com', p);
+    await cleanupFreePartnerDomains();
+    const req = (key: string | null, body?: unknown) => new Request('http://x/api/ingest/link-reviews', { method: body ? 'POST' : 'GET',
+      headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    expect((await lrGET(req(null))).status).toBe(401);
+    const { key } = await createIngestKey(dani, 'teszt');
+    const items = (await (await lrGET(req(key))).json()).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ thread_id: snow, subject: 'Snowball VR', from_addr: 'snowball.dev@gmail.com', project_name: 'METAL RAGE', origin_from: 'metal.dev@gmail.com', keywords: ['Metal Rage'] });
+    expect((await lrPOST(req(null, { decisions: [{ threadId: snow, outcome: 'levalaszt', reason: 'Másik játék' }] }))).status).toBe(401);
+    expect((await lrPOST(req(key, { decisions: [{ threadId: snow, outcome: 'levalaszt' }] }))).status).toBe(400);   // indok kötelező
+    const r = await (await lrPOST(req(key, { decisions: [{ threadId: snow, outcome: 'levalaszt', reason: 'Másik játék (Snowball VR), másik feladó' }] }))).json();
+    expect(r.results).toEqual([{ threadId: snow, ok: true }]);
+    expect((await q1<{ p: string | null }>(`SELECT project_id AS p FROM mail_threads WHERE id = $1`, [snow]))!.p).toBeNull();
+    expect((await q1<{ t: string }>(`SELECT text AS t FROM project_events WHERE project_id = $1 AND text LIKE 'Levélszál leválasztva%'`, [p]))!.t).toContain('Claude');
+    const again = await (await lrPOST(req(key, { decisions: [{ threadId: snow, outcome: 'marad', reason: 'xxx' }] }))).json();
+    expect(again.results[0].ok).toBe(false);
   });
 });
