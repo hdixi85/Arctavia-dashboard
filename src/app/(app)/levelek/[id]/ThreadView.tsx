@@ -12,6 +12,7 @@ import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { placeholders } from '@/lib/placeholders';
+import { isFreeMailDomain } from '@/lib/email';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
@@ -165,7 +166,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             <details className="small"><summary className="muted">Mindig Tájékoztató legyen…</summary>
               <div className="row" style={{ marginTop: 6 }}>
                 <button className="btn small" disabled={busy} onClick={() => rule(addr)} data-testid="rule-address">Ettől a feladótól</button>
-                {!/@(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(dom) && <button className="btn small" disabled={busy} onClick={() => rule(dom)}>Ettől a domaintől ({dom})</button>}
+                {!isFreeMailDomain(dom) && <button className="btn small" disabled={busy} onClick={() => rule(dom)}>Ettől a domaintől ({dom})</button>}
               </div>
             </details>
           );
@@ -173,7 +174,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
         {newProj && (() => {
           const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
           const dom = lastIn?.from_addr.split('@')[1]?.toLowerCase() ?? '';
-          const free = /^(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(dom);
+          const free = isFreeMailDomain(dom);
           return <ProjectForm kind={newProj} fromThreadId={c.id} onClose={() => setNewProj(null)}
             initial={{ ...emptyProject, name: c.subject.replace(/^((re|fw|fwd|vá|tov)\s*:\s*)+/i, '').slice(0, 200), external_decider: lastIn?.from_name ?? '',
               partner_domains: dom && !free ? dom : '', ball: 'nalunk' }} />;

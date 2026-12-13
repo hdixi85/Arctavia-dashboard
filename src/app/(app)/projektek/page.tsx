@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
+import { LinkReviewList } from '@/components/LinkReviewList';
 import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
 import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
@@ -24,6 +25,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   return (
     <>
       <TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar>
+      <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}
       </nav>

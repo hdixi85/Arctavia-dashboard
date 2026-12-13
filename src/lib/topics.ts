@@ -1,7 +1,7 @@
 import { aiProvider } from './ai';
 import { audit } from './audit';
 import { q, q1 } from './db';
-import { isTeamAddress } from './email';
+import { isFreeMailDomain, isTeamAddress } from './email';
 import { ConflictError } from './errors';
 import { createProject } from './projects';
 import { topicFromSubject } from './topics-util';
@@ -83,7 +83,7 @@ export async function topicSuggestions(): Promise<SuggestionRow[]> {
   return rows.filter((r) => !names.has(topicFromSubject(r.name, r.name).toLowerCase())).map(({ senders, ...r }) => {
     const ext = (senders ?? []).find((a) => !isTeamAddress(a)) ?? '';
     const domain = ext.split('@')[1] ?? '';
-    const free = /^(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(domain);
+    const free = isFreeMailDomain(domain);
     return { ...r, domain: free ? '' : domain, org: free ? '' : domain.split('.').slice(-2, -1)[0] ?? '' };
   });
 }

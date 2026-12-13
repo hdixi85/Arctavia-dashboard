@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { q, q1, tx, type Tx } from './db';
 import { computeFinance, type FinanceInputs, type FinanceResult, rankProjects, type RankOutput } from './finance';
 import { ConflictError } from './errors';
+import { isFreeMailDomain, normDomain } from './email';
 import { getFinanceSettings, hourlyCost } from './settings';
 
 export type Ball = 'nalunk' | 'naluk' | 'kulso';
@@ -117,8 +118,22 @@ const FIELD_LABEL: Record<string, string> = {
   market_evidence: 'piaci bizonyíték', keywords: 'kulcsszavak', partner_domains: 'partner domainek',
 };
 
-export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
-  if (!input.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
+/** Partner domainek egységesítése; ingyenes levelező (gmail stb.) nem lehet partner domain – bárki írhat róla. */
+export function cleanPartnerDomains(list: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of list) {
+    const d = normDomain(raw);
+    if (!d) continue;
+    if (isFreeMailDomain(d)) throw new ConflictError('FREE_DOMAIN', `A(z) ${d} ingyenes levelezőcím, nem lehet partner domain: bárki írhat róla, így minden ilyen levél ehhez a projekthez kerülne.`);
+    if (!out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+export async function createProject(kind: 'futo' | 'asztalon', raw: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
+  if (!raw.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
+  const name = raw.name;
+  const input: ProjectInput = raw.partner_domains ? { ...raw, partner_domains: cleanPartnerDomains(raw.partner_domains) } : raw;
   const id = await tx(async (c) => {
     const cols = ['kind', 'created_by', ...EDITABLE.filter((k) => input[k] !== undefined)];
     const vals = [kind, userId, ...EDITABLE.filter((k) => input[k] !== undefined).map((k) => input[k])];
@@ -134,11 +149,12 @@ export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInp
     return id;
   });
   // tanulás: amit projektnek veszünk fel, az „érdekelt minket”
-  await recordDecision({ name: input.name, outcome: 'erdekel', source: kind === 'asztalon' ? 'asztalra' : 'futo_projekt', projectId: id, threadId: opts.fromThreadId ?? null }).catch(() => {});
+  await recordDecision({ name, outcome: 'erdekel', source: kind === 'asztalon' ? 'asztalra' : 'futo_projekt', projectId: id, threadId: opts.fromThreadId ?? null }).catch(() => {});
   return id;
 }
 
 export async function updateProject(id: string, input: ProjectInput, userId: string) {
+  if (input.partner_domains) input = { ...input, partner_domains: cleanPartnerDomains(input.partner_domains) };
   await tx(async (c) => {
     const cur = (await c.query<Project>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [id])).rows[0];
     if (!cur) throw new ConflictError('NOT_FOUND', 'Nincs ilyen projekt.');

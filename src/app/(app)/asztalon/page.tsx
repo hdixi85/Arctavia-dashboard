@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
+import { LinkReviewList } from '@/components/LinkReviewList';
 import { hubTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { hasArea } from '@/lib/permissions';
@@ -17,6 +18,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   return (
     <>
       <TopBar title="Asztalon" tabs={hubTabs('asztalon', true, hasArea(user, 'teszteles'))}><NewProjectButton kind="asztalon" /></TopBar>
+      <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/asztalon?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_asztalon ? ` (${counts.kuka_asztalon})` : ''}</Link>)}
       </nav>

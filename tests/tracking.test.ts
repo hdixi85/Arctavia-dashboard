@@ -133,6 +133,16 @@ describe('AI-projektkövetés', () => {
     expect(await q1(`SELECT 1 FROM notifications WHERE title = 'Új lehetőség az Asztalon: Glacier Run'`)).toBeTruthy();
   });
 
+  it('gmailes feladónál az új projekt partner domain nélkül jön létre (különben minden gmailes levél ide kerülne)', async () => {
+    await mail('t-gm', 'in', 'solo.dev@gmail.com', 'Solo', 'Pitch: Ice Drift (Quest)', 'Hi! My VR game Ice Drift is out on Quest. Interested in publishing support?');
+    mockTrack(base({ ourStance: 'erdeklodunk', ourStanceQuote: 'Could you send us the build?', update: { ball: 'naluk', nextStep: 'Build.', nextStepOwner: null, nextStepDue: null, externalDecider: null },
+      info: { gameName: 'Ice Drift', partner: '', genre: 'arcade', platforms: ['Meta Quest'], businessModel: 'premium', description: 'VR' } }));
+    await mail('t-gm', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Ice Drift (Quest)', 'Hi,\n\nThanks! Could you send us the build?\n\nBest regards,\nThe Arctavia Team');
+    const p = await project('Ice Drift');
+    expect(p.auto_created).toBe(true);
+    expect(p.partner_domains).toEqual([]);
+  });
+
   it('érdeklődés nélkül (vagy elutasított témánál) nem hoz létre projektet', async () => {
     await mail('t-np2', 'in', 'bo@tools.example', 'Bo', 'Our analytics tool', 'Want a demo of our analytics SaaS?');
     mockTrack(base({ ourStance: 'erdeklodunk', ourStanceQuote: 'Could you send us the build?' }));   // nem szerepel a levelünkben

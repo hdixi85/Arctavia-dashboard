@@ -1,3 +1,4 @@
+import { domainMatches, normEmail } from '../email';
 import { topicFromSubject } from '../topics-util';
 import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type SpamCheck, type EvaluationAI, CRITERIA, type Triage, type TriageInput, TriageSchema } from './types';
 
@@ -71,10 +72,11 @@ export class DemoAI implements AIProvider {
     const weReplied = input.messages.some((m) => m.direction === 'out');
 
     // Projekt-társítás: partner domain = biztos; kulcsszó a tárgyban/szövegben = valószínű
-    const senderDomain = (last?.from ?? '').split('@')[1] ?? '';
+    // Ingyenes levelező (gmail stb.) soha nem partner domain; az egyezés pontos vagy aldomain (domainMatches).
+    const senderDomain = normEmail(last?.from ?? '').split('@')[1] ?? '';
     let projectMatch: Triage['projectMatch'] = null;
     for (const p of input.projects) {
-      if (p.partnerDomains.some((d) => d && senderDomain.endsWith(d.toLowerCase()))) { projectMatch = { projectId: p.id, confidence: 'biztos' }; break; }
+      if (p.partnerDomains.some((d) => d && domainMatches(senderDomain, d))) { projectMatch = { projectId: p.id, confidence: 'biztos' }; break; }
     }
     if (!projectMatch) {
       for (const p of input.projects) {

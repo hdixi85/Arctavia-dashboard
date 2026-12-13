@@ -28,6 +28,7 @@ import { discoverDue, discoverYoutubeUploads, syncYoutubeStats, youtubeStatsDue 
 import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
+import { cleanupFreePartnerDomains } from '../src/lib/project-links';
 import { autoReadTick } from '../src/lib/auto-read';
 import { jobError, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -135,6 +136,11 @@ async function reminders() {
   } catch (e) { jobError('csapat-összefoglaló hiba', e); }
 }
 async function oneTime() {
+  // elsőként: amíg ingyenes levelező (gmail stb.) partner domain, minden ilyen levél rossz projekthez kerülhet
+  try {
+    const pd = await cleanupFreePartnerDomains();
+    if (pd) console.log(new Date().toISOString(), 'egyszeri javítás: ingyenes levelezőcím törölve a partner domainek közül:', JSON.stringify(pd));
+  } catch (e) { jobError('partner domain javítás hiba', e); }
   try {
     const r = await retriageV2();
     if (r) console.log(new Date().toISOString(), 'egyszeri újrasorolás kész:', JSON.stringify(r));

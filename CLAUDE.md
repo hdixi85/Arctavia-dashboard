@@ -173,3 +173,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (GitHub deployment: web + worker success 22:03 UTC; `/api/stops` belépés nélkül 401).
 11. **Közös feladatkezelő (V1.8 16.1)** – kész a munkaágon (migráció 043, `src/lib/tasks.ts`, `/feladatok`, Ma fejléc „📋”; állapot `IMPLEMENTATION_STATUS.md` 25.).
    vitest 406/406, e2e 409/409. Összevonás csak Dani engedélyével.
+12. **Hibajavítás: ingyenes levelezőcím → rossz projekt** (Dani 2026-12-13: Snowball VR a METAL RAGE alatt; „oké így mehet a javítás”): kész a munkaágon
+   (migráció 044, `src/lib/project-links.ts`, `isFreeMailDomain`/`domainMatches` az `email.ts`-ben; állapot `IMPLEMENTATION_STATUS.md` 26.). Gmail stb. soha nem partner domain;
+   a régi hibás domaineket a worker egyszer törli, a gyanús szálakat listázza – leválasztani csak ember dönt.

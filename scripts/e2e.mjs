@@ -1820,6 +1820,32 @@ try {
     check('Ma: továbbra is a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
   }
 
+  // 29. Hibajavítás: ingyenes levelezőcím (gmail.com) partner domainként rossz projekthez kötötte a leveleket (Snowball VR → METAL RAGE)
+  {
+    const pr = await one(`INSERT INTO projects (name, kind, partner_domains) VALUES ('E2E Metal Rage', 'asztalon', '{gmail.com}') RETURNING id`);
+    const th = await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, project_id, state) VALUES ('demo', 'e2e-snowball', 'Snowball VR, a finished Quest game looking for a publisher', $1, 'valaszra_var') RETURNING id`, [pr.id]);
+    await db.query(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+      VALUES ($1, 'e2e-snowball-1', 'in', 'snowball.dev@gmail.com', 'Solo Dev', '{info@arctavia.games}', 'Snowball VR, a finished Quest game looking for a publisher', 'Hi, my game is out on Quest.', now())`, [th.id]);
+    const r = await page.request.put(BASE + `/api/projects/${pr.id}`, { data: { partner_domains: ['gmail.com'] } });
+    check('gmail.com kézzel sem menthető partner domainnek (409)', r.status() === 409 && ((await r.json()).error ?? '').includes('ingyenes'));
+    execSync(`npx tsx -e "import('./src/lib/project-links.ts').then(m => m.cleanupFreePartnerDomains()).then(() => process.exit(0))"`, { stdio: 'pipe' });   // a worker egyszeri javítása
+    check('egyszeri javítás: a gmail.com kikerült a partner domainek közül', JSON.stringify((await one(`SELECT partner_domains FROM projects WHERE id = $1`, [pr.id])).partner_domains) === '[]');
+    await page.goto(BASE + '/asztalon');
+    await page.waitForSelector('[data-testid=link-review-list]');
+    check('Asztalon: „levél lehet rossz projektben” lista a Snowball VR levéllel', ((await page.textContent('[data-testid=link-review-list]')) ?? '').includes('Snowball VR'));
+    check('asztalon: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=link-review]');
+    check('levélnézet: „Lehet, hogy rossz projekt” figyelmeztetés az okkal', ((await page.textContent('[data-testid=link-review]')) ?? '').includes('gmail.com'));
+    check('levél: magától nem vált le (még a projektben)', (await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [th.id])).project_id === pr.id);
+    await page.screenshot({ path: `${SHOTS}/98-rossz-projekt.png` });
+    await page.click('[data-testid=link-review-detach]');
+    await page.waitForSelector('[data-testid=link-review]', { state: 'detached' });
+    check('Leválasztom: a levél kikerült a projektből', (await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [th.id])).project_id === null);
+    await page.goto(BASE + '/projektek');
+    check('Projektek: üres lista nem jelenik meg', !(await page.isVisible('[data-testid=link-review-list]')));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
