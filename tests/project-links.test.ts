@@ -5,8 +5,9 @@ import { domainMatches, isFreeMailDomain, normDomain } from '@/lib/email';
 import { DemoAI } from '@/lib/ai/demo-ai';
 import type { TriageInput } from '@/lib/ai/types';
 import { createProject, updateProject } from '@/lib/projects';
-import { cleanupFreePartnerDomains, decideGameReview, decideLinkReview, gameReviewsForChat, linkReviewFor, openLinkReviewCount, openLinkReviews, rescanCleanedProjects } from '@/lib/project-links';
+import { clearDetachedTopics, cleanupFreePartnerDomains, decideGameReview, decideLinkReview, gameReviewsForChat, linkReviewFor, openLinkReviewCount, openLinkReviews, rescanCleanedProjects } from '@/lib/project-links';
 import { threadAction } from '@/lib/inbox';
+import { linkThread } from '@/lib/games';
 import { createIngestKey } from '@/lib/ingest';
 import { GET as lrGET, POST as lrPOST } from '@/app/api/ingest/link-reviews/route';
 import { GET as grGET, POST as grPOST } from '@/app/api/ingest/game-reviews/route';
@@ -180,7 +181,7 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
     expect(list[0]).toMatchObject({ game_name: 'Brick by Brick', from_addr: 'tim@gmail.com', game_threads: 2 });
     await expect(decideGameReview(wrong, '33333333-3333-4333-8333-333333333333', 'rossz', 'teszt')).rejects.toThrow(/megváltozott/);
     const removed = await decideGameReview(wrong, g, 'rossz', 'Snowball VR, nem Brick by Brick', { keyId: 'k' });
-    expect(removed).toEqual({ events: 1, facts: 1, links: 1, contacts: 1, projects: 1 });
+    expect(removed).toEqual({ events: 1, facts: 1, links: 1, contacts: 1, projects: 1, hiddenGame: 0 });
     expect((await q1<{ g: string | null; c: string | null }>(`SELECT game_id AS g, game_checked_message_id AS c FROM mail_threads WHERE id = $1`, [wrong]))).toEqual({ g: null, c: null });
     expect((await q1<{ g: string }>(`SELECT game_id AS g FROM mail_threads WHERE id = $1`, [legit]))!.g).toBe(g);
     expect((await q<{ url: string }>(`SELECT url FROM game_links WHERE game_id = $1 ORDER BY url`, [g])).map((r) => r.url)).toEqual(['https://shared.example/x', 'https://store.steampowered.com/app/111/']);
@@ -202,6 +203,58 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
     expect((await q1<{ g: string }>(`SELECT game_id AS g FROM projects WHERE id = $1`, [p]))!.g).toBe(g);
     expect((await decideGameReview(a2, g, 'rossz', 'teszt')).projects).toBe(1);
     expect((await q1<{ g: string | null }>(`SELECT game_id AS g FROM projects WHERE id = $1`, [p]))!.g).toBeNull();
+  });
+
+  it('leválasztáskor a téves projekt nevéből lett téma törlődik (más téma marad); a régi döntéseknél a háttérkör pótolja', async () => {
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, kind, partner_domains) VALUES ('METAL RAGE', 'asztalon', '{gmail.com}') RETURNING id`))!.id;
+    const a = await thread('Snowball VR', 'tim@gmail.com', p), b = await thread('Galaxy Fall', 'jafar@gmail.com', p), c = await thread('Iron Forge', 'iron@gmail.com', p);
+    await q(`UPDATE mail_threads SET topic = 'metal rage ' WHERE id = $1`, [a]);
+    await q(`UPDATE mail_threads SET topic = 'Galaxy Fall' WHERE id = $1`, [b]);
+    await cleanupFreePartnerDomains();
+    await decideLinkReview(a, 'levalaszt', dani);
+    await decideLinkReview(b, 'levalaszt', dani);
+    expect((await q<{ topic: string | null }>(`SELECT topic FROM mail_threads WHERE id = ANY($1::uuid[]) ORDER BY subject`, [[a, b]])).map((r) => r.topic)).toEqual(['Galaxy Fall', null]);
+    // a javítás előtt leválasztott szál: a téma utólag került vissza → a háttérkör törli, egyszer
+    await decideLinkReview(c, 'levalaszt', dani);
+    await q(`UPDATE mail_threads SET topic = 'METAL RAGE' WHERE id = $1`, [c]);
+    expect(await clearDetachedTopics()).toBe(1);
+    expect(await clearDetachedTopics()).toBe(0);
+    expect((await q1<{ topic: string | null }>(`SELECT topic FROM mail_threads WHERE id = $1`, [c]))!.topic).toBeNull();
+  });
+
+  it('rossz játék után: a téma törlődik, az üres adatlap rejtve lesz (javaslata lezárul), a háttérfolyamat nem köti vissza', async () => {
+    const real = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('METAL RAGE', 'metal rage') RETURNING id`))!.id;
+    const ghost = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('METAL RAGE', 'metal rage') RETURNING id`))!.id;
+    await q(`INSERT INTO game_merge_suggestions (game_a, game_b, reason) VALUES ($1, $2, 'azonos név')`, [real < ghost ? real : ghost, real < ghost ? ghost : real]);
+    const own = await thread('METAL RAGE pitch', 'stan@gmail.com', null);
+    const snow = await thread('Snowball VR', 'tim@gmail.com', null);
+    await q(`UPDATE mail_threads SET game_id = $1 WHERE id = $2`, [real, own]);
+    await q(`UPDATE mail_threads SET game_id = $1, topic = 'METAL RAGE' WHERE id = $2`, [ghost, snow]);
+    await q(`INSERT INTO game_contacts (game_id, email) VALUES ($1, 'tim@gmail.com')`, [ghost]);
+    const r = await decideGameReview(snow, ghost, 'rossz', 'Snowball VR, nem Metal Rage');
+    expect(r).toMatchObject({ contacts: 1, hiddenGame: 1 });
+    expect((await q1<{ d: string | null }>(`SELECT deleted_at AS d FROM games WHERE id = $1`, [ghost]))!.d).not.toBeNull();
+    expect((await q1<{ s: string }>(`SELECT status AS s FROM game_merge_suggestions`))!.s).toBe('elutasitva');
+    expect((await q1<{ t: string | null }>(`SELECT topic AS t FROM mail_threads WHERE id = $1`, [snow]))!.t).toBeNull();
+    // nem üres adatlap (van bolti mérése) → a rossz szál lekerül róla, de az adatlap marad
+    const kept = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Kept', 'kept') RETURNING id`))!.id;
+    await q(`INSERT INTO game_metrics (game_id, store, day) VALUES ($1, 'steam', current_date)`, [kept]);
+    const other = await thread('Other', 'x@gmail.com', null);
+    await q(`UPDATE mail_threads SET game_id = $1 WHERE id = $2`, [kept, other]);
+    expect((await decideGameReview(other, kept, 'rossz', 'teszt')).hiddenGame).toBe(0);
+    expect((await q1<{ d: string | null }>(`SELECT deleted_at AS d FROM games WHERE id = $1`, [kept]))!.d).toBeNull();
+
+    // visszakötés-tiltás: a szál bolti linkje egy olyan játéké, amelyről már kimondták, hogy rossz
+    const bb = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Brick by Brick', 'brick by brick') RETURNING id`))!.id;
+    await q(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type) VALUES ($1, 'steam', 'https://store.steampowered.com/app/111/', 'store.steampowered.com/app/111', '111', 'kezi')`, [bb]);
+    await q(`UPDATE mail_messages SET body_text = 'Our VR game pitch: https://store.steampowered.com/app/111/' WHERE thread_id = $1`, [snow]);
+    await q(`UPDATE mail_threads SET game_id = $1, category = 'normal' WHERE id = $2`, [bb, snow]);
+    await decideGameReview(snow, bb, 'rossz', 'nem ez');
+    await q(`UPDATE mail_threads SET last_message_id = (SELECT id FROM mail_messages WHERE thread_id = $1 LIMIT 1) WHERE id = $1`, [snow]);
+    await linkThread(snow);
+    const after = await q1<{ g: string | null }>(`SELECT game_id AS g FROM mail_threads WHERE id = $1`, [snow]);
+    expect(after!.g).not.toBe(bb);
+    expect((await q<{ email: string }>(`SELECT email FROM game_contacts WHERE game_id = $1`, [bb]))).toEqual([]);
   });
 
   it('játék-döntés a chatből: kulcs nélkül nem; „jó” nem változtat, és többé nem kéri', async () => {

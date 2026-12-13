@@ -130,6 +130,8 @@ export async function linkThread(threadId: string): Promise<string | null> {
   if (!t) return null;
   const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
   const done = async (gameId: string | null) => {
+    // ha erről a szál–játék párról már kimondták, hogy rossz, nem kötjük újra hozzá
+    if (gameId && await q1(`SELECT 1 FROM thread_game_reviews WHERE thread_id = $1 AND game_id = $2 AND outcome = 'rossz'`, [threadId, gameId])) gameId = null;
     await q(`UPDATE mail_threads SET game_id = coalesce($2, game_id), game_checked_message_id = $3 WHERE id = $1`, [threadId, gameId, t.last_message_id]);
     if (gameId) {
       await q(`UPDATE games SET rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [gameId]);
@@ -187,6 +189,7 @@ export async function linkThread(threadId: string): Promise<string | null> {
       for (const s of sib) await suggestMerge(s.game_id, gameId, `Ugyanattól a cégtől (${[...senderDomains].join(', ')}) más néven („${s.name}” / „${name}”) – lehet átnevezett játék vagy egy másik címük.`);
     }
   }
+  if (gameId && await q1(`SELECT 1 FROM thread_game_reviews WHERE thread_id = $1 AND game_id = $2 AND outcome = 'rossz'`, [threadId, gameId])) gameId = null;
   if (!gameId) return done(null);
 
   // hiányzó alapadatok kitöltése (a meglévőt nem írjuk felül), aliasok, linkek

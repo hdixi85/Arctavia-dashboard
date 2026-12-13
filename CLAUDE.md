@@ -178,4 +178,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a régi hibás domaineket a worker egyszer törli, a gyanús szálakat listázza – leválasztani csak ember dönt, vagy Dani kérésére a chat
    (`/api/ingest/link-reviews`, betöltési kulccsal, indokkal; bizonytalan esetet Danira hagy).
    Összevonva: PR #37, #38 (2026-12-13); a chat 27 szálat leválasztott, 3 maradt. 2. kör (Dani: „te csináld”): forrásszál-felismerés szűkítve +
-   újranézés, rossz játék javítása (`/api/ingest/game-reviews`, migráció 045; a szál adatai lekerülnek az adatlapról, amit más szál is alátámaszt, marad).
+   újranézés, rossz játék javítása (`/api/ingest/game-reviews`, migráció 045; a szál adatai lekerülnek az adatlapról, amit más szál is alátámaszt, marad) – PR #39.
+   3. kör: a téves projekt nevéből lett „téma” törlése (különben ebből új, rossz nevű játék lett), rossz pár nem köthető újra, üres adatlap rejtve.

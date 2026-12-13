@@ -89,6 +89,26 @@ export async function linkReviewFor(threadId: string): Promise<LinkReview | null
 }
 
 /** Döntés: „marad” = a kapcsolás jó; „levalaszt” = a szál kikerül a projektből (a levél és a projekt is megmarad). */
+/**
+ * A szabályalapú besorolás a szál témájának a projekt nevét írja be. Téves projektből leválasztott szálnál ez a név megmaradna,
+ * és a játék-hozzárendelés ebből a névből új (rossz nevű) adatlapot csinálna – ezért töröljük (a tárgyból töltődik újra).
+ */
+async function clearInheritedTopic(c: Tx, threadIds: string[], projectId: string | null, extraNames: string[] = []) {
+  if (!threadIds.length) return 0;
+  const r = await c.query(`UPDATE mail_threads t SET topic = NULL WHERE t.id = ANY($1::uuid[]) AND t.topic IS NOT NULL
+      AND (lower(trim(t.topic)) = (SELECT lower(trim(p.name)) FROM projects p WHERE p.id = $2) OR lower(trim(t.topic)) = ANY($3))`,
+    [threadIds, projectId, extraNames.map((n) => n.trim().toLowerCase())]);
+  return r.rowCount ?? 0;
+}
+
+/** A már leválasztott szálak örökölt témája (a javítás előtti döntésekhez; idempotens, az 5 percenkénti kör hívja). */
+export async function clearDetachedTopics(): Promise<number> {
+  const r = await q<{ id: string }>(`UPDATE mail_threads t SET topic = NULL FROM project_link_reviews r JOIN projects p ON p.id = r.project_id
+      WHERE r.thread_id = t.id AND r.outcome = 'levalasztva' AND (t.project_id IS DISTINCT FROM r.project_id)
+        AND t.topic IS NOT NULL AND lower(trim(t.topic)) = lower(trim(p.name)) RETURNING t.id`);
+  return r.length;
+}
+
 export async function decideLinkReview(threadId: string, outcome: 'marad' | 'levalaszt', userId: string | null, by: { chat?: { keyId: string; reason: string } } = {}) {
   await tx(async (c) => {
     const r = (await c.query<{ project_id: string; decided_at: string | null; subject: string; cur: string | null }>(
@@ -97,6 +117,7 @@ export async function decideLinkReview(threadId: string, outcome: 'marad' | 'lev
     if (r.decided_at || r.cur !== r.project_id) throw new ConflictError('ALREADY', 'Erről már döntöttek, vagy közben máshová került – frissítsd az oldalt.');
     if (outcome === 'levalaszt') {
       await c.query(`UPDATE mail_threads SET project_id = NULL, project_suggestion = NULL, linked_at = NULL, updated_at = now() WHERE id = $1`, [threadId]);
+      await clearInheritedTopic(c, [threadId], r.project_id);
       await c.query(`INSERT INTO project_events (project_id, user_id, kind, text, data, substantive) VALUES ($1, $2, 'level', $3, $4, false)`,
         [r.project_id, userId, `Levélszál leválasztva${by.chat ? ' (Claude, Dani kérésére)' : ''} – tévesen került ide, ingyenes levelezőcím miatt: „${r.subject}”${by.chat ? `\nIndok: ${by.chat.reason}` : ''}`, JSON.stringify({ threadId })]);
     }
@@ -156,6 +177,13 @@ export async function gameReviewsForChat() {
  * Rossz játék: a szál hozzájárulásait leszedi a játék-adatlapról, a szálat leválasztja a játékról (a háttérfolyamat újra keres),
  * és a projektet is, ha csak emiatt volt ez a játéka. Amit egy másik (megmaradó) szál is alátámaszt, az marad.
  */
+/** Minden tábla, amely játékra hivatkozik (a származtatott pontszám és a döntések kivételével): ha bármelyikben van sor, az adatlap nem üres. */
+const GAME_REF_TABLES: [string, string][] = [['mail_threads', 'game_id'], ['projects', 'game_id'], ['game_facts', 'game_id'], ['game_links', 'game_id'], ['game_contacts', 'game_id'],
+  ['campaigns', 'game_id'], ['competitor_alerts', 'game_id'], ['competitor_alerts', 'competitor_id'], ['competitor_analyses', 'game_id'], ['content_posts', 'game_id'],
+  ['creator_outreach', 'game_id'], ['game_announcements', 'game_id'], ['game_competitors', 'game_id'], ['game_competitors', 'competitor_id'], ['game_finance_versions', 'game_id'],
+  ['game_keys', 'game_id'], ['game_metrics', 'game_id'], ['game_store_checks', 'game_id'], ['outreach_drafts', 'game_id'], ['qa_assignments', 'game_id'], ['qa_reports', 'game_id'],
+  ['sales_imports', 'default_game'], ['sales_monthly', 'game_id'], ['store_reviews', 'game_id']];
+
 async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
   const ids = (await c.query<{ id: string }>(`SELECT id::text FROM mail_messages WHERE thread_id = $1`, [threadId])).rows.map((r) => r.id);
   const senders = [...new Set((await c.query<{ a: string; r: string | null }>(`SELECT from_addr AS a, reply_to AS r FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [threadId])).rows
@@ -177,12 +205,23 @@ async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
   const contacts = senders.filter((e) => !otherSenders.has(e));
   const co = contacts.length ? await c.query(`DELETE FROM game_contacts WHERE game_id = $1 AND email = ANY($2)`, [gameId, contacts]) : { rowCount: 0 };
   await c.query(`UPDATE mail_threads SET game_id = NULL, game_checked_message_id = NULL WHERE id = $1`, [threadId]);
+  // örökölt téma: a rossz játék neve, vagy annak a projektnek a neve, ahonnan tévesen került (különben ebből a névből lesz újra „játék”)
+  const gname = (await c.query<{ name: string }>(`SELECT name FROM games WHERE id = $1`, [gameId])).rows[0]?.name;
+  const wrongProjects = (await c.query<{ name: string }>(`SELECT p.name FROM project_link_reviews r JOIN projects p ON p.id = r.project_id
+      WHERE r.thread_id = $1 AND (r.outcome = 'levalasztva' OR r.decided_at IS NULL)`, [threadId])).rows.map((r) => r.name);
+  await clearInheritedTopic(c, [threadId], null, [...(gname ? [gname] : []), ...wrongProjects]);
   await c.query(`UPDATE games SET rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [gameId]);
   // a projekt játéka is ebből jött, ha a projektnek már nincs ilyen játékú szála (csak az érintett projekteknél)
   const pr = await c.query(`UPDATE projects p SET game_id = NULL WHERE p.game_id = $1
       AND (p.id IN (SELECT project_id FROM project_link_reviews) OR p.id IN (SELECT project_id FROM project_events WHERE data ? 'removedDomains'))
       AND NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.project_id = p.id AND t.game_id = $1)`, [gameId]);
-  return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0 };
+  // ha az adatlap csak ebből a szálból állt (semmi más nem hivatkozik rá), elrejtjük – visszaállítható; az összevonási javaslatai lezárulnak
+  const hidden = await c.query(`UPDATE games g SET deleted_at = now(), updated_at = now() WHERE g.id = $1 AND g.deleted_at IS NULL AND g.merged_into IS NULL AND g.origin = 'pitch'
+      AND NOT EXISTS (SELECT 1 FROM games x WHERE x.merged_into = g.id)
+      AND NOT EXISTS (SELECT 1 FROM game_events x WHERE x.game_id = g.id AND x.kind <> 'javitas')
+      ${GAME_REF_TABLES.map(([t, col]) => `AND NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.${col} = g.id)`).join('\n      ')}`, [gameId]);
+  if (hidden.rowCount) await c.query(`UPDATE game_merge_suggestions SET status = 'elutasitva' WHERE status = 'nyitott' AND $1 IN (game_a, game_b)`, [gameId]);
+  return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0, hiddenGame: hidden.rowCount ?? 0 };
 }
 
 /** Döntés a szál játékáról (a chat Dani kérésére, vagy ember). Rossznál takarítás; mindkettő naplózva. */
