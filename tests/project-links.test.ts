@@ -44,6 +44,7 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
     expect(domainMatches('studio.hu', 'studio.hu')).toBe(true);
     expect(domainMatches('notstudio.hu', 'studio.hu')).toBe(false);
     expect(domainMatches('gmail.com', 'gmail.com')).toBe(false);         // ingyenes partner domain soha nem egyezik
+    expect(domainMatches('gmail.com', 'com')).toBe(false);               // csupasz végződés sem egyezik mindennel
   });
 
   it('a szabályalapú besorolás nem köti „biztosra” a gmailes levelet a gmail.com partner domainű projekthez', async () => {
@@ -57,6 +58,7 @@ describe('Ingyenes levelezőcím nem köt levelet projekthez (Snowball VR → ME
 
   it('kézzel sem menthető ingyenes levelező partner domainnek; a többi egységesítve', async () => {
     await expect(createProject('futo', { name: 'X', partner_domains: ['gmail.com'] }, dani)).rejects.toThrow(/ingyenes levelezőcím/);
+    await expect(createProject('futo', { name: 'X', partner_domains: ['com'] }, dani)).rejects.toThrow(/nem érvényes domain/);
     const id = await createProject('futo', { name: 'Y', partner_domains: ['@Studio.HU', 'www.studio.hu', 'other.example'] }, dani);
     expect((await q1<{ d: string[] }>(`SELECT partner_domains AS d FROM projects WHERE id = $1`, [id]))!.d).toEqual(['studio.hu', 'other.example']);
     await expect(updateProject(id, { partner_domains: ['studio.hu', 'outlook.com'] }, dani)).rejects.toThrow(/outlook\.com ingyenes/);

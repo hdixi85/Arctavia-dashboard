@@ -65,6 +65,6 @@ export function isFreeMailDomain(domain: string): boolean {
 /** A feladó domainje a partner domainhez tartozik-e: pontos egyezés vagy aldomain (a „mail.com” NEM egyezik a „gmail.com”-mal). */
 export function domainMatches(senderDomain: string, partnerDomain: string): boolean {
   const s = normDomain(senderDomain), p = normDomain(partnerDomain);
-  if (!s || !p || isFreeMailDomain(p)) return false;
+  if (!s || !p || !p.includes('.') || isFreeMailDomain(p)) return false;   // „com” és társai sem egyezhetnek mindennel
   return s === p || s.endsWith('.' + p);
 }
