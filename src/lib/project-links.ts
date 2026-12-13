@@ -177,12 +177,34 @@ export async function gameReviewsForChat() {
  * Rossz játék: a szál hozzájárulásait leszedi a játék-adatlapról, a szálat leválasztja a játékról (a háttérfolyamat újra keres),
  * és a projektet is, ha csak emiatt volt ez a játéka. Amit egy másik (megmaradó) szál is alátámaszt, az marad.
  */
-/** Minden tábla, amely játékra hivatkozik (a származtatott pontszám és a döntések kivételével): ha bármelyikben van sor, az adatlap nem üres. */
+/** Minden tábla, amely játékra hivatkozik, kivéve a levelekből számoltakat (pontszám, bolti pillanatkép) és a döntéseket: ha bármelyikben van sor, az adatlap nem üres. */
 const GAME_REF_TABLES: [string, string][] = [['mail_threads', 'game_id'], ['projects', 'game_id'], ['game_facts', 'game_id'], ['game_links', 'game_id'], ['game_contacts', 'game_id'],
   ['campaigns', 'game_id'], ['competitor_alerts', 'game_id'], ['competitor_alerts', 'competitor_id'], ['competitor_analyses', 'game_id'], ['content_posts', 'game_id'],
   ['creator_outreach', 'game_id'], ['game_announcements', 'game_id'], ['game_competitors', 'game_id'], ['game_competitors', 'competitor_id'], ['game_finance_versions', 'game_id'],
-  ['game_keys', 'game_id'], ['game_metrics', 'game_id'], ['game_store_checks', 'game_id'], ['outreach_drafts', 'game_id'], ['qa_assignments', 'game_id'], ['qa_reports', 'game_id'],
+  ['game_keys', 'game_id'], ['game_store_checks', 'game_id'], ['outreach_drafts', 'game_id'], ['qa_assignments', 'game_id'], ['qa_reports', 'game_id'],
   ['sales_imports', 'default_game'], ['sales_monthly', 'game_id'], ['store_reviews', 'game_id']];
+
+/**
+ * Ha egy levélből lett adatlap már csak a levelekből számolt adatokat tartalmazza (AI-állapot, bolti pillanatkép, pontszám), és semmi más nem
+ * hivatkozik rá, elrejtjük (`deleted_at`, visszaállítható); az összevonási javaslatai lezárulnak. Kézi bejegyzés, versenytárs-követés stb. → marad.
+ */
+async function hideEmptyGames(c: Tx, gameIds: string[]): Promise<number> {
+  if (!gameIds.length) return 0;
+  const r = await c.query<{ id: string }>(`UPDATE games g SET deleted_at = now(), updated_at = now() WHERE g.id = ANY($1::uuid[]) AND g.deleted_at IS NULL AND g.merged_into IS NULL AND g.origin = 'pitch'
+      AND NOT EXISTS (SELECT 1 FROM games x WHERE x.merged_into = g.id)
+      AND NOT EXISTS (SELECT 1 FROM game_events x WHERE x.game_id = g.id AND x.kind <> 'javitas' AND x.source_type IS DISTINCT FROM 'ai')
+      ${GAME_REF_TABLES.map(([t, col]) => `AND NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.${col} = g.id)`).join('\n      ')}
+    RETURNING g.id`, [gameIds]);
+  const ids = r.rows.map((x) => x.id);
+  if (ids.length) await c.query(`UPDATE game_merge_suggestions SET status = 'elutasitva' WHERE status = 'nyitott' AND (game_a = ANY($1::uuid[]) OR game_b = ANY($1::uuid[]))`, [ids]);
+  return ids.length;
+}
+
+/** Pótlás (5 percenkénti kör, idempotens): a „rossz”-nak mondott játékok közül azok, amelyek azóta kiürültek. */
+export async function hideEmptiedGames(): Promise<number> {
+  return tx(async (c) => hideEmptyGames(c, (await c.query<{ id: string }>(`SELECT DISTINCT r.game_id AS id FROM thread_game_reviews r JOIN games g ON g.id = r.game_id
+      WHERE r.outcome = 'rossz' AND g.deleted_at IS NULL`)).rows.map((x) => x.id)));
+}
 
 async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
   const ids = (await c.query<{ id: string }>(`SELECT id::text FROM mail_messages WHERE thread_id = $1`, [threadId])).rows.map((r) => r.id);
@@ -215,13 +237,8 @@ async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
   const pr = await c.query(`UPDATE projects p SET game_id = NULL WHERE p.game_id = $1
       AND (p.id IN (SELECT project_id FROM project_link_reviews) OR p.id IN (SELECT project_id FROM project_events WHERE data ? 'removedDomains'))
       AND NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.project_id = p.id AND t.game_id = $1)`, [gameId]);
-  // ha az adatlap csak ebből a szálból állt (semmi más nem hivatkozik rá), elrejtjük – visszaállítható; az összevonási javaslatai lezárulnak
-  const hidden = await c.query(`UPDATE games g SET deleted_at = now(), updated_at = now() WHERE g.id = $1 AND g.deleted_at IS NULL AND g.merged_into IS NULL AND g.origin = 'pitch'
-      AND NOT EXISTS (SELECT 1 FROM games x WHERE x.merged_into = g.id)
-      AND NOT EXISTS (SELECT 1 FROM game_events x WHERE x.game_id = g.id AND x.kind <> 'javitas')
-      ${GAME_REF_TABLES.map(([t, col]) => `AND NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.${col} = g.id)`).join('\n      ')}`, [gameId]);
-  if (hidden.rowCount) await c.query(`UPDATE game_merge_suggestions SET status = 'elutasitva' WHERE status = 'nyitott' AND $1 IN (game_a, game_b)`, [gameId]);
-  return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0, hiddenGame: hidden.rowCount ?? 0 };
+  const hidden = await hideEmptyGames(c, [gameId]);
+  return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0, hiddenGame: hidden };
 }
 
 /** Döntés a szál játékáról (a chat Dani kérésére, vagy ember). Rossznál takarítás; mindkettő naplózva. */
