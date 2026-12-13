@@ -9,6 +9,8 @@ import { refreshAiMode } from '@/lib/ai';
 import { threadOptouts } from '@/lib/optout';
 import { OptoutBanner } from './OptoutBanner';
 import { RecapLine } from '@/components/RecapLine';
+import { LinkReviewActions } from '@/components/LinkReviewActions';
+import { linkReviewFor } from '@/lib/project-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +22,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!t) notFound();
   const cfg = await getSendConfig();
   const oo = await threadOptouts(id, t.card.participants ?? []);
+  const lr = await linkReviewFor(id);
   const pendingNote = t.card.ai_pending ? await aiPendingNote() : '';
   // kézi újrapróbálás csak API módban értelmes (külső módban a chat írja meg)
   const canRetry = t.card.ai_pending && (process.env.AI_PROVIDER ?? 'demo').toLowerCase() === 'anthropic' && (await refreshAiMode()) === 'api';
@@ -27,6 +30,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     <>
       <TopBar title="Levél" back="/levelek" />
       <OptoutBanner suggestion={oo.suggestion && { id: oo.suggestion.id, pattern: oo.suggestion.pattern, excerpt: oo.suggestion.excerpt }} active={oo.active} />
+      {lr && <LinkReviewActions threadId={id} projectName={lr.project_name} domain={lr.domain} />}
       {t.card.recap && <div className="card"><RecapLine c={t.card} /></div>}
       <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} />
     </>

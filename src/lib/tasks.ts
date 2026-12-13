@@ -1,0 +1,188 @@
+import { q, q1, tx } from './db';
+import { audit } from './audit';
+import { ConflictError } from './errors';
+
+/**
+ * 16.1 Központi feladatkezelő – egy közös feladat-adatmodell (a `todos` tábla bővítve, migráció 043).
+ * Nézetek: „Nekem” (rám osztott, nyitott), „Csapat” (minden nyitott), „Elakadt” (blokkolt, lejárt, vagy nyitott feladatra vár).
+ * Minden változás eseménynaplóba kerül (todo_events, csak hozzáírás). Feladat soha nem küld levelet, és nem értesít minden
+ * eseményről külön (a leírás: „ne legyen minden eseményből külön push”).
+ */
+export const STATUSES = ['uj', 'folyamatban', 'review', 'blokkolt', 'kesz', 'elutasitott'] as const;
+export type TaskStatus = (typeof STATUSES)[number];
+export const STATUS_LABEL: Record<TaskStatus, string> = { uj: 'Új', folyamatban: 'Folyamatban', review: 'Átnézésre', blokkolt: 'Blokkolt', kesz: 'Kész', elutasitott: 'Elutasítva' };
+export const PRIORITIES = ['magas', 'kozepes', 'alacsony'] as const;
+export type TaskPriority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABEL: Record<TaskPriority, string> = { magas: 'Magas', kozepes: 'Közepes', alacsony: 'Alacsony' };
+export const KINDS = ['feladat', 'adatbekeres', 'qa', 'bug', 'fejlesztesi_javaslat', 'dontes_elokeszites'] as const;
+export type TaskKind = (typeof KINDS)[number];
+export const KIND_LABEL: Record<TaskKind, string> = { feladat: 'Feladat', adatbekeres: 'Adatbekérés', qa: 'QA', bug: 'Hiba (bug)', fejlesztesi_javaslat: 'Fejlesztési javaslat', dontes_elokeszites: 'Döntés-előkészítés' };
+export const SOURCE_LABEL: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat' };
+export const VIEWS = ['nekem', 'csapat', 'elakadt'] as const;
+export type TaskView = (typeof VIEWS)[number];
+
+export type Task = {
+  id: string; title: string; reason: string; kind: TaskKind; source: string; source_ref: string | null;
+  project_id: string | null; project_name: string | null; owner_id: string | null; owner_name: string | null; owner_text: string;
+  priority: TaskPriority; status: TaskStatus; blocked_reason: string | null; due_at: string | null; overdue: boolean;
+  depends_on: string | null; depends_title: string | null; depends_open: boolean;
+  est_hours: number | null; actual_hours: number | null; created_at: string; updated_at: string; done_at: string | null; created_by_name: string | null;
+};
+
+const OPEN = `t.status NOT IN ('kesz', 'elutasitott')`;
+const SELECT = `SELECT t.id, t.title, t.reason, t.kind, t.source, t.source_ref, t.project_id, p.name AS project_name, t.owner_id, ou.name AS owner_name, t.owner AS owner_text,
+    t.priority, t.status, t.blocked_reason, t.due_at, (t.due_at < now() AND ${OPEN}) AS overdue,
+    t.depends_on, dt.title AS depends_title, (dt.id IS NOT NULL AND dt.status NOT IN ('kesz', 'elutasitott') AND dt.deleted_at IS NULL) AS depends_open,
+    t.est_hours::float AS est_hours, t.actual_hours::float AS actual_hours, t.created_at, t.updated_at, t.done_at, cu.name AS created_by_name
+  FROM todos t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users ou ON ou.id = t.owner_id LEFT JOIN users cu ON cu.id = t.created_by
+  LEFT JOIN todos dt ON dt.id = t.depends_on
+  WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL)`;
+const ORDER = `ORDER BY (t.priority = 'magas') DESC, (t.due_at < now()) DESC, t.due_at NULLS LAST, (t.priority = 'kozepes') DESC, t.created_at`;
+
+export async function listTasks(view: TaskView, userId: string): Promise<Task[]> {
+  if (view === 'nekem') return q<Task>(`${SELECT} AND ${OPEN} AND t.owner_id = $1 ${ORDER}`, [userId]);
+  if (view === 'elakadt') return q<Task>(`${SELECT} AND ${OPEN} AND (t.status = 'blokkolt' OR t.due_at < now()
+      OR (dt.id IS NOT NULL AND dt.status NOT IN ('kesz', 'elutasitott') AND dt.deleted_at IS NULL)) ${ORDER}`);
+  return q<Task>(`${SELECT} AND ${OPEN} ${ORDER}`);
+}
+
+/** A nézetek darabszáma (fülek) + a nemrég lezártak (7 nap). */
+export async function taskCounts(userId: string) {
+  return (await q1<{ nekem: number; nekem_lejart: number; csapat: number; elakadt: number }>(`
+    SELECT count(*) FILTER (WHERE t.owner_id = $1)::int AS nekem,
+           count(*) FILTER (WHERE t.owner_id = $1 AND t.due_at < now())::int AS nekem_lejart,
+           count(*)::int AS csapat,
+           count(*) FILTER (WHERE t.status = 'blokkolt' OR t.due_at < now()
+             OR EXISTS (SELECT 1 FROM todos d WHERE d.id = t.depends_on AND d.deleted_at IS NULL AND d.status NOT IN ('kesz', 'elutasitott')))::int AS elakadt
+    FROM todos t LEFT JOIN projects p ON p.id = t.project_id
+    WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND ${OPEN}`, [userId]))!;
+}
+
+export async function recentlyClosed(limit = 20): Promise<Task[]> {
+  return q<Task>(`${SELECT} AND t.status IN ('kesz', 'elutasitott') AND t.updated_at > now() - interval '7 days' ORDER BY t.updated_at DESC LIMIT $1`, [limit]);
+}
+
+export async function taskById(id: string): Promise<Task | null> {
+  return q1<Task>(`${SELECT} AND t.id = $1`, [id]);
+}
+
+export type TaskEvent = { id: number; kind: string; from_value: string | null; to_value: string | null; note: string; at: string; user_name: string | null };
+export async function taskEvents(id: string): Promise<TaskEvent[]> {
+  return q<TaskEvent>(`SELECT e.id, e.kind, e.from_value, e.to_value, e.note, e.at, u.name AS user_name FROM todo_events e LEFT JOIN users u ON u.id = e.user_id
+    WHERE e.todo_id = $1 ORDER BY e.at, e.id`, [id]);
+}
+
+export type Assignee = { id: string; name: string; role: string };
+/** Kinek osztható feladat: aktív Admin és Csapattag (a projektekhez írási joguk van). */
+export async function assignees(): Promise<Assignee[]> {
+  return q<Assignee>(`SELECT id, name, role FROM users WHERE active AND role IN ('admin', 'csapattag') ORDER BY role = 'admin' DESC, name`);
+}
+async function checkOwner(ownerId: string | null) {
+  if (!ownerId) return;
+  if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role IN ('admin', 'csapattag')`, [ownerId])))
+    throw new ConflictError('BAD_OWNER', 'Feladatot csak aktív Admin vagy Csapattag kaphat.');
+}
+const dayOk = (s: string | null | undefined) => s === null || s === undefined || /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** A nap végén (Budapest) jár le. */
+const dueTs = (d: string | null | undefined) => (d ? `${d} 23:59:59 Europe/Budapest` : null);
+
+export type NewTask = { title: string; reason?: string; kind?: TaskKind; priority?: TaskPriority; ownerId?: string | null; due?: string | null;
+  projectId?: string | null; source?: string; sourceRef?: string | null; estHours?: number | null };
+
+export async function createTask(t: NewTask, userId: string): Promise<string> {
+  const title = t.title.trim().slice(0, 300);
+  if (!title) throw new ConflictError('BAD_INPUT', 'Add meg a feladat címét.');
+  if (!dayOk(t.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
+  await checkOwner(t.ownerId ?? null);
+  if (t.projectId && !(await q1(`SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL`, [t.projectId]))) throw new ConflictError('BAD_INPUT', 'Nincs ilyen projekt.');
+  return tx(async (c) => {
+    const r = await c.query<{ id: string }>(`INSERT INTO todos (project_id, title, reason, kind, priority, owner_id, owner, due_at, source, source_ref, est_hours, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6, coalesce((SELECT name FROM users WHERE id = $6), ''), $7::timestamptz, $8, $9, $10, $11) RETURNING id`,
+    [t.projectId ?? null, title, (t.reason ?? '').trim().slice(0, 2000), t.kind ?? 'feladat', t.priority ?? 'kozepes', t.ownerId ?? null, dueTs(t.due),
+      t.source ?? 'kezi', t.sourceRef ?? null, t.estHours ?? null, userId]);
+    const id = r.rows[0].id;
+    await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, to_value) VALUES ($1, $2, 'letrehozva', $3)`, [id, userId, title]);
+    await audit({ userId, action: 'task_created', entityType: 'todo', entityId: id, details: { ownerId: t.ownerId ?? null } }, c);
+    return id;
+  });
+}
+
+export type TaskPatch = { title?: string; reason?: string; status?: TaskStatus; blockedReason?: string | null; ownerId?: string | null; priority?: TaskPriority;
+  due?: string | null; kind?: TaskKind; dependsOn?: string | null; estHours?: number | null; actualHours?: number | null; note?: string; version?: string };
+
+/** Módosítás mezőnként naplózva. `version` = az utoljára látott updated_at: ha közben más módosította, ütközés (nem írjuk felül csendben). */
+export async function updateTask(id: string, p: TaskPatch, userId: string) {
+  if (!dayOk(p.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
+  if (p.ownerId !== undefined) await checkOwner(p.ownerId);
+  await tx(async (c) => {
+    const t = (await c.query<{ id: string; title: string; reason: string; status: TaskStatus; owner_id: string | null; priority: string; due_at: Date | null; kind: string;
+      depends_on: string | null; est_hours: string | null; actual_hours: string | null; deleted_at: Date | null; updated_at: Date; project_id: string | null; blocked_reason: string | null }>(
+      `SELECT * FROM todos WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+    if (!t || t.deleted_at) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
+    if (p.version && new Date(p.version).getTime() !== new Date(t.updated_at).getTime())
+      throw new ConflictError('VERSION_CONFLICT', 'Közben valaki módosította ezt a feladatot. Frissítsd az oldalt, és nézd meg újra.');
+    const ev: [string, string | null, string | null, string?][] = [];
+    const set: string[] = [];
+    const vals: unknown[] = [id];
+    const put = (col: string, v: unknown, cast = '') => { vals.push(v); set.push(`${col} = $${vals.length}${cast}`); };
+
+    if (p.title !== undefined && p.title.trim() && p.title.trim() !== t.title) { put('title', p.title.trim().slice(0, 300)); ev.push(['cim', t.title, p.title.trim().slice(0, 300)]); }
+    if (p.reason !== undefined && p.reason.trim() !== t.reason) { put('reason', p.reason.trim().slice(0, 2000)); ev.push(['indok', null, null]); }
+    if (p.kind !== undefined && p.kind !== t.kind) { put('kind', p.kind); ev.push(['tipus', t.kind, p.kind]); }
+    if (p.priority !== undefined && p.priority !== t.priority) { put('priority', p.priority); ev.push(['prioritas', t.priority, p.priority]); }
+    if (p.ownerId !== undefined && p.ownerId !== t.owner_id) {
+      put('owner_id', p.ownerId);
+      vals.push(p.ownerId); set.push(`owner = coalesce((SELECT name FROM users WHERE id = $${vals.length}), '')`);
+      const names = await c.query<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id = ANY($1)`, [[t.owner_id, p.ownerId].filter(Boolean)]);
+      const nm = (x: string | null) => names.rows.find((r) => r.id === x)?.name ?? null;
+      ev.push(['felelos', nm(t.owner_id), nm(p.ownerId)]);
+    }
+    if (p.due !== undefined) {
+      const old = t.due_at ? new Date(t.due_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Budapest' }) : null;
+      if ((p.due ?? null) !== old) { put('due_at', dueTs(p.due), '::timestamptz'); ev.push(['hatarido', old, p.due ?? null]); }
+    }
+    if (p.dependsOn !== undefined && p.dependsOn !== t.depends_on) {
+      if (p.dependsOn) {
+        if (p.dependsOn === id) throw new ConflictError('BAD_INPUT', 'Egy feladat nem függhet saját magától.');
+        // körkörös függés tiltva (lánc végigkövetése)
+        let cur: string | null = p.dependsOn; let guard = 0;
+        while (cur && guard++ < 50) {
+          if (cur === id) throw new ConflictError('BAD_INPUT', 'Körkörös függés: ez a feladat már erre vár.');
+          const nx: { depends_on: string | null; deleted_at: Date | null } | undefined = (await c.query<{ depends_on: string | null; deleted_at: Date | null }>(`SELECT depends_on, deleted_at FROM todos WHERE id = $1`, [cur])).rows[0];
+          if (!nx) throw new ConflictError('BAD_INPUT', 'Nincs ilyen feladat, amire várni lehetne.');
+          if (nx.deleted_at && cur === p.dependsOn) throw new ConflictError('BAD_INPUT', 'Törölt feladatra nem lehet várni.');
+          cur = nx.depends_on;
+        }
+      }
+      put('depends_on', p.dependsOn); ev.push(['fugges', t.depends_on, p.dependsOn]);
+    }
+    if (p.estHours !== undefined && Number(t.est_hours ?? NaN) !== (p.estHours ?? NaN)) { put('est_hours', p.estHours); ev.push(['becsles', t.est_hours, p.estHours === null ? null : String(p.estHours)]); }
+    if (p.actualHours !== undefined && Number(t.actual_hours ?? NaN) !== (p.actualHours ?? NaN)) { put('actual_hours', p.actualHours); ev.push(['ora', t.actual_hours, p.actualHours === null ? null : String(p.actualHours)]); }
+    if (p.status !== undefined && p.status !== t.status) {
+      if (p.status === 'blokkolt' && !(p.blockedReason ?? '').trim()) throw new ConflictError('BAD_INPUT', 'Írd le röviden, min akadt el.');
+      put('status', p.status);
+      put('blocked_reason', p.status === 'blokkolt' ? p.blockedReason!.trim().slice(0, 500) : null);
+      set.push(p.status === 'kesz' ? `done_at = coalesce(done_at, now())` : `done_at = NULL`);
+      ev.push(['statusz', t.status, p.status, p.status === 'blokkolt' ? p.blockedReason!.trim().slice(0, 500) : undefined]);
+    } else if (p.blockedReason !== undefined && t.status === 'blokkolt' && (p.blockedReason ?? '').trim() && p.blockedReason!.trim() !== t.blocked_reason) {
+      put('blocked_reason', p.blockedReason!.trim().slice(0, 500)); ev.push(['elakadas', t.blocked_reason, p.blockedReason!.trim().slice(0, 500)]);
+    }
+    const note = (p.note ?? '').trim().slice(0, 1000);
+    if (note) ev.push(['megjegyzes', null, null, note]);
+    if (!set.length && !note) return;
+    if (set.length) await c.query(`UPDATE todos SET ${set.join(', ')}, updated_at = now() WHERE id = $1`, vals);
+    else await c.query(`UPDATE todos SET updated_at = now() WHERE id = $1`, [id]);
+    for (const [kind, from, to, n] of ev)
+      await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,$4,$5,$6)`, [id, userId, kind, from, to, n ?? '']);
+    if (p.status === 'kesz') await c.query(`UPDATE reminders SET status = 'lefutott' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
+    await audit({ userId, action: 'task_updated', entityType: 'todo', entityId: id, details: { fields: ev.map((e) => e[0]) } }, c);
+  });
+}
+
+export async function deleteTask(id: string, userId: string) {
+  const r = await q1<{ id: string }>(`UPDATE todos SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`, [id]);
+  if (!r) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
+  await q(`UPDATE reminders SET status = 'torolve' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
+  await q(`INSERT INTO todo_events (todo_id, user_id, kind) VALUES ($1, $2, 'torolve')`, [id, userId]);
+  await audit({ userId, action: 'task_deleted', entityType: 'todo', entityId: id });
+}

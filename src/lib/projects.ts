@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { q, q1, tx, type Tx } from './db';
 import { computeFinance, type FinanceInputs, type FinanceResult, rankProjects, type RankOutput } from './finance';
 import { ConflictError } from './errors';
+import { isFreeMailDomain, normDomain } from './email';
 import { getFinanceSettings, hourlyCost } from './settings';
 
 export type Ball = 'nalunk' | 'naluk' | 'kulso';
@@ -117,8 +118,22 @@ const FIELD_LABEL: Record<string, string> = {
   market_evidence: 'piaci bizonyíték', keywords: 'kulcsszavak', partner_domains: 'partner domainek',
 };
 
-export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
-  if (!input.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
+/** Partner domainek egységesítése; ingyenes levelező (gmail stb.) nem lehet partner domain – bárki írhat róla. */
+export function cleanPartnerDomains(list: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of list) {
+    const d = normDomain(raw);
+    if (!d) continue;
+    if (isFreeMailDomain(d)) throw new ConflictError('FREE_DOMAIN', `A(z) ${d} ingyenes levelezőcím, nem lehet partner domain: bárki írhat róla, így minden ilyen levél ehhez a projekthez kerülne.`);
+    if (!out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+export async function createProject(kind: 'futo' | 'asztalon', raw: ProjectInput, userId: string | null, opts: { fromThreadId?: string } = {}) {
+  if (!raw.name?.trim()) throw new ConflictError('BAD_INPUT', 'A projekt neve kötelező.');
+  const name = raw.name;
+  const input: ProjectInput = raw.partner_domains ? { ...raw, partner_domains: cleanPartnerDomains(raw.partner_domains) } : raw;
   const id = await tx(async (c) => {
     const cols = ['kind', 'created_by', ...EDITABLE.filter((k) => input[k] !== undefined)];
     const vals = [kind, userId, ...EDITABLE.filter((k) => input[k] !== undefined).map((k) => input[k])];
@@ -134,11 +149,12 @@ export async function createProject(kind: 'futo' | 'asztalon', input: ProjectInp
     return id;
   });
   // tanulás: amit projektnek veszünk fel, az „érdekelt minket”
-  await recordDecision({ name: input.name, outcome: 'erdekel', source: kind === 'asztalon' ? 'asztalra' : 'futo_projekt', projectId: id, threadId: opts.fromThreadId ?? null }).catch(() => {});
+  await recordDecision({ name, outcome: 'erdekel', source: kind === 'asztalon' ? 'asztalra' : 'futo_projekt', projectId: id, threadId: opts.fromThreadId ?? null }).catch(() => {});
   return id;
 }
 
 export async function updateProject(id: string, input: ProjectInput, userId: string) {
+  if (input.partner_domains) input = { ...input, partner_domains: cleanPartnerDomains(input.partner_domains) };
   await tx(async (c) => {
     const cur = (await c.query<Project>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [id])).rows[0];
     if (!cur) throw new ConflictError('NOT_FOUND', 'Nincs ilyen projekt.');
@@ -250,8 +266,10 @@ export async function closeDecision(id: string, status: 'eldontve' | 'elvetve', 
 
 export async function addTodo(t: { projectId: string | null; title: string; owner: string; dueAt: string | null }, userId: string) {
   if (!t.title.trim()) throw new ConflictError('BAD_INPUT', 'Üres teendő.');
-  const r = await q<{ id: string }>(`INSERT INTO todos (project_id, title, owner, due_at, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+  const r = await q<{ id: string }>(`INSERT INTO todos (project_id, title, owner, due_at, created_by, source, owner_id) VALUES ($1,$2,$3,$4,$5, 'projekt',
+      (SELECT CASE WHEN count(*) = 1 THEN min(id::text)::uuid END FROM users WHERE $3 <> '' AND active AND role IN ('admin', 'csapattag') AND (lower(name) = lower($3) OR lower(email) = lower($3)))) RETURNING id`,
     [t.projectId, t.title.trim(), t.owner.trim(), t.dueAt || null, userId]);
+  await q(`INSERT INTO todo_events (todo_id, user_id, kind, to_value) VALUES ($1, $2, 'letrehozva', $3)`, [r[0].id, userId, t.title.trim()]);
   if (t.projectId) await addEvent(null, { projectId: t.projectId, userId, kind: 'teendo', text: `Új teendő: ${t.title.trim()}`, substantive: false });
   return r[0].id;
 }
@@ -264,10 +282,14 @@ export async function setTodo(id: string, patch: { done?: boolean; title?: strin
       await c.query('UPDATE todos SET deleted_at = now() WHERE id = $1', [id]);
       await c.query(`UPDATE reminders SET status = 'torolve' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
     } else {
+      // a közös feladatkezelő (16.1) státusza a pipával együtt mozog: kész ↔ (ha eddig kész volt) új
       await c.query(`UPDATE todos SET done_at = CASE WHEN $2::boolean IS NULL THEN done_at WHEN $2 THEN coalesce(done_at, now()) ELSE NULL END,
-                     title = coalesce($3, title), due_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE due_at END, owner = coalesce($6, owner) WHERE id = $1`,
+                     status = CASE WHEN $2::boolean IS NULL THEN status WHEN $2 THEN 'kesz' WHEN status = 'kesz' THEN 'uj' ELSE status END,
+                     title = coalesce($3, title), due_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE due_at END, owner = coalesce($6, owner), updated_at = now() WHERE id = $1`,
         [id, patch.done ?? null, patch.title?.trim() || null, patch.dueAt !== undefined, patch.dueAt ?? null, patch.owner ?? null]);
       if (patch.done) await c.query(`UPDATE reminders SET status = 'lefutott' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
+      if (patch.done !== undefined && patch.done !== !!t.done_at)
+        await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, from_value, to_value) VALUES ($1, $2, 'statusz', $3, $4)`, [id, userId, t.done_at ? 'kesz' : 'uj', patch.done ? 'kesz' : 'uj']);
     }
     if (t.project_id && (patch.done || patch.deleted))
       await addEvent(c, { projectId: t.project_id, userId, kind: 'teendo', text: `${patch.deleted ? 'Teendő törölve' : 'Teendő kész'}: ${t.title}`, substantive: !!patch.done });

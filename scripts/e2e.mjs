@@ -1783,6 +1783,69 @@ try {
     check('feloldás után a sáv eltűnik', !(await page.isVisible('[data-testid=stop-banner]')));
   }
 
+  // 28) Közös feladatkezelő (16.1): Nekem / Csapat / Elakadt, státusz, napló; a Ma oldalról elérhető
+  {
+    await page.goto(BASE + '/feladatok');
+    await page.waitForSelector('[data-testid=tasks]');
+    check('feladatok: a három nézet fül látszik', await page.isVisible('[data-testid=tab-nekem]') && await page.isVisible('[data-testid=tab-csapat]') && await page.isVisible('[data-testid=tab-elakadt]'));
+    if (!(await page.isVisible('[data-testid=task-title]'))) await page.click('[data-testid=task-new] > summary');
+    await page.fill('[data-testid=task-title]', 'E2E: store link bekérése a Rustwood csapattól');
+    await page.fill('[data-testid=task-due]', '2099-03-01');
+    await page.click('[data-testid=task-create]');
+    await page.waitForSelector('[data-testid=task]:has-text("E2E: store link")');
+    const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const tk = await one(`SELECT id, owner_id, status FROM todos WHERE title LIKE 'E2E: store link%'`);
+    check('új feladat: mentve, a „Nekem” nézetben (felelős: én)', tk?.owner_id === me.id && tk.status === 'uj');
+    await page.click('[data-testid=task]:has-text("E2E: store link") [data-testid=task-open]');
+    await page.waitForSelector('[data-testid=task-detail]');
+    await page.selectOption('[data-testid=task-detail] [data-testid=task-status]', 'folyamatban');
+    await page.waitForSelector('[data-testid=tasks-msg]:has-text("Mentve")');
+    check('státusz módosítva', (await one(`SELECT status FROM todos WHERE id = $1`, [tk.id])).status === 'folyamatban');
+    await page.fill('[data-testid=task-detail] [data-testid=task-note]', 'Levélben kértük');
+    await page.click('[data-testid=task-detail] [data-testid=task-note-save]');
+    await page.waitForSelector('[data-testid=task-events]:has-text("Levélben kértük")');
+    const evs = (await db.query(`SELECT kind FROM todo_events WHERE todo_id = $1 ORDER BY id`, [tk.id])).rows.map((r) => r.kind);
+    check('napló: létrehozás, státusz, megjegyzés', JSON.stringify(evs) === JSON.stringify(['letrehozva', 'statusz', 'megjegyzes']), evs.join(','));
+    check('feladatok: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/96-feladatok.png` });
+    const r = await page.request.put(BASE + `/api/tasks/${tk.id}`, { data: { status: 'blokkolt' } });
+    check('blokkolt csak indokkal', r.status() === 409);
+    await page.request.put(BASE + `/api/tasks/${tk.id}`, { data: { status: 'blokkolt', blockedReason: 'Nem válaszolnak' } });
+    await page.goto(BASE + '/feladatok?n=elakadt');
+    await page.waitForSelector('[data-testid=tasks]');
+    check('Elakadt nézet: a blokkolt feladat itt, az okkal', ((await page.textContent('[data-testid=task]:has-text("E2E: store link")').catch(() => '')) ?? '').includes('Nem válaszolnak'));
+    await page.screenshot({ path: `${SHOTS}/97-feladatok-elakadt.png` });
+    await page.goto(BASE + '/ma');
+    check('Ma oldal: „📋” link a feladataimhoz, a számmal', ((await page.textContent('[data-testid=ma-tasks]').catch(() => '')) ?? '').includes('📋'));
+    check('Ma: továbbra is a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
+  }
+
+  // 29. Hibajavítás: ingyenes levelezőcím (gmail.com) partner domainként rossz projekthez kötötte a leveleket (Snowball VR → METAL RAGE)
+  {
+    const pr = await one(`INSERT INTO projects (name, kind, partner_domains) VALUES ('E2E Metal Rage', 'asztalon', '{gmail.com}') RETURNING id`);
+    const th = await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, project_id, state) VALUES ('demo', 'e2e-snowball', 'Snowball VR, a finished Quest game looking for a publisher', $1, 'valaszra_var') RETURNING id`, [pr.id]);
+    await db.query(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+      VALUES ($1, 'e2e-snowball-1', 'in', 'snowball.dev@gmail.com', 'Solo Dev', '{info@arctavia.games}', 'Snowball VR, a finished Quest game looking for a publisher', 'Hi, my game is out on Quest.', now())`, [th.id]);
+    const r = await page.request.put(BASE + `/api/projects/${pr.id}`, { data: { partner_domains: ['gmail.com'] } });
+    check('gmail.com kézzel sem menthető partner domainnek (409)', r.status() === 409 && ((await r.json()).error ?? '').includes('ingyenes'));
+    execSync(`npx tsx -e "import('./src/lib/project-links.ts').then(m => m.cleanupFreePartnerDomains()).then(() => process.exit(0))"`, { stdio: 'pipe' });   // a worker egyszeri javítása
+    check('egyszeri javítás: a gmail.com kikerült a partner domainek közül', JSON.stringify((await one(`SELECT partner_domains FROM projects WHERE id = $1`, [pr.id])).partner_domains) === '[]');
+    await page.goto(BASE + '/asztalon');
+    await page.waitForSelector('[data-testid=link-review-list]');
+    check('Asztalon: „levél lehet rossz projektben” lista a Snowball VR levéllel', ((await page.textContent('[data-testid=link-review-list]')) ?? '').includes('Snowball VR'));
+    check('asztalon: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=link-review]');
+    check('levélnézet: „Lehet, hogy rossz projekt” figyelmeztetés az okkal', ((await page.textContent('[data-testid=link-review]')) ?? '').includes('gmail.com'));
+    check('levél: magától nem vált le (még a projektben)', (await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [th.id])).project_id === pr.id);
+    await page.screenshot({ path: `${SHOTS}/98-rossz-projekt.png` });
+    await page.click('[data-testid=link-review-detach]');
+    await page.waitForSelector('[data-testid=link-review]', { state: 'detached' });
+    check('Leválasztom: a levél kikerült a projektből', (await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [th.id])).project_id === null);
+    await page.goto(BASE + '/projektek');
+    check('Projektek: üres lista nem jelenik meg', !(await page.isVisible('[data-testid=link-review-list]')));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

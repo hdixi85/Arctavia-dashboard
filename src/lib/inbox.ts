@@ -657,6 +657,9 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         break;
       case 'link':
         await c.query(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, linked_at = CASE WHEN $2::uuid IS NULL THEN NULL ELSE now() END, updated_at = now() WHERE id = $1`, [threadId, a.projectId]);
+        // kézi átállítás lezárja a nyitott „lehet, hogy rossz projekt” ellenőrzést (project-links.ts)
+        await c.query(`UPDATE project_link_reviews SET decided_at = now(), decided_by = $2, outcome = CASE WHEN project_id = $3::uuid THEN 'marad' ELSE 'levalasztva' END
+                        WHERE thread_id = $1 AND decided_at IS NULL`, [threadId, userId, a.projectId]);
         if (a.projectId) {
           await c.query(`INSERT INTO project_events (project_id, user_id, kind, text, data) VALUES ($1, $2, 'level', $3, $4)`,
             [a.projectId, userId, `Levélszál kapcsolva: „${t.subject}”`, JSON.stringify({ threadId })]);

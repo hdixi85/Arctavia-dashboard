@@ -76,6 +76,7 @@ describe('emlékeztetők', () => {
   it('esedékes emlékeztető értesítést ad, ismétlődő továbblép, párhuzamos futás nem duplikál', async () => {
     const pushed: unknown[] = [];
     setPushSenderForTests(async (_s, payload) => { pushed.push(payload); });
+    await q(`DELETE FROM reminders`);   // a demó-adat 23:00-s emlékeztetője 23 óra után esedékes lenne – a teszt csak a saját emlékeztetőit nézi
     const id = await pid('Nordlight Racers');
     const past = new Date(Date.now() - 60_000).toISOString();
     const r1 = await createReminder({ targetType: 'project', targetId: id, title: 'Teszt egyszeri', nextAt: past, recurrence: 'egyszeri' }, userId);
@@ -93,6 +94,7 @@ describe('emlékeztetők', () => {
   });
 
   it('halasztás és törlés; törölt teendő emlékeztetője leáll', async () => {
+    await q(`DELETE FROM reminders`);   // lásd fent: a demó-emlékeztető időfüggő
     const id = await pid('Nordlight Racers');
     const t = await addTodo({ projectId: id, title: 'X', owner: '', dueAt: null }, userId);
     const r = await createReminder({ targetType: 'todo', targetId: t, title: 'Teendő emlékeztető', nextAt: new Date(Date.now() - 1000).toISOString(), recurrence: 'egyszeri' }, userId);

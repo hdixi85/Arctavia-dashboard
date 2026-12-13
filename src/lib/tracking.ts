@@ -4,7 +4,7 @@ import { pool, q, q1, tx, type Tx } from './db';
 import { runTrack } from './ai/index';
 import type { Track } from './ai/types';
 import { audit } from './audit';
-import { isTeamAddress, normEmail } from './email';
+import { isFreeMailDomain, isTeamAddress, normEmail } from './email';
 import { addEvent, createProject } from './projects';
 import { pushToAll } from './push';
 import { requestAnalysis } from './market';
@@ -194,7 +194,8 @@ async function applyToProject(p: P, t: ThreadRow, messageId: string, v: Track, o
 async function createFromThread(t: ThreadRow & { topic?: string; gist?: string }, messages: MessageRow[], v: Track, quiet: boolean): Promise<TrackOutcome> {
   const name = (v.info.gameName.trim() || t.topic || topicFromSubject(t.subject)).slice(0, 120);
   const ext = messages.find((m) => m.direction === 'in' && !isTeamAddress(m.from_addr));
-  const domain = ext ? normEmail(ext.from_addr).split('@')[1] ?? '' : '';
+  const raw = ext ? normEmail(ext.from_addr).split('@')[1] ?? '' : '';
+  const domain = raw && !isFreeMailDomain(raw) ? raw : '';   // gmail stb. nem partner domain (bárki írhat róla)
   // azonos nevű élő projekt → csak kapcsoljuk
   const same = await q1<{ id: string; kind: string }>(`SELECT id, kind FROM projects WHERE deleted_at IS NULL AND lower(name) = lower($1) LIMIT 1`, [name]);
   if (same) {
