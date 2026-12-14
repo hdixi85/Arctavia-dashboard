@@ -116,7 +116,7 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
  * Ugyanazok az ellenőrzések, mint az appban: a kulcsszám / figyelmeztetés csak szó szerinti idézettel marad, a kitalált összeg
  * nem kerül tervezetbe (a szál AI-feldolgozásra vár, és a chat újra megkapja), a címzettet a rendszer adja, kézzel szerkesztett tervezetet nem ír felül. Ha közben új levél jött, kihagyja.
  */
-export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean }> {
+export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean; noReply?: boolean }> {
   const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
       (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
   if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
@@ -125,6 +125,16 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   const ctx = await contextFor(t.id);
   if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
   const item = await storeBriefItem(t.id, ctx, ai, 'chat');
+  if (!ai.needsReply) {
+    // A chat szerint nem kell válasz → ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” JAVASLAT (ember visszanyithatja),
+    // és már nem „AI-feldolgozásra vár”. Nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha van élő tervezet. Olvasottságot nem változtat.
+    const moved = await q(`UPDATE mail_threads SET state = 'nem_igenyel', no_reply_suggested = true, no_reply_reason = $2, ${CLEAR_PENDING}, updated_at = now()
+        WHERE id = $1 AND state = 'valaszra_var' AND NOT state_overridden AND category = 'normal'
+          AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv') RETURNING id`,
+      [t.id, (ai.suggestedAction || ai.waitingFor || 'A chat szerint nem kell válasz.').slice(0, 300)]);
+    if (moved.length) await audit({ action: 'chat_no_reply_suggested', entityType: 'thread', entityId: t.id, details: {} });
+    return { ok: true, threadId: t.id, noReply: moved.length > 0 };
+  }
   if (item.replyIncomplete?.length)
     return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
   return { ok: true, threadId: t.id };

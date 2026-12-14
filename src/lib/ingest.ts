@@ -126,7 +126,7 @@ export const BriefIngest = z.object({
     autoCategory: z.enum(CATEGORIES).nullable().optional(), tasks: z.array(TaskSuggestionSchema).max(MAX_PER_THREAD).optional() })).min(1).max(30),
 });
 export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: string) {
-  const results: { providerThreadId: string; ok: boolean; reason?: string; tasks?: StoreResult }[] = [];
+  const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult }[] = [];
   const ids: string[] = [];
   for (const it of input.items) {
     const { providerThreadId, lastInboundMessageId, autoCategory, tasks, ...ai } = it;
@@ -135,7 +135,7 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // feladat-javaslat: az összefoglalóval együtt (akkor is, ha a választerv nem volt teljes); új levélnél nem
     const taskRes = (r.ok || r.stored) && r.threadId && tasks !== undefined ? await storeTaskSuggestions(r.threadId, tasks) : undefined;
     if ((r.ok || r.stored) && r.threadId) ids.push(r.threadId); // az összefoglaló akkor is látszik, ha a választerv nem volt teljes
-    results.push({ providerThreadId, ok: r.ok, reason: r.reason, ...(taskRes ? { tasks: taskRes } : {}) });
+    results.push({ providerThreadId, ok: r.ok, reason: r.reason, ...(r.noReply ? { noReply: true } : {}), ...(taskRes ? { tasks: taskRes } : {}) });
   }
   if (ids.length) await q(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES (NULL, $1, $2)`, [`Chat-összefoglaló (${ids.length})`, ids]);
   await audit({ action: 'ingest_briefing', entityType: 'ingest_key', entityId: keyId, details: { ok: ids.length, skipped: results.length - ids.length } });

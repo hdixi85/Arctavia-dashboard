@@ -417,6 +417,17 @@ ez a hiánylistáról is kimaradt). Dani: „Mehet” (jóváhagyásos mód).
 - Migráció 050, `src/lib/task-suggestions.ts`. Tesztek: `tests/task-suggestions.test.ts` (5); 10 szándékos hibából 9-et elkap, 1 egyenértékű (ugyanazt csinálja). e2e 33. szakasz.
   vitest 463/463, e2e 463/463.
 
+## 32. Hibajavítás: a chat „nem kell válasz” döntése beragadt – munkaágon (2026-12-14)
+
+Élesben talált hiba (Dani kérdése: „0 olvasatlan/megválaszolatlan levelem van?”): a chat két levelezésre (Liyah / KICKSLAUGHT, Arcade Heroes) helyesen
+`needsReply = false`-t adott, de az app ezt nem dolgozta fel – a levelezés „válaszra vár” + „AI-feldolgozásra vár” maradt, és a chat 2 óránként újra megkapta.
+Dani: „Igen!”.
+- Mostantól ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” **javaslat** (`no_reply_suggested`, indok = a chat javasolt teendője), az AI-várakozás törlődik.
+  Ember visszanyithatja. Olvasottságot nem változtat, levél nem megy ki. Új bejövő levél újra „válaszra vár”-ra teszi.
+- Nem nyúl hozzá, ha ember kézzel visszanyitotta (`state_overridden`), vagy ha van élő tervezet.
+- `src/lib/briefing.ts` (`ingestBriefItem`), a betöltés válaszában `noReply: true`. Teszt: `tests/chat-no-reply.test.ts` (2); a javítás visszavonását és a kézi visszanyitás
+  védelmének kivételét is elkapja.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
