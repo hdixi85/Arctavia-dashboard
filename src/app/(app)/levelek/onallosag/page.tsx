@@ -1,0 +1,22 @@
+import { TopBar } from '@/components/TopBar';
+import { requirePageUser } from '@/lib/auth';
+import { autoAnswered, autonomyStatus, CAT_HELP, degradingCategories, openQuestions, shadowCounts, shadowToRate, todayNumbers } from '@/lib/autonomy';
+import { q } from '@/lib/db';
+import { AutonomyView } from './AutonomyView';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Page() {
+  const u = await requirePageUser();
+  const [status, questions, toRate, answered, counts, degrading, today, calibOpen] = await Promise.all([
+    autonomyStatus(), openQuestions(), shadowToRate(), autoAnswered(7), shadowCounts(), degradingCategories(), todayNumbers(),
+    q<{ category: string }>(`SELECT DISTINCT category FROM calibration_requests WHERE status = 'var'`),
+  ]);
+  const data = { ...status, questions, toRate, answered, counts, degrading, today, help: CAT_HELP, calibOpen: calibOpen.map((x) => x.category) };
+  return (
+    <>
+      <TopBar title="Önálló válaszolás" back="/levelek" />
+      <AutonomyView data={JSON.parse(JSON.stringify(data))} admin={u.role === 'admin'} />
+    </>
+  );
+}

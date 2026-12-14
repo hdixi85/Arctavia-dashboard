@@ -11,6 +11,9 @@ import { OptoutBanner } from './OptoutBanner';
 import { RecapLine } from '@/components/RecapLine';
 import { LinkReviewActions } from '@/components/LinkReviewActions';
 import { linkReviewFor } from '@/lib/project-links';
+import { coachForThread, draftHistory, QUICK_ASKS } from '@/lib/coach';
+import { CoachBox } from './CoachBox';
+import { q1 } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +26,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const cfg = await getSendConfig();
   const oo = await threadOptouts(id, t.card.participants ?? []);
   const lr = await linkReviewFor(id);
+  const coach = await coachForThread(id, u.id);
+  const history = t.card.draft_id ? await draftHistory(t.card.draft_id) : [];
+  const canAsk = t.card.category === 'normal' && t.card.state !== 'megvalaszolva' && !(await q1<{ internal: boolean }>(`SELECT internal FROM mail_threads WHERE id = $1`, [id]))?.internal;
   const pendingNote = t.card.ai_pending ? await aiPendingNote() : '';
   // kézi újrapróbálás csak API módban értelmes (külső módban a chat írja meg)
   const canRetry = t.card.ai_pending && (process.env.AI_PROVIDER ?? 'demo').toLowerCase() === 'anthropic' && (await refreshAiMode()) === 'api';
@@ -32,7 +38,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <OptoutBanner suggestion={oo.suggestion && { id: oo.suggestion.id, pattern: oo.suggestion.pattern, excerpt: oo.suggestion.excerpt }} active={oo.active} />
       {lr && <LinkReviewActions threadId={id} projectName={lr.project_name} domain={lr.domain} />}
       {t.card.recap && <div className="card"><RecapLine c={t.card} /></div>}
-      <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} />
+      <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode}
+        coach={<CoachBox threadId={id} items={JSON.parse(JSON.stringify(coach.items))} suggestions={coach.suggestions} history={JSON.parse(JSON.stringify(history))} quick={QUICK_ASKS} admin={u.role === 'admin'} canAsk={canAsk} />} />
     </>
   );
 }

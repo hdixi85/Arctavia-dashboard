@@ -40,6 +40,7 @@ export type TriageInput = {
   projects: { id: string; name: string; partner: string | null; keywords: string[]; partnerDomains: string[] }[];
   today: string; // YYYY-MM-DD (Budapest)
   linkedProject?: { id: string; name: string; ball: 'nalunk' | 'naluk' | 'kulso'; nextStep: string; nextStepOwner: string; nextStepDue: string | null; externalDecider: string } | null;
+  companyRules?: string[];   // 5.2: aktív közös válaszszabályok (API módban a promptba kerül)
 };
 
 export const FollowUpSchema = z.object({ lang: z.string().min(2).max(5), body: z.string().min(1).max(4000), summary: z.string().max(300) });

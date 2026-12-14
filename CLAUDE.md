@@ -179,4 +179,17 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (`/api/ingest/link-reviews`, betöltési kulccsal, indokkal; bizonytalan esetet Danira hagy).
    Összevonva: PR #37, #38 (2026-12-13); a chat 27 szálat leválasztott, 3 maradt. 2. kör (Dani: „te csináld”): forrásszál-felismerés szűkítve +
    újranézés, rossz játék javítása (`/api/ingest/game-reviews`, migráció 045; a szál adatai lekerülnek az adatlapról, amit más szál is alátámaszt, marad) – PR #39.
-   3. kör: a téves projekt nevéből lett „téma” törlése (különben ebből új, rossz nevű játék lett), rossz pár nem köthető újra, üres adatlap rejtve.
+   3. kör: a téves projekt nevéből lett „téma” törlése (különben ebből új, rossz nevű játék lett), rossz pár nem köthető újra, üres adatlap rejtve (PR #40, #41).
+   Elvégezve élesben (2026-12-13 este): +3 szál leválasztva (Neemah Sein, Elvlin, FIRE STRIKE); 7 szál rossz játéka javítva (két körben, 13 döntés)
+   (Snowball VR, Galaxy Fall, Shark Game, Iron Forge, Last Flame of Pars, Neemah, METAL RAGE saját szála); METAL RAGE romló-deal jelzés téves (tagadó, idézett mondat).
+   Danira hagyva: Liyah („Independent game scout referrals”) szál játéka METAL RAGE – a levélrészletből nem dönthető el; Kokingstudio („Feed the Baby”) → „Deep Clean ASMR”.
+13. **Tanítható agent (V1.8 5.2)** – Dani 2026-12-13 („csináld amiket nélkülem tudsz”; cél: az agent magától levelez, csak az érdekes jön elé – ez az 5.3, utána):
+   kész a munkaágon (migráció 046, `src/lib/coach.ts`, `src/lib/reply-rules.ts`, `/api/ingest/coach`, `/levelek/szabalyok`; állapot `IMPLEMENTATION_STATUS.md` 27.).
+   „Mit változtassak?” a levél oldalán, közös utasítássor a Levelek tetején, verziózott szabálytár (közös csak admin, személyes). Levelet nem küld.
+   vitest 431/431, e2e 432/432. Összevonás csak Dani engedélyével; utána az ütemezett feladat promptjába a `coachRequests` lépés.
+   Következő: 5.3 önállósági kapu (kategóriánként pilot ≥30 eset, ≥90% változtatás nélkül elfogadva, 0 kritikus hiba; AUTO-t csak admin kapcsol; alapból KI).
+14. **Önállósági kapu (V1.8 5.3)** – Dani 2026-12-14 („B”, „Egyelore 20”): kérdéssor + próbakör a régi leveleken, küszöb 20 eset / téma, 90%, 0 kritikus.
+   Kész a munkaágon (migráció 047, `src/lib/autonomy.ts`, `/levelek/onallosag`, `/api/ingest/autonomy`, worker `autoSendTick`; állapot `IMPLEMENTATION_STATUS.md` 28.).
+   Alapból minden téma jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemben indul, éles küldés külön admin-kapcsoló. Napi limit 100 (Dani 2026-12-14; a leírás szerint kötelező felső határ), várakozás 10 perc = állítható javaslat.
+   Sikeres AUTO küldés után a levelezés olvasott (itt és a Gmailben). vitest 443/443, e2e 446/446.
+   **Összevonva (Dani: „mehet élesbe”, 2026-12-14)** az 5.2-vel együtt; utána az ütemezett feladat promptjába a `coachRequests`, `autoCategory` és `autonomy` lépés.

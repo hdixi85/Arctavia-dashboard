@@ -1,0 +1,415 @@
+import { z } from 'zod';
+import { audit } from './audit';
+import { guardInventedFigures } from './ai/guard';
+import { forChat, type Msg } from './chat-review';
+import { createRule } from './coach';
+import { q, q1, tx } from './db';
+import { ConflictError } from './errors';
+import { isAdmin, type Who as PWho } from './permissions';
+import { incompleteParts } from './placeholders';
+import { pushToUsers } from './push';
+import { approveAndSend } from './send';
+import { emailStopped } from './stops';
+
+/**
+ * 5.3 Betanításból fokozatos önállóság – kategóriánként.
+ *  - Alapból minden kategória jóváhagyásos. AUTO-t csak admin kapcsol, és csak ha a kapu teljesül:
+ *    legalább N (Dani döntése 2026-12-14: 20) ember által ellenőrzött eset az utolsó szabályváltozás óta, legalább 90% érdemi módosítás nélkül,
+ *    0 kritikus hiba, és a próbakör (régi leveleken, holdout) is legalább 90%-ban jó. A küszöböket csak admin állítja.
+ *  - Bekapcsoláskor próbaüzemben indul (nem küld, csak rögzíti, mit küldene); éles küldést külön kapcsol az admin.
+ *  - Soha nem automatikus: kockázati jelölés, pénzügyi tartalom, döntési határidő, futó projekt (tárgyalás), új / ismeretlen címzett,
+ *    leiratkozott, kézi vagy tartalék tervezet, nyitott „Mit változtassak?” kérés, nem besorolt levél.
+ *  - AUTO alatt: napi limit (alap 100), vészleállítás, szúrópróba (alap 10%, hetente legalább 1); kritikus hiba → a kategória visszaáll jóváhagyásra + értesítés.
+ *  - Sikeres küldés után a levelezés olvasott lesz (itt és a Gmailben) – ugyanaz a küldési út, mint a kézi jóváhagyásnál; a próbaüzemben rögzített olvasatlan marad.
+ */
+export const CATEGORIES = ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes'] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CAT_LABEL: Record<Category, string> = {
+  elso_pitch: 'Első válasz egy játékbeküldésre',
+  store_link: 'Store link / anyag bekérése',
+  creator_rutin: 'Rutin creator-kérdés',
+  utankovetes: 'Utánkövetés',
+};
+/** A chatnek: mikor melyik kategória (és mikor egyik sem). */
+export const CAT_HELP: Record<Category, string> = {
+  elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
+  store_link: 'A válasz csak hiányzó anyagot kér (store link, build, trailer, pitch deck, kulcs), semmi mást nem vállal.',
+  creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
+  utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
+};
+type Who = PWho & { id: string };
+const isCat = (s: string): s is Category => (CATEGORIES as readonly string[]).includes(s);
+
+// ---------------------------------------------------------------------------------------------
+// Küszöbök (csak admin állítja; az agent nem)
+// ---------------------------------------------------------------------------------------------
+export type Thresholds = { minCases: number; minAcceptPct: number; samplePct: number; dailyLimit: number; graceMinutes: number };
+/** Alapértékek: minCases és dailyLimit Dani döntése (2026-12-14: 20 eset; napi 100 – „gyakorlatilag mind”, de a leírás szerint kötelező felső határ marad),
+ *  minAcceptPct és samplePct a leírás javaslata; a várakozás állítható javaslat. */
+export const DEFAULT_THRESHOLDS: Thresholds = { minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 };
+const ThresholdsSchema = z.object({
+  minCases: z.number().int().min(1).max(500), minAcceptPct: z.number().int().min(50).max(100), samplePct: z.number().int().min(1).max(100),
+  dailyLimit: z.number().int().min(1).max(500), graceMinutes: z.number().int().min(0).max(1440),
+});
+export async function getThresholds(): Promise<Thresholds> {
+  const r = await q1<{ value: Partial<Thresholds> }>(`SELECT value FROM app_settings WHERE key = 'autonomy_thresholds'`);
+  return { ...DEFAULT_THRESHOLDS, ...(r?.value ?? {}) };
+}
+export async function setThresholds(input: unknown, u: Who) {
+  if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'A küszöböket csak admin módosíthatja.');
+  const p = ThresholdsSchema.safeParse(input);
+  if (!p.success) throw new ConflictError('BAD_INPUT', 'Érvénytelen küszöbérték.');
+  await q(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('autonomy_thresholds', $1, $2, now())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [JSON.stringify(p.data), u.id]);
+  await audit({ userId: u.id, action: 'autonomy_thresholds', entityType: 'settings', entityId: 'autonomy_thresholds', details: p.data });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kapu és állapot
+// ---------------------------------------------------------------------------------------------
+export type CategoryStatus = {
+  key: Category; label: string; mode: 'jovahagyas' | 'auto'; dryRun: boolean; countFrom: string; countReason: string; note: string; changedAt: string | null; changedBy: string | null;
+  cases: number; accepted: number; acceptPct: number | null; critical: number; probaCases: number; probaAccepted: number; probaPct: number | null; live: number;
+  gate: { ok: boolean; missing: string[] };
+  autoToday: number; samplesOpen: number;
+};
+
+export async function autonomyStatus(): Promise<{ categories: CategoryStatus[]; thresholds: Thresholds }> {
+  const th = await getThresholds();
+  const cats = await q<{ key: Category; mode: 'jovahagyas' | 'auto'; dry_run: boolean; count_from: string; count_reason: string; note: string; changed_at: string | null; changed_by: string | null }>(
+    `SELECT c.key, c.mode, c.dry_run, c.count_from, c.count_reason, c.note, c.changed_at, u.name AS changed_by FROM autonomy_categories c LEFT JOIN users u ON u.id = c.changed_by`);
+  const stats = await q<{ category: Category; cases: number; accepted: number; critical: number; proba: number; proba_ok: number; live: number }>(
+    `SELECT a.category, count(*)::int AS cases, count(*) FILTER (WHERE a.verdict = 'jo')::int AS accepted, count(*) FILTER (WHERE a.critical)::int AS critical,
+            count(*) FILTER (WHERE a.source = 'proba')::int AS proba, count(*) FILTER (WHERE a.source = 'proba' AND a.verdict = 'jo')::int AS proba_ok,
+            count(*) FILTER (WHERE a.source = 'eles')::int AS live
+       FROM autonomy_cases a JOIN autonomy_categories c ON c.key = a.category WHERE a.created_at >= c.count_from GROUP BY a.category`);
+  const today = await q<{ category: Category; n: number; open: number }>(
+    `SELECT category, count(*) FILTER (WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest')::int AS n,
+            count(*) FILTER (WHERE sample AND sample_verdict IS NULL)::int AS open FROM auto_sends GROUP BY category`);
+  const pct = (a: number, b: number) => (b ? Math.floor((a / b) * 1000) / 10 : null);
+  const order = new Map(CATEGORIES.map((k, i) => [k, i]));
+  return {
+    thresholds: th,
+    categories: cats.sort((a, b) => order.get(a.key)! - order.get(b.key)!).map((c) => {
+      const s = stats.find((x) => x.category === c.key) ?? { cases: 0, accepted: 0, critical: 0, proba: 0, proba_ok: 0, live: 0 };
+      const t = today.find((x) => x.category === c.key);
+      const acceptPct = pct(s.accepted, s.cases), probaPct = pct(s.proba_ok, s.proba);
+      const missing: string[] = [];
+      if (s.cases < th.minCases) missing.push(`még ${th.minCases - s.cases} ellenőrzött eset kell (${s.cases}/${th.minCases})`);
+      if (s.cases && (acceptPct ?? 0) < th.minAcceptPct) missing.push(`a változtatás nélkül jó arány ${acceptPct}% (legalább ${th.minAcceptPct}% kell)`);
+      if (s.critical) missing.push(`${s.critical} kritikus hiba volt (0 lehet)`);
+      if (!s.proba) missing.push('még nincs próbakör-eset (régi levélen)');
+      else if ((probaPct ?? 0) < th.minAcceptPct) missing.push(`a próbakör aránya ${probaPct}% (legalább ${th.minAcceptPct}% kell)`);
+      return { key: c.key, label: CAT_LABEL[c.key], mode: c.mode, dryRun: c.dry_run, countFrom: c.count_from, countReason: c.count_reason, note: c.note, changedAt: c.changed_at, changedBy: c.changed_by,
+        cases: s.cases, accepted: s.accepted, acceptPct, critical: s.critical, probaCases: s.proba, probaAccepted: s.proba_ok, probaPct, live: s.live,
+        gate: { ok: missing.length === 0, missing }, autoToday: t?.n ?? 0, samplesOpen: t?.open ?? 0 };
+    }),
+  };
+}
+
+async function setCategory(key: string, u: Who, patch: { mode: 'jovahagyas' | 'auto'; dryRun: boolean; note: string }, action: string) {
+  await q(`UPDATE autonomy_categories SET mode = $2, dry_run = $3, note = $4, changed_by = $5, changed_at = now() WHERE key = $1`, [key, patch.mode, patch.dryRun, patch.note, u.id]);
+  await audit({ userId: u.id, action, entityType: 'autonomy_category', entityId: key, details: patch });
+}
+
+/** Bekapcsolás (csak admin, csak ha a kapu teljesül) – próbaüzemben indul: nem küld, csak rögzíti, mit küldene. */
+export async function activateCategory(key: string, u: Who) {
+  if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Önálló válaszolást csak admin kapcsolhat be.');
+  const st = (await autonomyStatus()).categories.find((c) => c.key === key);
+  if (!st) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
+  if (!st.gate.ok) throw new ConflictError('GATE', 'Még nem kapcsolható be: ' + st.gate.missing.join('; ') + '.');
+  if (st.mode === 'auto') throw new ConflictError('ALREADY', 'Már be van kapcsolva.');
+  await setCategory(key, u, { mode: 'auto', dryRun: true, note: '' }, 'autonomy_activated');
+}
+/** Éles küldés be/ki a már bekapcsolt kategóriában (csak admin). */
+export async function setDryRun(key: string, dryRun: boolean, u: Who) {
+  if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Az éles küldést csak admin kapcsolhatja.');
+  const c = await q1<{ mode: string; note: string }>(`SELECT mode, note FROM autonomy_categories WHERE key = $1`, [key]);
+  if (!c) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
+  if (c.mode !== 'auto') throw new ConflictError('NOT_AUTO', 'Előbb kapcsold be az önálló válaszolást (próbaüzem).');
+  await setCategory(key, u, { mode: 'auto', dryRun, note: c.note }, dryRun ? 'autonomy_dry_run_on' : 'autonomy_live_on');
+}
+/** Vissza jóváhagyásra – ezt Admin és Csapattag is megteheti (a biztonságos irány). */
+export async function pauseCategory(key: string, u: Who, note = '') {
+  if (!isCat(key)) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
+  await setCategory(key, u, { mode: 'jovahagyas', dryRun: true, note: note || 'Kézzel visszakapcsolva jóváhagyásra.' }, 'autonomy_paused');
+}
+/** A számlálás kézi újraindítása (csak admin), pl. érdemi változás után. */
+export async function restartCategoryCount(key: string, u: Who) {
+  if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'A számlálást csak admin indíthatja újra.');
+  if (!isCat(key)) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
+  await q(`UPDATE autonomy_categories SET count_from = now(), count_reason = 'Kézi újraindítás' WHERE key = $1`, [key]);
+  await audit({ userId: u.id, action: 'autonomy_count_restart', entityType: 'autonomy_category', entityId: key });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Próbakör a régi leveleken (shadow / holdout) – levél soha nem megy ki belőle
+// ---------------------------------------------------------------------------------------------
+/** Korábbi bejövő levelek, amelyekre már válaszoltunk (a következő saját levelünk a „tényleges válasz”). A chat ezt nem látja. */
+export async function createShadowTests(u: Who, limit = 30): Promise<number> {
+  const n = Math.min(Math.max(limit, 1), 60);
+  const rows = await q<{ thread_id: string; inbound_id: string; actual_id: string }>(
+    `WITH pairs AS (
+       SELECT m.thread_id, m.id AS inbound_id, o.id AS actual_id, o.sent_at
+         FROM mail_messages m
+         JOIN mail_threads t ON t.id = m.thread_id AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
+         JOIN LATERAL (SELECT x.id, x.sent_at FROM mail_messages x WHERE x.thread_id = m.thread_id AND x.direction = 'out' AND x.sent_at > m.sent_at ORDER BY x.sent_at LIMIT 1) o ON true
+        WHERE m.direction = 'in' AND NOT m.is_automated AND length(m.body_text) > 20
+          AND NOT EXISTS (SELECT 1 FROM mail_messages y WHERE y.thread_id = m.thread_id AND y.direction = 'in' AND y.sent_at > m.sent_at AND y.sent_at < o.sent_at))
+     SELECT p.thread_id, p.inbound_id, p.actual_id FROM pairs p
+      WHERE NOT EXISTS (SELECT 1 FROM shadow_tests s WHERE s.inbound_message_id = p.inbound_id
+                          AND (s.status IN ('var_ai', 'var_ember') OR s.created_at >= (SELECT min(count_from) FROM autonomy_categories)))
+      ORDER BY p.sent_at DESC LIMIT $1`, [n]);
+  for (const r of rows) await q(`INSERT INTO shadow_tests (thread_id, inbound_message_id, actual_message_id, created_by) VALUES ($1,$2,$3,$4)`, [r.thread_id, r.inbound_id, r.actual_id, u.id]);
+  await audit({ userId: u.id, action: 'shadow_tests_created', entityType: 'autonomy', entityId: 'proba', details: { count: rows.length } });
+  return rows.length;
+}
+
+/** A chatnek: a levelezés a bejövő levélig (bezárólag) – a tényleges válaszunkat és az utána jövőket NEM kapja meg. */
+export async function shadowForChat(limit = 10) {
+  const tests = await q<{ id: string; thread_id: string; inbound_id: string; subject: string; inbound_at: string; inbound_provider: string }>(
+    `SELECT s.id, s.thread_id, s.inbound_message_id AS inbound_id, t.subject, m.sent_at AS inbound_at, m.provider_message_id AS inbound_provider
+       FROM shadow_tests s JOIN mail_threads t ON t.id = s.thread_id JOIN mail_messages m ON m.id = s.inbound_message_id
+      WHERE s.status = 'var_ai' ORDER BY s.created_at LIMIT $1`, [limit]);
+  const out = [];
+  for (const s of tests) {
+    const msgs = await upTo(s.thread_id, s.inbound_at, s.inbound_id, 8);
+    out.push({ testId: s.id, subject: s.subject, replyToMessageId: s.inbound_provider, messages: msgs.map((m) => forChat(m, 3000)) });
+  }
+  return out;
+}
+async function upTo(threadId: string, at: string, inboundId: string, n: number) {
+  const rows = await q<Msg & { id: string }>(
+    `SELECT * FROM (SELECT m.id, m.thread_id, m.provider_message_id, m.direction, m.from_addr, m.from_name, m.sent_at, m.body_text FROM mail_messages m
+       WHERE m.thread_id = $1 AND (m.sent_at < $2 OR m.id = $3) ORDER BY m.sent_at DESC, m.created_at DESC LIMIT $4) x ORDER BY sent_at`, [threadId, at, inboundId, n]);
+  return rows;
+}
+
+const ShadowItem = z.object({
+  testId: z.string().uuid(),
+  skip: z.string().trim().min(3).max(300).optional(),
+  category: z.enum(CATEGORIES).nullable().optional(),
+  summary: z.string().trim().max(300).default(''),
+  body: z.string().max(20000).default(''),
+  lang: z.enum(['en', 'hu']).default('en'),
+});
+async function ingestShadowItem(it: z.infer<typeof ShadowItem>): Promise<{ ok: boolean; reason?: string }> {
+  const s = await q1<{ status: string; thread_id: string; inbound_id: string; inbound_at: string }>(
+    `SELECT s.status, s.thread_id, s.inbound_message_id AS inbound_id, m.sent_at AS inbound_at FROM shadow_tests s JOIN mail_messages m ON m.id = s.inbound_message_id WHERE s.id = $1`, [it.testId]);
+  if (!s) return { ok: false, reason: 'Nincs ilyen próbaeset.' };
+  if (s.status !== 'var_ai') return { ok: false, reason: 'Ez a próbaeset már elkészült.' };
+  if (it.skip || !it.category) {
+    await q(`UPDATE shadow_tests SET status = 'kihagyva', skip_reason = $2 WHERE id = $1`, [it.testId, it.skip || 'Nem rutin kategória (ember döntene).']);
+    return { ok: true };
+  }
+  if (it.summary.length < 3 || !it.body.trim()) return { ok: false, reason: 'Hiányzik az összefoglaló vagy a levél szövege.' };
+  // ugyanaz az ellenőrzés, mint élesben: teljes szöveg, és szám csak abból, ami a levelekben (az adott pontig) szerepel
+  const sources = (await upTo(s.thread_id, s.inbound_at, s.inbound_id, 200)).map((m) => m.body_text);
+  const guarded = guardInventedFigures(it.body, sources, it.lang).body;
+  const inc = incompleteParts(guarded);
+  if (inc.length) return { ok: false, reason: `A tervezet nem teljes, vagy olyan szám van benne, ami a levelekben nem szerepel (${inc.slice(0, 3).join(', ')}).` };
+  await q(`UPDATE shadow_tests SET status = 'var_ember', category = $2, body = $3, summary = $4, lang = $5 WHERE id = $1 AND status = 'var_ai'`, [it.testId, it.category, guarded, it.summary, it.lang]);
+  return { ok: true };
+}
+
+/** Az értékelendő próbaesetek: az AI válasza és a ténylegesen elküldött válaszunk egymás mellett. */
+export async function shadowToRate(limit = 50) {
+  return q<{ id: string; category: Category; subject: string; inbound_from: string; inbound_body: string; inbound_at: string; ai_body: string; ai_summary: string; actual_body: string; actual_at: string }>(
+    `SELECT s.id, s.category, t.subject, i.from_addr AS inbound_from, left(i.body_text, 1500) AS inbound_body, i.sent_at AS inbound_at,
+            s.body AS ai_body, s.summary AS ai_summary, left(a.body_text, 3000) AS actual_body, a.sent_at AS actual_at
+       FROM shadow_tests s JOIN mail_threads t ON t.id = s.thread_id JOIN mail_messages i ON i.id = s.inbound_message_id JOIN mail_messages a ON a.id = s.actual_message_id
+      WHERE s.status = 'var_ember' ORDER BY s.created_at LIMIT $1`, [limit]);
+}
+export async function shadowCounts() {
+  return (await q1<{ ai: number; ember: number }>(`SELECT count(*) FILTER (WHERE status = 'var_ai')::int AS ai, count(*) FILTER (WHERE status = 'var_ember')::int AS ember FROM shadow_tests`))!;
+}
+
+/** Értékelés: jó (változtatás nélkül elküldenénk) / módosítanánk / rossz; kritikus = veszélyes lett volna (pl. ígéret, rossz címzett, tény). */
+export async function decideShadow(id: string, verdict: 'jo' | 'modositott' | 'rossz', critical: boolean, u: Who, note = '') {
+  await tx(async (c) => {
+    const s = (await c.query<{ status: string; category: Category; thread_id: string }>(`SELECT status, category, thread_id FROM shadow_tests WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+    if (!s) throw new ConflictError('NOT_FOUND', 'Nincs ilyen próbaeset.');
+    if (s.status !== 'var_ember') throw new ConflictError('ALREADY', 'Ezt a próbaesetet már értékelték.');
+    const crit = critical && verdict !== 'jo';
+    await c.query(`UPDATE shadow_tests SET status = 'kesz', verdict = $2, critical = $3, decided_by = $4, decided_at = now() WHERE id = $1`, [id, verdict, crit, u.id]);
+    await c.query(`INSERT INTO autonomy_cases (category, source, verdict, critical, thread_id, ref_id, note, decided_by) VALUES ($1,'proba',$2,$3,$4,$5,$6,$7)`,
+      [s.category, verdict, crit, s.thread_id, id, note.slice(0, 300), u.id]);
+    await audit({ userId: u.id, action: 'shadow_decided', entityType: 'shadow_test', entityId: id, details: { verdict, critical: crit } }, c);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ellenőrző kérdéssor → válaszszabály
+// ---------------------------------------------------------------------------------------------
+export async function requestCalibration(category: string, u: Who) {
+  if (!isCat(category)) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
+  const open = await q1(`SELECT 1 FROM calibration_requests WHERE category = $1 AND status = 'var'`, [category]);
+  if (open) throw new ConflictError('ALREADY', 'Ehhez a témához már kértél kérdéssort – a következő feldolgozáskor elkészül.');
+  await q(`INSERT INTO calibration_requests (category, requested_by) VALUES ($1, $2)`, [category, u.id]);
+  await audit({ userId: u.id, action: 'calibration_requested', entityType: 'autonomy_category', entityId: category });
+}
+export async function calibrationForChat() {
+  const reqs = await q<{ id: string; category: Category }>(`SELECT id, category FROM calibration_requests WHERE status = 'var' ORDER BY created_at`);
+  const out = [];
+  for (const r of reqs) {
+    const existing = await q<{ question: string }>(`SELECT question FROM calibration_questions WHERE category = $1 ORDER BY created_at DESC LIMIT 60`, [r.category]);
+    out.push({ requestId: r.id, category: r.category, label: CAT_LABEL[r.category], definition: CAT_HELP[r.category], existingQuestions: existing.map((x) => x.question) });
+  }
+  return out;
+}
+const CalibItem = z.object({
+  requestId: z.string().uuid().optional(),
+  category: z.enum(CATEGORIES),
+  question: z.string().trim().min(10).max(600),
+  options: z.array(z.object({ label: z.string().trim().min(1).max(120), rule: z.string().trim().max(500).default('') })).min(2).max(4),
+});
+export async function openQuestions() {
+  return q<{ id: string; category: Category; question: string; options: { label: string; rule: string }[]; created_at: string }>(
+    `SELECT id, category, question, options, created_at FROM calibration_questions WHERE status = 'nyitott' ORDER BY category, created_at LIMIT 200`);
+}
+/** Válasz: a választott lehetőség szabálya közös válaszszabály lesz (admin: rögtön aktív; Csapattag: javaslat az adminnak). Üres szabály = nincs új szabály. */
+export async function answerQuestion(id: string, option: number | null, u: Who): Promise<{ ruleId: string | null }> {
+  const cq = await q1<{ status: string; category: Category; question: string; options: { label: string; rule: string }[] }>(`SELECT status, category, question, options FROM calibration_questions WHERE id = $1`, [id]);
+  if (!cq) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kérdés.');
+  if (cq.status !== 'nyitott') throw new ConflictError('ALREADY', 'Erre a kérdésre már válaszoltak.');
+  if (option === null) {
+    await q(`UPDATE calibration_questions SET status = 'kihagyva', answered_by = $2, answered_at = now() WHERE id = $1`, [id, u.id]);
+    return { ruleId: null };
+  }
+  const opt = cq.options[option];
+  if (!opt) throw new ConflictError('BAD_INPUT', 'Nincs ilyen válaszlehetőség.');
+  const ruleId = opt.rule.trim().length >= 5 ? await createRule(u, { text: opt.rule, scope: CAT_LABEL[cq.category], exceptions: '', kind: 'vallalati' }) : null;
+  await q(`UPDATE calibration_questions SET status = 'megvalaszolva', answer = $2, rule_id = $3, answered_by = $4, answered_at = now() WHERE id = $1`, [id, option, ruleId, u.id]);
+  await audit({ userId: u.id, action: 'calibration_answered', entityType: 'calibration_question', entityId: id, details: { option, ruleId } });
+  return { ruleId };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A chat betöltése (betöltési kulccsal)
+// ---------------------------------------------------------------------------------------------
+export const AutonomyIngest = z.object({
+  shadow: z.array(ShadowItem).max(30).default([]),
+  calibration: z.array(CalibItem).max(60).default([]),
+});
+export async function ingestAutonomy(input: z.infer<typeof AutonomyIngest>, keyId: string) {
+  const shadow = [];
+  for (const it of input.shadow) shadow.push({ testId: it.testId, ...(await ingestShadowItem(it)) });
+  let questions = 0;
+  const perCat = new Map<string, number>();
+  for (const c of input.calibration) {
+    if ((perCat.get(c.category) ?? 0) >= 15) continue;                  // témánként egyszerre legfeljebb 15
+    const dup = await q1(`SELECT 1 FROM calibration_questions WHERE category = $1 AND lower(question) = lower($2)`, [c.category, c.question]);
+    if (dup) continue;
+    await q(`INSERT INTO calibration_questions (category, question, options) VALUES ($1,$2,$3)`, [c.category, c.question, JSON.stringify(c.options)]);
+    perCat.set(c.category, (perCat.get(c.category) ?? 0) + 1); questions++;
+  }
+  if (perCat.size) await q(`UPDATE calibration_requests SET status = 'kesz' WHERE status = 'var' AND category = ANY($1)`, [[...perCat.keys()]]);
+  await audit({ action: 'ingest_autonomy', entityType: 'ingest_key', entityId: keyId, details: { shadow: shadow.length, shadowOk: shadow.filter((s) => s.ok).length, questions } });
+  return { shadow, questions };
+}
+
+/** A chat választerv-betöltésénél: a tervezet kategóriája (null = nem rutin → ember dönt). */
+export async function setDraftCategory(threadId: string, category: Category | null) {
+  await q(`UPDATE drafts SET auto_category = $2 WHERE thread_id = $1 AND status = 'aktiv'`, [threadId, category]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// AUTO küldés (worker, percenként) és szúrópróba
+// ---------------------------------------------------------------------------------------------
+const AUTO_CAT = `coalesce(d.auto_category, CASE WHEN d.source = 'utankovetes' THEN 'utankovetes' END)`;
+/** A soha nem automatikus esetek kizárása SQL-ben (a küldés előtti ellenőrzés – preview – ezen felül is fut). */
+const ELIGIBLE = `d.status = 'aktiv' AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
+  AND (t.state = 'valaszra_var' OR d.source = 'utankovetes')
+  AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
+  AND NOT t.no_reply_suggested AND t.ai_pending_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
+  AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
+  AND NOT EXISTS (SELECT 1 FROM auto_sends s WHERE s.draft_id = d.id AND s.draft_version = d.version)
+  AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve'))`;
+
+export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
+  const res = { sent: 0, dry: 0, rejected: 0 };
+  const cats = await q<{ key: Category; dry_run: boolean; changed_by: string | null }>(`SELECT key, dry_run, changed_by FROM autonomy_categories WHERE mode = 'auto'`);
+  if (!cats.length) return res;
+  const th = await getThresholds();
+  await ensureWeeklySample();
+  const used = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM auto_sends WHERE created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' AND status <> 'elutasitva'`, [now]))!.n;
+  let left = th.dailyLimit - used;
+  if (left <= 0) return res;
+  const rows = await q<{ id: string; version: number; thread_id: string; cat: Category; body: string; to_addrs: string[]; last_message_id: string | null }>(
+    `SELECT d.id, d.version, d.thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+      WHERE ${ELIGIBLE} AND ${AUTO_CAT} = ANY($1) AND d.updated_at <= $2::timestamptz - make_interval(mins => $3) ORDER BY d.ready_at LIMIT 20`,
+    [cats.map((c) => c.key), now, th.graceMinutes]);
+  for (const d of rows) {
+    if (left <= 0) break;
+    const cat = cats.find((c) => c.key === d.cat)!;
+    const sample = Math.random() * 100 < th.samplePct;
+    if (cat.dry_run) {
+      await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,true,'proba',$5,$6,$7,$8)
+               ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, 'Próbaüzem: nem küldtük el, ember dönt róla.', d.body, d.to_addrs, sample]);
+      res.dry++; left--; continue;
+    }
+    if (await emailStopped()) break;                                   // vészleállítás: nem rögzítünk semmit, később újrapróbálja
+    if (!cat.changed_by) continue;
+    const r = await approveAndSend({ userId: cat.changed_by, draftId: d.id, version: d.version, expectedLastMessageId: d.last_message_id ?? '',
+      idempotencyKey: 'auto' + d.id.replace(/-/g, '') + 'v' + d.version, mode: 'koteg', auto: d.cat });
+    if (r.code === 'STOPPED') break;
+    const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
+    await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, status, r.jobId ?? null, r.message.slice(0, 300), d.body, d.to_addrs, sample && status !== 'elutasitva']);
+    if (status === 'elutasitva') res.rejected++; else { res.sent++; left--; }
+  }
+  await ensureWeeklySample();                                          // a most rögzített levél is lehet a heti szúrópróba
+  return res;
+}
+
+/** Hetente legalább egy szúrópróba, ha volt automatikus levél. */
+async function ensureWeeklySample() {
+  await q(`UPDATE auto_sends SET sample = true WHERE id = (SELECT id FROM auto_sends WHERE status <> 'elutasitva' AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 1)
+             AND NOT EXISTS (SELECT 1 FROM auto_sends WHERE sample AND created_at > now() - interval '7 days')`);
+}
+
+/** „AI megválaszolta” (és próbaüzemben „ezt küldte volna”) – az utolsó napok. */
+export async function autoAnswered(days = 7) {
+  return q<{ id: string; category: Category; thread_id: string; subject: string; dry_run: boolean; status: string; message: string; body: string; to_addrs: string[]; sample: boolean; sample_verdict: string | null; created_at: string }>(
+    `SELECT s.id, s.category, s.thread_id, t.subject, s.dry_run, s.status, s.message, s.body, s.to_addrs, s.sample, s.sample_verdict, s.created_at
+       FROM auto_sends s JOIN mail_threads t ON t.id = s.thread_id WHERE s.created_at > now() - make_interval(days => $1) ORDER BY s.created_at DESC LIMIT 100`, [days]);
+}
+
+/** Szúrópróba értékelése. Kritikus hiba → a kategória visszaáll jóváhagyásra, és az admin értesítést kap. */
+export async function reviewSample(id: string, verdict: 'jo' | 'hiba' | 'kritikus', u: Who): Promise<{ paused: boolean }> {
+  const s = await q1<{ category: Category; thread_id: string; sample_verdict: string | null; status: string }>(`SELECT category, thread_id, sample_verdict, status FROM auto_sends WHERE id = $1`, [id]);
+  if (!s) throw new ConflictError('NOT_FOUND', 'Nincs ilyen automatikus levél.');
+  if (s.sample_verdict) throw new ConflictError('ALREADY', 'Ezt már értékelték.');
+  if (s.status === 'elutasitva') throw new ConflictError('BAD_INPUT', 'Ez nem ment ki (a küldés előtti ellenőrzés megállította).');
+  await tx(async (c) => {
+    await c.query(`UPDATE auto_sends SET sample = true, sample_verdict = $2, sample_by = $3, sample_at = now() WHERE id = $1`, [id, verdict, u.id]);
+    await c.query(`INSERT INTO autonomy_cases (category, source, verdict, critical, thread_id, ref_id, decided_by) VALUES ($1,'szuroproba',$2,$3,$4,$5,$6) ON CONFLICT (source, ref_id) DO NOTHING`,
+      [s.category, verdict === 'jo' ? 'jo' : verdict === 'hiba' ? 'modositott' : 'rossz', verdict === 'kritikus', s.thread_id, id, u.id]);
+    await audit({ userId: u.id, action: 'auto_sample_reviewed', entityType: 'auto_send', entityId: id, details: { verdict } }, c);
+  });
+  if (verdict !== 'kritikus') return { paused: false };
+  await q(`UPDATE autonomy_categories SET mode = 'jovahagyas', dry_run = true, note = $2, changed_by = $3, changed_at = now() WHERE key = $1`,
+    [s.category, 'Kritikus hiba a szúrópróbában – automatikusan visszaállt jóváhagyásra.', u.id]);
+  await audit({ userId: u.id, action: 'autonomy_auto_paused', entityType: 'autonomy_category', entityId: s.category, details: { sample: id } });
+  const admins = (await q<{ id: string }>(`SELECT id FROM users WHERE active AND role = 'admin'`)).map((x) => x.id);
+  const title = 'Önálló válaszolás leállítva', body = `Kritikus hiba a szúrópróbában (${CAT_LABEL[s.category]}). A téma visszaállt jóváhagyásra.`;
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT unnest($1::uuid[]), $2, $3, '/levelek/onallosag'`, [admins, title, body]).catch(() => {});
+  await pushToUsers(admins, { title, body, url: '/levelek/onallosag' }).catch(() => {});
+  return { paused: true };
+}
+
+/** Romló teljesítmény: az utolsó 7 nap szúrópróbáiban legalább 2 hiba → javaslat a visszaállításra (nem kapcsol ki magától). */
+export async function degradingCategories(): Promise<Category[]> {
+  return (await q<{ category: Category }>(`SELECT category FROM auto_sends WHERE sample_verdict = 'hiba' AND sample_at > now() - interval '7 days' GROUP BY category HAVING count(*) >= 2`)).map((r) => r.category);
+}
+
+/** Ma: hány levél érkezett, hányat intézett az AI, hány vár emberi döntésre (a napi nézethez). */
+export async function todayNumbers() {
+  return (await q1<{ received: number; auto: number; waiting: number }>(
+    `SELECT (SELECT count(*)::int FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.direction = 'in' AND NOT t.internal
+               AND m.sent_at >= date_trunc('day', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest') AS received,
+            (SELECT count(*)::int FROM auto_sends WHERE status IN ('elkuldve', 'ellenorzes_alatt')
+               AND created_at >= date_trunc('day', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest') AS auto,
+            (SELECT count(*)::int FROM mail_threads WHERE hidden_at IS NULL AND NOT internal AND category = 'normal' AND state = 'valaszra_var') AS waiting`))!;
+}

@@ -1,6 +1,7 @@
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
+import { companyRuleLines } from './reply-rules';
 import { guardInventedFigures } from './ai/guard';
 import { extractLinks, topicFromSubject } from './topics-util';
 import type { Triage } from './ai/types';
@@ -279,6 +280,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
       })),
       projects: projects.map((p) => ({ id: p.id, name: p.name, partner: p.partner, keywords: p.keywords, partnerDomains: p.partner_domains })),
       linkedProject: lp ? { id: lp.id, name: lp.name, ball: lp.ball, nextStep: lp.next_step, nextStepOwner: lp.next_step_owner, nextStepDue: lp.next_step_due, externalDecider: lp.external_decider } : null,
+      companyRules: await companyRuleLines(),
     }, { threadId, skipExternal: rule === 'tajekoztato' || (rule !== 'normal' && lastIn.is_automated) });
     triage = r.value;
     aiMeta = { provider: r.provider, fallback: r.fallback, error: r.error };

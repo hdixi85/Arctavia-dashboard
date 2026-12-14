@@ -1,3 +1,4 @@
+import { RULES_HEADER } from '../reply-rules';
 import { maskKeys } from '../keys';
 import { aiGate, aiHttpFailure, noteAiFailure } from './budget';
 import { type CampaignContentAI, CampaignContentSchema, type OutreachAI, OutreachSchema, FACT_FIELDS, GAME_STAGES_AI, type GameExtract, GameExtractSchema, type GameStage, GameStageSchema } from './types';
@@ -120,8 +121,9 @@ export class AnthropicAI implements AIProvider {
       `Today (Europe/Budapest): ${input.today}. Our address: ${input.ourAddress}.`,
       `Known projects (id | name | partner | partner domains | keywords):\n${input.projects.map((p) => `${p.id} | ${p.name} | ${p.partner ?? ''} | ${p.partnerDomains.join(',')} | ${p.keywords.join(',')}`).join('\n') || '(none)'}`,
       input.linkedProject ? `Linked project: ${input.linkedProject.name} (id ${input.linkedProject.id}); ball: ${input.linkedProject.ball}; next step: ${input.linkedProject.nextStep || '-'} (owner ${input.linkedProject.nextStepOwner || '-'}, due ${input.linkedProject.nextStepDue ?? '-'}); external decider: ${input.linkedProject.externalDecider || '-'}` : 'Linked project: none (projectUpdate must be null).',
+      input.companyRules?.length ? `${RULES_HEADER}\n${input.companyRules.join('\n')}` : '',
       `Thread subject: ${esc(input.subject)}`, renderMessages(input.messages),
-    ].join('\n\n');
+    ].filter(Boolean).join('\n\n');
     const raw = await this.call(ctx, TRIAGE_JSON, 'triage', threadId, 4000);
     const t = TriageSchema.safeParse(normEnums(raw));
     if (!t.success) throw new AIError('BAD_OUTPUT', 'A modell válasza nem felelt meg a sémának: ' + t.error.issues.slice(0, 3).map((i) => i.path.join('.')).join(', '));

@@ -133,6 +133,8 @@ export async function approveAndSend(args: {
   batchId?: string; mode: 'egyedi' | 'koteg';
   /** A leiratkozott címzettek, akiknek a felhasználó tudatosan mégis küld (egyedi nézetből). */
   optOutAck?: string[];
+  /** 5.3 AUTO küldés: a kategória, amelyet az admin önállóra kapcsolt (a jóváhagyó ilyenkor a bekapcsoló admin). */
+  auto?: string;
 }): Promise<SendOutcome> {
   const { userId, draftId } = args;
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.idempotencyKey)) return { draftId, ok: false, status: 'elutasitva', code: 'BAD_KEY', message: 'Hibás kérésazonosító.' };
@@ -172,14 +174,20 @@ export async function approveAndSend(args: {
       const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
       const a = await c.query<{ id: string }>(
         `INSERT INTO send_approvals (draft_id, draft_version, thread_id, thread_last_message_id, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, body_sha256,
-           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds, optout_ack)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds, pv.optedOut],
+           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds, optout_ack, auto_category)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds, pv.optedOut, args.auto ?? null],
       );
+      // 5.3 mérés: ember hagyta jóvá egy besorolt tervezetet → ellenőrzött eset (kézi módosítás nélkül „jó”, különben „módosított”)
+      if (!args.auto) await c.query(`INSERT INTO autonomy_cases (category, source, verdict, thread_id, ref_id, decided_by)
+          SELECT cat, 'eles', CASE WHEN $3 THEN 'modositott' ELSE 'jo' END, $4, $5, $6
+            FROM (SELECT coalesce($1::text, CASE WHEN $2 = 'utankovetes' THEN 'utankovetes' END) AS cat) x WHERE cat IS NOT NULL
+          ON CONFLICT (source, ref_id) DO NOTHING`,
+        [(d as DraftRow & { auto_category?: string | null }).auto_category ?? null, d.source, d.edited, t.id, a.rows[0].id, userId]);
       const marker = 'ad' + randomBytes(10).toString('hex');
       const j = await c.query<{ id: string }>(`INSERT INTO send_jobs (approval_id, marker) VALUES ($1, $2) RETURNING id`, [a.rows[0].id, marker]);
-      await audit({ userId, action: 'send_approved', entityType: 'draft', entityId: draftId,
-        details: { version: d.version, mode: args.mode, to: pv.to, cc: pv.cc, bcc: pv.bcc, from: pv.from, approvalId: a.rows[0].id, batchId: args.batchId ?? null,
+      await audit({ userId, action: args.auto ? 'auto_send_approved' : 'send_approved', entityType: 'draft', entityId: draftId,
+        details: { version: d.version, mode: args.mode, ...(args.auto ? { autoCategory: args.auto } : {}), to: pv.to, cc: pv.cc, bcc: pv.bcc, from: pv.from, approvalId: a.rows[0].id, batchId: args.batchId ?? null,
           ...(pv.optedOut.length ? { optOutAck: pv.optedOut } : {}) } }, c);
       return j.rows[0].id;
     });

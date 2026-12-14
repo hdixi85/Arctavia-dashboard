@@ -1,0 +1,267 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import '../scripts/env';
+import { closePool, pool, q, q1 } from '@/lib/db';
+import {
+  activateCategory, answerQuestion, autoSendTick, autonomyStatus, createShadowTests, decideShadow, pauseCategory, requestCalibration,
+  restartCategoryCount, reviewSample, setDryRun, setThresholds, shadowForChat, shadowToRate,
+} from '@/lib/autonomy';
+import { createRule } from '@/lib/coach';
+import { createIngestKey, pendingForChat } from '@/lib/ingest';
+import { approveAndSend, resetSendAsCache } from '@/lib/send';
+import { setStop } from '@/lib/stops';
+import { apiDenied } from '@/lib/permissions';
+import { GET as autoGET, POST as autoPOST } from '@/app/api/ingest/autonomy/route';
+import { POST as briefPOST } from '@/app/api/ingest/briefing/route';
+import { migrate } from '../scripts/migrate';
+import { seed } from '../scripts/seed';
+
+/**
+ * 5.3 Önállósági kapu (Dani 2026-12-14: 20 eset / téma; a 90% és a 0 kritikus hiba a leírás szerint).
+ * Alapból minden jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemmel indul; a soha-nem-automatikus esetek kimaradnak.
+ */
+type U = { id: string; role: 'admin' | 'csapattag' };
+let dani: U, mark: U, n = 0;
+const key = () => `autokey${Date.now()}${n++}`;
+const outCount = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out' AND provider_message_id LIKE 'demo-out-%'`))!.n;
+const draftOf = async (like: string) => (await q1<{ id: string; version: number; thread_id: string; last_message_id: string }>(
+  `SELECT d.id, d.version, d.thread_id, t.last_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.subject ILIKE $1`, [`%${like}%`]))!;
+/** n db ellenőrzött eset beírása egy kategóriába (a számláláson belül). */
+async function cases(cat: string, nOk: number, opts: { bad?: number; critical?: boolean; source?: string } = {}) {
+  for (let i = 0; i < nOk + (opts.bad ?? 0); i++)
+    await q(`INSERT INTO autonomy_cases (category, source, verdict, critical, ref_id) VALUES ($1, $2, $3, $4, gen_random_uuid())`,
+      [cat, opts.source ?? 'proba', i < nOk ? 'jo' : 'modositott', !!opts.critical && i >= nOk]);
+}
+const cat = async (k: string) => (await autonomyStatus()).categories.find((c) => c.key === k)!;
+
+beforeEach(async () => {
+  await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await migrate(false);
+  await seed(false);
+  resetSendAsCache();
+  dani = (await q1<U>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
+  mark = (await q1<U>(`SELECT id, role FROM users WHERE email = 'mark.ablonczy@arctavia.games'`))!;
+});
+afterAll(closePool);
+
+describe('Mérés és kapu', () => {
+  it('alapból minden téma jóváhagyásos, a küszöb 20 eset / 90% / 0 kritikus', async () => {
+    const s = await autonomyStatus();
+    expect(s.thresholds).toEqual({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 });
+    expect(s.categories.map((c) => [c.key, c.mode, c.gate.ok])).toEqual([
+      ['elso_pitch', 'jovahagyas', false], ['store_link', 'jovahagyas', false], ['creator_rutin', 'jovahagyas', false], ['utankovetes', 'jovahagyas', false]]);
+  });
+
+  it('élő jóváhagyás: besorolt tervezet → eset (kézi módosítás nélkül jó, szerkesztve módosított); besorolatlan nem számít', async () => {
+    const a = await draftOf('Lantern');
+    await q(`UPDATE drafts SET auto_category = 'elso_pitch' WHERE id = $1`, [a.id]);
+    expect((await approveAndSend({ userId: dani.id, draftId: a.id, version: a.version, expectedLastMessageId: a.last_message_id, idempotencyKey: key(), mode: 'egyedi' })).ok).toBe(true);
+    const b = await draftOf('Free Steam key');
+    await q(`UPDATE drafts SET auto_category = 'creator_rutin', edited = true WHERE id = $1`, [b.id]);
+    await approveAndSend({ userId: dani.id, draftId: b.id, version: b.version, expectedLastMessageId: b.last_message_id, idempotencyKey: key(), mode: 'egyedi' });
+    const c = await draftOf('időtúllépéssel');   // nincs besorolva
+    await approveAndSend({ userId: dani.id, draftId: c.id, version: c.version, expectedLastMessageId: c.last_message_id, idempotencyKey: key(), mode: 'egyedi' });
+    const rows = await q<{ category: string; source: string; verdict: string }>(`SELECT category, source, verdict FROM autonomy_cases ORDER BY category`);
+    expect(rows).toEqual([{ category: 'creator_rutin', source: 'eles', verdict: 'modositott' }, { category: 'elso_pitch', source: 'eles', verdict: 'jo' }]);
+  });
+
+  it('a kapu: 20 eset, legalább 90% jó, 0 kritikus, és próbakör is kell', async () => {
+    await cases('store_link', 19);
+    expect((await cat('store_link')).gate.missing[0]).toMatch(/még 1 ellenőrzött eset/);
+    await cases('store_link', 1);
+    expect((await cat('store_link')).gate.ok).toBe(true);
+    await cases('store_link', 0, { bad: 3, source: 'eles' });      // összesen 20/23 = 86,9%; a próbakör 20/20 marad
+    const s = await cat('store_link');
+    expect([s.acceptPct, s.probaPct]).toEqual([86.9, 100]);
+    expect(s.gate.missing).toEqual(['a változtatás nélkül jó arány 86.9% (legalább 90% kell)']);
+    await cases('elso_pitch', 25, { source: 'eles' });              // csak élő eset → próbakör hiányzik
+    expect((await cat('elso_pitch')).gate.missing).toEqual(['még nincs próbakör-eset (régi levélen)']);
+    await cases('creator_rutin', 25, { bad: 1, critical: true });  // 25/26 = 96%, de 1 kritikus
+    expect((await cat('creator_rutin')).gate.missing.join(' ')).toMatch(/1 kritikus hiba/);
+  });
+
+  it('közös szabály változása újraindítja a számlálást; személyes nem; kézi újraindítás csak adminnak', async () => {
+    await cases('store_link', 20);
+    expect((await cat('store_link')).gate.ok).toBe(true);
+    await createRule(mark, { text: 'Tegezve írj a magyar partnereknek.', kind: 'szemelyes' });
+    expect((await cat('store_link')).cases).toBe(20);
+    await new Promise((r) => setTimeout(r, 5));
+    await createRule(dani, { text: 'Mindig kérj Quest-verziót a VR-pitchnél.', kind: 'vallalati' });
+    const s = await cat('store_link');
+    expect([s.cases, s.gate.ok, s.countReason]).toEqual([0, false, 'Új közös szabály']);
+    await expect(restartCategoryCount('store_link', mark)).rejects.toThrow(/csak admin/);
+  });
+});
+
+describe('Bekapcsolás és visszakapcsolás', () => {
+  it('csak admin, csak teljesült kapuval; próbaüzemben indul; éles küldés csak adminnak; vissza Csapattag is', async () => {
+    await expect(activateCategory('store_link', dani)).rejects.toThrow(/Még nem kapcsolható be/);
+    await cases('store_link', 20);
+    await expect(activateCategory('store_link', mark)).rejects.toThrow(/csak admin/);
+    await activateCategory('store_link', dani);
+    expect(await cat('store_link')).toMatchObject({ mode: 'auto', dryRun: true });
+    await expect(setDryRun('store_link', false, mark)).rejects.toThrow(/csak admin/);
+    await setDryRun('store_link', false, dani);
+    expect((await cat('store_link')).dryRun).toBe(false);
+    await pauseCategory('store_link', mark);
+    expect(await cat('store_link')).toMatchObject({ mode: 'jovahagyas', dryRun: true });
+    await expect(setDryRun('store_link', false, dani)).rejects.toThrow(/Előbb kapcsold be/);
+    await expect(setThresholds({ minCases: 5, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 0 }, mark)).rejects.toThrow(/csak admin/);
+  });
+});
+
+describe('Önálló küldés (worker)', () => {
+  async function ready(like: string, catKey = 'store_link') {
+    const d = await draftOf(like);
+    await q(`UPDATE drafts SET auto_category = $2, updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id, catKey]);
+    return d;
+  }
+  async function enable(live: boolean) {
+    await cases('store_link', 20);
+    await activateCategory('store_link', dani);
+    if (live) await setDryRun('store_link', false, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+  }
+
+  it('kikapcsolva semmit nem csinál; próbaüzemben rögzíti, de nem küld', async () => {
+    await ready('Lantern');
+    expect(await autoSendTick()).toEqual({ sent: 0, dry: 0, rejected: 0 });
+    await enable(false);
+    const out0 = await outCount();
+    expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+    expect(await outCount()).toBe(out0);
+    expect((await q1<{ status: string; dry_run: boolean }>(`SELECT status, dry_run FROM auto_sends`))).toEqual({ status: 'proba', dry_run: true });
+    expect((await q1<{ unread: boolean }>(`SELECT t.unread FROM mail_threads t WHERE t.subject LIKE 'Publishing pitch: Lantern%'`))!.unread).toBe(true);   // próbaüzem: ember dönt → olvasatlan marad
+    expect(await autoSendTick()).toMatchObject({ dry: 0 });          // ugyanazt a változatot nem veszi újra
+  });
+
+  it('éles: elküldi, a jóváhagyáson jelölve az AUTO; élő esetnek nem számít; a soha-nem-automatikus esetek kimaradnak', async () => {
+    await enable(true);
+    const a = await ready('Lantern');
+    const risky = await ready('Free Steam key');
+    await q(`UPDATE drafts SET risk_flags = '{vallalas}' WHERE id = $1`, [risky.id]);
+    const coach = await ready('időtúllépéssel');
+    await q(`INSERT INTO coach_requests (thread_id, user_id, text) VALUES ($1, $2, 'Rövidebben')`, [coach.thread_id, dani.id]);
+    const money = await ready('Rustwood');                           // pénzügyi címke
+    const proj = await ready('Sikertelen küldés');
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, kind) VALUES ('Futó tárgyalás', 'futo') RETURNING id`))!.id;
+    await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [proj.thread_id, p]);
+    const out0 = await outCount();
+    const r = await autoSendTick();
+    expect(r).toMatchObject({ sent: 1, dry: 0 });
+    expect(await outCount()).toBe(out0 + 1);
+    const s = await q<{ draft_id: string; status: string }>(`SELECT draft_id, status FROM auto_sends`);
+    expect(s).toEqual([{ draft_id: a.id, status: 'elkuldve' }]);
+    expect((await q1<{ auto_category: string; approved_by: string }>(`SELECT auto_category, approved_by FROM send_approvals WHERE draft_id = $1`, [a.id]))).toEqual({ auto_category: 'store_link', approved_by: dani.id });
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM autonomy_cases WHERE source = 'eles'`))!.n).toBe(0);
+    expect((await q1<{ unread: boolean; state: string }>(`SELECT unread, state FROM mail_threads WHERE id = $1`, [a.thread_id]))).toEqual({ unread: false, state: 'megvalaszolva' });   // elküldve → olvasott
+    expect((await q<{ unread: boolean }>(`SELECT unread FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [a.thread_id])).every((m) => !m.unread)).toBe(true);
+    expect([risky, coach, money, proj].length).toBe(4);
+  });
+
+  it('várakozási idő, napi limit, vészleállítás', async () => {
+    await enable(true);
+    const a = await draftOf('Lantern');
+    await q(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() WHERE id = $1`, [a.id]);
+    expect((await autoSendTick()).sent).toBe(0);                     // most módosult → még vár (10 perc)
+    await ready('Lantern'); await ready('Free Steam key');
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 1, graceMinutes: 10 }, dani);
+    await setStop('email', true, dani, 'teszt');
+    const out0 = await outCount();
+    expect(await autoSendTick()).toEqual({ sent: 0, dry: 0, rejected: 0 });
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM auto_sends`))!.n).toBe(0);   // STOP alatt nem rögzít, később újra
+    await setStop('email', false, dani);
+    expect((await autoSendTick()).sent).toBe(1);
+    expect((await autoSendTick()).sent).toBe(0);                     // napi limit: 1
+    expect(await outCount()).toBe(out0 + 1);
+  });
+
+  it('szúrópróba: kritikus hiba → a téma visszaáll jóváhagyásra, az admin értesítést kap', async () => {
+    await enable(true);
+    await ready('Lantern');
+    await autoSendTick();
+    const s = (await q1<{ id: string }>(`SELECT id FROM auto_sends`))!.id;
+    expect((await q1<{ sample: boolean }>(`SELECT sample FROM auto_sends WHERE id = $1`, [s]))!.sample).toBe(true);   // hetente legalább egy
+    expect(await reviewSample(s, 'kritikus', mark)).toEqual({ paused: true });
+    expect(await cat('store_link')).toMatchObject({ mode: 'jovahagyas', critical: 1, gate: { ok: false } });
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND title = 'Önálló válaszolás leállítva'`, [dani.id]))!.n).toBe(1);
+    await expect(reviewSample(s, 'jo', dani)).rejects.toThrow(/már értékelték/);
+  });
+});
+
+describe('Próbakör a régi leveleken', () => {
+  it('a chat csak a bejövő levélig kapja meg a levelezést (a mi válaszunkat nem); ellenőriz; ember értékel → eset', async () => {
+    expect(await createShadowTests(dani)).toBe(2);                   // Hollow Keep (be → ki) és Starfall (be → ki)
+    expect(await createShadowTests(dani)).toBe(0);                   // a nyitottakat nem duplikálja
+    const tests = await shadowForChat();
+    const hollow = tests.find((t) => t.subject.startsWith('Hollow'))!;
+    const outBody = (await q1<{ body_text: string }>(`SELECT m.body_text FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE t.subject LIKE 'Hollow%' AND m.direction = 'out'`))!.body_text;
+    expect(hollow.messages.map((m) => m.direction)).toEqual(['in']);
+    expect(JSON.stringify(tests)).not.toContain(outBody.slice(0, 40));
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const post = (body: unknown) => autoPOST(new Request('http://x/api/ingest/autonomy', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify(body) }));
+    expect((await autoGET(new Request('http://x/api/ingest/autonomy'))).status).toBe(401);
+    const starfall = tests.find((t) => !t.subject.startsWith('Hollow'))!;
+    const r1 = await (await post({ shadow: [
+      { testId: hollow.testId, category: 'creator_rutin', summary: 'Megköszönjük.', body: 'Hi Sam,\n\nWe can pay you €4,000 for this.\n\nBest regards,\nThe Arctavia Team', lang: 'en' },
+      { testId: starfall.testId, skip: 'Nem rutin: visszajelzés a trailerre.' },
+    ] })).json() as { shadow: { ok: boolean; reason?: string }[] };
+    expect(r1.shadow[0]).toMatchObject({ ok: false, reason: expect.stringMatching(/nem szerepel|nem teljes/) });
+    expect(r1.shadow[1].ok).toBe(true);
+    const r2 = await (await post({ shadow: [{ testId: hollow.testId, category: 'creator_rutin', summary: 'Megköszönjük a jegyzeteket.', body: 'Hi Sam,\n\nThanks for the notes, we will take a look.\n\nBest regards,\nThe Arctavia Team', lang: 'en' }] })).json() as { shadow: { ok: boolean }[] };
+    expect(r2.shadow[0].ok).toBe(true);
+    const rate = await shadowToRate();
+    expect(rate).toHaveLength(1);
+    expect(rate[0].actual_body).toBe(outBody.slice(0, 3000));
+    await decideShadow(rate[0].id, 'jo', true, mark);               // „jó” mellett a kritikus jelölés nem érvényes
+    await expect(decideShadow(rate[0].id, 'rossz', true, dani)).rejects.toThrow(/már értékelték/);
+    expect(await q1(`SELECT category, source, verdict, critical FROM autonomy_cases`)).toEqual({ category: 'creator_rutin', source: 'proba', verdict: 'jo', critical: false });
+    expect((await q1<{ status: string; skip_reason: string }>(`SELECT status, skip_reason FROM shadow_tests WHERE id = $1`, [starfall.testId]))).toEqual({ status: 'kihagyva', skip_reason: 'Nem rutin: visszajelzés a trailerre.' });
+    expect((await pendingForChat() as { autonomy: { shadowTestsOpen: number } }).autonomy.shadowTestsOpen).toBe(0);
+  });
+});
+
+describe('Ellenőrző kérdéssor', () => {
+  it('kérés → a chat kérdései → admin válasza közös szabály (számlálás újraindul), Csapattagé javaslat, üres szabály nem lesz', async () => {
+    await requestCalibration('store_link', mark);
+    await expect(requestCalibration('store_link', dani)).rejects.toThrow(/már kértél/);
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const g = await (await autoGET(new Request('http://x/api/ingest/autonomy', { headers: { authorization: `Bearer ${k}` } }))).json() as { calibrationRequests: { requestId: string; category: string }[] };
+    expect(g.calibrationRequests.map((r) => r.category)).toEqual(['store_link']);
+    const qs = Array.from({ length: 17 }, (_, i) => ({ requestId: g.calibrationRequests[0].requestId, category: 'store_link', question: `Kérdés ${i}: hiányzik a store link, mit tegyen?`,
+      options: [{ label: 'Kérje be', rule: `Hiányzó store linknél mindig kérd be (${i}).` }, { label: 'Ember döntsön', rule: '' }] }));
+    qs.push({ ...qs[0] });                                            // ismétlés
+    const r = await (await autoPOST(new Request('http://x/api/ingest/autonomy', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ calibration: qs }) }))).json() as { questions: number };
+    expect(r.questions).toBe(15);                                    // témánként legfeljebb 15
+    expect((await q1<{ status: string }>(`SELECT status FROM calibration_requests`))!.status).toBe('kesz');
+    const again = await (await autoPOST(new Request('http://x/api/ingest/autonomy', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` },
+      body: JSON.stringify({ calibration: [{ ...qs[0], question: qs[0].question.toUpperCase() }, qs[16]] }) }))).json() as { questions: number };
+    expect(again.questions).toBe(1);                                 // a már feltett kérdést (kis-nagybetűtől függetlenül) nem ismétli
+    const ids = (await q<{ id: string }>(`SELECT id FROM calibration_questions ORDER BY created_at, question`)).map((x) => x.id);
+    await cases('store_link', 20);
+    const a = await answerQuestion(ids[0], 0, dani);
+    expect((await q1<{ kind: string; status: string; scope: string }>(`SELECT kind, status, scope FROM reply_rules WHERE id = $1`, [a.ruleId]))).toEqual({ kind: 'vallalati', status: 'aktiv', scope: 'Store link / anyag bekérése' });
+    expect((await cat('store_link')).cases).toBe(0);
+    const b = await answerQuestion(ids[1], 0, mark);
+    expect((await q1<{ status: string }>(`SELECT status FROM reply_rules WHERE id = $1`, [b.ruleId]))!.status).toBe('javaslat');
+    expect((await answerQuestion(ids[2], 1, dani)).ruleId).toBeNull();
+    await expect(answerQuestion(ids[0], 1, dani)).rejects.toThrow(/már válaszoltak/);
+  });
+});
+
+describe('Kapcsolódások', () => {
+  it('a chat választerve megadja a kategóriát; a pending leírja; a Levelek joga kell', async () => {
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const t = (await q1<{ provider_thread_id: string; last_inbound: string }>(`SELECT t.provider_thread_id, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last_inbound FROM mail_threads t WHERE t.subject LIKE 'Publishing pitch: Lantern%'`))!;
+    const item = { providerThreadId: t.provider_thread_id, lastInboundMessageId: t.last_inbound, priority: 'magas', summary: 'Pitch.', suggestedAction: 'Válasz.', needsReply: true, waitingFor: '',
+      reply: 'Hi Mira,\n\nThanks for the pitch. Could you share the Steam store link?\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: true, metrics: [], warnings: [], autoCategory: 'store_link' };
+    const r = await briefPOST(new Request('http://x/api/ingest/briefing', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ items: [item] }) }));
+    expect(r.status).toBe(200);
+    expect((await r.json() as { results: { ok: boolean }[] }).results[0].ok).toBe(true);
+    expect((await q1<{ auto_category: string }>(`SELECT d.auto_category FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.subject LIKE 'Publishing pitch: Lantern%'`))!.auto_category).toBe('store_link');
+    const p = await pendingForChat() as { autoCategories: { key: string }[]; autonomy: { fetch: string } };
+    expect(p.autoCategories.map((c) => c.key)).toEqual(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']);
+    expect(p.autonomy.fetch).toBe('/api/ingest/autonomy');
+    expect(apiDenied({ role: 'csapattag' }, 'POST', '/api/autonomy')).toBeNull();
+    expect(apiDenied({ role: 'kozremukodo' }, 'GET', '/api/autonomy')).not.toBeNull();
+  });
+});

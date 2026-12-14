@@ -54,6 +54,22 @@ beforeEach(async () => {
 afterEach(() => { setAIProviderForTests(null); setAnthropicFetchForTests(null); });
 afterAll(closePool);
 
+describe('5.2 közös válaszszabály az API-módú promptban', () => {
+  it('az aktív közös szabály a besorolás promptjába kerül, a kikapcsolt / személyes nem', async () => {
+    const mark = (await q1<{ id: string }>(`SELECT id FROM users WHERE email = 'mark.ablonczy@arctavia.games'`))!.id;
+    await q(`INSERT INTO reply_rules (text, scope, kind, owner_id, status, proposed_by) VALUES
+      ('Pitchnél mindig kérj store linket.', 'játék-pitch', 'vallalati', $1, 'aktiv', 'ember'),
+      ('Kikapcsolt szabály szövege.', '', 'vallalati', $1, 'inaktiv', 'ember'),
+      ('Márk saját stílusa.', '', 'szemelyes', $2, 'aktiv', 'ember')`, [userId, mark]);
+    mockAnthropic(() => ok(triageOut()));
+    await inbound('rules-1', 'kim@studio.example', 'Kim', 'Pitch: Moon Garden', 'Hi, here is our game pitch.');
+    const prompts = calls.map((c) => JSON.stringify(c.body.messages));
+    expect(prompts.length).toBeGreaterThan(0);
+    expect(prompts.some((p) => p.includes('Pitchnél mindig kérj store linket. (hatókör: játék-pitch)'))).toBe(true);
+    expect(prompts.some((p) => p.includes('Kikapcsolt szabály') || p.includes('Márk saját stílusa'))).toBe(false);
+  });
+});
+
 describe('kitalált számok elleni védőháló', () => {
   it('a levelekben nem szereplő összeget/százalékot kitöltendőre cseréli, a meglévőt megtartja', () => {
     const g = guardInventedFigures('Our fee is €5,000 plus 15% rev share. You have 4,100 wishlists and asked for $20k.', ['We have 4,100 wishlists. Budget: $20k'], 'en');
