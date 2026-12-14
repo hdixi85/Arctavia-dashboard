@@ -219,3 +219,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a pendingben megvan a `taskSuggestions` és a `rewriteForNewRules`. A két beragadt levelezést (Liyah, Arcade Heroes) a chat újra betöltötte → „Nem igényel választ” javaslat.
    Élesben a `taskSuggestions.assignees`-ben csak Dani van (Márk nincs aktív Admin/Csapattag felhasználóként?) – ellenőrizendő.
    Nyitott (Dani dönt): AUTO bekapcsoláskor rögtön élesben (próbaüzem nélkül)? a kapu marad? a 120 próbakör-választ a chat most írja meg? Az ütemezett futás eddig kihagyta a próbakört (3f).
+18. **Önálló küldés próbaüzem nélkül** (Dani 2026-12-14: „1 ok 2 ok 3 ok”): bekapcsoláskor rögtön élesben (`activateCategory` → `dry_run = false`), a kapu marad,
+   „Vissza próbaüzemre” megmarad; állapot `IMPLEMENTATION_STATUS.md` 33. A 120 próbakör-választ a chat írja (2026-12-14 este). Összevonás csak Dani engedélyével.

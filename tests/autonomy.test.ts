@@ -17,7 +17,7 @@ import { seed } from '../scripts/seed';
 
 /**
  * 5.3 Önállósági kapu (Dani 2026-12-14: 20 eset / téma; a 90% és a 0 kritikus hiba a leírás szerint).
- * Alapból minden jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemmel indul; a soha-nem-automatikus esetek kimaradnak.
+ * Alapból minden jóváhagyásos; AUTO-t csak admin kapcsol, rögtön élesben indul (próbaüzemre visszaváltható); a soha-nem-automatikus esetek kimaradnak.
  */
 type U = { id: string; role: 'admin' | 'csapattag' };
 let dani: U, mark: U, n = 0;
@@ -93,13 +93,15 @@ describe('Mérés és kapu', () => {
 });
 
 describe('Bekapcsolás és visszakapcsolás', () => {
-  it('csak admin, csak teljesült kapuval; próbaüzemben indul; éles küldés csak adminnak; vissza Csapattag is', async () => {
+  it('csak admin, csak teljesült kapuval; rögtön élesben indul; próbaüzem/éles váltás csak adminnak; vissza Csapattag is', async () => {
     await expect(activateCategory('store_link', dani)).rejects.toThrow(/Még nem kapcsolható be/);
     await cases('store_link', 20);
     await expect(activateCategory('store_link', mark)).rejects.toThrow(/csak admin/);
     await activateCategory('store_link', dani);
-    expect(await cat('store_link')).toMatchObject({ mode: 'auto', dryRun: true });
-    await expect(setDryRun('store_link', false, mark)).rejects.toThrow(/csak admin/);
+    expect(await cat('store_link')).toMatchObject({ mode: 'auto', dryRun: false });   // Dani, 2026-12-14: próbaüzem nélkül
+    await expect(setDryRun('store_link', true, mark)).rejects.toThrow(/csak admin/);
+    await setDryRun('store_link', true, dani);
+    expect((await cat('store_link')).dryRun).toBe(true);
     await setDryRun('store_link', false, dani);
     expect((await cat('store_link')).dryRun).toBe(false);
     await pauseCategory('store_link', mark);
@@ -118,7 +120,7 @@ describe('Önálló küldés (worker)', () => {
   async function enable(live: boolean) {
     await cases('store_link', 20);
     await activateCategory('store_link', dani);
-    if (live) await setDryRun('store_link', false, dani);
+    if (!live) await setDryRun('store_link', true, dani);
     await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
   }
 

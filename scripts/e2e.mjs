@@ -1908,7 +1908,7 @@ try {
     check('5.2: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   }
 
-  // 31. 5.3 Önállósági kapu: kérdéssor, próbakör a régi leveleken, bekapcsolás próbaüzemben (levél nem megy ki)
+  // 31. 5.3 Önállósági kapu: kérdéssor, próbakör a régi leveleken, bekapcsolás (rögtön éles), majd vissza próbaüzemre (levél nem megy ki)
   {
     const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
     const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
@@ -1951,13 +1951,17 @@ try {
     await page.click('[data-testid=shadow-good]');
     await page.waitForSelector('[data-testid=shadow-item]', { state: 'detached' });
     check('próbakör: az értékelés ellenőrzött eset lett', (await one(`SELECT count(*)::int AS n FROM autonomy_cases WHERE source = 'proba' AND category = 'store_link'`)).n === 1);
-    // a kapu teljesül (a további 19 eset itt adatbázisból: korábbi jóváhagyások helyett) → admin bekapcsolja, próbaüzemben
+    // a kapu teljesül (a további 19 eset itt adatbázisból: korábbi jóváhagyások helyett) → admin bekapcsolja (rögtön éles), majd próbaüzemre vált
     await db.query(`INSERT INTO autonomy_cases (category, source, verdict, ref_id) SELECT 'store_link', 'eles', 'jo', gen_random_uuid() FROM generate_series(1, 19)`);
     await page.reload();
     await page.waitForSelector('[data-testid=cat-store_link] [data-testid=gate-ok]');
+    await page.locator('[data-testid=cat-store_link]').screenshot({ path: `${SHOTS}/108-bekapcsolas-eles.png` });
     await page.click('[data-testid=cat-store_link] [data-testid=cat-activate]');
+    await page.waitForSelector('[data-testid=cat-store_link][data-mode=auto][data-dry="0"]');
+    check('bekapcsolva: rögtön élesben (próbaüzem nélkül)', (await one(`SELECT mode, dry_run FROM autonomy_categories WHERE key = 'store_link'`))?.dry_run === false);
+    await page.click('[data-testid=cat-store_link] [data-testid=cat-dry]');
     await page.waitForSelector('[data-testid=cat-store_link][data-mode=auto][data-dry="1"]');
-    check('bekapcsolva, próbaüzemben', (await one(`SELECT mode, dry_run FROM autonomy_categories WHERE key = 'store_link'`))?.dry_run === true);
+    check('visszaváltva próbaüzemre', (await one(`SELECT mode, dry_run FROM autonomy_categories WHERE key = 'store_link'`))?.dry_run === true);
     const d = await one(`SELECT d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
       WHERE d.status = 'aktiv' AND t.state = 'valaszra_var' AND t.category = 'normal' AND NOT t.internal AND t.hidden_at IS NULL AND t.ai_pending_at IS NULL AND NOT t.no_reply_suggested
         AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'

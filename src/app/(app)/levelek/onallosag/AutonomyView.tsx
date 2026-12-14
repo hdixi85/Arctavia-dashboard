@@ -21,7 +21,7 @@ const SEND_STATUS: Record<string, [string, string]> = {
 
 /**
  * 5.3: témánként mérjük, mennyire jók az agent választervei; ha egy témánál megvan a szint, az admin bekapcsolhatja az önálló válaszolást
- * (próbaüzemmel indul). Ellenőrző kérdéssor → szabályok; próbakör a régi leveleken → ellenőrzött esetek; szúrópróba az önálló levelekre.
+ * (bekapcsoláskor rögtön élesben – Dani, 2026-12-14; próbaüzemre visszaváltható). Ellenőrző kérdéssor → szabályok; próbakör a régi leveleken → ellenőrzött esetek; szúrópróba az önálló levelekre.
  */
 export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
   const router = useRouter();
@@ -66,10 +66,10 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
             {c.mode === 'auto' && <div className="tiny muted">Bekapcsolta: {c.changedBy ?? '–'}{c.changedAt ? `, ${fmtDateTime(c.changedAt)}` : ''} · ma {c.autoToday} levél{c.samplesOpen ? ` · ${c.samplesOpen} szúrópróba vár` : ''}</div>}
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {admin && c.mode !== 'auto' && <button className="tbtn" disabled={busy || !c.gate.ok} data-testid="cat-activate"
-                onClick={() => act({ action: 'activate', category: c.key }, 'Bekapcsolva próbaüzemben: rögzíti, mit küldene, de nem küld.', `Bekapcsolod az önálló válaszolást (${c.label})? Próbaüzemben indul: még nem küld, csak megmutatja, mit küldene.`)}>Bekapcsolás (próbaüzem)</button>}
+                onClick={() => act({ action: 'activate', category: c.key }, 'Bekapcsolva: ebben a témában az agent jóváhagyás nélkül küld.', `Bekapcsolod az önálló válaszolást (${c.label})? Rögtön élesben indul: az agent jóváhagyás nélkül elküldi a választ ebben a témában. Napi legfeljebb ${data.thresholds.dailyLimit} levél, ${data.thresholds.samplePct}% szúrópróba; az elküldött levelezés olvasott lesz (itt és a Gmailben). Ember dönt továbbra is: ajánlat, pénz, szerződés, tárgyalás, új címzett. Biztos?`)}>Bekapcsolás (éles)</button>}
               {admin && c.mode === 'auto' && c.dryRun && <button className="tbtn" disabled={busy} data-testid="cat-live"
                 onClick={() => act({ action: 'live', category: c.key, on: true }, 'Éles küldés bekapcsolva.', `Éles küldés: ebben a témában (${c.label}) az agent jóváhagyás nélkül elküldi a választ. Napi legfeljebb ${data.thresholds.dailyLimit} levél, ${data.thresholds.samplePct}% szúrópróba; az elküldött levelezés olvasott lesz (itt és a Gmailben). Biztos?`)}>Éles küldés bekapcsolása</button>}
-              {admin && c.mode === 'auto' && !c.dryRun && <button className="tbtn sub" disabled={busy} onClick={() => act({ action: 'live', category: c.key, on: false }, 'Vissza próbaüzemre.')}>Vissza próbaüzemre</button>}
+              {admin && c.mode === 'auto' && !c.dryRun && <button className="tbtn sub" disabled={busy} data-testid="cat-dry" onClick={() => act({ action: 'live', category: c.key, on: false }, 'Vissza próbaüzemre.')}>Vissza próbaüzemre</button>}
               {c.mode === 'auto' && <button className="tbtn sub" disabled={busy} data-testid="cat-pause" onClick={() => act({ action: 'pause', category: c.key }, 'Visszakapcsolva jóváhagyásra.')}>Vissza jóváhagyásra</button>}
               <button className="tbtn sub" disabled={busy || data.calibOpen.includes(c.key)} data-testid="cat-calibration" onClick={() => act({ action: 'calibration_request', category: c.key }, 'Kérdéssor kérve – a következő feldolgozáskor elkészül.')}>{data.calibOpen.includes(c.key) ? 'Kérdéssor készül…' : 'Kérdéssor kérése'}</button>
               {admin && <button className="tbtn sub" disabled={busy} onClick={() => act({ action: 'restart', category: c.key }, 'A számlálás újraindult.', 'Újraindítod a számlálást? Az eddigi esetek nem számítanak tovább ennél a témánál.')}>Számlálás újraindítása</button>}
