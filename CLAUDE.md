@@ -196,3 +196,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/api/autonomy`, `/api/rules` és `POST /api/coach` belépés nélkül 401; `/levelek/onallosag`, `/levelek/szabalyok` 307 (8 bájt); a pendingben megvan az
    `autoCategories`, `autonomy`, `coachRequests`, `replyRules`. (Az ingest-végpontok kulcs nélküli 401-ét innen nem lehet kipróbálni, mert a proxy minden
    kéréshez beteszi a kulcsot – ezt a vitest ellenőrzi.) Az ütemezett feladat promptja kiegészítve (3e coach, 3f önállóság, autoCategory) – 2026-12-14.
+   **Ellenőrző kérdések a chatben** (Dani 2026-12-14: „itt kérdezed, itt válaszolok, te feltöltöd”; döntése: „Rögtön aktív” – tudatos eltérés):
+   `POST /api/ingest/autonomy` `chatAnswers` [{category, question, answer, rule}] → a kulcs gazdája (admin) nevében aktív közös szabály + megválaszolt kérdés;
+   nem admin kulcsnál javaslat; ütemezett futásban soha. vitest 444/444, e2e 446/446. Munkaágon; összevonás Dani engedélyével.
