@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #45, 2026-12-14, csak leírás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #46, 2026-12-14: régi tervezetek új szabályokkal, Claude-csatlakozó B, feladat-javaslatok, „nem kell válasz” javítás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -214,3 +214,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 16. **Feladat-javaslatok a levelekből (16.1)** – Dani 2026-12-14 („Miért nem csinál feladatokat?” → „Mehet”, jóváhagyásos mód): kész a munkaágon (migráció 050, `src/lib/task-suggestions.ts`, `/api/ingest/tasks`, Feladatok → „💡 Javaslatok”; állapot `IMPLEMENTATION_STATUS.md` 31.). A chat javasol (felelős név szerint, határidő csak idézettel), ember fogad el; régi levelezések visszamenőleg is. vitest 463/463, e2e 463/463. Az ütemezett feladat promptja kiegészítve (csak ha a pendingben van `taskSuggestions`).
 17. **Hibajavítás: a chat „nem kell válasz” döntése** (Dani 2026-12-14: „Igen!”): eddig a levelezés „válaszra vár” + „AI-feldolgozásra vár” maradt; most „Nem igényel választ” javaslat
    (ember visszanyithatja; olvasottság nem változik), kézzel visszanyitottat / élő tervezetest nem érint (`src/lib/briefing.ts`, `tests/chat-no-reply.test.ts`; állapot `IMPLEMENTATION_STATUS.md` 32.).
+   **A 15. (1) + B, a 16. és a 17. ÖSSZEVONVA (Dani: „Igen!”, 2026-12-14): PR #46**; vitest 465/465, e2e 463/463. Élesítés ellenőrizve (2026-12-14 20:53 UTC): web + worker success;
+   `/api/health` 200; `/feladatok`, `/beallitasok` 307 (8 bájt), `/oauth/authorize` 307; `/api/mcp` 401 + `WWW-Authenticate`; `/api/oauth/register` 403 (a csatlakozó KI);
+   a pendingben megvan a `taskSuggestions` és a `rewriteForNewRules`. A két beragadt levelezést (Liyah, Arcade Heroes) a chat újra betöltötte → „Nem igényel választ” javaslat.
+   Élesben a `taskSuggestions.assignees`-ben csak Dani van (Márk nincs aktív Admin/Csapattag felhasználóként?) – ellenőrizendő.
+   Nyitott (Dani dönt): AUTO bekapcsoláskor rögtön élesben (próbaüzem nélkül)? a kapu marad? a 120 próbakör-választ a chat most írja meg? Az ütemezett futás eddig kihagyta a próbakört (3f).
