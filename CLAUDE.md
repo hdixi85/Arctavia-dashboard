@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #43, 2026-12-14). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #44, 2026-12-14). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -199,5 +199,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **Ellenőrző kérdések a chatben** (Dani 2026-12-14: „itt kérdezed, itt válaszolok, te feltöltöd”; döntése: „Rögtön aktív” – tudatos eltérés):
    `POST /api/ingest/autonomy` `chatAnswers` [{category, question, answer, rule}] → a kulcs gazdája (admin) nevében aktív közös szabály + megválaszolt kérdés;
    nem admin kulcsnál javaslat; ütemezett futásban soha. vitest 444/444, e2e 446/446. **Összevonva: PR #43** (Dani engedélyével, 2026-12-14).
-   Betöltve élesben (2026-12-14): Dani 18 válaszából 17 aktív közös szabály (a pendingben `replyRules` = 17). Visszatartva: a 3. válasz
-   („nem PC/VR → udvarias elutasítás”), amíg Dani nem dönt arról, hogy a PS VR2 VR-nek számít-e (19. kérdés). Kiküldve a 19–32. kérdés.
+   Betöltve élesben (2026-12-14): Dani 1–32. válaszaiból 31 aktív közös szabály (25 témához kötött + 6 minden levélre; `general: true`, PR #44).
+   A 3. válasz a PS VR2 tisztázása után (19A: VR-nek számít) került be. 29B: creator kulcsot vár → ember dönt, prioritás magas, suggestedAction
+   „Creator kulcsot vár – te döntesz.” (ez a „külön jelzés”). Kiküldve a 33–41. kérdés (válaszra vár).
