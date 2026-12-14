@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #44, 2026-12-14). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #45, 2026-12-14, csak leírás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -202,3 +202,11 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Betöltve élesben (2026-12-14): Dani 1–32. válaszaiból 31 aktív közös szabály (25 témához kötött + 6 minden levélre; `general: true`, PR #44).
    A 3. válasz a PS VR2 tisztázása után (19A: VR-nek számít) került be. 29B: creator kulcsot vár → ember dönt, prioritás magas, suggestedAction
    „Creator kulcsot vár – te döntesz.” (ez a „külön jelzés”). A 33–41. válasz is betöltve (2026-12-14): összesen 40 aktív szabály (15 minden levélre); 33: suggestedAction „A fejlesztő türelmetlenkedik…”; 38: ember dönt, magas, „Rendezvény-meghívó – te döntesz.”; 41: arctavia.games az aláírás alatt. 42A (Dani, 2026-12-14): „Más kiadóval is tárgyal.” jelzés mindig (41. szabály, 16 minden levélre). **TEENDŐ a Publisher Score (V1.8 9.) elkészülte után:** ezt a szabályt át kell írni „csak 85 pont felett” feltételre, és a pontszámot a pendingben átadni.
+15. **Dani 2026-12-14 este – terv jóváhagyva (46A, sorrend):** (1) régi tervezetek az új szabályok szerint (43A: csak tervezet, ő hagyja jóvá) – kész a munkaágon
+   (`IMPLEMENTATION_STATUS.md` 29.), mellette: megválaszolt levél olvasott (Gmailből / csapattagtól is), és javítva, hogy a chat által átírt emlékeztető elküldhető maradjon;
+   (2) tanulás a régi levelezésből – a kérdéseket a chatben teszem fel; (3) napi agent-jelentés **este** (44A), Ma oldal + értesítés, számok az adatbázisból;
+   (4) játékértékelés: Publisher Score (V1.8 9.), a játékok store-oldallal és videóval (a chat a levelezésből, az app ellenőrzi) – Kokingstudio is ide; (5) hangasszisztens (2.1):
+   Dani kérdése a költség (A: appba építve, kb. 10–35 USD/hó Sonnet, 5–20 kérdés/nap, becslés; B: Claude mobilapp + saját csatlakozó, külön díj nélkül) – döntésre vár.
+   Liyah szála: METAL RAGE-ről leválasztva (a levél a KICKSLAUGHT-ról szól); az ebből lett üres METAL RAGE adatlap rejtve (visszaállítható).
+   AUTO bekapcsolás: Dani most szeretné → a kapu (20 eset / 90% / 0 kritikus, a próbakörrel) kell; a számlálás minden új szabálynál újraindul (leírás 5.3).
+   Nyitott: az utánkövetés témában a próbakör nem ad esetet (bejövő levélre épül) → a kapu ott nem teljesülhet – javítandó (pl. régi emlékeztetőink próbaköre).
