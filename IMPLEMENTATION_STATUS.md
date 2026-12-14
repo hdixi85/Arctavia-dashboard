@@ -391,6 +391,19 @@ Dani kérése (2026-12-14): „a régebbieket is így kezelje” (43A: csak vál
   (`answeredReadTick`, worker percenként, mindig BE; levelenként egyszer – a kézi „Olvasatlannak jelölöm” megmarad; migráció 048). Az appból küldött válasznál ez eddig is így volt.
 - Tesztek: `tests/rewrite-read.test.ts` (3); 6 szándékos hibából 6-ot elkap. vitest 447/447, e2e 446/446 (a 31. szakasz saját tervezetet készít, ha a korábbi lépések mindet elküldték).
 
+## 30. Hangasszisztens „B”: Claude-csatlakozó (MCP + OAuth), 1. fázis – csak olvasás – munkaágon (2026-12-14)
+
+Dani döntése (2026-12-14): „legyen az A és B is, és én döntök, melyiket kapcsolom be (kezdd a B-vel)”. Tudatos eltérés a V1.8 2.1-től: a B nem az appba épül,
+hanem a Claude-app (szöveg + hangmód) éri el az appot saját csatlakozóként. Az A (appba épített, API-díjas) később.
+- **Alapból KI**; admin kapcsolja (Beállítások → Claude-csatlakozó). Kikapcsolva minden kulcs azonnal érvénytelen. Hozzáférések listája + visszavonás (admin).
+- **Belépés:** OAuth 2.1 – automatikus kliens-regisztráció (csak claude.ai / claude.com visszahívási cím), PKCE S256 kötelező, egyszer használható kód (hibás próbánál is elhasználódik),
+  1 órás hozzáférési kulcs, 30 napos frissítő kulcs forgatással; csak hash tárolódik. A felhasználó a saját fiókjával (és 2FA-val) lép be és jóváhagyja (`/oauth/authorize`).
+  Csak Admin és Csapattag; szerepváltásnál / inaktiválásnál megszűnik. Migráció 049.
+- **7 eszköz, mind csak olvas:** Mi van ma (a Ma oldal számai), döntésre váró levelek, egy levelezés (utolsó 6 levél + választerv), keresés, játék adatlap, feladatok, válaszszabályok.
+  Levelet nem küld, semmit nem módosít; kulcsok kitakarva; belső játékadat csak adminnak; eladási adat nincs. Minden hívás naplózva (`mcp_tool`).
+- Leírás: `docs/CLAUDE-CSATLAKOZO.md`. Tesztek: `tests/mcp.test.ts` (11); 11 szándékos hibából 11-et elkap; e2e 32. szakasz (belépés → jóváhagyás → kulcs → kérdés → visszavonás).
+- Nyitott: hogy a Claude **hangmódja** használja-e az egyéni csatlakozót, előre nem ellenőrizhető – Dani kipróbálja.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

@@ -1989,6 +1989,61 @@ try {
     check('5.3: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   }
 
+  {
+    // 32) Hangasszisztens „B”: Claude-csatlakozó (MCP + OAuth) – alapból KI, admin kapcsolja; belépés + jóváhagyás; csak olvasás
+    const { createHash, randomBytes } = await import('node:crypto');
+    const CB = 'https://claude.ai/api/mcp/auth_callback';
+    check('Claude-csatlakozó: alapból KI (regisztráció tiltva)', (await fetch(BASE + '/api/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [CB] }) })).status === 403);
+    await page.goto(BASE + '/beallitasok');
+    await page.locator('[data-testid=mcp-panel]').scrollIntoViewIfNeeded();
+    check('Beállítások: a csatlakozó címe látszik', ((await page.textContent('[data-testid=mcp-url]')) ?? '').endsWith('/api/mcp'));
+    await page.check('[data-testid=mcp-toggle]');
+    await page.waitForSelector('[data-testid=mcp-panel] [role=status]:has-text("Mentve")');
+    check('admin bekapcsolta', (await one(`SELECT value FROM app_settings WHERE key = 'mcp.enabled'`))?.value === true);
+    const reg = await (await fetch(BASE + '/api/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [CB] }) })).json();
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const auth = `/oauth/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent(CB)}&code_challenge=${challenge}&code_challenge_method=S256&state=e2e-allapot`;
+    const ctxC = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    let landed = '';
+    await ctxC.route('https://claude.ai/**', (r) => { landed = r.request().url(); return r.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }); });
+    const pc = await ctxC.newPage();
+    pc.on('pageerror', (e) => errors.push('consent: ' + e.message));
+    await pc.goto(BASE + auth);
+    check('belépés nélkül a belépő oldalra visz, visszatérési címmel', pc.url().includes('/belepes?vissza=') && await pc.isVisible('[data-testid=login-oauth-note]'));
+    await pc.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pc.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pc.click('button:has-text("Belépés")');
+    await pc.waitForSelector('[data-testid=oauth-allow]');
+    check('belépés után a jóváhagyó oldal (Csapattag)', pc.url().includes('/oauth/authorize') && ((await pc.textContent('[data-testid=oauth-consent]')) ?? '').includes('Csak olvasás'));
+    check('jóváhagyó oldal: nincs vízszintes túlcsordulás', await pc.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await pc.screenshot({ path: `${SHOTS}/105-claude-jovahagyas.png`, fullPage: true });
+    await pc.click('[data-testid=oauth-allow]');
+    for (let i = 0; i < 50 && !landed; i++) await pc.waitForTimeout(100);
+    const back = landed ? new URL(landed) : null;
+    check('engedélyezés után vissza a Claude-hoz kóddal és állapottal', !!back && back.searchParams.get('state') === 'e2e-allapot' && (back.searchParams.get('code') ?? '').startsWith('mc_'), landed.slice(0, 60));
+    await ctxC.close();
+    const tok = await (await fetch(BASE + '/api/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: back?.searchParams.get('code') ?? '', client_id: reg.client_id, redirect_uri: CB, code_verifier: verifier }) })).json();
+    const mcp = (body) => fetch(BASE + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok.access_token}` }, body: JSON.stringify(body) }).then((r) => r.json());
+    const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } });
+    check('MCP: kapcsolat (initialize)', init.result?.serverInfo?.name === 'arctavia-desk');
+    const day = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mai_attekintes', arguments: {} } });
+    const dayData = JSON.parse(day.result?.content?.[0]?.text ?? '{}');
+    const tile = await one(`SELECT count(*)::int AS n FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var'`);
+    check('MCP: „Mi van ma?” – a szám = a Ma oldal „válaszra vár” csempéje', dayData.szamok?.valaszra_varo_levelezes === tile.n, `${dayData.szamok?.valaszra_varo_levelezes} = ${tile.n}`);
+    await page.reload();
+    await page.waitForSelector('[data-testid=mcp-grants]');
+    check('Beállítások: Márk hozzáférése látszik', ((await page.textContent('[data-testid=mcp-grants]')) ?? '').includes('Márk'));
+    await page.locator('[data-testid=mcp-panel]').screenshot({ path: `${SHOTS}/106-claude-csatlakozo-beallitas.png` });
+    await page.click('[data-testid=mcp-revoke]');
+    await page.waitForSelector('[data-testid=mcp-grants]', { state: 'detached' });
+    const after = await fetch(BASE + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok.access_token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' }) });
+    check('visszavonás után a kulcs nem él (401)', after.status === 401);
+    await page.uncheck('[data-testid=mcp-toggle]');
+    await page.waitForSelector('[data-testid=mcp-panel] [role=status]:has-text("Mentve")');
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

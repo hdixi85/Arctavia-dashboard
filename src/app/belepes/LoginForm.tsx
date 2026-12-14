@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { api } from '@/components/api';
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string } = {}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [step, setStep] = useState<'pw' | 'code'>('pw');
@@ -14,7 +14,7 @@ export function LoginForm() {
       e.preventDefault(); setBusy(true); setErr('');
       const r = await api<{ error?: string; restart?: boolean; recoveryUsed?: boolean }>('/api/auth/login/mfa', 'POST', { code });
       setBusy(false);
-      if (r.ok) { location.href = r.data.recoveryUsed ? '/beallitasok/ketlepcsos?tartalek=1' : '/'; return; }
+      if (r.ok) { location.href = r.data.recoveryUsed ? '/beallitasok/ketlepcsos?tartalek=1' : (next ?? '/'); return; }
       setErr(r.data?.error ?? 'Sikertelen belépés.');
       if (r.data?.restart) { setStep('pw'); setCode(''); setPassword(''); }
     }}>
@@ -33,7 +33,7 @@ export function LoginForm() {
       const r = await api<{ error?: string; mfa?: boolean }>('/api/auth/login', 'POST', { email, password });
       setBusy(false);
       if (r.ok && r.data.mfa) { setStep('code'); return; }
-      if (r.ok) location.href = '/'; else setErr(r.data?.error ?? 'Sikertelen belépés.');
+      if (r.ok) location.href = next ?? '/'; else setErr(r.data?.error ?? 'Sikertelen belépés.');
     }}>
       <div className="field"><label htmlFor="email">E-mail</label>
         <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
