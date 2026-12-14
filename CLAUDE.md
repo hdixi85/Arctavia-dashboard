@@ -201,4 +201,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    nem admin kulcsnál javaslat; ütemezett futásban soha. vitest 444/444, e2e 446/446. **Összevonva: PR #43** (Dani engedélyével, 2026-12-14).
    Betöltve élesben (2026-12-14): Dani 1–32. válaszaiból 31 aktív közös szabály (25 témához kötött + 6 minden levélre; `general: true`, PR #44).
    A 3. válasz a PS VR2 tisztázása után (19A: VR-nek számít) került be. 29B: creator kulcsot vár → ember dönt, prioritás magas, suggestedAction
-   „Creator kulcsot vár – te döntesz.” (ez a „külön jelzés”). Kiküldve a 33–41. kérdés (válaszra vár).
+   „Creator kulcsot vár – te döntesz.” (ez a „külön jelzés”). A 33–41. válasz is betöltve (2026-12-14): összesen 40 aktív szabály (15 minden levélre); 33: suggestedAction „A fejlesztő türelmetlenkedik…”; 38: ember dönt, magas, „Rendezvény-meghívó – te döntesz.”; 41: arctavia.games az aláírás alatt. Nyitott (Danit megkérdeztem): 34 – „85+ score esetén jelezze, hogy másokkal is tárgyal”; a Publisher Score (V1.8 9.) még nincs kész, és külső módban a mostani „üzleti pontszám” csak szabályalapú (demo) szám, ezért a 85-ös feltétel még nincs betöltve.
