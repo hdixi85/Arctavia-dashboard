@@ -4,6 +4,8 @@ import { canEdit } from '@/lib/permissions';
 import { assignees, listTasks, recentlyClosed, taskCounts, VIEWS, type TaskView } from '@/lib/tasks';
 import { q } from '@/lib/db';
 import { TasksBoard } from './TasksBoard';
+import { SuggestionsPanel } from './SuggestionsPanel';
+import { listSuggestions } from '@/lib/task-suggestions';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +16,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   const view: TaskView = (VIEWS as readonly string[]).includes(sp.n ?? '') ? (sp.n as TaskView) : 'nekem';
   const [items, counts, people, closed, projects] = await Promise.all([listTasks(view, user.id), taskCounts(user.id), assignees(), recentlyClosed(),
     q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL AND status = 'aktiv' ORDER BY name`)]);
+  const mayDecide = user.role === 'admin' || user.role === 'csapattag';
+  const suggestions = mayDecide ? await listSuggestions() : [];
   const tabs = [
     { href: '/feladatok?n=nekem', label: `Nekem · ${counts.nekem}`, active: view === 'nekem', testid: 'tab-nekem' },
     { href: '/feladatok?n=csapat', label: `Csapat · ${counts.csapat}`, active: view === 'csapat', testid: 'tab-csapat' },
@@ -22,6 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   return (
     <>
       <TopBar title="Feladatok" back="/ma" tabs={tabs} />
+      {suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}
       <TasksBoard view={view} items={JSON.parse(JSON.stringify(items))} closed={JSON.parse(JSON.stringify(closed))} people={people} projects={projects}
         me={user.id} canEdit={canEdit(user)} />
     </>

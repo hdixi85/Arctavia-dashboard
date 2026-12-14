@@ -96,7 +96,7 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
           </div>
           <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
             {lbl(STATUS, t.status)} · {t.owner_name ?? (t.owner_text || 'nincs felelős')}{t.due_at ? ` · határidő ${day(t.due_at)}` : ''} · {lbl(KIND, t.kind)}
-            {t.project_name && <> · <a href={`/projektek/${t.project_id}`}>{t.project_name}</a></>}{t.source !== 'kezi' ? ` · forrás: ${SRC[t.source] ?? t.source}` : ''}
+            {t.project_name && <> · <a href={`/projektek/${t.project_id}`}>{t.project_name}</a></>}{t.source !== 'kezi' ? ` · forrás: ${SRC[t.source] ?? t.source}` : ''}{t.source === 'level' && t.source_ref ? <> · <a href={`/levelek/${t.source_ref}`} data-testid="task-thread-link">levelezés</a></> : null}
           </div>
           {t.status === 'blokkolt' && t.blocked_reason && <div className="tiny b-bad">Elakadás: {t.blocked_reason}</div>}
           {open === t.id && (

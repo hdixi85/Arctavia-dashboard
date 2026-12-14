@@ -404,6 +404,19 @@ hanem a Claude-app (szöveg + hangmód) éri el az appot saját csatlakozóként
 - Leírás: `docs/CLAUDE-CSATLAKOZO.md`. Tesztek: `tests/mcp.test.ts` (11); 11 szándékos hibából 11-et elkap; e2e 32. szakasz (belépés → jóváhagyás → kulcs → kérdés → visszavonás).
 - Nyitott: hogy a Claude **hangmódja** használja-e az egyéni csatlakozót, előre nem ellenőrizhető – Dani kipróbálja.
 
+## 31. Feladat-javaslatok a levelekből (16.1) – jóváhagyásos mód – munkaágon (2026-12-14)
+
+Dani kérdése (2026-12-14): „Miért nem csinál feladatokat?” – a 16.1 szerinti „az agent feladatot oszthat ki” rész hiányzott (a feladatkezelő csak kézi volt;
+ez a hiánylistáról is kimaradt). Dani: „Mehet” (jóváhagyásos mód).
+- A chat a levélfeldolgozáskor levelezésenként legfeljebb 3 teendőt javasolhat (`tasks` a briefing-elemben): cím, indok, típus, prioritás, felelős (csak aktív Admin /
+  Csapattag neve, különben nincs felelős), határidő CSAK a levélből szó szerint idézve (`dueQuote`, az app ellenőrzi). Kitöltetlen rész tilos.
+- **Csak javaslat:** Feladatok oldal → „💡 Javaslatok a levelekből”: Elfogadom (a felelős átírható) → feladat lesz (forrás: levél, link a levelezésre); Elvetem → nem jön vissza.
+  Automatikus kiosztás nincs (a leírás AUTO módja később, admin kapcsolná). Ma oldal: „📋 … · 💡 N javaslat”. Külön értesítés nincs (16.1: ne minden eseményből push).
+- Ismétlés nincs: levelezésenként ugyanaz a teendő egyszer (az elvetett sem); a chat látja a meglévőket (`openTasks`).
+- **Régi levelezések visszamenőleg:** a már feldolgozott, válaszra váró levelezéseket a chat körönként 15-ösével átnézi (`taskSuggestions.checks` → `/api/ingest/tasks`).
+- Migráció 050, `src/lib/task-suggestions.ts`. Tesztek: `tests/task-suggestions.test.ts` (5); 10 szándékos hibából 9-et elkap, 1 egyenértékű (ugyanazt csinálja). e2e 33. szakasz.
+  vitest 463/463, e2e 463/463.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

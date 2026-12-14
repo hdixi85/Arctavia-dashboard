@@ -2044,6 +2044,33 @@ try {
     await page.waitForSelector('[data-testid=mcp-panel] [role=status]:has-text("Mentve")');
   }
 
+  {
+    // 33) 16.1 Feladat-javaslatok a levelekből – jóváhagyásos: Elfogadom → feladat, Elvetem → nem jön vissza
+    const th = await one(`SELECT id, coalesce(nullif(topic, ''), subject) AS title FROM mail_threads WHERE hidden_at IS NULL AND NOT internal ORDER BY last_message_at DESC LIMIT 1`);
+    await db.query(`INSERT INTO task_suggestions (thread_id, title, norm_title, reason, kind, priority, owner_id) VALUES
+      ($1, 'E2E: döntés a kiadásról', 'e2e döntés a kiadásról', 'A fejlesztő a döntésünkre vár.', 'dontes_elokeszites', 'magas', (SELECT id FROM users WHERE email = 'dani@arctavia.games')),
+      ($1, 'E2E: build kipróbálása', 'e2e build kipróbálása', 'Megjött a demó.', 'qa', 'kozepes', NULL)`, [th.id]);
+    await page.goto(BASE + '/ma');
+    check('Ma: a javaslatok száma a feladat-gombon', ((await page.textContent('[data-testid=ma-task-suggestions]')) ?? '').includes('2 javaslat'));
+    await page.goto(BASE + '/feladatok');
+    await page.waitForSelector('[data-testid=task-suggestions]');
+    check('Feladatok: 2 javaslat, a levelezésre mutat', (await page.locator('[data-testid=task-suggestion]').count()) === 2 && await page.isVisible(`[data-testid=task-suggestion] a[href="/levelek/${th.id}"]`));
+    check('Feladatok (javaslatok): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/107-feladat-javaslatok.png`, fullPage: true });
+    const first = page.locator('[data-testid=task-suggestion]:has-text("E2E: döntés a kiadásról")');
+    await first.locator('[data-testid=suggestion-owner]').selectOption({ label: 'Márk' });
+    await first.locator('[data-testid=suggestion-accept]').click();
+    await page.waitForSelector('[data-testid=task-suggestion]:has-text("E2E: döntés a kiadásról")', { state: 'detached' });
+    const todo = await one(`SELECT t.source, t.source_ref, u.email FROM todos t LEFT JOIN users u ON u.id = t.owner_id WHERE t.title = 'E2E: döntés a kiadásról' AND t.deleted_at IS NULL`);
+    check('Elfogadom → feladat Márknak, forrás: levél', todo?.source === 'level' && todo?.source_ref === th.id && todo?.email === 'mark.ablonczy@arctavia.games');
+    await page.locator('[data-testid=task-suggestion]:has-text("E2E: build kipróbálása") [data-testid=suggestion-reject]').click();
+    await page.waitForSelector('[data-testid=task-suggestions]', { state: 'detached' });
+    check('Elvetem → nincs belőle feladat, a javaslat elvetve', !(await one(`SELECT 1 AS x FROM todos WHERE title = 'E2E: build kipróbálása'`))
+      && (await one(`SELECT status FROM task_suggestions WHERE title = 'E2E: build kipróbálása'`))?.status === 'elvetve');
+    await page.goto(BASE + '/feladatok?n=csapat');
+    check('a feladatnál link a levelezésre', await page.isVisible(`[data-testid=task-thread-link][href="/levelek/${th.id}"]`));
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
