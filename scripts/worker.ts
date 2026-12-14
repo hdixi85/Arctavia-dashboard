@@ -30,6 +30,7 @@ import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
 import { cleanupFreePartnerDomains, clearDetachedTopics, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
 import { autoReadTick } from '../src/lib/auto-read';
+import { autoSendTick } from '../src/lib/autonomy';
 import { jobError, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
@@ -281,4 +282,9 @@ setInterval(every('Piacelemzés', market), 20_000);
 setInterval(jobHistory, 60_000);
 setInterval(every('Slack-sor', slack), 15_000);
 setInterval(every('Steam, kívánságlista, tartalom-számok', steam), 60_000);
+// 5.3 önálló válaszolás: csak az admin által bekapcsolt kategóriákban (alapból egyik sem); próbaüzemben nem küld; napi limit, vészleállítás
+setInterval(every('Önálló válaszolás (5.3)', async () => {
+  const r = await autoSendTick();
+  if (r.sent || r.dry || r.rejected) console.log(new Date().toISOString(), 'önálló válaszolás:', JSON.stringify(r));
+}), 60_000);
 setTimeout(jobHistory, 15_000);

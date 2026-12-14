@@ -1908,6 +1908,75 @@ try {
     check('5.2: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   }
 
+  // 31. 5.3 Önállósági kapu: kérdéssor, próbakör a régi leveleken, bekapcsolás próbaüzemben (levél nem megy ki)
+  {
+    const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const ingestKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${me.id}', 'e2e-autonomy')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const auth = { authorization: `Bearer ${ingestKey}` };
+    await page.goto(BASE + '/levelek');
+    await page.click('[data-testid=autonomy-link]');
+    await page.waitForSelector('[data-testid=autonomy]');
+    check('önállóság: 4 téma, mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 4
+      && await page.locator('[data-testid=cat-store_link] [data-testid=cat-activate]').isDisabled());
+    check('a kapu kiírja, mi hiányzik (20 eset)', ((await page.textContent('[data-testid=cat-store_link] [data-testid=gate-missing]')) ?? '').includes('/20'));
+    // ellenőrző kérdéssor: kérés → a chat kérdése → válasz = közös szabály
+    await page.click('[data-testid=cat-store_link] [data-testid=cat-calibration]');
+    await page.waitForSelector('[data-testid=cat-store_link] [data-testid=cat-calibration]:has-text("készül")');
+    const g = await (await page.request.get(BASE + '/api/ingest/autonomy', { headers: auth })).json();
+    check('a chat megkapja a kérdéssor-kérést', g.calibrationRequests?.[0]?.category === 'store_link');
+    const rq = await page.request.post(BASE + '/api/ingest/autonomy', { headers: auth, data: { calibration: [{ requestId: g.calibrationRequests[0].requestId, category: 'store_link',
+      question: 'Ha egy játékbeküldésből hiányzik a store link, mit tegyen az agent?', options: [{ label: 'Kérje be udvariasan', rule: 'Hiányzó store linknél kérd be udvariasan, más feltétel nélkül.' }, { label: 'Ember döntsön', rule: '' }] }] } });
+    check('kérdés betöltve', rq.status() === 200 && (await rq.json()).questions === 1);
+    await page.reload();
+    await page.waitForSelector('[data-testid=question]');
+    await page.locator('[data-testid=question]').first().screenshot({ path: `${SHOTS}/102-ellenorzo-kerdes.png` });
+    await page.click('[data-testid=question-option] >> nth=0');
+    await page.waitForSelector('[data-testid=question]', { state: 'detached' });
+    check('a válaszból aktív közös szabály lett', (await one(`SELECT status, kind FROM reply_rules WHERE text LIKE 'Hiányzó store linknél%'`))?.status === 'aktiv');
+    // próbakör a régi leveleken
+    await page.click('[data-testid=shadow-create]');
+    await page.waitForSelector('[role=status]:has-text("próbakörbe")');
+    const sg = await (await page.request.get(BASE + '/api/ingest/autonomy', { headers: auth })).json();
+    check('próbakör: a chat megkapja a régi leveleket', (sg.shadowTests?.length ?? 0) >= 1, String(sg.shadowTests?.length));
+    check('próbakör: a chat csak a bejövő levélig látja a levelezést', sg.shadowTests.every((t) => t.messages[t.messages.length - 1].direction === 'in'));
+    const items = sg.shadowTests.map((t, i) => i === 0
+      ? { testId: t.testId, category: 'store_link', summary: 'Megköszönjük, és bekérjük a store linket.', body: 'Hi,\n\nThank you for reaching out. Could you share the store link so we can take a closer look?\n\nBest regards,\nThe Arctavia Team', lang: 'en' }
+      : { testId: t.testId, skip: 'Nem rutin téma.' });
+    const sr = await page.request.post(BASE + '/api/ingest/autonomy', { headers: auth, data: { shadow: items } });
+    check('próbakör: a válasz betöltve', sr.status() === 200 && (await sr.json()).shadow?.[0]?.ok === true);
+    await page.reload();
+    await page.waitForSelector('[data-testid=shadow-item]');
+    await page.locator('[data-testid=shadow-item]').first().screenshot({ path: `${SHOTS}/103-probakor.png` });
+    await page.click('[data-testid=shadow-good]');
+    await page.waitForSelector('[data-testid=shadow-item]', { state: 'detached' });
+    check('próbakör: az értékelés ellenőrzött eset lett', (await one(`SELECT count(*)::int AS n FROM autonomy_cases WHERE source = 'proba' AND category = 'store_link'`)).n === 1);
+    // a kapu teljesül (a további 19 eset itt adatbázisból: korábbi jóváhagyások helyett) → admin bekapcsolja, próbaüzemben
+    await db.query(`INSERT INTO autonomy_cases (category, source, verdict, ref_id) SELECT 'store_link', 'eles', 'jo', gen_random_uuid() FROM generate_series(1, 19)`);
+    await page.reload();
+    await page.waitForSelector('[data-testid=cat-store_link] [data-testid=gate-ok]');
+    await page.click('[data-testid=cat-store_link] [data-testid=cat-activate]');
+    await page.waitForSelector('[data-testid=cat-store_link][data-mode=auto][data-dry="1"]');
+    check('bekapcsolva, próbaüzemben', (await one(`SELECT mode, dry_run FROM autonomy_categories WHERE key = 'store_link'`))?.dry_run === true);
+    const d = await one(`SELECT d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+      WHERE d.status = 'aktiv' AND t.state = 'valaszra_var' AND t.category = 'normal' AND NOT t.internal AND t.hidden_at IS NULL AND t.ai_pending_at IS NULL AND NOT t.no_reply_suggested
+        AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
+        AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
+        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
+        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`);
+    await db.query(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id]);
+    const tick = execSync(`npx tsx -e "import('./src/lib/autonomy.ts').then(m => m.autoSendTick()).then((r) => { console.log('TICK=' + JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/TICK=(\S+)/)[1];
+    check('próbaüzem: rögzítette, mit küldene', JSON.parse(tick).dry === 1 && JSON.parse(tick).sent === 0, tick);
+    await page.reload();
+    await page.waitForSelector('[data-testid=auto-item]:has-text("Próbaüzem")');
+    check('önállóság: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/104-onallo-valaszolas.png`, fullPage: true });
+    await page.click('[data-testid=cat-store_link] [data-testid=cat-pause]');
+    await page.waitForSelector('[data-testid=cat-store_link][data-mode=jovahagyas]');
+    check('vissza jóváhagyásra', (await one(`SELECT mode FROM autonomy_categories WHERE key = 'store_link'`))?.mode === 'jovahagyas');
+    check('5.3: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

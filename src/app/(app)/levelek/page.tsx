@@ -11,6 +11,8 @@ import { aiPendingNote } from '@/lib/ai-pending';
 import { requirePageUser } from '@/lib/auth';
 import { pendingCompanyProposals, recentCommands } from '@/lib/coach';
 import { CommandBar } from '@/components/CommandBar';
+import Link from 'next/link';
+import { q1 } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 // fő fülek: uj | folyamatban | lezart; további szűrők (a régi linkek is működnek): dontes, osszes, kesobbre, tajekoztato
@@ -29,6 +31,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const cards = rows.slice(0, n);
   const showBar = view === 'uj' || view === 'dontes';
   const [recent, pendingRules] = showBar ? await Promise.all([recentCommands(u.id, 5), u.role === 'admin' ? pendingCompanyProposals() : Promise.resolve(0)]) : [[], 0];
+  // 5.3: mennyi vár értékelésre az önálló válaszoláshoz (próbakör, kérdés, szúrópróba) és hány téma önálló
+  const auto = showBar ? await q1<{ todo: number; on: number }>(`SELECT (SELECT count(*) FROM shadow_tests WHERE status = 'var_ember')::int + (SELECT count(*) FROM calibration_questions WHERE status = 'nyitott')::int
+      + (SELECT count(*) FROM auto_sends WHERE sample AND sample_verdict IS NULL AND status <> 'elutasitva')::int AS todo, (SELECT count(*)::int FROM autonomy_categories WHERE mode = 'auto') AS on`) : null;
   const tab = (f: string, label: string, active: boolean) => ({ href: `/levelek?f=${f}`, label, active, testid: `tab-${f}` });
   return (
     <>
@@ -37,6 +42,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
         tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
         tab('lezart', 'Lezárt', ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'].includes(view)),
       ]} />
+      {showBar && <Link href="/levelek/onallosag" className="card row small" style={{ gap: 6, textDecoration: 'none' }} data-testid="autonomy-link">
+        <b>🤖 Önálló válaszolás</b><span className="muted">{auto?.on ? `${auto.on} téma önálló` : 'minden téma jóváhagyásos'}</span><span className="spacer" />
+        {auto?.todo ? <span className="badge b-warn">{auto.todo} vár rád</span> : null}<span aria-hidden>›</span></Link>}
       {showBar && <CommandBar recent={JSON.parse(JSON.stringify(recent))} pendingRules={pendingRules} visibleIds={cards.filter((x) => x.state === 'valaszra_var' && x.category === 'normal').map((x) => x.id)} />}
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />

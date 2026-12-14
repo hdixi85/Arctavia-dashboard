@@ -366,6 +366,19 @@ Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és n
 - **Tesztek:** `tests/coach.test.ts` (10) + `tests/ai.test.ts` +1 (API-prompt); 19 szándékos hibából 19-et elkap. vitest 431/431, e2e 432/432 (30. rész).
 - **Ütemezett feladat:** a promptot összevonáskor kell kiegészíteni a `coachRequests` lépéssel (élesítés előtt nincs mit feldolgoznia).
 
+## 28. Önállósági kapu (5.3): mérés témánként, kérdéssor, próbakör, AUTO csak admin kapcsolja – munkaágon (2026-12-14)
+- **Dani döntése (2026-12-14):** ne kelljen kivárni 30 élő esetet → „B”: ellenőrző kérdéssor + próbakör a régi leveleken, a küszöb **20 eset / téma** („Egyelőre 20”). A 90% és a 0 kritikus hiba a leírás szerint marad. A küszöböt csak admin állítja (Levelek → 🤖 Önálló válaszolás → Küszöbök).
+- **Témák (4):** első válasz játékbeküldésre, store link / anyag bekérése, rutin creator-kérdés, utánkövetés. A chat minden választervnél megadja az `autoCategory`-t (vagy null-t, ha nem rutin). **Alapból minden téma jóváhagyásos.**
+- **Mérés (migráció 047):** ellenőrzött eset = (a) ember jóváhagyott egy besorolt tervezetet (kézi módosítás nélkül „jó”, különben „módosított”); (b) próbakör-értékelés; (c) szúrópróba. Csak az utolsó **közös szabályváltozás** óta számít (óvatos olvasat: minden közös szabályváltozás újraindítja; admin kézzel is újraindíthatja).
+- **Kapu:** legalább 20 eset, legalább 90% változtatás nélkül jó, 0 kritikus hiba, **és** legyen próbakör-eset, annak aránya is legalább 90%. A felület kiírja, mi hiányzik.
+- **Ellenőrző kérdéssor:** „Kérdéssor kérése” → a chat a következő futáskor 2–4 válaszlehetőséges kérdéseket ír (témánként legfeljebb 15, ismétlés nélkül). A válasz közös szabály lesz (admin: rögtön aktív; Csapattag: javaslat). Üres szabályú lehetőség = nincs új szabály.
+- **Próbakör a régi leveleken:** az app kiválaszt olyan bejövő leveleket, amelyekre már válaszoltunk; a chat **csak a bejövő levélig** kapja meg a levelezést (a mi válaszunkat nem), megírja a választ; ugyanaz az ellenőrzés fut, mint élesben (teljes szöveg, nincs kitalált szám). Ember összeveti a ténylegesen elküldött válaszunkkal: jó / módosítanék / rossz (+ kritikus). **Levél nem megy ki.**
+- **Bekapcsolás:** csak admin, csak teljesült kapuval, **próbaüzemben indul** (rögzíti, mit küldene, nem küld). Éles küldés külön admin-kapcsoló. Vissza jóváhagyásra: Admin és Csapattag is.
+- **Soha nem automatikus:** kockázati jelölés, pénzügyi címke, döntési határidő, tartalék vagy kézi tervezet, „nem kell válasz”, AI-feldolgozásra vár, futó projekt (tárgyalás), nyitott „Mit változtassak?” kérés, és minden, amit a küldés előtti ellenőrzés egyedi jóváhagyásra tesz (új / ismeretlen címzett, frissült szál, leiratkozott…). Nem besorolt levél sem.
+- **AUTO alatt:** a worker percenként nézi (`autoSendTick`); várakozás az utolsó módosítás után (alap 10 perc), napi limit (alap 10 levél) – **ez a kettő az én állítható javaslatom, nem a leírás száma**; vészleállítás megállítja; szúrópróba 10% + hetente legalább 1; kritikus hiba → a téma azonnal visszaáll jóváhagyásra, az admin értesítést kap. A jóváhagyáson jelölve, hogy AUTO volt (`send_approvals.auto_category`), és az élő mérésbe nem számít bele.
+- **Tesztek:** `tests/autonomy.test.ts` (12); 35 szándékos hibából 35-öt elkap. vitest 443/443, e2e 446/446 (31. rész).
+- **Ütemezett feladat:** összevonáskor a promptba: `autoCategory` a választervekhez, `autonomy` (próbakör + kérdéssor) feldolgozása.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
