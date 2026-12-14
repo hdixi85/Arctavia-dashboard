@@ -190,5 +190,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Következő: 5.3 önállósági kapu (kategóriánként pilot ≥30 eset, ≥90% változtatás nélkül elfogadva, 0 kritikus hiba; AUTO-t csak admin kapcsol; alapból KI).
 14. **Önállósági kapu (V1.8 5.3)** – Dani 2026-12-14 („B”, „Egyelore 20”): kérdéssor + próbakör a régi leveleken, küszöb 20 eset / téma, 90%, 0 kritikus.
    Kész a munkaágon (migráció 047, `src/lib/autonomy.ts`, `/levelek/onallosag`, `/api/ingest/autonomy`, worker `autoSendTick`; állapot `IMPLEMENTATION_STATUS.md` 28.).
-   Alapból minden téma jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemben indul, éles küldés külön admin-kapcsoló. Napi limit 10 és várakozás 10 perc = állítható javaslat.
-   vitest 443/443, e2e 446/446. Összevonás csak Dani engedélyével; utána az ütemezett feladat promptjába az `autoCategory` és `autonomy` lépés.
+   Alapból minden téma jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemben indul, éles küldés külön admin-kapcsoló. Napi limit 100 (Dani 2026-12-14; a leírás szerint kötelező felső határ), várakozás 10 perc = állítható javaslat.
+   Sikeres AUTO küldés után a levelezés olvasott (itt és a Gmailben). vitest 443/443, e2e 446/446.
+   **Összevonva (Dani: „mehet élesbe”, 2026-12-14)** az 5.2-vel együtt; utána az ütemezett feladat promptjába a `coachRequests`, `autoCategory` és `autonomy` lépés.

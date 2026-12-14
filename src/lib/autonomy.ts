@@ -19,7 +19,8 @@ import { emailStopped } from './stops';
  *  - Bekapcsoláskor próbaüzemben indul (nem küld, csak rögzíti, mit küldene); éles küldést külön kapcsol az admin.
  *  - Soha nem automatikus: kockázati jelölés, pénzügyi tartalom, döntési határidő, futó projekt (tárgyalás), új / ismeretlen címzett,
  *    leiratkozott, kézi vagy tartalék tervezet, nyitott „Mit változtassak?” kérés, nem besorolt levél.
- *  - AUTO alatt: napi limit, vészleállítás, szúrópróba (alap 10%, hetente legalább 1); kritikus hiba → a kategória visszaáll jóváhagyásra + értesítés.
+ *  - AUTO alatt: napi limit (alap 100), vészleállítás, szúrópróba (alap 10%, hetente legalább 1); kritikus hiba → a kategória visszaáll jóváhagyásra + értesítés.
+ *  - Sikeres küldés után a levelezés olvasott lesz (itt és a Gmailben) – ugyanaz a küldési út, mint a kézi jóváhagyásnál; a próbaüzemben rögzített olvasatlan marad.
  */
 export const CATEGORIES = ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes'] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -43,11 +44,12 @@ const isCat = (s: string): s is Category => (CATEGORIES as readonly string[]).in
 // Küszöbök (csak admin állítja; az agent nem)
 // ---------------------------------------------------------------------------------------------
 export type Thresholds = { minCases: number; minAcceptPct: number; samplePct: number; dailyLimit: number; graceMinutes: number };
-/** Alapértékek: minCases Dani döntése (2026-12-14), minAcceptPct és samplePct a leírás javaslata; a napi limit és a várakozás állítható javaslat. */
-export const DEFAULT_THRESHOLDS: Thresholds = { minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 };
+/** Alapértékek: minCases és dailyLimit Dani döntése (2026-12-14: 20 eset; napi 100 – „gyakorlatilag mind”, de a leírás szerint kötelező felső határ marad),
+ *  minAcceptPct és samplePct a leírás javaslata; a várakozás állítható javaslat. */
+export const DEFAULT_THRESHOLDS: Thresholds = { minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 };
 const ThresholdsSchema = z.object({
   minCases: z.number().int().min(1).max(500), minAcceptPct: z.number().int().min(50).max(100), samplePct: z.number().int().min(1).max(100),
-  dailyLimit: z.number().int().min(1).max(100), graceMinutes: z.number().int().min(0).max(1440),
+  dailyLimit: z.number().int().min(1).max(500), graceMinutes: z.number().int().min(0).max(1440),
 });
 export async function getThresholds(): Promise<Thresholds> {
   const r = await q1<{ value: Partial<Thresholds> }>(`SELECT value FROM app_settings WHERE key = 'autonomy_thresholds'`);

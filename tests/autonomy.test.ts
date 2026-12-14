@@ -46,7 +46,7 @@ afterAll(closePool);
 describe('Mérés és kapu', () => {
   it('alapból minden téma jóváhagyásos, a küszöb 20 eset / 90% / 0 kritikus', async () => {
     const s = await autonomyStatus();
-    expect(s.thresholds).toMatchObject({ minCases: 20, minAcceptPct: 90, samplePct: 10 });
+    expect(s.thresholds).toEqual({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 });
     expect(s.categories.map((c) => [c.key, c.mode, c.gate.ok])).toEqual([
       ['elso_pitch', 'jovahagyas', false], ['store_link', 'jovahagyas', false], ['creator_rutin', 'jovahagyas', false], ['utankovetes', 'jovahagyas', false]]);
   });
@@ -130,6 +130,7 @@ describe('Önálló küldés (worker)', () => {
     expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
     expect(await outCount()).toBe(out0);
     expect((await q1<{ status: string; dry_run: boolean }>(`SELECT status, dry_run FROM auto_sends`))).toEqual({ status: 'proba', dry_run: true });
+    expect((await q1<{ unread: boolean }>(`SELECT t.unread FROM mail_threads t WHERE t.subject LIKE 'Publishing pitch: Lantern%'`))!.unread).toBe(true);   // próbaüzem: ember dönt → olvasatlan marad
     expect(await autoSendTick()).toMatchObject({ dry: 0 });          // ugyanazt a változatot nem veszi újra
   });
 
@@ -152,6 +153,8 @@ describe('Önálló küldés (worker)', () => {
     expect(s).toEqual([{ draft_id: a.id, status: 'elkuldve' }]);
     expect((await q1<{ auto_category: string; approved_by: string }>(`SELECT auto_category, approved_by FROM send_approvals WHERE draft_id = $1`, [a.id]))).toEqual({ auto_category: 'store_link', approved_by: dani.id });
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM autonomy_cases WHERE source = 'eles'`))!.n).toBe(0);
+    expect((await q1<{ unread: boolean; state: string }>(`SELECT unread, state FROM mail_threads WHERE id = $1`, [a.thread_id]))).toEqual({ unread: false, state: 'megvalaszolva' });   // elküldve → olvasott
+    expect((await q<{ unread: boolean }>(`SELECT unread FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [a.thread_id])).every((m) => !m.unread)).toBe(true);
     expect([risky, coach, money, proj].length).toBe(4);
   });
 
