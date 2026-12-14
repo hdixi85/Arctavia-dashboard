@@ -206,7 +206,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (`IMPLEMENTATION_STATUS.md` 29.), mellette: megválaszolt levél olvasott (Gmailből / csapattagtól is), és javítva, hogy a chat által átírt emlékeztető elküldhető maradjon;
    (2) tanulás a régi levelezésből – a kérdéseket a chatben teszem fel; (3) napi agent-jelentés **este** (44A), Ma oldal + értesítés, számok az adatbázisból;
    (4) játékértékelés: Publisher Score (V1.8 9.), a játékok store-oldallal és videóval (a chat a levelezésből, az app ellenőrzi) – Kokingstudio is ide; (5) hangasszisztens (2.1):
-   Dani kérdése a költség (A: appba építve, kb. 10–35 USD/hó Sonnet, 5–20 kérdés/nap, becslés; B: Claude mobilapp + saját csatlakozó, külön díj nélkül) – döntésre vár.
+   (A: appba építve, kb. 10–35 USD/hó Sonnet, 5–20 kérdés/nap, becslés; B: Claude mobilapp + saját csatlakozó, külön díj nélkül) – **Dani 2026-12-14: „egyelőre kezdd el a B-t”**
+   (tudatos eltérés a 2.1-től: nem az appba épül). Terv elküldve (1. fázis: csak olvasó MCP-csatlakozó OAuth-tal, Dani kipróbálja hangmódban) – jóváhagyásra vár.
    Liyah szála: METAL RAGE-ről leválasztva (a levél a KICKSLAUGHT-ról szól); az ebből lett üres METAL RAGE adatlap rejtve (visszaállítható).
    AUTO bekapcsolás: Dani most szeretné → a kapu (20 eset / 90% / 0 kritikus, a próbakörrel) kell; a számlálás minden új szabálynál újraindul (leírás 5.3).
    Nyitott: az utánkövetés témában a próbakör nem ad esetet (bejövő levélre épül) → a kapu ott nem teljesülhet – javítandó (pl. régi emlékeztetőink próbaköre).
