@@ -1,0 +1,47 @@
+'use client';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { api } from '@/components/api';
+
+type S = { id: string; thread_id: string; thread_title: string; title: string; reason: string; kind: string; priority: string; owner_id: string | null; owner_name: string | null;
+  due_on: string | null; due_quote: string | null };
+const KIND: Record<string, string> = { feladat: 'Feladat', adatbekeres: 'Adatbekérés', qa: 'QA', bug: 'Hiba', fejlesztesi_javaslat: 'Fejlesztési javaslat', dontes_elokeszites: 'Döntés' };
+const PRIO: Record<string, string> = { magas: 'Magas', kozepes: 'Közepes', alacsony: 'Alacsony' };
+
+/** 16.1: a levelekből javasolt teendők – feladat csak elfogadás után lesz belőlük (jóváhagyásos mód). */
+export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: string; name: string }[] }) {
+  const router = useRouter();
+  const [owner, setOwner] = useState<Record<string, string>>(Object.fromEntries(items.map((s) => [s.id, s.owner_id ?? ''])));
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+  const decide = async (s: S, action: 'elfogad' | 'elvet') => {
+    setBusy(s.id); setMsg('');
+    const r = await api<{ error?: string }>(`/api/tasks/suggestions/${s.id}`, 'POST', action === 'elfogad' ? { action, ownerId: owner[s.id] || null } : { action });
+    setBusy(null);
+    if (!r.ok) { setMsg(r.data?.error ?? 'Nem sikerült.'); return; }
+    setMsg(action === 'elfogad' ? 'Feladat felvéve.' : 'Elvetve.'); router.refresh();
+  };
+  return (
+    <div className="stack" data-testid="task-suggestions" style={{ marginBottom: 12 }}>
+      <div className="section-title">💡 Javaslatok a levelekből · {items.length}</div>
+      <div className="tiny muted">A Claude a levelezésekből javasolja. Feladat csak akkor lesz belőle, ha elfogadod; az elvetett nem jön vissza.</div>
+      {items.map((s) => (
+        <div key={s.id} className="card stack small" style={{ gap: 6 }} data-testid="task-suggestion">
+          <div><b>{s.title}</b></div>
+          <div className="tiny muted">{KIND[s.kind] ?? s.kind} · {PRIO[s.priority] ?? s.priority} prioritás{s.due_on ? ` · határidő ${s.due_on}` : ''} · <a href={`/levelek/${s.thread_id}`}>{s.thread_title}</a></div>
+          {s.reason && <div>{s.reason}</div>}
+          {s.due_quote && <div className="tiny muted">„{s.due_quote}”</div>}
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <select value={owner[s.id]} onChange={(e) => setOwner({ ...owner, [s.id]: e.target.value })} aria-label="Felelős" data-testid="suggestion-owner">
+              <option value="">Nincs felelős</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <button className="btn primary small" disabled={busy === s.id} onClick={() => decide(s, 'elfogad')} data-testid="suggestion-accept">Elfogadom</button>
+            <button className="btn ghost small" disabled={busy === s.id} onClick={() => decide(s, 'elvet')} data-testid="suggestion-reject">Elvetem</button>
+          </div>
+        </div>
+      ))}
+      {msg && <div className="tiny muted" role="status">{msg}</div>}
+    </div>
+  );
+}

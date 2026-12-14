@@ -380,6 +380,54 @@ Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és n
 - **Tesztek:** `tests/autonomy.test.ts` (13); 40 szándékos hibából 40-et elkap. vitest 443/443, e2e 446/446 (31. rész).
 - **Ütemezett feladat:** összevonáskor a promptba: `autoCategory` a választervekhez, `autonomy` (próbakör + kérdéssor) feldolgozása.
 
+## 29. Régi tervezetek az új szabályok szerint + megválaszolt levél olvasott – munkaágon (2026-12-14)
+
+Dani kérése (2026-12-14): „a régebbieket is így kezelje” (43A: csak választerv, a kiküldést ő hagyja jóvá), és „ha válasz van neki küldve, akkor olvasott legyen a levél”.
+- **Újraírás:** a chat (`/api/ingest/pending`) a már feldolgozott, még el nem küldött, kézzel át nem írt tervezetet is megkapja, ha azóta új aktív közös szabály lett
+  (`rewriteForNewRules: true`); egyszer, amíg újabb szabály nem jön. Az új, még fel nem dolgozott levél előrébb van a sorban. Régi levelezésre AUTO nincs (V1.8 5.5).
+- **Utánkövetés:** az emlékeztető-tervezet (`followUp: true`) a chat újraírása után is utánkövetés marad. **Javított régi hiba:** eddig a chat által átírt emlékeztető
+  „ai” forrású lett, és a küldés elavultnak látta (nem lehetett elküldeni). Az emlékeztetőt külső módban eddig egy kész szöveg írta, most a chat a szabályok szerint.
+- **Olvasottság:** ha a levelezés legutolsó levele a miénk (az appból, a Gmailből vagy egy csapattag saját fiókjából küldve), a levelezés olvasott lesz itt és a Gmailben
+  (`answeredReadTick`, worker percenként, mindig BE; levelenként egyszer – a kézi „Olvasatlannak jelölöm” megmarad; migráció 048). Az appból küldött válasznál ez eddig is így volt.
+- Tesztek: `tests/rewrite-read.test.ts` (3); 6 szándékos hibából 6-ot elkap. vitest 447/447, e2e 446/446 (a 31. szakasz saját tervezetet készít, ha a korábbi lépések mindet elküldték).
+
+## 30. Hangasszisztens „B”: Claude-csatlakozó (MCP + OAuth), 1. fázis – csak olvasás – munkaágon (2026-12-14)
+
+Dani döntése (2026-12-14): „legyen az A és B is, és én döntök, melyiket kapcsolom be (kezdd a B-vel)”. Tudatos eltérés a V1.8 2.1-től: a B nem az appba épül,
+hanem a Claude-app (szöveg + hangmód) éri el az appot saját csatlakozóként. Az A (appba épített, API-díjas) később.
+- **Alapból KI**; admin kapcsolja (Beállítások → Claude-csatlakozó). Kikapcsolva minden kulcs azonnal érvénytelen. Hozzáférések listája + visszavonás (admin).
+- **Belépés:** OAuth 2.1 – automatikus kliens-regisztráció (csak claude.ai / claude.com visszahívási cím), PKCE S256 kötelező, egyszer használható kód (hibás próbánál is elhasználódik),
+  1 órás hozzáférési kulcs, 30 napos frissítő kulcs forgatással; csak hash tárolódik. A felhasználó a saját fiókjával (és 2FA-val) lép be és jóváhagyja (`/oauth/authorize`).
+  Csak Admin és Csapattag; szerepváltásnál / inaktiválásnál megszűnik. Migráció 049.
+- **7 eszköz, mind csak olvas:** Mi van ma (a Ma oldal számai), döntésre váró levelek, egy levelezés (utolsó 6 levél + választerv), keresés, játék adatlap, feladatok, válaszszabályok.
+  Levelet nem küld, semmit nem módosít; kulcsok kitakarva; belső játékadat csak adminnak; eladási adat nincs. Minden hívás naplózva (`mcp_tool`).
+- Leírás: `docs/CLAUDE-CSATLAKOZO.md`. Tesztek: `tests/mcp.test.ts` (11); 11 szándékos hibából 11-et elkap; e2e 32. szakasz (belépés → jóváhagyás → kulcs → kérdés → visszavonás).
+- Nyitott: hogy a Claude **hangmódja** használja-e az egyéni csatlakozót, előre nem ellenőrizhető – Dani kipróbálja.
+
+## 31. Feladat-javaslatok a levelekből (16.1) – jóváhagyásos mód – munkaágon (2026-12-14)
+
+Dani kérdése (2026-12-14): „Miért nem csinál feladatokat?” – a 16.1 szerinti „az agent feladatot oszthat ki” rész hiányzott (a feladatkezelő csak kézi volt;
+ez a hiánylistáról is kimaradt). Dani: „Mehet” (jóváhagyásos mód).
+- A chat a levélfeldolgozáskor levelezésenként legfeljebb 3 teendőt javasolhat (`tasks` a briefing-elemben): cím, indok, típus, prioritás, felelős (csak aktív Admin /
+  Csapattag neve, különben nincs felelős), határidő CSAK a levélből szó szerint idézve (`dueQuote`, az app ellenőrzi). Kitöltetlen rész tilos.
+- **Csak javaslat:** Feladatok oldal → „💡 Javaslatok a levelekből”: Elfogadom (a felelős átírható) → feladat lesz (forrás: levél, link a levelezésre); Elvetem → nem jön vissza.
+  Automatikus kiosztás nincs (a leírás AUTO módja később, admin kapcsolná). Ma oldal: „📋 … · 💡 N javaslat”. Külön értesítés nincs (16.1: ne minden eseményből push).
+- Ismétlés nincs: levelezésenként ugyanaz a teendő egyszer (az elvetett sem); a chat látja a meglévőket (`openTasks`).
+- **Régi levelezések visszamenőleg:** a már feldolgozott, válaszra váró levelezéseket a chat körönként 15-ösével átnézi (`taskSuggestions.checks` → `/api/ingest/tasks`).
+- Migráció 050, `src/lib/task-suggestions.ts`. Tesztek: `tests/task-suggestions.test.ts` (5); 10 szándékos hibából 9-et elkap, 1 egyenértékű (ugyanazt csinálja). e2e 33. szakasz.
+  vitest 463/463, e2e 463/463.
+
+## 32. Hibajavítás: a chat „nem kell válasz” döntése beragadt – munkaágon (2026-12-14)
+
+Élesben talált hiba (Dani kérdése: „0 olvasatlan/megválaszolatlan levelem van?”): a chat két levelezésre (Liyah / KICKSLAUGHT, Arcade Heroes) helyesen
+`needsReply = false`-t adott, de az app ezt nem dolgozta fel – a levelezés „válaszra vár” + „AI-feldolgozásra vár” maradt, és a chat 2 óránként újra megkapta.
+Dani: „Igen!”.
+- Mostantól ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” **javaslat** (`no_reply_suggested`, indok = a chat javasolt teendője), az AI-várakozás törlődik.
+  Ember visszanyithatja. Olvasottságot nem változtat, levél nem megy ki. Új bejövő levél újra „válaszra vár”-ra teszi.
+- Nem nyúl hozzá, ha ember kézzel visszanyitotta (`state_overridden`), vagy ha van élő tervezet.
+- `src/lib/briefing.ts` (`ingestBriefItem`), a betöltés válaszában `noReply: true`. Teszt: `tests/chat-no-reply.test.ts` (2); a javítás visszavonását és a kézi visszanyitás
+  védelmének kivételét is elkapja.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

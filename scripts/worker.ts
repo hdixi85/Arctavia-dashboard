@@ -29,7 +29,7 @@ import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
 import { cleanupFreePartnerDomains, clearDetachedTopics, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
-import { autoReadTick } from '../src/lib/auto-read';
+import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { jobError, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
@@ -53,6 +53,10 @@ async function syncTick() {
     await runJob('Automatikus olvasottság', async () => {
       const n = await autoReadTick();   // a feldolgozott levelezés olvasott lesz (itt és a Gmailben) – levelet nem küld; alapból KI
       if (n) console.log(new Date().toISOString(), 'automatikusan olvasottra jelölve:', n);
+    });
+    await runJob('Megválaszolt levelezés olvasott', async () => {
+      const n = await answeredReadTick();   // ha a legutolsó levél a miénk (Gmailből / csapattagtól is), a levelezés olvasott – Dani, 2026-12-14
+      if (n) console.log(new Date().toISOString(), 'megválaszolt levelezés olvasottra jelölve:', n);
     });
   } finally { syncBusy = false; }
 }

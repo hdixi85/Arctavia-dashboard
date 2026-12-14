@@ -21,7 +21,12 @@ export async function proxy(req: NextRequest) {
     `SELECT u.role, u.tabs, u.mfa_enabled_at IS NOT NULL AS mfa,
        coalesce((SELECT value = 'true'::jsonb FROM app_settings WHERE key = 'auth.mfa_required'), false) AS mfa_required
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [hash(token)]).catch(() => null) : null;
-  if (!u) return NextResponse.redirect(new URL('/belepes', req.url));
+  if (!u) {
+    // a Claude-csatlakozó jóváhagyó oldala: belépés után ide térjen vissza (csak ez az egy cél engedett, lásd safeReturn)
+    const login = new URL('/belepes', req.url);
+    if (/^\/oauth\/authorize$/.test(path)) login.searchParams.set('vissza', path + req.nextUrl.search);
+    return NextResponse.redirect(login);
+  }
   // kötelező kétlépcsős belépés: amíg be nem állítja, csak a beállító oldal érhető el
   if (u.mfa_required && !u.mfa && !/^\/beallitasok\/ketlepcsos(\/|$)/.test(path)) return NextResponse.redirect(new URL('/beallitasok/ketlepcsos', req.url));
   const area = pageArea(path);

@@ -1963,7 +1963,19 @@ try {
         AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
         AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
         AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
-        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`);
+        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`)
+      ?? await (async () => {
+        // ha a korábbi lépések minden tervezetet elküldtek: saját, friss levél + választerv a próbaüzemhez
+        await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread)
+          VALUES ('e2e-auto-1', 't-e2e-auto', 'in', 'ivy@emberlight.example', 'Ivy', '{info@arctavia.games}', '{}', 'Emberlight – store link', 'Hi, here is our pitch for Emberlight.', '{}', now(), true)`);
+        execSync(`npx tsx -e "import('./src/lib/inbox.ts').then(m => m.syncInbox()).then(() => process.exit(0))"`, { stdio: 'pipe' });
+        const t = await one(`SELECT id, last_inbound_id FROM mail_threads WHERE provider_thread_id = 't-e2e-auto'`);
+        await db.query(`UPDATE mail_threads SET state = 'valaszra_var', ai_pending_at = NULL, no_reply_suggested = false WHERE id = $1`, [t.id]);
+        await db.query(`DELETE FROM drafts WHERE thread_id = $1`, [t.id]);
+        return one(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source)
+          VALUES ($1, $2, 'en', 'Store link bekérése.', 'Re: Emberlight – store link', $3, '{ivy@emberlight.example}', '{}', false, 'ai') RETURNING id`,
+          [t.id, t.last_inbound_id, 'Hi Ivy,\n\nThank you for the pitch. Could you send us the Steam store link and a playable build?\n\nBest regards,\nThe Arctavia Team']);
+      })();
     await db.query(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id]);
     const tick = execSync(`npx tsx -e "import('./src/lib/autonomy.ts').then(m => m.autoSendTick()).then((r) => { console.log('TICK=' + JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/TICK=(\S+)/)[1];
     check('próbaüzem: rögzítette, mit küldene', JSON.parse(tick).dry === 1 && JSON.parse(tick).sent === 0, tick);
@@ -1975,6 +1987,88 @@ try {
     await page.waitForSelector('[data-testid=cat-store_link][data-mode=jovahagyas]');
     check('vissza jóváhagyásra', (await one(`SELECT mode FROM autonomy_categories WHERE key = 'store_link'`))?.mode === 'jovahagyas');
     check('5.3: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
+  }
+
+  {
+    // 32) Hangasszisztens „B”: Claude-csatlakozó (MCP + OAuth) – alapból KI, admin kapcsolja; belépés + jóváhagyás; csak olvasás
+    const { createHash, randomBytes } = await import('node:crypto');
+    const CB = 'https://claude.ai/api/mcp/auth_callback';
+    check('Claude-csatlakozó: alapból KI (regisztráció tiltva)', (await fetch(BASE + '/api/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [CB] }) })).status === 403);
+    await page.goto(BASE + '/beallitasok');
+    await page.locator('[data-testid=mcp-panel]').scrollIntoViewIfNeeded();
+    check('Beállítások: a csatlakozó címe látszik', ((await page.textContent('[data-testid=mcp-url]')) ?? '').endsWith('/api/mcp'));
+    await page.check('[data-testid=mcp-toggle]');
+    await page.waitForSelector('[data-testid=mcp-panel] [role=status]:has-text("Mentve")');
+    check('admin bekapcsolta', (await one(`SELECT value FROM app_settings WHERE key = 'mcp.enabled'`))?.value === true);
+    const reg = await (await fetch(BASE + '/api/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [CB] }) })).json();
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const auth = `/oauth/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent(CB)}&code_challenge=${challenge}&code_challenge_method=S256&state=e2e-allapot`;
+    const ctxC = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    let landed = '';
+    await ctxC.route('https://claude.ai/**', (r) => { landed = r.request().url(); return r.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }); });
+    const pc = await ctxC.newPage();
+    pc.on('pageerror', (e) => errors.push('consent: ' + e.message));
+    await pc.goto(BASE + auth);
+    check('belépés nélkül a belépő oldalra visz, visszatérési címmel', pc.url().includes('/belepes?vissza=') && await pc.isVisible('[data-testid=login-oauth-note]'));
+    await pc.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pc.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pc.click('button:has-text("Belépés")');
+    await pc.waitForSelector('[data-testid=oauth-allow]');
+    check('belépés után a jóváhagyó oldal (Csapattag)', pc.url().includes('/oauth/authorize') && ((await pc.textContent('[data-testid=oauth-consent]')) ?? '').includes('Csak olvasás'));
+    check('jóváhagyó oldal: nincs vízszintes túlcsordulás', await pc.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await pc.screenshot({ path: `${SHOTS}/105-claude-jovahagyas.png`, fullPage: true });
+    await pc.click('[data-testid=oauth-allow]');
+    for (let i = 0; i < 50 && !landed; i++) await pc.waitForTimeout(100);
+    const back = landed ? new URL(landed) : null;
+    check('engedélyezés után vissza a Claude-hoz kóddal és állapottal', !!back && back.searchParams.get('state') === 'e2e-allapot' && (back.searchParams.get('code') ?? '').startsWith('mc_'), landed.slice(0, 60));
+    await ctxC.close();
+    const tok = await (await fetch(BASE + '/api/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: back?.searchParams.get('code') ?? '', client_id: reg.client_id, redirect_uri: CB, code_verifier: verifier }) })).json();
+    const mcp = (body) => fetch(BASE + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${tok.access_token}` }, body: JSON.stringify(body) }).then((r) => r.json());
+    const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } });
+    check('MCP: kapcsolat (initialize)', init.result?.serverInfo?.name === 'arctavia-desk');
+    const day = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mai_attekintes', arguments: {} } });
+    const dayData = JSON.parse(day.result?.content?.[0]?.text ?? '{}');
+    const tile = await one(`SELECT count(*)::int AS n FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var'`);
+    check('MCP: „Mi van ma?” – a szám = a Ma oldal „válaszra vár” csempéje', dayData.szamok?.valaszra_varo_levelezes === tile.n, `${dayData.szamok?.valaszra_varo_levelezes} = ${tile.n}`);
+    await page.reload();
+    await page.waitForSelector('[data-testid=mcp-grants]');
+    check('Beállítások: Márk hozzáférése látszik', ((await page.textContent('[data-testid=mcp-grants]')) ?? '').includes('Márk'));
+    await page.locator('[data-testid=mcp-panel]').screenshot({ path: `${SHOTS}/106-claude-csatlakozo-beallitas.png` });
+    await page.click('[data-testid=mcp-revoke]');
+    await page.waitForSelector('[data-testid=mcp-grants]', { state: 'detached' });
+    const after = await fetch(BASE + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok.access_token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' }) });
+    check('visszavonás után a kulcs nem él (401)', after.status === 401);
+    await page.uncheck('[data-testid=mcp-toggle]');
+    await page.waitForSelector('[data-testid=mcp-panel] [role=status]:has-text("Mentve")');
+  }
+
+  {
+    // 33) 16.1 Feladat-javaslatok a levelekből – jóváhagyásos: Elfogadom → feladat, Elvetem → nem jön vissza
+    const th = await one(`SELECT id, coalesce(nullif(topic, ''), subject) AS title FROM mail_threads WHERE hidden_at IS NULL AND NOT internal ORDER BY last_message_at DESC LIMIT 1`);
+    await db.query(`INSERT INTO task_suggestions (thread_id, title, norm_title, reason, kind, priority, owner_id) VALUES
+      ($1, 'E2E: döntés a kiadásról', 'e2e döntés a kiadásról', 'A fejlesztő a döntésünkre vár.', 'dontes_elokeszites', 'magas', (SELECT id FROM users WHERE email = 'dani@arctavia.games')),
+      ($1, 'E2E: build kipróbálása', 'e2e build kipróbálása', 'Megjött a demó.', 'qa', 'kozepes', NULL)`, [th.id]);
+    await page.goto(BASE + '/ma');
+    check('Ma: a javaslatok száma a feladat-gombon', ((await page.textContent('[data-testid=ma-task-suggestions]')) ?? '').includes('2 javaslat'));
+    await page.goto(BASE + '/feladatok');
+    await page.waitForSelector('[data-testid=task-suggestions]');
+    check('Feladatok: 2 javaslat, a levelezésre mutat', (await page.locator('[data-testid=task-suggestion]').count()) === 2 && await page.isVisible(`[data-testid=task-suggestion] a[href="/levelek/${th.id}"]`));
+    check('Feladatok (javaslatok): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/107-feladat-javaslatok.png`, fullPage: true });
+    const first = page.locator('[data-testid=task-suggestion]:has-text("E2E: döntés a kiadásról")');
+    await first.locator('[data-testid=suggestion-owner]').selectOption({ label: 'Márk' });
+    await first.locator('[data-testid=suggestion-accept]').click();
+    await page.waitForSelector('[data-testid=task-suggestion]:has-text("E2E: döntés a kiadásról")', { state: 'detached' });
+    const todo = await one(`SELECT t.source, t.source_ref, u.email FROM todos t LEFT JOIN users u ON u.id = t.owner_id WHERE t.title = 'E2E: döntés a kiadásról' AND t.deleted_at IS NULL`);
+    check('Elfogadom → feladat Márknak, forrás: levél', todo?.source === 'level' && todo?.source_ref === th.id && todo?.email === 'mark.ablonczy@arctavia.games');
+    await page.locator('[data-testid=task-suggestion]:has-text("E2E: build kipróbálása") [data-testid=suggestion-reject]').click();
+    await page.waitForSelector('[data-testid=task-suggestions]', { state: 'detached' });
+    check('Elvetem → nincs belőle feladat, a javaslat elvetve', !(await one(`SELECT 1 AS x FROM todos WHERE title = 'E2E: build kipróbálása'`))
+      && (await one(`SELECT status FROM task_suggestions WHERE title = 'E2E: build kipróbálása'`))?.status === 'elvetve');
+    await page.goto(BASE + '/feladatok?n=csapat');
+    check('a feladatnál link a levelezésre', await page.isVisible(`[data-testid=task-thread-link][href="/levelek/${th.id}"]`));
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));

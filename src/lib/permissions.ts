@@ -60,7 +60,8 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', content: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
-    changes: 'altalanos', notifications: 'altalanos', push: 'altalanos', auth: 'altalanos', health: 'altalanos',
+    changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
+    push: 'altalanos', auth: 'altalanos', health: 'altalanos',
   };
   return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)
 }

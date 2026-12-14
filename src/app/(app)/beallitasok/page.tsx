@@ -10,6 +10,8 @@ import { CompetitorAlertsForm } from './CompetitorAlertsForm';
 import { getThresholds } from '@/lib/games/competitor-alerts';
 import { PushToggle } from './PushToggle';
 import { AutoReadToggle } from './AutoReadToggle';
+import { McpPanel } from './McpPanel';
+import { listGrants, mcpEnabled } from '@/lib/mcp/oauth';
 import { autoReadEnabled } from '@/lib/auto-read';
 import { stopsView } from '@/lib/stops';
 import { workerJobs } from '@/lib/worker-jobs';
@@ -105,6 +107,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="section-title" id="ai-keret">AI-költség és keret</div>
         {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
         <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
+        {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
+        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
 
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
