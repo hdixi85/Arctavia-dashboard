@@ -264,6 +264,9 @@ describe('Chatben adott válaszok (Dani döntése, 2026-12-14: rögtön aktív)'
     const km = (await createIngestKey(mark.id, 'teszt')).key;
     const m = await post(km, [{ ...a, rule: 'Creatornak barátságosan, közvetlenül írj.' }]);
     expect(m.chatAnswers[0]).toMatchObject({ ok: true, status: 'javaslat' });
+    const g = await post(ka, [{ ...a, question: 'Megszólítás, ha tudjuk a nevet?', rule: 'Ha tudjuk a nevét, a megszólítás: „Hi Név,”.', general: true }]);
+    expect(g.chatAnswers[0]).toMatchObject({ ok: true, status: 'aktiv' });
+    expect((await q1<{ scope: string }>(`SELECT scope FROM reply_rules WHERE text LIKE 'Ha tudjuk a nevét%'`))!.scope).toBe('');   // minden levélre
   });
 });
 
