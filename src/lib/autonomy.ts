@@ -293,6 +293,8 @@ const ChatAnswer = z.object({
   question: z.string().trim().min(10).max(600),
   answer: z.string().trim().min(1).max(300),
   rule: z.string().trim().min(5).max(500),
+  /** minden levélre érvényes (nem csak a témára): a szabály hatóköre üres – a kérdés a témánál marad nyilvántartva */
+  general: z.boolean().default(false),
 });
 export const AutonomyIngest = z.object({
   shadow: z.array(ShadowItem).max(30).default([]),
@@ -329,7 +331,7 @@ async function ingestChatAnswers(items: z.infer<typeof ChatAnswer>[], keyId: str
   for (const it of items) {
     const dup = await q1(`SELECT 1 FROM reply_rules WHERE kind = 'vallalati' AND status IN ('aktiv', 'javaslat') AND lower(text) = lower($1)`, [it.rule]);
     if (dup) { out.push({ question: it.question, ok: false, reason: 'Ez a szabály már megvan.' }); continue; }
-    const ruleId = await createRule(owner, { text: it.rule, scope: CAT_LABEL[it.category], exceptions: '', kind: 'vallalati' });
+    const ruleId = await createRule(owner, { text: it.rule, scope: it.general ? '' : CAT_LABEL[it.category], exceptions: '', kind: 'vallalati' });
     const st = (await q1<{ status: string }>(`SELECT status FROM reply_rules WHERE id = $1`, [ruleId]))!.status;
     await q(`INSERT INTO calibration_questions (category, question, options, answer, rule_id, status, answered_by, answered_at) VALUES ($1,$2,$3,0,$4,'megvalaszolva',$5,now())`,
       [it.category, it.question, JSON.stringify([{ label: it.answer, rule: it.rule }]), ruleId, owner.id]);
