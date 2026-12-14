@@ -1963,7 +1963,19 @@ try {
         AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
         AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
         AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
-        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`);
+        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`)
+      ?? await (async () => {
+        // ha a korábbi lépések minden tervezetet elküldtek: saját, friss levél + választerv a próbaüzemhez
+        await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread)
+          VALUES ('e2e-auto-1', 't-e2e-auto', 'in', 'ivy@emberlight.example', 'Ivy', '{info@arctavia.games}', '{}', 'Emberlight – store link', 'Hi, here is our pitch for Emberlight.', '{}', now(), true)`);
+        execSync(`npx tsx -e "import('./src/lib/inbox.ts').then(m => m.syncInbox()).then(() => process.exit(0))"`, { stdio: 'pipe' });
+        const t = await one(`SELECT id, last_inbound_id FROM mail_threads WHERE provider_thread_id = 't-e2e-auto'`);
+        await db.query(`UPDATE mail_threads SET state = 'valaszra_var', ai_pending_at = NULL, no_reply_suggested = false WHERE id = $1`, [t.id]);
+        await db.query(`DELETE FROM drafts WHERE thread_id = $1`, [t.id]);
+        return one(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source)
+          VALUES ($1, $2, 'en', 'Store link bekérése.', 'Re: Emberlight – store link', $3, '{ivy@emberlight.example}', '{}', false, 'ai') RETURNING id`,
+          [t.id, t.last_inbound_id, 'Hi Ivy,\n\nThank you for the pitch. Could you send us the Steam store link and a playable build?\n\nBest regards,\nThe Arctavia Team']);
+      })();
     await db.query(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id]);
     const tick = execSync(`npx tsx -e "import('./src/lib/autonomy.ts').then(m => m.autoSendTick()).then((r) => { console.log('TICK=' + JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/TICK=(\S+)/)[1];
     check('próbaüzem: rögzítette, mit küldene', JSON.parse(tick).dry === 1 && JSON.parse(tick).sent === 0, tick);

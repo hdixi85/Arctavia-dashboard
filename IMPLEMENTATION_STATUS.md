@@ -380,6 +380,17 @@ Dani kérése: „teljesen automatikusan működjön a levelező rendszer, és n
 - **Tesztek:** `tests/autonomy.test.ts` (13); 40 szándékos hibából 40-et elkap. vitest 443/443, e2e 446/446 (31. rész).
 - **Ütemezett feladat:** összevonáskor a promptba: `autoCategory` a választervekhez, `autonomy` (próbakör + kérdéssor) feldolgozása.
 
+## 29. Régi tervezetek az új szabályok szerint + megválaszolt levél olvasott – munkaágon (2026-12-14)
+
+Dani kérése (2026-12-14): „a régebbieket is így kezelje” (43A: csak választerv, a kiküldést ő hagyja jóvá), és „ha válasz van neki küldve, akkor olvasott legyen a levél”.
+- **Újraírás:** a chat (`/api/ingest/pending`) a már feldolgozott, még el nem küldött, kézzel át nem írt tervezetet is megkapja, ha azóta új aktív közös szabály lett
+  (`rewriteForNewRules: true`); egyszer, amíg újabb szabály nem jön. Az új, még fel nem dolgozott levél előrébb van a sorban. Régi levelezésre AUTO nincs (V1.8 5.5).
+- **Utánkövetés:** az emlékeztető-tervezet (`followUp: true`) a chat újraírása után is utánkövetés marad. **Javított régi hiba:** eddig a chat által átírt emlékeztető
+  „ai” forrású lett, és a küldés elavultnak látta (nem lehetett elküldeni). Az emlékeztetőt külső módban eddig egy kész szöveg írta, most a chat a szabályok szerint.
+- **Olvasottság:** ha a levelezés legutolsó levele a miénk (az appból, a Gmailből vagy egy csapattag saját fiókjából küldve), a levelezés olvasott lesz itt és a Gmailben
+  (`answeredReadTick`, worker percenként, mindig BE; levelenként egyszer – a kézi „Olvasatlannak jelölöm” megmarad; migráció 048). Az appból küldött válasznál ez eddig is így volt.
+- Tesztek: `tests/rewrite-read.test.ts` (3); 6 szándékos hibából 6-ot elkap. vitest 447/447, e2e 446/446 (a 31. szakasz saját tervezetet készít, ha a korábbi lépések mindet elküldték).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

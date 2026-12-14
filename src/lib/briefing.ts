@@ -46,7 +46,7 @@ export async function contextFor(threadId: string) {
   return { t, text, msgs, decks, game, sources: [...msgs.map((m) => m.body_text), ...decks.map((d) => d.text), ...facts.map((f) => f.value), t.subject] };
 }
 
-/** A választ a szál tervezetébe teszi (új verzió). Kézzel szerkesztett tervezetet nem ír felül. */
+/** A választ a szál tervezetébe teszi (új verzió). Kézzel szerkesztett tervezetet nem ír felül. Az utánkövetés az marad (különben a küldés elavultnak látná). */
 async function applyReply(threadId: string, body: string, lang: string, summary: string): Promise<{ draftId: string | null; edited: boolean }> {
   const cfg = await getSendConfig();
   return tx(async (c) => {
@@ -55,7 +55,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
     if (d) {
       const v = d.version + 1;
-      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = 'ai', ai_fallback = false, updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
+      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false, updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, d.to_addrs, d.cc_addrs, d.reply_all]);
       await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
       return { draftId: d.id, edited: false };

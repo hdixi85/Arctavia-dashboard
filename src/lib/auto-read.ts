@@ -48,3 +48,22 @@ export async function autoReadTick(limit = 50): Promise<number> {
   if (rows.length) await audit({ action: 'auto_read', entityType: 'mail_thread', entityId: null, details: { n: rows.length } });
   return rows.length;
 }
+
+/**
+ * Megválaszolt levelezés olvasott – MINDIG BE (Dani döntése, 2026-12-14: „ha válasz van neki küldve, akkor olvasott legyen a levél”).
+ * Az appból küldött válasznál ezt a küldés maga elvégzi (send.ts); ez a Gmailből vagy egy csapattag saját fiókjából küldött válaszra is
+ * kiterjeszti: ha a levelezés legutolsó levele a miénk, a korábbi bejövők olvasottak lesznek – itt és a Gmailben is.
+ * Levélenként egyszer (answered_read_msg): a kézi „Olvasatlannak jelölöm”-et nem írja felül. Levelet nem küld.
+ */
+export const ANSWERED_SQL = `SELECT t.id, t.last_message_id FROM mail_threads t JOIN mail_messages lm ON lm.id = t.last_message_id
+  WHERE t.unread AND lm.direction = 'out' AND t.answered_read_msg IS DISTINCT FROM t.last_message_id
+    AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in' AND m.sent_at > lm.sent_at)`;
+export async function answeredReadTick(limit = 50): Promise<number> {
+  const rows = await q<{ id: string; last_message_id: string }>(`${ANSWERED_SQL} ORDER BY t.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);
+  for (const r of rows) {
+    await markThreadRead(r.id);
+    await q(`UPDATE mail_threads SET answered_read_msg = $2 WHERE id = $1`, [r.id, r.last_message_id]);
+  }
+  if (rows.length) await audit({ action: 'answered_read', entityType: 'mail_thread', entityId: null, details: { n: rows.length } });
+  return rows.length;
+}
