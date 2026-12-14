@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #35, 2026-12-12). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #42, 2026-12-14). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -192,4 +192,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Kész a munkaágon (migráció 047, `src/lib/autonomy.ts`, `/levelek/onallosag`, `/api/ingest/autonomy`, worker `autoSendTick`; állapot `IMPLEMENTATION_STATUS.md` 28.).
    Alapból minden téma jóváhagyásos; AUTO-t csak admin kapcsol, próbaüzemben indul, éles küldés külön admin-kapcsoló. Napi limit 100 (Dani 2026-12-14; a leírás szerint kötelező felső határ), várakozás 10 perc = állítható javaslat.
    Sikeres AUTO küldés után a levelezés olvasott (itt és a Gmailben). vitest 443/443, e2e 446/446.
-   **Összevonva (Dani: „mehet élesbe”, 2026-12-14)** az 5.2-vel együtt; utána az ütemezett feladat promptjába a `coachRequests`, `autoCategory` és `autonomy` lépés.
+   **Összevonva (Dani: „mehet élesbe”, 2026-12-14): PR #42** az 5.2-vel együtt. Élesítés ellenőrizve (2026-12-14): Render web + worker success; `/api/health` 200;
+   `/api/autonomy`, `/api/rules` és `POST /api/coach` belépés nélkül 401; `/levelek/onallosag`, `/levelek/szabalyok` 307 (8 bájt); a pendingben megvan az
+   `autoCategories`, `autonomy`, `coachRequests`, `replyRules`. (Az ingest-végpontok kulcs nélküli 401-ét innen nem lehet kipróbálni, mert a proxy minden
+   kéréshez beteszi a kulcsot – ezt a vitest ellenőrzi.) Az ütemezett feladat promptja kiegészítve (3e coach, 3f önállóság, autoCategory) – 2026-12-14.
+   **Ellenőrző kérdések a chatben** (Dani 2026-12-14: „itt kérdezed, itt válaszolok, te feltöltöd”; döntése: „Rögtön aktív” – tudatos eltérés):
+   `POST /api/ingest/autonomy` `chatAnswers` [{category, question, answer, rule}] → a kulcs gazdája (admin) nevében aktív közös szabály + megválaszolt kérdés;
+   nem admin kulcsnál javaslat; ütemezett futásban soha. vitest 444/444, e2e 446/446. Munkaágon; összevonás Dani engedélyével.

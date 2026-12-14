@@ -287,9 +287,17 @@ export async function answerQuestion(id: string, option: number | null, u: Who):
 // ---------------------------------------------------------------------------------------------
 // A chat betöltése (betöltési kulccsal)
 // ---------------------------------------------------------------------------------------------
+/** Dani a chatben (Claude-dal beszélgetve) maga válaszolt egy ellenőrző kérdésre – Dani döntése (2026-12-14): rögtön aktív közös szabály legyen. */
+const ChatAnswer = z.object({
+  category: z.enum(CATEGORIES),
+  question: z.string().trim().min(10).max(600),
+  answer: z.string().trim().min(1).max(300),
+  rule: z.string().trim().min(5).max(500),
+});
 export const AutonomyIngest = z.object({
   shadow: z.array(ShadowItem).max(30).default([]),
   calibration: z.array(CalibItem).max(60).default([]),
+  chatAnswers: z.array(ChatAnswer).max(60).default([]),
 });
 export async function ingestAutonomy(input: z.infer<typeof AutonomyIngest>, keyId: string) {
   const shadow = [];
@@ -304,8 +312,31 @@ export async function ingestAutonomy(input: z.infer<typeof AutonomyIngest>, keyI
     perCat.set(c.category, (perCat.get(c.category) ?? 0) + 1); questions++;
   }
   if (perCat.size) await q(`UPDATE calibration_requests SET status = 'kesz' WHERE status = 'var' AND category = ANY($1)`, [[...perCat.keys()]]);
-  await audit({ action: 'ingest_autonomy', entityType: 'ingest_key', entityId: keyId, details: { shadow: shadow.length, shadowOk: shadow.filter((s) => s.ok).length, questions } });
-  return { shadow, questions };
+  const answers = input.chatAnswers.length ? await ingestChatAnswers(input.chatAnswers, keyId) : [];
+  await audit({ action: 'ingest_autonomy', entityType: 'ingest_key', entityId: keyId, details: { shadow: shadow.length, shadowOk: shadow.filter((s) => s.ok).length, questions, chatAnswers: answers.length } });
+  return { shadow, questions, chatAnswers: answers };
+}
+
+/**
+ * A chatben adott válaszok: a betöltési kulcs gazdájának nevében rögzítjük (a kérdés + a választott válasz + a szabály).
+ * Admin kulcsánál a szabály rögtön aktív közös szabály (Dani döntése, 2026-12-14 – tudatos eltérés a „csak az appban hagyja jóvá” menettől);
+ * nem admin kulcsánál csak javaslat. Ugyanaz a szabályszöveg nem kerül be kétszer. A közös szabály újraindítja a számlálást.
+ */
+async function ingestChatAnswers(items: z.infer<typeof ChatAnswer>[], keyId: string) {
+  const owner = await q1<Who>(`SELECT u.id, u.role FROM ingest_keys k JOIN users u ON u.id = k.created_by WHERE k.id = $1 AND u.active`, [keyId]);
+  if (!owner) return items.map((it) => ({ question: it.question, ok: false, reason: 'A betöltési kulcs gazdája nem aktív felhasználó.' }));
+  const out: { question: string; ok: boolean; ruleId?: string; status?: string; reason?: string }[] = [];
+  for (const it of items) {
+    const dup = await q1(`SELECT 1 FROM reply_rules WHERE kind = 'vallalati' AND status IN ('aktiv', 'javaslat') AND lower(text) = lower($1)`, [it.rule]);
+    if (dup) { out.push({ question: it.question, ok: false, reason: 'Ez a szabály már megvan.' }); continue; }
+    const ruleId = await createRule(owner, { text: it.rule, scope: CAT_LABEL[it.category], exceptions: '', kind: 'vallalati' });
+    const st = (await q1<{ status: string }>(`SELECT status FROM reply_rules WHERE id = $1`, [ruleId]))!.status;
+    await q(`INSERT INTO calibration_questions (category, question, options, answer, rule_id, status, answered_by, answered_at) VALUES ($1,$2,$3,0,$4,'megvalaszolva',$5,now())`,
+      [it.category, it.question, JSON.stringify([{ label: it.answer, rule: it.rule }]), ruleId, owner.id]);
+    await audit({ userId: owner.id, action: 'calibration_answered_in_chat', entityType: 'reply_rule', entityId: ruleId, details: { category: it.category, status: st, keyId } });
+    out.push({ question: it.question, ok: true, ruleId, status: st });
+  }
+  return out;
 }
 
 /** A chat választerv-betöltésénél: a tervezet kategóriája (null = nem rutin → ember dönt). */

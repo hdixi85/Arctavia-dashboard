@@ -248,6 +248,25 @@ describe('Ellenőrző kérdéssor', () => {
   });
 });
 
+describe('Chatben adott válaszok (Dani döntése, 2026-12-14: rögtön aktív)', () => {
+  it('admin kulcsánál aktív közös szabály + megválaszolt kérdés + számlálás újraindul; ismétlés kimarad; nem admin kulcsánál javaslat', async () => {
+    await cases('store_link', 20);
+    const post = async (k: string, chatAnswers: unknown[]) => (await (await autoPOST(new Request('http://x/api/ingest/autonomy', { method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ chatAnswers }) }))).json()) as { chatAnswers: { ok: boolean; status?: string; reason?: string }[] };
+    const ka = (await createIngestKey(dani.id, 'teszt')).key;
+    const a = { category: 'store_link', question: 'Ha hiányzik, alapból mit kérjen be?', answer: 'Store linket és játszható buildet', rule: 'Hiányzó anyagnál a store linket és egy játszható buildet kérd be.' };
+    const r = await post(ka, [a, { ...a, question: 'Ugyanaz még egyszer?', rule: a.rule.toUpperCase() }]);
+    expect(r.chatAnswers.map((x) => [x.ok, x.status ?? x.reason])).toEqual([[true, 'aktiv'], [false, 'Ez a szabály már megvan.']]);
+    expect(await q1(`SELECT kind, status, scope, approved_by FROM reply_rules WHERE text = $1`, [a.rule])).toEqual({ kind: 'vallalati', status: 'aktiv', scope: 'Store link / anyag bekérése', approved_by: dani.id });
+    expect(await q1(`SELECT status, answer, answered_by, options FROM calibration_questions WHERE question = $1`, [a.question]))
+      .toEqual({ status: 'megvalaszolva', answer: 0, answered_by: dani.id, options: [{ label: a.answer, rule: a.rule }] });
+    expect((await cat('store_link')).cases).toBe(0);
+    const km = (await createIngestKey(mark.id, 'teszt')).key;
+    const m = await post(km, [{ ...a, rule: 'Creatornak barátságosan, közvetlenül írj.' }]);
+    expect(m.chatAnswers[0]).toMatchObject({ ok: true, status: 'javaslat' });
+  });
+});
+
 describe('Kapcsolódások', () => {
   it('a chat választerve megadja a kategóriát; a pending leírja; a Levelek joga kell', async () => {
     const k = (await createIngestKey(dani.id, 'teszt')).key;
