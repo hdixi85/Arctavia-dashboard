@@ -436,7 +436,7 @@ marad – igen; (3) a chat írja meg a 120 próbakör-választ – igen.
 - A leírás (5.3) szerint a próbaüzem mint lehetőség kötelező: „Vissza próbaüzemre” gomb megmarad (csak admin). A kapu és az admin-bekapcsolás változatlan.
 - Tesztek: `tests/autonomy.test.ts` (a régi viselkedés visszaállítását 3 teszt elkapja); e2e 31. szakasz: bekapcsolás élesben → vissza próbaüzemre → levél nem megy ki.
 
-## 34. Kézi frissítés indítja a Claude-ot + elavult tervezet javítása – munkaágon (2026-12-15)
+## 34. Kézi frissítés indítja a Claude-ot + elavult tervezet javítása – élesítve (PR #48, 2026-12-15)
 
 Dani (2026-12-15): Battle Chicks tervezete nem volt küldhető („A szálba a tervezet óta új levél érkezett”), és nem frissült; „kézi frissítésnél is jó lenne, ha működne”.
 - **Elavult tervezet:** ha a chat átír egy tervezetet, az a szál legutolsó bejövő levelére és annak küldőjére szól (`applyReply`, ugyanaz a levél, amit a küldés frissnek tekint).
@@ -446,7 +446,7 @@ Dani (2026-12-15): Battle Chicks tervezete nem volt küldhető („A szálba a t
   A token csak a hivatalos címre mehet (`api.anthropic.com/v1/claude_code/routines/trig_…/fire`), soha nem kerül naplóba, hibaüzenetbe, válaszba. Levelet nem küld.
 - Tesztek: `tests/stale-draft.test.ts` (5), `tests/chat-run.test.ts` (5); szándékos hibák: 9/9 elkapva.
 
-## 35. Publisher Score – 1. lépés (V1.8 9.) – munkaágon (2026-12-15)
+## 35. Publisher Score – 1. lépés (V1.8 9.) – élesítve (PR #48, 2026-12-15)
 
 Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges időt / levelezést ne töltsünk nem jó címekkel”; 60 alatt „A”: udvarias elutasító választerv, ember hagyja jóvá.
 - A chat (Claude) a 7 szempontot (súly: piac 20, minőség 20, wishlist 15, csapat 10, készültség 10, megtérülés 15, marketing 10) 0–10-ig pontozza, mindegyikhez szó szerinti
@@ -462,6 +462,21 @@ Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges idő
 - **2. lépés (hátra):** döntési kártya (Kell / Nem kell / További adat), emberi felülbírálás indokkal, Automation Score, küszöb állítása a felületen, QA-pont emberi tesztből,
   „Más kiadóval is tárgyal” szabály átírása „csak 85 pont felett”-re.
 - Tesztek: `tests/publisher-score.test.ts` (6); szándékos hibák: 6/6 elkapva; e2e 33. szakasz.
+
+## 36. Témánkénti számlálás az önállósági kapunál (V1.8 5.3) – munkaágon (2026-12-15)
+Dani 2026-12-15 („Igen csináld meg a számlálást”): eddig minden közös szabályváltozás mind a négy téma számlálását nullázta, ezért egy
+creator-kérdésre adott válasz az anyagbekérés értékeléseit is elvitte. A leírás (5.3) szerint a kapu „kategóriánként … az utolsó érdemi
+szabályváltozás óta” számol.
+- `src/lib/autonomy-reset.ts`: `categoriesForScopes` – a szabály hatóköre egy téma neve → csak az a téma indul újra; üres hatókör (minden levélre)
+  vagy témához nem köthető szöveg → minden téma (óvatos olvasat). Szerkesztésnél a régi és az új hatókör témája is; kikapcsolás, visszaállítás ugyanígy.
+- `src/lib/autonomy-categories.ts`: a témák listája külön fájlban (körkörös import nélkül); az `autonomy.ts` tovább exportálja.
+- Önállóság oldal: a magyarázó szöveg ennek megfelelően.
+- Migráció `052` (egyszeri visszaszámolás): a régi „mindent nulláz” miatt elveszett esetek visszakerülnek – témánként a számlálás kezdete az utolsó olyan
+  esemény, ami az új szabály szerint is újraindította volna (közös szabály aktív / kikapcsolt verziója a hatóköre és az előző hatóköre szerint; kézi újraindítás az auditból).
+  Csak korábbra hozhat, soha nem későbbre. (Ok: Dani 2026-12-15 délután 10 creator-kérdésre válaszolt, ami a régi kóddal az anyagbekérés értékeléseit is nullázta.)
+- Teszt: `tests/autonomy.test.ts` két új eset (téma, kikapcsolás, hatókörváltás, személyes, ismeretlen hatókör; a 052 visszaszámolás); 4 szándékos hibából 4-et elkap.
+- Megjegyzés: a kapu továbbra is kér legalább egy próbakör-esetet (régi levélen) – a creator-kérdés és az utánkövetés témában a próbakör nem ad esetet,
+  ezért ott élő jóváhagyásokkal sem nyílik ki (javítandó, lásd a hátralévő teendőket).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

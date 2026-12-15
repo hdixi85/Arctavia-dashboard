@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #47, 2026-12-15: önálló küldés próbaüzem nélkül; előtte PR #46). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #48, 2026-12-15: kézi frissítés indítja a Claude-ot + Publisher Score 1. lépés; előtte PR #47). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -228,5 +228,11 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    – a token SOHA nem kerül repóba / naplóba. Kísérleti Claude-funkció; 10 percenként max. 1 indítás. Battle Chicks: a jelenlegi tervezetet Dani NE küldje el (rossz címzett) – a gyökérok még nincs igazolva.
 20. **Publisher Score 1. lépés (V1.8 9.)** (Dani 2026-12-15: „a projektek jól fel legyenek mérve…”, 60 alatt „A”): kész a munkaágon (migráció 051, `src/lib/publisher-score.ts`,
    `/api/ingest/scores`; állapot `IMPLEMENTATION_STATUS.md` 35.). Előzetes pont sávval, előszűrés 60 / végleges 80, adatbizalom; nem átment → elutasító tervezet, soha nem AUTO.
-   Összevonás után: az ütemezett feladat promptjába a `publisherScores` lépés; 2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
+   **A 19. és a 20. ÖSSZEVONVA (Dani: „Igen élesítheted őket”, 2026-12-15): PR #48**; vitest 481/481, e2e 472/472. Élesítés ellenőrizve: web + worker success; `/api/health` 200;
+   `/ma`, `/beallitasok` 307 (8 bájt); `/api/ingest/scores` él; a pendingben megvan a `publisherScores`. Az ütemezett feladat promptja kiegészítve (3h Publisher Score, 2026-12-15).
+   2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
    Automatizmus (Dani 2026-12-15: „mihamarabb”): a kód kész; Daninak kell értékelnie a próbakört (Levelek → Önállóság: 49 első pitch + 17 anyagbekérés), utána „Bekapcsolás (éles)”.
+21. **Témánkénti számlálás (V1.8 5.3)** (Dani 2026-12-15: „Igen csináld meg a számlálást”): egy közös szabály csak a saját témája számlálását indítja újra,
+   a minden levélre szóló (vagy témához nem köthető hatókörű) mindet (`src/lib/autonomy-reset.ts`; migráció 052: egyszeri visszaszámolás a szabálytörténetből – csak korábbra hozhat; állapot `IMPLEMENTATION_STATUS.md` 36.). Kész a munkaágon; összevonás csak Dani engedélyével.
+   Próbakör 2026-12-15 délután: 90 eset (47 válasz: 29 első pitch, 18 anyagbekérés; 43 kihagyva) – Dani értékeli. Anyagbekérésnél 18 < 20, a hiányzó 2 élő jóváhagyásból jöhet.
+   Nyitott: a kapu próbakör-esetet is kér → creator-kérdés és utánkövetés témában jelenleg nem nyílhat ki (próbakör ott nem ad esetet).

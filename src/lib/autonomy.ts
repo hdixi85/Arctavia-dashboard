@@ -23,14 +23,8 @@ import { emailStopped } from './stops';
  *  - AUTO alatt: napi limit (alap 100), vészleállítás, szúrópróba (alap 10%, hetente legalább 1); kritikus hiba → a kategória visszaáll jóváhagyásra + értesítés.
  *  - Sikeres küldés után a levelezés olvasott lesz (itt és a Gmailben) – ugyanaz a küldési út, mint a kézi jóváhagyásnál; a próbaüzemben rögzített olvasatlan marad.
  */
-export const CATEGORIES = ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes'] as const;
-export type Category = (typeof CATEGORIES)[number];
-export const CAT_LABEL: Record<Category, string> = {
-  elso_pitch: 'Első válasz egy játékbeküldésre',
-  store_link: 'Store link / anyag bekérése',
-  creator_rutin: 'Rutin creator-kérdés',
-  utankovetes: 'Utánkövetés',
-};
+export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
+import { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
   elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
@@ -323,7 +317,7 @@ export async function ingestAutonomy(input: z.infer<typeof AutonomyIngest>, keyI
 /**
  * A chatben adott válaszok: a betöltési kulcs gazdájának nevében rögzítjük (a kérdés + a választott válasz + a szabály).
  * Admin kulcsánál a szabály rögtön aktív közös szabály (Dani döntése, 2026-12-14 – tudatos eltérés a „csak az appban hagyja jóvá” menettől);
- * nem admin kulcsánál csak javaslat. Ugyanaz a szabályszöveg nem kerül be kétszer. A közös szabály újraindítja a számlálást.
+ * nem admin kulcsánál csak javaslat. Ugyanaz a szabályszöveg nem kerül be kétszer. A közös szabály újraindítja a számlálást a témájában (minden levélre szóló szabály: minden témában).
  */
 async function ingestChatAnswers(items: z.infer<typeof ChatAnswer>[], keyId: string) {
   const owner = await q1<Who>(`SELECT u.id, u.role FROM ingest_keys k JOIN users u ON u.id = k.created_by WHERE k.id = $1 AND u.active`, [keyId]);
