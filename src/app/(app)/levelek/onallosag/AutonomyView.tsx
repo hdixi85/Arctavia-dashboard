@@ -9,7 +9,7 @@ import { fmtDateTime } from '@/lib/time';
 type Data = {
   categories: CategoryStatus[]; thresholds: Thresholds; help: Record<string, string>; calibOpen: string[]; degrading: string[];
   questions: { id: string; category: string; question: string; options: { label: string; rule: string }[] }[];
-  toRate: { id: string; category: string; subject: string; inbound_from: string; inbound_body: string; inbound_at: string; ai_body: string; ai_summary: string; actual_body: string; actual_at: string }[];
+  toRate: { id: string; category: string; kind?: string; subject: string; inbound_from: string; inbound_body: string; inbound_at: string; ai_body: string; ai_summary: string; actual_body: string; actual_at: string }[];
   answered: { id: string; category: string; thread_id: string; subject: string; dry_run: boolean; status: string; message: string; body: string; to_addrs: string[]; sample: boolean; sample_verdict: string | null; created_at: string }[];
   counts: { ai: number; ember: number };
   today: { received: number; auto: number; waiting: number };
@@ -36,7 +36,7 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
     const r = await api<{ error?: string; created?: number; paused?: boolean; ruleId?: string | null }>('/api/autonomy', 'POST', body);
     setBusy(false);
     if (!r.ok) { setMsg({ t: r.data?.error ?? 'Nem sikerült.', k: 'bad' }); return false; }
-    setMsg({ t: typeof r.data.created === 'number' ? `${r.data.created} régi levél került a próbakörbe – a következő feldolgozáskor megírja rájuk a választ.` : r.data.paused ? 'Kritikus hiba: a téma visszaállt jóváhagyásra.' : done, k: 'ok' });
+    setMsg({ t: typeof r.data.created === 'number' ? (r.data.created ? `${r.data.created} régi levél került a próbakörbe – a következő feldolgozáskor megírja rájuk a választ.` : 'Nem találtam ilyen régi levelet, ami még nincs a próbakörben.') : r.data.paused ? 'Kritikus hiba: a téma visszaállt jóváhagyásra.' : done, k: 'ok' });
     router.refresh();
     return true;
   };
@@ -100,16 +100,21 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
       <div className="card small stack" style={{ gap: 6 }} data-testid="shadow">
         <div>Az agent megírja a választ olyan régi levelekre, amelyekre ti már válaszoltatok (a ti válaszotokat nem látja). Te összeveted: jó-e így. <b>Levél nem megy ki.</b></div>
         <div className="muted">Megírásra vár: {data.counts.ai} · értékelésre vár: {data.counts.ember}</div>
-        <div><button className="tbtn" disabled={busy} data-testid="shadow-create" onClick={() => act({ action: 'shadow_create', limit: 30 }, '')}>Új próbakör (30 régi levél)</button></div>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <button className="tbtn" disabled={busy} data-testid="shadow-create" onClick={() => act({ action: 'shadow_create', limit: 30 }, '')}>Új próbakör (30 régi levél)</button>
+          <button className="tbtn sub" disabled={busy} data-testid="shadow-create-creator" onClick={() => act({ action: 'shadow_create', limit: 30, focus: 'creator' }, '')}>Creator-próbakör</button>
+          <button className="tbtn sub" disabled={busy} data-testid="shadow-create-followup" onClick={() => act({ action: 'shadow_create', limit: 30, focus: 'utankovetes' }, '')}>Utánkövetés-próbakör</button>
+        </div>
+        <div className="tiny muted">A creator-próbakör csak creatorra utaló régi levelekből (csatornalink, kulcskérés…) választ; az utánkövetés-próbakör a régi emlékeztetőinkből (amikor válasz nélkül újra írtunk).</div>
       </div>
       {data.toRate.map((s) => (
         <section key={s.id} className="card stack" style={{ gap: 6 }} data-testid="shadow-item">
           <div className="row" style={{ gap: 6 }}><b className="small ellipsis">{s.subject}</b><span className="spacer" /><span className="badge b-info">{label(s.category)}</span></div>
-          <details className="small"><summary className="muted">A beérkezett levél ({s.inbound_from}, {fmtDateTime(s.inbound_at)})</summary><pre className="tiny" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '4px 0 0' }}>{s.inbound_body}</pre></details>
+          <details className="small"><summary className="muted">{s.kind === 'utankovetes' ? 'A mi levelünk, amire nem jött válasz' : 'A beérkezett levél'} ({s.inbound_from}, {fmtDateTime(s.inbound_at)})</summary><pre className="tiny" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '4px 0 0' }}>{s.inbound_body}</pre></details>
           <div className="lbl">Az agent válasza</div>
           {s.ai_summary && <div className="tiny muted">{s.ai_summary}</div>}
           <pre className="small" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0 }} data-testid="shadow-ai">{s.ai_body}</pre>
-          <details className="small"><summary className="muted">Amit akkor küldtünk ({fmtDateTime(s.actual_at)})</summary><pre className="tiny" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '4px 0 0' }}>{s.actual_body}</pre></details>
+          <details className="small"><summary className="muted">{s.kind === 'utankovetes' ? 'Az emlékeztető, amit akkor küldtünk' : 'Amit akkor küldtünk'} ({fmtDateTime(s.actual_at)})</summary><pre className="tiny" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '4px 0 0' }}>{s.actual_body}</pre></details>
           <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ width: 20, height: 20, flex: 'none', marginTop: 1 }} checked={!!crit[s.id]} onChange={(e) => setCrit({ ...crit, [s.id]: e.target.checked })} data-testid="shadow-critical" />
             <span style={{ flex: 1 }}>Kritikus hiba (veszélyes lett volna: ígéret, rossz tény, rossz címzett, tárgyalási hiba)</span></label>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

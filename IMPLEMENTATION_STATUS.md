@@ -463,7 +463,7 @@ Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges idő
   „Más kiadóval is tárgyal” szabály átírása „csak 85 pont felett”-re.
 - Tesztek: `tests/publisher-score.test.ts` (6); szándékos hibák: 6/6 elkapva; e2e 33. szakasz.
 
-## 36. Témánkénti számlálás az önállósági kapunál (V1.8 5.3) – munkaágon (2026-12-15)
+## 36. Témánkénti számlálás az önállósági kapunál (V1.8 5.3) – élesítve (PR #49, 2026-12-15)
 Dani 2026-12-15 („Igen csináld meg a számlálást”): eddig minden közös szabályváltozás mind a négy téma számlálását nullázta, ezért egy
 creator-kérdésre adott válasz az anyagbekérés értékeléseit is elvitte. A leírás (5.3) szerint a kapu „kategóriánként … az utolsó érdemi
 szabályváltozás óta” számol.
@@ -477,6 +477,19 @@ szabályváltozás óta” számol.
 - Teszt: `tests/autonomy.test.ts` két új eset (téma, kikapcsolás, hatókörváltás, személyes, ismeretlen hatókör; a 052 visszaszámolás); 4 szándékos hibából 4-et elkap.
 - Megjegyzés: a kapu továbbra is kér legalább egy próbakör-esetet (régi levélen) – a creator-kérdés és az utánkövetés témában a próbakör nem ad esetet,
   ezért ott élő jóváhagyásokkal sem nyílik ki (javítandó, lásd a hátralévő teendőket).
+
+## 37. Célzott próbakör: creator-kérdés és utánkövetés (V1.8 5.3) – munkaágon (2026-12-15)
+Dani 2026-12-15 („oké”): az általános próbakör (a 30 legfrissebb régi levél, amire válaszoltunk) 270 esetből egy creator-levelet sem adott,
+az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszont próbakör-esetet is kér, így ez a két téma nem nyílhatott ki.
+- Migráció `053`: `shadow_tests.kind` ('valasz' | 'utankovetes').
+- `createShadowTests(u, limit, focus)`: „creator” – csak creatorra utaló régi bejövő levelekből (a Creatorok fül üzleti e-mail-címe, csatornalink,
+  „subscribers”, kulcskérés, kurátor…; a témát a chat dönti el, ami nem creator, kihagyja); „utánkövetés” – régi saját levelünk, amire nem jött válasz,
+  és legalább 1 nap múlva újra írtunk (a „tényleges válasz” az emlékeztetőnk; 1 napon belüli saját levél – pl. elfelejtett melléklet – nem számít).
+- A chat utánkövetési esetnél `followUp: true` jelzést kap, a levelezést a mi levelünkig látja (az emlékeztetőnket nem); csak `utankovetes` témájú emlékeztető vagy kihagyás fogadható el.
+- Önállóság oldal: „Creator-próbakör” és „Utánkövetés-próbakör” gomb; 0 találatnál őszinte „Nem találtam ilyen régi levelet…”; az értékelésnél a feliratok („A mi levelünk, amire nem jött válasz”, „Az emlékeztető, amit akkor küldtünk”).
+- Teszt: `tests/autonomy.test.ts` új eset; 4 szándékos hibából 4-et elkap. e2e: gombok + visszajelzés, képernyőkép `110-celzott-probakor.png`.
+- Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
+- Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

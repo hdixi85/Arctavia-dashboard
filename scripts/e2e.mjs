@@ -1951,6 +1951,12 @@ try {
     await page.click('[data-testid=shadow-good]');
     await page.waitForSelector('[data-testid=shadow-item]', { state: 'detached' });
     check('próbakör: az értékelés ellenőrzött eset lett', (await one(`SELECT count(*)::int AS n FROM autonomy_cases WHERE source = 'proba' AND category = 'store_link'`)).n === 1);
+    // célzott próbakör: utánkövetés (a demóban nincs régi emlékeztető → őszinte „nem találtam”), creator gomb látszik
+    check('célzott próbakör: creator- és utánkövetés-gomb', await page.isVisible('[data-testid=shadow-create-creator]') && await page.isVisible('[data-testid=shadow-create-followup]'));
+    await page.click('[data-testid=shadow-create-followup]');
+    await page.waitForSelector('[role=status]:has-text("régi levél")');
+    check('utánkövetés-próbakör: visszajelzés a találatról', /Nem találtam ilyen régi levelet|régi levél került a próbakörbe/.test(await page.locator('[role=status]').first().innerText()));
+    await page.locator('[data-testid=shadow]').screenshot({ path: `${SHOTS}/110-celzott-probakor.png` });
     // a kapu teljesül (a további 19 eset itt adatbázisból: korábbi jóváhagyások helyett) → admin bekapcsolja (rögtön éles), majd próbaüzemre vált
     await db.query(`INSERT INTO autonomy_cases (category, source, verdict, ref_id) SELECT 'store_link', 'eles', 'jo', gen_random_uuid() FROM generate_series(1, 19)`);
     await page.reload();
