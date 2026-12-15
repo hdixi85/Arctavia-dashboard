@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #50, 2026-12-15: célzott próbakör; előtte PR #49 témánkénti számlálás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #51, 2026-12-15: creator/utánkövetés kapu nélkül; előtte PR #50 célzott próbakör). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -243,4 +243,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (a levelünk lezárta az ügyet / nem kért semmit, vagy pénz-feltétel-scout). Creator-levél nem volt.
 23. **Creator- és utánkövetés-téma kapu nélkül** (Dani 2026-12-15: „B”, majd „A”): creatornál a próbakör nem kötelező (`PROBA_OPTIONAL`), és
    a creator- és utánkövetés-témát admin a kapu teljesülése nélkül is bekapcsolhatja (`GATE_OPTIONAL`; tudatos eltérés az 5.3-tól). Kritikus hiba után ott is tilt;
-   figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. Kész a munkaágon.
+   figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. **Összevonva (Dani: „élesítheted ha zöldek”, 2026-12-15): PR #51**;
+   vitest 486/486, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).

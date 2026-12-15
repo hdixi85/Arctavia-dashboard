@@ -491,7 +491,7 @@ az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszo
 - Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
 - Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
 
-## 38. Creator- és utánkövetés-téma: kapu nélkül is bekapcsolható (V1.8 5.3) – munkaágon (2026-12-15)
+## 38. Creator- és utánkövetés-téma: kapu nélkül is bekapcsolható (V1.8 5.3) – élesítve (PR #51, 2026-12-15)
 Dani 2026-12-15 („B”): a célzott creator-próbakör sem talált creator-levelet (eddig kb. 300 régi levélből egy sem volt creator-levél), ezért
 a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - `PROBA_OPTIONAL` (`src/lib/autonomy-categories.ts`): `creator_rutin`. Ennél a témánál a „még nincs próbakör-eset” feltétel elmarad;
