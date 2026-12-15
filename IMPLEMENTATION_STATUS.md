@@ -511,6 +511,9 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   megadott `auto_category` számít; a chat utasítása: „utankovetes” csak rutin kérésre (anyag, build, adat), pénz / feltétel / tárgyalás / hívás / lezárt ügy → null.
   Teszt: új eset (sablon-emlékeztető kategória nélkül nem megy; a régi kóddal elbukik).
   Teljes futás: vitest 487/487, build OK, e2e 475/475. Az ütemezett feladat promptja is javítva (a „followUp → mindig utankovetes” sor helyett a rutin-feltétel).
+- **2. rész (migráció 054):** a régi utasítással (2026-12-15 17:40-ig) a chat minden emlékeztetőt „utankovetes”-nek jelölt; ezek a jelölések megmaradtak volna.
+  Egyszeri törlés: élő emlékeztető (`source = 'utankovetes'`, aktív) → `auto_category = NULL` (ember dönt), naplózva (`followup_category_reset`). Más tervezet nem változik.
+  Teszt: új eset, 2 szándékos hibából 2-t elkap.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -237,6 +237,21 @@ describe('Önálló küldés (worker)', () => {
     expect(r.sent).toBe(0);
   });
 
+  it('054: a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt); más tervezet nem változik', async () => {
+    const r = await draftOf('Lantern');
+    await q(`UPDATE drafts SET source = 'utankovetes', auto_category = 'utankovetes', reply_to_message_id = $2, updated_at = now() - interval '1 hour' WHERE id = $1`, [r.id, r.last_message_id]);
+    const p = await draftOf('Free Steam key');
+    await q(`UPDATE drafts SET auto_category = 'creator_rutin' WHERE id = $1`, [p.id]);
+    const { readFileSync } = await import('node:fs');
+    await q(readFileSync('db/migrations/054_followup_category_reset.sql', 'utf8'));
+    const cats = Object.fromEntries((await q<{ id: string; auto_category: string | null }>(`SELECT id, auto_category FROM drafts WHERE id = ANY($1)`, [[r.id, p.id]])).map((x) => [x.id, x.auto_category]));
+    expect([cats[r.id], cats[p.id]]).toEqual([null, 'creator_rutin']);
+    expect((await q(`SELECT 1 FROM audit_log WHERE action = 'followup_category_reset' AND entity_id = $1`, [r.id])).length).toBe(1);
+    await activateCategory('utankovetes', dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    expect(await autoSendTick()).toEqual({ sent: 0, dry: 0, rejected: 0 });       // a régi emlékeztető már nem megy ki magától
+  });
+
   it('éles: elküldi, a jóváhagyáson jelölve az AUTO; élő esetnek nem számít; a soha-nem-automatikus esetek kimaradnak', async () => {
     await enable(true);
     const a = await ready('Lantern');

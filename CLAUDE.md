@@ -248,3 +248,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **Hibajavítás utána – összevonva (Dani: „Igen”, 2026-12-15): PR #52**: a sablon-emlékeztető magától nem kap kategóriát (`AUTO_CAT = d.auto_category`) – különben bekapcsolt
    Utánkövetésnél elutasításra / pénzügyi tárgyalásra is kiment volna emlékeztető. A chat utasítása és az ütemezett feladat promptja: „utankovetes” csak rutin kérésre.
    vitest 487/487, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   **2. rész (munkaágon): migráció 054** – a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt). Az Utánkövetés addig maradjon jóváhagyáson.
