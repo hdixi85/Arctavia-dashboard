@@ -61,6 +61,8 @@ export async function pendingForChat() {
              OR (t.ai_pending_at IS NOT NULL AND d.id IS NULL)
              -- Dani, 2026-12-14: a régebbi, még el nem küldött tervezet is a jelenlegi szabályok szerint készüljön újra
              -- (kézzel átírt tervezethez nem nyúl; a kiküldést továbbra is ember hagyja jóvá – régi levelezésre nincs AUTO)
+             -- 2026-12-15: elavult tervezet (közben újabb bejövő levél jött, de a tervezet a régire szól) → a chat írja újra, különben a küldés tiltva marad
+             OR (d.id IS NOT NULL AND NOT d.edited AND d.source <> 'utankovetes' AND t.last_message_id = t.last_inbound_id AND d.reply_to_message_id IS DISTINCT FROM t.last_inbound_id)
              OR (d.id IS NOT NULL AND NOT d.edited AND NOT EXISTS (SELECT 1 FROM briefing_items b WHERE b.thread_id = t.id AND b.last_message_id = t.last_message_id
                    AND b.created_at >= (SELECT coalesce(max(r.approved_at), '-infinity') FROM reply_rules r WHERE r.kind = 'vallalati' AND r.status = 'aktiv'))))
       ORDER BY (t.ai_pending_at IS NOT NULL AND d.id IS NULL) DESC,

@@ -50,18 +50,28 @@ export async function contextFor(threadId: string) {
 async function applyReply(threadId: string, body: string, lang: string, summary: string): Promise<{ draftId: string | null; edited: boolean }> {
   const cfg = await getSendConfig();
   return tx(async (c) => {
-    const d = (await c.query<{ id: string; version: number; edited: boolean; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean }>(`SELECT id, version, edited, to_addrs, cc_addrs, reply_all FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
+    const d = (await c.query<{ id: string; version: number; edited: boolean; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean; reply_to_message_id: string; source: string }>(
+      `SELECT id, version, edited, to_addrs, cc_addrs, reply_all, reply_to_message_id, source FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
     const pending = d ? (await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = $1 AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt')`, [d.id])).rowCount : 0;
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
+    // a válasz mindig a szál legutolsó bejövő levelére szól (ugyanaz, amit a küldés frissnek tekint: mail_threads.last_inbound_id)
+    const lastIn = (await c.query<MessageRow>(`SELECT m.* FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId])).rows[0];
     if (d) {
       const v = d.version + 1;
-      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false, updated_at = now() WHERE id = $1`, [d.id, body, lang, summary.slice(0, 300), v, draftTags(body)]);
-      await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, d.to_addrs, d.cc_addrs, d.reply_all]);
+      // 2026-12-15 (Battle Chicks): az átírt tervezet eddig a régi levélre és a régi címzettekre szólt → a küldés „elavult” miatt tiltva maradt.
+      // Ha közben újabb bejövő levél jött, a tervezet arra szóljon, a rendszer által adott címzettekkel (kézzel szerkesztetthez nem nyúlunk – lásd fent).
+      const retarget = d.source !== 'utankovetes' && !!lastIn && d.reply_to_message_id !== lastIn.id;
+      const r = retarget ? defaultRecipients(lastIn, false, cfg.fromAddress) : { to: d.to_addrs, cc: d.cc_addrs };
+      const replyAll = retarget ? false : d.reply_all;
+      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false,
+          reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10, updated_at = now() WHERE id = $1`,
+        [d.id, body, lang, summary.slice(0, 300), v, draftTags(body), retarget ? lastIn.id : d.reply_to_message_id, r.to, r.cc, replyAll]);
+      await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, r.to, r.cc, replyAll]);
+      if (retarget) await audit({ action: 'draft_retargeted', entityType: 'draft', entityId: d.id, details: { from: d.reply_to_message_id, to: lastIn.id } }, c);
       await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
       return { draftId: d.id, edited: false };
     }
     const t = (await c.query<{ subject: string }>(`SELECT subject FROM mail_threads WHERE id = $1`, [threadId])).rows[0];
-    const lastIn = (await c.query<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC LIMIT 1`, [threadId])).rows[0];
     if (!lastIn) return { draftId: null, edited: false };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
@@ -126,6 +136,10 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
   const item = await storeBriefItem(t.id, ctx, ai, 'chat');
   if (!ai.needsReply) {
+    // az elavult (régebbi levélre szóló, kézzel nem szerkesztett) tervezet nem küldhető, és nem kell válasz → elavult lesz
+    await q(`UPDATE drafts d SET status = 'elavult', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
+        AND NOT d.edited AND d.source <> 'utankovetes' AND d.reply_to_message_id IS DISTINCT FROM t.last_inbound_id
+        AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [t.id]);
     // A chat szerint nem kell válasz → ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” JAVASLAT (ember visszanyithatja),
     // és már nem „AI-feldolgozásra vár”. Nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha van élő tervezet. Olvasottságot nem változtat.
     const moved = await q(`UPDATE mail_threads SET state = 'nem_igenyel', no_reply_suggested = true, no_reply_reason = $2, ${CLEAR_PENDING}, updated_at = now()
