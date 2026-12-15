@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
-import { autoReadEnabled, autoReadTick, setAutoRead } from '@/lib/auto-read';
+import { autoReadEnabled, autoReadMode, autoReadTick, setAutoRead } from '@/lib/auto-read';
 import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
 import { syncInbox } from '@/lib/inbox';
 import { migrate } from '../scripts/migrate';
@@ -31,7 +31,9 @@ const inbound = async (ptid: string, id: string) => {
 
 describe('Automatikus olvasottság – API / demó mód (teljes AI-tervezet a legutolsó bejövő levélre)', () => {
   it('feldolgozott: tájékoztató, kész tervezetes, „Nem kell válasz”, „Később”, törölt → olvasott itt és a postafiókban; a feldolgozatlan marad', async () => {
-    expect(await autoReadEnabled()).toBe(false);                                 // a leírás (V1.8) szerint alapból KI
+    expect(await autoReadMode()).toBe('nem_kell');                               // Dani döntése (2026-12-15, migráció 057): csak ami nem igényel választ
+    await setAutoRead(false, uid);
+    expect(await autoReadEnabled()).toBe(false);
     expect(await autoReadTick()).toBe(0);                                        // kikapcsolva semmi nem lesz olvasott
     expect((await th('VR Weekly')).unread).toBe(true);
     await setAutoRead(true, uid);                                                // admin bekapcsolja
@@ -90,12 +92,43 @@ describe('Automatikus olvasottság – API / demó mód (teljes AI-tervezet a le
     expect(t1!.unread).toBe(true);
     expect(await autoReadTick()).toBe(0);                                        // kikapcsolva: semmi
     expect((await th('New game pitch – Rustwood')).unread).toBe(true);
-    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`))!.n).toBe(2);              // be, majd ki – mindkettő naplózva
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`))!.n).toBe(3);              // migráció 057, be, majd ki – mind naplózva
     await setAutoRead(true, uid);
     await autoReadTick();
     // az új levélre a demó-AI teljes tervet írt → most már olvasott
     expect(t1!.ok).toBe(true);
     expect((await th('New game pitch – Rustwood')).unread).toBe(false);
+  });
+});
+
+describe('Automatikus olvasottság – „Csak ami nem igényel választ” (Dani 2026-12-15)', () => {
+  it('a nem igénylő levelezés olvasott lesz itt és a Gmailben; a válaszra váró olvasatlan marad, amíg a válasz el nem megy; levél nem megy ki', async () => {
+    expect(await autoReadMode()).toBe('nem_kell');
+    const news = await th('VR Weekly');                                          // tájékoztató
+    const lantern = await th('Publishing pitch: Lantern');                        // válaszra vár, kész AI-tervezettel
+    const agree = await th('Agreement draft');                                   // → „Nem kell válasz” (a Claude javasolta)
+    const pixel = await th('Pixel Fair');                                        // → „Később”
+    const nord = await th('Nordlight');                                          // → törölve az appból
+    const steamkey = await th('Free Steam key');                                 // → megválaszolva
+    await q(`UPDATE mail_threads SET state = 'nem_igenyel', no_reply_suggested = true WHERE id = $1`, [agree.id]);
+    await q(`UPDATE mail_threads SET state = 'kesobbre' WHERE id = $1`, [pixel.id]);
+    await q(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1`, [nord.id]);
+    await q(`UPDATE mail_threads SET state = 'megvalaszolva' WHERE id = $1`, [steamkey.id]);
+    await q(`UPDATE mail_threads SET unread = true WHERE id = ANY($1)`, [[news.id, lantern.id, agree.id, pixel.id, nord.id, steamkey.id]]);
+    const before = await outCount();
+    await autoReadTick();
+    for (const t of [news, agree, pixel, nord, steamkey]) {
+      expect((await q1<{ unread: boolean }>(`SELECT unread FROM mail_threads WHERE id = $1`, [t.id]))!.unread).toBe(false);
+      expect(await boxUnread(t.provider_thread_id)).toBe(false);
+    }
+    expect((await th('Publishing pitch: Lantern')).unread).toBe(true);           // válaszra vár → olvasatlan marad
+    expect(await boxUnread(lantern.provider_thread_id)).toBe(true);
+    expect(await outCount()).toBe(before);
+    // „Minden feldolgozott” módban a kész tervezetes válaszra váró is olvasott lesz
+    await setAutoRead('minden', uid);
+    await autoReadTick();
+    expect((await th('Publishing pitch: Lantern')).unread).toBe(false);
+    expect((await q1<{ details: { mode: string } }>(`SELECT details FROM audit_log WHERE action = 'auto_read_set' ORDER BY id DESC LIMIT 1`))!.details.mode).toBe('minden');
   });
 });
 

@@ -1716,8 +1716,8 @@ try {
     const ub = await one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var')::int AS vv FROM mail_threads WHERE unread`);
     const vvAll = await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`);
     const ubText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
-    check('olvasatlan sor: hány olvasatlan van még és miért; az automatikus olvasottság alapból ki (a leírás szerint)', ubText.includes(`Olvasatlan az appban: ${ub.total} levelezés`) && (ub.vv === 0 || ubText.includes(`${ub.vv} válaszra vár`)) && ubText.includes('tájékoztató')
-      && ubText.includes('ki van kapcsolva'), ubText);
+    check('olvasatlan sor: hány olvasatlan van még és miért; „csak ami nem kell” mód (Dani 2026-12-15)', ubText.includes(`Olvasatlan az appban: ${ub.total} levelezés`) && (ub.vv === 0 || ubText.includes(`${ub.vv} válaszra vár`)) && ubText.includes('tájékoztató')
+      && ubText.includes('A válaszra váró olvasatlan marad'), ubText);
     check('első csempe: „válaszra vár” – minden válaszra váró levelezés, az olvasott is', Number(await page.textContent('[data-testid=kpi-valaszra] b')) === vvAll.n
       && ((await page.textContent('[data-testid=kpi-valaszra] span')) ?? '').startsWith('válaszra vár'), `${await page.textContent('[data-testid=kpi-valaszra] b')} / ${vvAll.n}`);
     // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
@@ -1770,30 +1770,39 @@ try {
     check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
   }
 
-  // 26) Automatikus olvasottság: kapcsoló a Beállításokban (a leírás szerint alapból KI, csak admin), a Ma oldal szövege követi
+  // 26) Automatikus olvasottság: Ki / Csak ami nem igényel választ / Minden feldolgozott (csak admin); Dani 2026-12-15: „Csak ami nem kell” (migráció 057); a Ma oldal szövege követi
   {
     await page.goto(BASE + '/beallitasok#gmail');
-    await page.waitForSelector('[data-testid=auto-read-toggle]');
-    check('automatikus olvasottság: a kapcsoló látszik, a leírás szerint alapból kikapcsolva', !(await page.isChecked('[data-testid=auto-read-toggle]'))
-      && ((await page.textContent('[data-testid=auto-read]')) ?? '').includes('Levelet ettől semmi nem küld ki')
-      && ((await page.textContent('[data-testid=auto-read-spec]')) ?? '').includes('Alapból kikapcsolva'));
+    await page.waitForSelector('[data-testid=auto-read-nem_kell]');
+    check('automatikus olvasottság: három választás, Dani döntése szerint „Csak ami nem igényel választ”', await page.isChecked('[data-testid=auto-read-nem_kell]')
+      && !(await page.isChecked('[data-testid=auto-read-minden]')) && !(await page.isChecked('[data-testid=auto-read-ki]'))
+      && ((await page.textContent('[data-testid=auto-read]')) ?? '').includes('Levelet ettől semmi nem küld ki'));
     await page.locator('[data-testid=auto-read]').scrollIntoViewIfNeeded();
     await page.locator('[data-testid=auto-read]').screenshot({ path: `${SHOTS}/92-automatikus-olvasottsag.png` });
-    await page.check('[data-testid=auto-read-toggle]');
-    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
-    check('bekapcsolás mentve (és naplózva)', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === true
-      && (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set'`)).n >= 1);
     await db.query(`UPDATE mail_threads SET unread = true WHERE id = (SELECT id FROM mail_threads WHERE category = 'tajekoztato' AND hidden_at IS NULL ORDER BY last_message_at DESC LIMIT 1)`);
     await page.goto(BASE + '/ma');
     await page.waitForSelector('[data-testid=kpis]');
-    const onText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
-    check('Ma: bekapcsolva ezt írja ki', onText.includes('maguktól olvasottak lesznek'), onText);
+    const nkText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
+    check('Ma: „csak ami nem kell” módban ezt írja ki', nkText.includes('A válaszra váró olvasatlan marad'), nkText);
     await page.goto(BASE + '/beallitasok#gmail');
-    await page.waitForSelector('[data-testid=auto-read-toggle]');
-    await page.uncheck('[data-testid=auto-read-toggle]');
+    await page.waitForSelector('[data-testid=auto-read-minden]');
+    await page.check('[data-testid=auto-read-minden]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    check('„Minden feldolgozott” mentve (és naplózva)', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === true
+      && (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_read_set' AND details->>'mode' = 'minden'`)).n >= 1);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=kpis]');
+    const onText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
+    check('Ma: „minden feldolgozott” módban ezt írja ki', onText.includes('maguktól olvasottak lesznek'), onText);
+    await page.goto(BASE + '/beallitasok#gmail');
+    await page.waitForSelector('[data-testid=auto-read-ki]');
+    await page.check('[data-testid=auto-read-ki]');
     await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
     check('kikapcsolás mentve', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === false);
-    const r = await page.request.put(BASE + '/api/settings/auto-read', { data: { on: 'igen' } });
+    await page.check('[data-testid=auto-read-nem_kell]');
+    await page.waitForSelector('[data-testid=auto-read] [role=status]:has-text("Mentve")');
+    check('vissza „Csak ami nem igényel választ”-ra', (await one(`SELECT value FROM app_settings WHERE key = 'inbox.auto_read'`))?.value === 'nem_kell');
+    const r = await page.request.put(BASE + '/api/settings/auto-read', { data: { mode: 'igen' } });
     check('hibás érték: elutasítva', r.status() === 400);
   }
 
