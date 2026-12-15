@@ -259,3 +259,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    el nem küldött, kézzel nem átírt tervezet egyszer újra a chathez kerül (`rewriteForNewRules`), és a mostani szabályok szerint kap témát. Ha a chat utasítása változik, ezt az időpontot frissítsd (új migráció).
    Állapot `IMPLEMENTATION_STATUS.md` 40. **Összevonva (Dani: „Igen, élesítheted ha zöldek a tesztek”, 2026-12-15): PR #54**; vitest 491/491, e2e 477/477; élesítés ellenőrizve
    (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401); a pendingben mind a 11 várakozó levelezés `rewriteForNewRules: true`.
+26. **Ma oldal új sorrend + „Minden OK” + spam a Claude-dal** (Dani 2026-12-15: „Minden válaszra váróra legyen, mehet a terv”): kész a munkaágon (migráció 056; állapot `IMPLEMENTATION_STATUS.md` 41.).
+   Ma: csempék → szinkron → vezetői összefoglaló → kiemelt → döntésre várnak + „Minden OK” (minden válaszra váró kész, kockázat nélküli tervezete, max. 50; mellette „Nem megy vele” ok szerint); a többi összecsukva.
+   Spam: a chat a briefingben `spam` javaslatot ad, és a Gmail Spam mappáját is ő nézi át (`/api/ingest/spam`); elrejteni / áthelyezni csak ember dönt, a Gmailből semmi nem törlődik.
+   A 056 a `chat_rules_changed_at`-et is frissíti (a meglévő tervezetek egyszer újra a chathez kerülnek, spam-ítéletért). Összevonás csak Dani engedélyével.

@@ -13,7 +13,7 @@ import { fmtShort } from '@/lib/time';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import { RecapLine } from '@/components/RecapLine';
 import type { SyncStatus } from '@/lib/inbox';
-import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, OK_ALL_EXPLAIN } from '@/lib/kpi-info';
+import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_ALL_EXPLAIN } from '@/lib/kpi-info';
 
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
@@ -24,6 +24,8 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   const [msg, setMsg] = useState('');
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
+  // „További infók”: alapból becsukva; „Van új?” után kinyílik, hogy a friss összefoglaló-táblázat látszódjon
+  const [moreOpen, setMoreOpen] = useState(false);
   const k = data.kpis;
   // „OK mindegyik”: minden válaszra váró levelezés kész, kockázat nélküli tervezete (a szerver számolja, nem csak a látható 20 kártyából)
   const ready = data.ready ?? { ids: [], total: 0 };
@@ -41,6 +43,7 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
     setSyncing(true); setMsg('Átnézem az új leveleket a teljes előzménnyel… (kb. 20–60 mp)');
     const r = await api<{ error?: string; items?: unknown[]; skipped?: number; aiPaused?: string; syncError?: string; external?: boolean }>('/api/briefing', 'POST', {});
     setSyncing(false);
+    if (r.ok) setMoreOpen(true);
     setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.')
       : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : '',
          r.data.aiPaused ? `A táblázat a postafiók szerint frissült, de AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
@@ -55,6 +58,11 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   const notOnTile = ub ? [[ub.tajekoztato, 'tájékoztató / hírlevél'], [ub.nemIgenyel, '„Nem kell válasz”'], [ub.kesobbre, '„Később”'], [ub.torolt, 'törölve az appból'], [ub.egyeb, 'egyéb (pl. megválaszolt)']]
     .filter(([n]) => (n as number) > 0).map(([n, l]) => `${n} ${l}`) : [];
 
+  const nr = data.notReady ?? [];
+  const nrTotal = nr.reduce((x, r) => x + r.n, 0);
+  const more = [data.negatives.length ? `${data.negatives.length} negatív fejlemény` : '', (data.competitorAlerts?.length ?? 0) ? `${data.competitorAlerts!.length} versenytárs-változás` : ''].filter(Boolean);
+
+  // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
   return (
     <div className="stack" data-testid="overview">
       <div className="kpis" data-testid="kpis">
@@ -62,74 +70,82 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
           <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
         ))}
       </div>
-      {ub && ub.total > 0 && (
-        <div className="tiny muted" data-testid="unread-breakdown">Olvasatlan az appban: {ub.total} levelezés ({[ub.valaszra ? `${ub.valaszra} válaszra vár` : '', ...notOnTile].filter(Boolean).join(', ')}).{' '}
-          {data.autoRead
-            ? 'Feldolgozás után maguktól olvasottak lesznek – itt és a Gmailben: a hírlevél, a „Nem kell válasz”, a „Később” és a törölt levelezés a következő percben, a válaszra váró akkor, amikor elkészül hozzá az összefoglaló és a választerv.'
-            : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
-      )}
-      {ub && ub.total === 0 && data.autoRead && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
-      <details className="card small kpi-help" data-testid="kpi-help">
-        <summary><b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span></summary>
-        <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-          {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
-          <li><b>Teendők</b> – {ITEMS_EXPLAIN}</li>
-          <li><b>OK mindegyik</b> – {OK_ALL_EXPLAIN}</li>
-          <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>
-          <li><b>🧵 Eddig</b> – 4 vagy több levélből álló levelezésnél rövid összefoglaló arról, miről beszéltünk eddig. A Claude írja; szám csak akkor lehet benne, ha a levelekben is szerepel.</li>
-        </ul>
-      </details>
-      <div className="row"><span className="spacer" />
+      <div className="row" style={{ gap: 6 }}>{syncState && <SyncStatusLine s={syncState} />}<span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
-      {syncState && <SyncStatusLine s={syncState} />}
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
-      {briefing && <BriefingCard b={briefing} />}
-      <Link href="/ma/osszefoglalo" className="card small row dlink" data-testid="digest-link">
-        <span>📨 <b>Csapat-összefoglaló</b> Márknak és az info@-ra{data.digestPending ? ' – jóváhagyásra vár' : ''}</span><span className="spacer" /><span aria-hidden>›</span></Link>
+
       <div className="exec" data-testid="exec-summary">
         <b>Vezetői összefoglaló:</b> {data.summary ? data.summary.text : 'Készül…'}
         {data.stale && data.summary && <span className="tiny muted"> (frissül…)</span>}
       </div>
 
       {data.featured.length > 0 && <>
-        <div className="sec">Kiemelt lehetőségek</div>
+        <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
         <FeaturedCards items={data.featured} />
       </>}
 
-      {data.negatives.length > 0 && (
-        <section className="stack" style={{ gap: 6 }}>
-          <div className="sec">Negatív fejlemények</div>
-          {data.negatives.map((n, i) => (
-            <Link key={i} href={`/${n.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${n.project_id}`} className="card small neg" data-testid="negative">
-              <div className="row" style={{ gap: 6 }}><b>{n.name}</b><span className="badge b-bad" data-testid="negative-label">{n.label}</span>{n.checked && <span className="tiny muted" title="A Claude a reggeli futáskor ellenőrizte">✓ ellenőrizve</span>}</div>
-              <div className="small">{n.issue}</div>
-              {n.quote && <div className="tiny muted" data-testid="negative-quote">„{n.quote}”</div>}
-              <div className="tiny muted">{fmtShort(n.at)}</div></Link>
-          ))}
-        </section>
+      <div className="sec" data-testid="ov-decisions-title">Döntésre várnak – legfrissebb elöl ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
+      {(ready.ids.length > 0 || nrTotal > 0) && (
+        <div className="card small stack" style={{ gap: 6 }} data-testid="ov-okall-box">
+          {ready.ids.length > 0
+            ? <button className="btn primary" onClick={() => setBatch(true)} data-testid="ov-ok-all">Minden OK – {ready.total > ready.ids.length ? `${ready.ids.length} / ${ready.total}` : ready.ids.length} kész válasz jóváhagyása</button>
+            : <div className="small muted">Nincs egyben jóváhagyható kész válasz.</div>}
+          {ready.total > ready.ids.length && <div className="tiny muted">Egyszerre legfeljebb {ready.ids.length}; a többi a következő nyomásra jön.</div>}
+          {nrTotal > 0 && <div className="tiny muted" data-testid="ov-not-ready">Nem megy vele ({nrTotal}): {nr.map((r) => `${r.n} – ${NOT_READY_LABEL[r.reason]}`).join('; ')}.</div>}
+        </div>
       )}
-
-      {(data.competitorAlerts?.length ?? 0) > 0 && (
-        <section className="stack" style={{ gap: 6 }} data-testid="ov-competitor-alerts">
-          <div className="sec">Versenytársak – fontos változás (7 nap)</div>
-          {data.competitorAlerts!.map((a, i) => (
-            <Link key={i} href={`/jatekok/${a.gameId}#versenytarsak`} className="card small dlink" data-testid="ov-competitor-alert">
-              <b>{a.game}</b> · {a.title.replace(/^Versenytárs: /, '')}<div className="tiny muted">{a.body}</div></Link>
-          ))}
-        </section>
-      )}
-
-      <div className="sec">Teendők – legfrissebb elöl ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
       {data.items.length === 0 && <p className="empty">Nincs válaszra váró levél.</p>}
       {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
 
-      {ready.ids.length > 0 && (
-        <nav className="actionbar" aria-label="Jóváhagyás">
-          <button className="tbtn" onClick={() => setBatch(true)} data-testid="ov-ok-all">OK mindegyik ({ready.total > ready.ids.length ? `${ready.ids.length} / ${ready.total}` : ready.ids.length} kész válasz)</button>
-        </nav>
-      )}
+      <details className="card small" data-testid="ov-more-info" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><b>További infók</b>{more.length ? <span className="muted"> – {more.join(', ')}</span> : <span className="muted"> (összefoglaló-kártya, csapat-összefoglaló, olvasatlanok, a számok magyarázata)</span>}</summary>
+        <div className="stack" style={{ gap: 10, marginTop: 8 }}>
+          {data.negatives.length > 0 && (
+            <section className="stack" style={{ gap: 6 }}>
+              <div className="sec">Negatív fejlemények</div>
+              {data.negatives.map((n, i) => (
+                <Link key={i} href={`/${n.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${n.project_id}`} className="card small neg" data-testid="negative">
+                  <div className="row" style={{ gap: 6 }}><b>{n.name}</b><span className="badge b-bad" data-testid="negative-label">{n.label}</span>{n.checked && <span className="tiny muted" title="A Claude a reggeli futáskor ellenőrizte">✓ ellenőrizve</span>}</div>
+                  <div className="small">{n.issue}</div>
+                  {n.quote && <div className="tiny muted" data-testid="negative-quote">„{n.quote}”</div>}
+                  <div className="tiny muted">{fmtShort(n.at)}</div></Link>
+              ))}
+            </section>
+          )}
+          {(data.competitorAlerts?.length ?? 0) > 0 && (
+            <section className="stack" style={{ gap: 6 }} data-testid="ov-competitor-alerts">
+              <div className="sec">Versenytársak – fontos változás (7 nap)</div>
+              {data.competitorAlerts!.map((a, i) => (
+                <Link key={i} href={`/jatekok/${a.gameId}#versenytarsak`} className="card small dlink" data-testid="ov-competitor-alert">
+                  <b>{a.game}</b> · {a.title.replace(/^Versenytárs: /, '')}<div className="tiny muted">{a.body}</div></Link>
+              ))}
+            </section>
+          )}
+          {briefing && <BriefingCard b={briefing} />}
+          <Link href="/ma/osszefoglalo" className="card small row dlink" data-testid="digest-link">
+            <span>📨 <b>Csapat-összefoglaló</b> Márknak és az info@-ra{data.digestPending ? ' – jóváhagyásra vár' : ''}</span><span className="spacer" /><span aria-hidden>›</span></Link>
+          {ub && ub.total > 0 && (
+            <div className="tiny muted" data-testid="unread-breakdown">Olvasatlan az appban: {ub.total} levelezés ({[ub.valaszra ? `${ub.valaszra} válaszra vár` : '', ...notOnTile].filter(Boolean).join(', ')}).{' '}
+              {data.autoRead
+                ? 'Feldolgozás után maguktól olvasottak lesznek – itt és a Gmailben: a hírlevél, a „Nem kell válasz”, a „Később” és a törölt levelezés a következő percben, a válaszra váró akkor, amikor elkészül hozzá az összefoglaló és a választerv.'
+                : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
+          )}
+          {ub && ub.total === 0 && data.autoRead && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
+          <div className="small kpi-help" data-testid="kpi-help">
+            <b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span>
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+              {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
+              <li><b>Döntésre várnak</b> – {ITEMS_EXPLAIN}</li>
+              <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
+              <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>
+              <li><b>🧵 Eddig</b> – 4 vagy több levélből álló levelezésnél rövid összefoglaló arról, miről beszéltünk eddig. A Claude írja; szám csak akkor lehet benne, ha a levelekben is szerepel.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
       {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
       {batch && <BatchSheet draftIds={ready.ids} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
     </div>

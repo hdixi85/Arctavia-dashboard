@@ -21,7 +21,16 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
 };
 
 /** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */
-export const OK_ALL_EXPLAIN = 'Kész, kockázat nélküli választervek a válaszra váró levelezésekben – ezeket egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne.';
+export const OK_ALL_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is) kész, kockázat nélküli választerve – egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne; ami kimarad, a gomb alatt látszik, okkal.';
+/** „Minden OK” alatt: miért marad ki egy válaszra váró levelezés. */
+export const NOT_READY_LABEL: Record<'nincs_valasz' | 'kockazat' | 'kezi' | 'leiratkozott' | 'nem_kell' | 'spam_gyanu', string> = {
+  nincs_valasz: 'még nincs kész válasz (a Claude a következő futáskor írja meg)',
+  kockazat: 'kockázatos jelölés – egyenként nézd meg',
+  kezi: 'kézi tervezet – egyenként küldd',
+  leiratkozott: 'leiratkozott címzett – csak egyenként, megerősítéssel',
+  nem_kell: '„Nem igényel választ” javaslat',
+  spam_gyanu: 'spam-gyanús (Levelek → Spam-ellenőrzés)',
+};
 export const ITEMS_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is), a legfrissebb elöl.';
 
 /**

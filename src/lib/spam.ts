@@ -1,11 +1,13 @@
 import { q, q1 } from './db';
-import { runSpamCheck } from './ai/index';
+import { externalActive, runSpamCheck } from './ai/index';
 import { audit } from './audit';
 import { normEmail } from './email';
 import { ConflictError } from './errors';
 import { mailProvider } from './mail';
 import type { SpamItem } from './mail/types';
 import { pushToAll } from './push';
+import { maskKeys } from './keys';
+import { z } from 'zod';
 
 /**
  * A Gmail Spam mappájának átnézése: ami valószínűleg valódi, nekünk szóló levél (pl. játék-pitch, futó beszélgetés),
@@ -25,7 +27,7 @@ export async function prefilter(items: SpamItem[]): Promise<{ item: SpamItem; kn
     .map((item) => ({ item, known: known.has(item.from) }));
 }
 
-export async function scanSpam(opts: { force?: boolean; days?: number } = {}): Promise<{ checked: number; flagged: number } | null> {
+export async function scanSpam(opts: { force?: boolean; days?: number; viaChat?: boolean } = {}): Promise<{ checked: number; flagged: number } | null> {
   const p = mailProvider();
   if (!p.fetchSpam) return null;
   if (!opts.force) {
@@ -42,6 +44,15 @@ export async function scanSpam(opts: { force?: boolean; days?: number } = {}): P
   for (const i of fresh.filter((f) => !cands.some((c) => c.item.providerThreadId === f.providerThreadId))) {
     await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,false,'Tömeges vagy nem nekünk címzett levél.') ON CONFLICT DO NOTHING`,
       [p.name, i.providerThreadId, i.from, i.fromName, i.subject.slice(0, 300), i.bodyText.replace(/\s+/g, ' ').slice(0, 300), i.sentAt]);
+  }
+  // külső AI módban a szabályalapú szűrő helyett a chat (Claude) dönt: a jelöltek „chatre várnak” (legit = NULL), a következő futás nézi át
+  if (opts.viaChat ?? externalActive()) {
+    for (const { item, known } of cands)
+      await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason, body_excerpt, known_sender)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,'',$8,$9) ON CONFLICT DO NOTHING`,
+        [p.name, item.providerThreadId, item.from, item.fromName, item.subject.slice(0, 300), item.bodyText.replace(/\s+/g, ' ').slice(0, 300), item.sentAt,
+          maskKeys(item.bodyText).slice(0, 3000), known]);
+    return { checked: fresh.length, flagged: 0 };
   }
   for (let k = 0; k < cands.length; k += 10) {
     const batch = cands.slice(k, k + 10);
@@ -80,4 +91,76 @@ export async function decideSpam(id: string, rescue: boolean, userId: string): P
   }
   await q(`UPDATE spam_candidates SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [id, rescue ? 'kimentve' : 'spam', userId]);
   await audit({ userId, action: rescue ? 'spam_rescued' : 'spam_confirmed', entityType: 'spam', entityId: id });
+}
+
+// ---------------------------------------------------------------------------------------------
+// A chat (Claude) spam-ellenőrzése (Dani 2026-12-15) – csak javaslat; áthelyezni / elrejteni csak ember dönt, a Gmailből semmi nem törlődik
+// ---------------------------------------------------------------------------------------------
+/** A Gmail Spam mappájából a chatre váró levelek (a szabályalapú előszűrésen átjutottak). */
+export async function spamFolderForChat(limit = 30) {
+  const rows = await q<{ id: string; from_addr: string; from_name: string; subject: string; body_excerpt: string; snippet: string; sent_at: string | null; known_sender: boolean }>(
+    `SELECT id, from_addr, from_name, subject, body_excerpt, snippet, sent_at, known_sender FROM spam_candidates WHERE legit IS NULL AND status = 'uj' ORDER BY sent_at DESC NULLS LAST LIMIT $1`, [limit]);
+  return rows.map((r) => ({ id: r.id, from: r.from_addr, fromName: r.from_name, subject: r.subject, sentAt: r.sent_at, knownSender: r.known_sender, body: r.body_excerpt || r.snippet }));
+}
+export async function spamFolderOpen(): Promise<number> {
+  return (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM spam_candidates WHERE legit IS NULL AND status = 'uj'`))!.n;
+}
+
+export const SpamIngest = z.object({
+  folder: z.array(z.object({ id: z.string().uuid(), legit: z.boolean(), reason: z.string().trim().min(3).max(400) })).max(60),
+});
+/** A chat ítélete a Spam mappa leveleiről: legit = valószínűleg valódi, nekünk szóló levél → a Spam-ellenőrzés fülön jelenik meg (áthelyezni csak kézzel). */
+export async function ingestSpamFolder(input: z.infer<typeof SpamIngest>, keyId: string) {
+  const results: { id: string; ok: boolean; reason?: string }[] = [];
+  let flagged = 0;
+  for (const it of input.folder) {
+    const r = await q1<{ id: string }>(`UPDATE spam_candidates SET legit = $2, reason = $3 WHERE id = $1 AND legit IS NULL AND status = 'uj' RETURNING id`, [it.id, it.legit, it.reason]);
+    results.push(r ? { id: it.id, ok: true } : { id: it.id, ok: false, reason: 'Nincs ilyen, chatre váró levél (lehet, hogy már eldöntötték).' });
+    if (r && it.legit) flagged++;
+  }
+  if (flagged) {
+    await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek?f=spam' FROM users WHERE active AND role IN ('admin', 'csapattag')`, ['Lehet fontos levél a spamben', `${flagged} levél valószínűleg nem spam – nézd át.`]).catch(() => {});
+    await pushToAll({ title: 'Lehet fontos levél a spamben', body: `${flagged} levél valószínűleg nem spam.`, url: '/levelek?f=spam' }).catch(() => {});
+  }
+  await audit({ action: 'ingest_spam_folder', entityType: 'ingest_key', entityId: keyId, details: { ok: results.filter((r) => r.ok).length, flagged } });
+  return { results, flagged };
+}
+
+export const SpamSuggestion = z.object({ verdict: z.enum(['spam', 'ketes']), reason: z.string().trim().min(3).max(300) });
+/**
+ * Beérkezett levél: a chat spam- vagy kétes-gyanút jelez (a választerv-betöltéssel együtt). null = nem spam → a még el nem döntött javaslat törlődik.
+ * Amiről ember már döntött, azt nem írja felül.
+ */
+export async function setSpamSuggestion(threadId: string, s: z.infer<typeof SpamSuggestion> | null) {
+  if (s) await q(`UPDATE mail_threads SET spam_verdict = $2, spam_reason = $3, spam_suggested_at = now() WHERE id = $1 AND spam_decided IS NULL`, [threadId, s.verdict, s.reason]);
+  else await q(`UPDATE mail_threads SET spam_verdict = NULL, spam_reason = '', spam_suggested_at = NULL WHERE id = $1 AND spam_decided IS NULL`, [threadId]);
+}
+
+export type InboxSpam = { id: string; subject: string; from_addr: string; from_name: string; verdict: 'spam' | 'ketes'; reason: string; suggested_at: string; last_at: string | null };
+export async function inboxSpamSuggestions(): Promise<InboxSpam[]> {
+  return q<InboxSpam>(`SELECT t.id, t.subject, coalesce(m.from_addr, '') AS from_addr, coalesce(m.from_name, '') AS from_name, t.spam_verdict AS verdict, t.spam_reason AS reason,
+      t.spam_suggested_at AS suggested_at, t.last_message_at AS last_at
+     FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id
+    WHERE t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL AND t.hidden_at IS NULL AND t.category = 'normal'
+    ORDER BY t.spam_verdict = 'spam' DESC, t.last_message_at DESC NULLS LAST LIMIT 100`);
+}
+
+/**
+ * Ember dönt a beérkezett spam-gyanúról. Spam → elrejtve („Elrejtett (hírlevél, kéretlen)” fül, nem igényel választ); kérésre a feladó minden
+ * levele is oda kerül (feladói szabály). Nem spam → a javaslat törlődik, és a chat nem jelzi újra. A Gmailből semmi nem törlődik.
+ */
+export async function decideInboxSpam(threadId: string, isSpam: boolean, alsoSender: boolean, userId: string): Promise<void> {
+  const t = await q1<{ id: string; from_addr: string | null; spam_decided: string | null }>(
+    `SELECT t.id, m.from_addr, t.spam_decided FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId]);
+  if (!t) throw new ConflictError('NOT_FOUND', 'Nincs ilyen levelezés.');
+  if (isSpam) {
+    await q(`UPDATE mail_threads SET category = 'tajekoztato', state = CASE WHEN state_overridden THEN state ELSE 'nem_igenyel' END, spam_decided = 'spam',
+               spam_decided_at = now(), spam_decided_by = $2, updated_at = now() WHERE id = $1`, [threadId, userId]);
+    await q(`UPDATE drafts SET status = 'elvetve', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv'`, [threadId]);
+    if (alsoSender && t.from_addr)
+      await q(`INSERT INTO sender_rules (pattern, category, created_by) VALUES ($1, 'tajekoztato', $2) ON CONFLICT (pattern) DO UPDATE SET category = 'tajekoztato'`, [normEmail(t.from_addr), userId]);
+  } else {
+    await q(`UPDATE mail_threads SET spam_verdict = NULL, spam_reason = '', spam_decided = 'nem_spam', spam_decided_at = now(), spam_decided_by = $2 WHERE id = $1`, [threadId, userId]);
+  }
+  await audit({ userId, action: isSpam ? 'inbox_spam_confirmed' : 'inbox_spam_rejected', entityType: 'thread', entityId: threadId, details: { alsoSender: isSpam && alsoSender } });
 }

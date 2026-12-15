@@ -15,6 +15,7 @@ import { pendingNegatives, pendingRecaps, RECAP_MIN_MESSAGES } from './chat-revi
 import { autoReadTick } from './auto-read';
 import { activeCompanyRules } from './coach';
 import { latestScores, scoreBrief, threadsToScore } from './publisher-score';
+import { setSpamSuggestion, SpamSuggestion, spamFolderOpen } from './spam';
 
 /**
  * Külső AI mód – betöltési kulcs és a chat (Claude) felőli végpontok.
@@ -91,6 +92,7 @@ export async function pendingForChat() {
     pendingTaskChecks(), openTitles(threads.map((t) => t.id)), q<{ name: string; role: string }>(`SELECT name, role FROM users WHERE active AND role IN ('admin', 'csapattag') ORDER BY role = 'admin' DESC, name`)]);
   const scores = await latestScores(threads.map((t) => t.id));
   const scoreOpen = (await threadsToScore(10)).length;
+  const spamOpen = await spamFolderOpen();
   return {
     threads: threads.map((t) => ({ providerThreadId: t.provider_thread_id, subject: t.subject, lastInboundMessageId: t.last_inbound, lastMessageAt: t.last_at, game: t.game, unread: t.unread, draftEditedByHand: !!t.draft_edited, waitingForCompleteReply: !!t.ai_pending,
       followUp: !!t.follow_up, rewriteForNewRules: t.briefed && !t.ai_pending, openTasks: openTasks.get(t.id) ?? [],
@@ -113,6 +115,8 @@ export async function pendingForChat() {
     taskSuggestions: { assignees: people, checks: taskChecks, submit: '/api/ingest/tasks', maxPerThread: MAX_PER_THREAD },
     // V1.8 9.: Publisher Score – a játékbeküldések pontozása (a chat pontoz bizonyítékkal, az app számol)
     publisherScores: { open: scoreOpen, fetch: '/api/ingest/scores', submit: '/api/ingest/scores' },
+    // spam (Dani 2026-12-15): a Gmail Spam mappájának chatre váró levelei (csak javaslat; áthelyezni ember dönt)
+    spamFolder: { open: spamOpen, fetch: '/api/ingest/spam', submit: '/api/ingest/spam' },
     monthlyReports: monthly.map((x) => ({ id: x.id, month: x.month, kind: x.kind, requestedAt: x.requested_at, fetch: `/api/ingest/monthly/${x.id}`, submit: '/api/ingest/monthly' })),
     rules: [
       'Az összefoglaló/választerv magyar összefoglalóval, a válasz a partner nyelvén; számot csak szó szerinti idézettel (quote) adj meg – az app ellenőrzi.',
@@ -123,10 +127,11 @@ export async function pendingForChat() {
       `„Eddig” összefoglaló (recapsNeeded): a ${RECAP_MIN_MESSAGES}+ levelű levelezésekhez 2–3 magyar mondat arról, miről beszéltünk eddig és hol tart; küldd a /api/ingest/review címre: {recaps:[{providerThreadId, lastMessageId, text}]}. Számot csak akkor írj, ha a levelekben szó szerint szerepel – különben az app elutasítja.`,
       'Negatív jelzések (negativesToCheck): egy kulcsszó-kereső jelezte, hogy romlanak a feltételek. Olvasd el a leveleket: ha valós → {projectId, verdict:"valos", label:"1–3 szó, szám nélkül, pl. alacsonyabb díj"}; ha téves (pl. az „exclusive” itt mást jelent) → {projectId, verdict:"teves", reason:"rövid indoklás"}; a /api/ingest/review címre, negatives tömbben. Bizonytalanságnál inkább valós.',
       'Válaszszabályok (replyRules): az Arctavia által jóváhagyott közös szabályok – minden választervnél tartsd be, ha a scope illik a levélre (üres scope = minden levél); az exceptions eseteiben nem kell. Ezeknél csak a fenti szabályok erősebbek.',
+      'Spam-gyanú (spam mező, minden szálnál megadható): ha a levél kéretlen tömeges ajánlat, átverés / adathalászat-gyanús, díjért „referral”, nem nekünk szóló vagy automata kéretlen levél → spam = {verdict: "spam", reason: "rövid magyar indoklás"}; ha bizonytalan, gyanús, de lehet valódi → {verdict: "ketes", reason}; ha valódi, nekünk szóló levél (pl. játékbeküldés, partner, creator) → spam = null. Ez csak javaslat: elrejteni ember dönt, a Gmailből semmi nem törlődik. Spamnél needsReply = false, autoCategory = null.',
       'Rutin-kategória (autoCategories): minden választervnél add meg az autoCategory mezőt (a kulcsok egyikét), ha a levél és a válasz pontosan illik a leírásra; ha nem rutin, bizonytalan, tárgyalás, pénz, szerződés, új címzett vagy kétes megkeresés: autoCategory = null. FIGYELEM: a bekapcsolt témában az így jelölt válasz ember jóváhagyása NÉLKÜL kimegy (a többi ember elé kerül). „Új címzett” = olyan cím, akinek MI írnánk először (nem írt nekünk ebben a levelezésben); ha valaki nekünk írt (pl. beküldte a játékát), és mi neki válaszolunk, az NEM új címzett – az első pitch-re adott válasz is lehet „elso_pitch”. Ha a válaszban azt kérdezzük, mennyi lesz a játék tervezett ára, az nem pénzügyi ajánlat; összeget, díjat, feltételt viszont ne írj.',
       'Önállóság (autonomy): ha shadowTestsOpen > 0 vagy calibrationRequests > 0, kérd le a fetch címen, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
       '„Mit változtassak?” (coachRequests): ha open > 0, kérd le a fetch címen a kéréseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint).',
-      'rewriteForNewRules = true: ehhez a levélhez már volt terved, de azóta új válaszszabály lett vagy változott ez az utasítás – írd meg újra a jelenlegi replyRules és szabályok szerint (ugyanazzal a formával), és az autoCategory-t is a mostani szabályok szerint add meg (a régi „null” nem kötelez). followUp = true: a tervezet emlékeztető (utánkövetés) a saját utolsó levelünkre, amire nem jött válasz – emlékeztetőt írj az Utánkövetés szabályai szerint (needsReply = true), ne választ. autoCategory = "utankovetes" CSAK akkor, ha a levelünk rutin dolgot kért a partnertől (anyag, build, store link, adat, válasz egy egyszerű kérdésre), és nem pénzről, feltételekről, tárgyalásról, szerződésről vagy hívás egyeztetéséről szólt; minden más esetben autoCategory = null. Ha a levelünk lezárta az ügyet vagy nem kért semmit (elutasítás, köszönet, „átnézzük és jelentkezünk”, „sok sikert”): autoCategory = null, és a suggestedAction kezdődjön így: „Emlékeztető valószínűleg nem kell – te döntesz.”',
+      'rewriteForNewRules = true: ehhez a levélhez már volt terved, de azóta új válaszszabály lett vagy változott ez az utasítás – írd meg újra a jelenlegi replyRules és szabályok szerint (ugyanazzal a formával), és az autoCategory-t és a spam mezőt is a mostani szabályok szerint add meg (a régi „null” nem kötelez). followUp = true: a tervezet emlékeztető (utánkövetés) a saját utolsó levelünkre, amire nem jött válasz – emlékeztetőt írj az Utánkövetés szabályai szerint (needsReply = true), ne választ. autoCategory = "utankovetes" CSAK akkor, ha a levelünk rutin dolgot kért a partnertől (anyag, build, store link, adat, válasz egy egyszerű kérdésre), és nem pénzről, feltételekről, tárgyalásról, szerződésről vagy hívás egyeztetéséről szólt; minden más esetben autoCategory = null. Ha a levelünk lezárta az ügyet vagy nem kért semmit (elutasítás, köszönet, „átnézzük és jelentkezünk”, „sok sikert”): autoCategory = null, és a suggestedAction kezdődjön így: „Emlékeztető valószínűleg nem kell – te döntesz.”',
       `Feladat-javaslat (taskSuggestions): minden levélszál elemében add meg a tasks tömböt (max. ${MAX_PER_THREAD}; üres tömb, ha nincs teendő): ha a levelezésből az Arctavia oldalán valakinek tennie kell valamit, ami NEM maga a válasz elküldése (pl. üzleti döntés, játék kipróbálása, adat összeállítása, kulcs kiadása, rendezvényről döntés) → {title (rövid, magyar, felszólító), reason (1–2 mondat, miért), kind: feladat|adatbekeres|qa|dontes_elokeszites, priority: magas|kozepes|alacsony, owner: a taskSuggestions.assignees egyik neve pontosan, vagy null ha nem egyértelmű; due: YYYY-MM-DD CSAK ha a levélben szó szerint szerepel határidő – ekkor dueQuote = a szó szerinti idézet, különben due = null}. A szál openTasks listájában lévőt ne javasold újra. Ha a suggestedAction „te döntesz” jellegű, abból legyen feladat a döntéshez. Ez csak javaslat: feladat csak akkor lesz belőle, ha Dani vagy Márk elfogadja.`,
       `Régi levelezések (taskSuggestions.checks): ugyanígy nézd át őket (összefoglaló, javasolt teendő, utolsó levelek), és küldd a /api/ingest/tasks címre: {checks:[{providerThreadId, lastMessageId (változatlanul), tasks:[...]}]} – üres tasks, ha nincs teendő (attól is átnézettnek számít).`,
       'Publisher Score (publisherScores): ha open > 0, kérd le a fetch címen a pontozandó játékbeküldéseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
@@ -145,17 +150,20 @@ async function prescreenFailed(providerThreadId: string): Promise<boolean> {
 
 export const BriefIngest = z.object({
   items: z.array(BriefingItemSchema.extend({ providerThreadId: z.string().min(5).max(64), lastInboundMessageId: z.string().max(64).nullable().optional(),
-    autoCategory: z.enum(CATEGORIES).nullable().optional(), tasks: z.array(TaskSuggestionSchema).max(MAX_PER_THREAD).optional() })).min(1).max(30),
+    autoCategory: z.enum(CATEGORIES).nullable().optional(), tasks: z.array(TaskSuggestionSchema).max(MAX_PER_THREAD).optional(),
+    spam: SpamSuggestion.nullable().optional() })).min(1).max(30),
 });
 export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: string) {
   const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult }[] = [];
   const ids: string[] = [];
   for (const it of input.items) {
-    const { providerThreadId, lastInboundMessageId, autoCategory, tasks, ...ai } = it;
+    const { providerThreadId, lastInboundMessageId, autoCategory, tasks, spam, ...ai } = it;
     // V1.8 9. (Dani, „A”): előszűrésen nem átment játék → alacsony prioritás, és a választerv (elutasítás) soha nem megy AUTO-ban
     const declined = await prescreenFailed(providerThreadId);
     const r = await ingestBriefItem(providerThreadId, lastInboundMessageId ?? null, declined ? { ...ai, priority: 'alacsony' } : ai);
     if (r.ok && r.threadId && (autoCategory !== undefined || declined)) await setDraftCategory(r.threadId, declined ? null : autoCategory ?? null);
+    // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
+    if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
     // feladat-javaslat: az összefoglalóval együtt (akkor is, ha a választerv nem volt teljes); új levélnél nem
     const taskRes = (r.ok || r.stored) && r.threadId && tasks !== undefined ? await storeTaskSuggestions(r.threadId, tasks) : undefined;
     if ((r.ok || r.stored) && r.threadId) ids.push(r.threadId); // az összefoglaló akkor is látszik, ha a választerv nem volt teljes

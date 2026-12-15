@@ -398,6 +398,7 @@ export const AUTO_BLOCK_LABEL = {
   ai_var: 'AI-feldolgozásra vár.',
   futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
   coach: 'Nyitott „Mit változtassak?” kérés.',
+  spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
@@ -406,12 +407,12 @@ export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
 
 type Candidate = { id: string; version: number; thread_id: string; subject: string; provider_thread_id: string; cat: Category | null; body: string; to_addrs: string[];
   last_message_id: string | null; risk_flags: string[]; tags: string[]; decision_deadline: string | null; ai_fallback: boolean; source: string; updated_at: string;
-  no_reply_suggested: boolean; ai_pending: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean };
+  no_reply_suggested: boolean; ai_pending: boolean; spam: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
     `SELECT d.id, d.version, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
-            d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending,
+            d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending, (t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL) AS spam,
             EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo') AS futo,
             EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var') AS coach_open,
             s.status AS tried_status, s.message AS tried_message,
@@ -437,6 +438,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.ai_pending) r.push('ai_var');
   if (d.futo) r.push('futo_projekt');
   if (d.coach_open) r.push('coach');
+  if (d.spam) r.push('spam_gyanu');
   if (!r.length && new Date(d.updated_at).getTime() > now.getTime() - graceMinutes * 60_000) r.push('varakozas');
   return r;
 }
