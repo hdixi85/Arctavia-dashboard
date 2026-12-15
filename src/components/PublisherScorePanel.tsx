@@ -33,7 +33,7 @@ export function PublisherScorePanel({ s }: { s: PublisherScoreView }) {
               return (
                 <tr key={m.key} style={{ borderTop: '1px solid var(--line, #eee)', verticalAlign: 'top' }} data-testid="ps-dim">
                   <td style={{ padding: '4px 6px 4px 0', width: '42%' }}>{m.label} <span className="muted">({m.weight})</span></td>
-                  <td style={{ padding: '4px 0', width: '18%' }}><b>{d?.rating === null || d?.rating === undefined ? <span className="muted">nincs adat</span> : `${d.rating}/10`}</b></td>
+                  <td style={{ padding: '4px 8px 4px 0', width: '20%', whiteSpace: 'nowrap' }}><b>{d?.rating === null || d?.rating === undefined ? <span className="muted">nincs adat</span> : `${d.rating}/10`}</b></td>
                   <td style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>
                     {d?.quote && <div><i>„{d.quote}”</i> <span className="muted">({d.source === 'store' ? 'store' : 'levél / deck'})</span></div>}
                     {d?.note && <div className="muted">{d.note}</div>}

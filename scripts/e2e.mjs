@@ -2097,6 +2097,7 @@ try {
       && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 7);
     check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Wishlist") :text("nincs adat")'));
     check('Publisher Score: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.addStyleTag({ content: '.topbar { position: static !important; }' });   // a rögzített fejléc ne takarja ki a képet
     await page.locator('[data-testid=publisher-score]').screenshot({ path: `${SHOTS}/109-publisher-score.png` });
     const pend = await (await page.request.get(BASE + '/api/ingest/pending', { headers: auth })).json();
     check('pending: a chat elutasítást kap feladatul', pend.rules?.some((x) => /UDVARIAS ELUTASÍTÁS/.test(x)) && typeof pend.publisherScores?.open === 'number');
