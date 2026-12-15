@@ -511,6 +511,25 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   megadott `auto_category` számít; a chat utasítása: „utankovetes” csak rutin kérésre (anyag, build, adat), pénz / feltétel / tárgyalás / hívás / lezárt ügy → null.
   Teszt: új eset (sablon-emlékeztető kategória nélkül nem megy; a régi kóddal elbukik).
   Teljes futás: vitest 487/487, build OK, e2e 475/475. Az ütemezett feladat promptja is javítva (a „followUp → mindig utankovetes” sor helyett a rutin-feltétel).
+- **2. rész (migráció 054):** a régi utasítással (2026-12-15 17:40-ig) a chat minden emlékeztetőt „utankovetes”-nek jelölt; ezek a jelölések megmaradtak volna.
+  Egyszeri törlés: élő emlékeztető (`source = 'utankovetes'`, aktív) → `auto_category = NULL` (ember dönt), naplózva (`followup_category_reset`). Más tervezet nem változik.
+  Teszt: új eset, 2 szándékos hibából 2-t elkap.
+  Teljes futás: vitest 488/488, build OK, e2e 475/475.
+
+## 39. Önálló küldés: pénzügy-szűrő pontosítása + „Miért nem ment ki magától?” (V1.8 5.3) – munkaágon
+Dani 2026-12-15 (mind a 4 téma élesben, mégis „ma 0 levél”; „Igen igen.”). Gyökérok: Dani szabálya szerint minden anyagbekérés megkérdezi a játék
+tervezett árát („planned price”), a válasz emiatt „Pénzügy” címkét kapott, és pénzügyi címkés tervezet nem ment ki magától. A próbakörben ez a szűrő
+nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az új kijelzés mutatja meg élesben.)
+- `src/lib/draft-tags.ts`: `moneyOffer` / `autoMoneyBlocked`. Önálló küldést megállít: összeg, pénznem, százalék, ár mellett szám, pénzügyi kifejezés
+  (díj, költségvetés, bevétel, bevételmegosztás, jogdíj, finanszírozás, befektetés, fizetés, számla, előleg, minimumgarancia), valamint ha a „Pénzügy” címke
+  nem a válasz szövegéből jön (hanem a bejövő levél pénzügyi jelöléséből). Az ár puszta megkérdezése nem állítja meg. A tájékoztató „Pénzügy” címke a felületen marad.
+- `src/lib/autonomy.ts`: a küldhetőséget egy függvény dönti el (`autoBlockReasons`), ugyanez adja az okot a kijelzéshez (`autoWaiting`) – nem csúszhat szét.
+  Önállóság oldal → „Miért nem ment ki magától?”: minden várakozó válasz, a témája és az ok (nincs téma, téma kikapcsolva, pénzügy, kockázat, határidő,
+  futó projekt, „Mit változtassak?” kérés, várakozási idő, utolsó próbálkozás üzenete). A chat is lekérheti (`GET /api/ingest/autonomy` → `waiting`, csak kódok, levélszöveg nélkül).
+- Chat-utasítás (`src/lib/ingest.ts`): „új címzett” = akinek MI írnánk először; a nekünk írónak adott válasz (pl. első pitch) nem új címzett. Az ár megkérdezése
+  nem pénzügyi ajánlat. Kikerült az elavult „a kiküldést most is ember hagyja jóvá” mondat (helyette: a bekapcsolt témában jelölt válasz jóváhagyás nélkül kimegy).
+- Tesztek: `tests/draft-tags.test.ts`, `tests/autonomy.test.ts` új esetek; 3 szándékos hibából 3-at elkap. e2e: a kijelzés és a chat-végpont, képernyőkép `112-miert-nem-ment-ki.png`.
+- Teljes futás (2026-12-15 este, a 054-gyel együtt): vitest 490/490, build OK, e2e 477/477.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import {
-  activateCategory, answerQuestion, autoSendTick, autonomyStatus, createShadowTests, decideShadow, pauseCategory, requestCalibration,
+  activateCategory, answerQuestion, autoSendTick, autonomyStatus, autoWaiting, createShadowTests, decideShadow, pauseCategory, requestCalibration,
   restartCategoryCount, reviewSample, setDryRun, setThresholds, shadowForChat, shadowToRate,
 } from '@/lib/autonomy';
 import { createRule, setRuleStatus, updateRule } from '@/lib/coach';
@@ -237,6 +237,21 @@ describe('Önálló küldés (worker)', () => {
     expect(r.sent).toBe(0);
   });
 
+  it('054: a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt); más tervezet nem változik', async () => {
+    const r = await draftOf('Lantern');
+    await q(`UPDATE drafts SET source = 'utankovetes', auto_category = 'utankovetes', reply_to_message_id = $2, updated_at = now() - interval '1 hour' WHERE id = $1`, [r.id, r.last_message_id]);
+    const p = await draftOf('Free Steam key');
+    await q(`UPDATE drafts SET auto_category = 'creator_rutin' WHERE id = $1`, [p.id]);
+    const { readFileSync } = await import('node:fs');
+    await q(readFileSync('db/migrations/054_followup_category_reset.sql', 'utf8'));
+    const cats = Object.fromEntries((await q<{ id: string; auto_category: string | null }>(`SELECT id, auto_category FROM drafts WHERE id = ANY($1)`, [[r.id, p.id]])).map((x) => [x.id, x.auto_category]));
+    expect([cats[r.id], cats[p.id]]).toEqual([null, 'creator_rutin']);
+    expect((await q(`SELECT 1 FROM audit_log WHERE action = 'followup_category_reset' AND entity_id = $1`, [r.id])).length).toBe(1);
+    await activateCategory('utankovetes', dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    expect(await autoSendTick()).toEqual({ sent: 0, dry: 0, rejected: 0 });       // a régi emlékeztető már nem megy ki magától
+  });
+
   it('éles: elküldi, a jóváhagyáson jelölve az AUTO; élő esetnek nem számít; a soha-nem-automatikus esetek kimaradnak', async () => {
     await enable(true);
     const a = await ready('Lantern');
@@ -259,6 +274,39 @@ describe('Önálló küldés (worker)', () => {
     expect((await q1<{ unread: boolean; state: string }>(`SELECT unread, state FROM mail_threads WHERE id = $1`, [a.thread_id]))).toEqual({ unread: false, state: 'megvalaszolva' });   // elküldve → olvasott
     expect((await q<{ unread: boolean }>(`SELECT unread FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [a.thread_id])).every((m) => !m.unread)).toBe(true);
     expect([risky, coach, money, proj].length).toBe(4);
+  });
+
+  it('pénzügy-szűrő (Dani 2026-12-15): az ár megkérdezése kimehet; összeg / pénzügyi kérés nem – és látszik, miért nem ment ki', async () => {
+    await enable(true);
+    const ask = await ready('Lantern');
+    const askBody = 'Hi,\n\nThank you for sending us your game. Could you also share the planned price and a Steam store link?\n\nBest regards,\nThe Arctavia Team';
+    await q(`UPDATE drafts SET body = $2, tags = '{penzugy}' WHERE id = $1`, [ask.id, askBody]);
+    const offer = await ready('Free Steam key');
+    await q(`UPDATE drafts SET body = $2, tags = '{penzugy}' WHERE id = $1`, [offer.id, 'Hi,\n\nWe can offer a 30% revenue share.\n\nBest regards,\nThe Arctavia Team']);
+    const fromLetter = await ready('időtúllépéssel');                 // a címke a bejövő levélből jön (pl. finanszírozást kértek)
+    await q(`UPDATE drafts SET body = $2, tags = '{penzugy}' WHERE id = $1`, [fromLetter.id, 'Hi,\n\nThank you, could you send us a build?\n\nBest regards,\nThe Arctavia Team']);
+    const noCat = await draftOf('Sikertelen küldés');
+    await q(`UPDATE drafts SET auto_category = NULL, updated_at = now() - interval '1 hour' WHERE id = $1`, [noCat.id]);
+
+    const before = Object.fromEntries((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((r) => r.code)]));
+    expect(before[ask.thread_id]).toEqual([]);
+    expect(before[offer.thread_id]).toEqual(['penzugy']);
+    expect(before[fromLetter.thread_id]).toEqual(['penzugy']);
+    expect(before[noCat.thread_id]).toEqual(['nincs_tema']);
+
+    const r = await autoSendTick();
+    expect(r).toMatchObject({ sent: 1, rejected: 0 });
+    expect((await q<{ draft_id: string }>(`SELECT draft_id FROM auto_sends`)).map((x) => x.draft_id)).toEqual([ask.id]);
+    const after = Object.fromEntries((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((x) => x.code)]));
+    expect(after[ask.thread_id]).toBeUndefined();                    // elküldve → már nem vár
+    expect(after[offer.thread_id]).toEqual(['penzugy']);
+
+    // kikapcsolt téma és friss tervezet is látszik
+    await pauseCategory('store_link', dani);
+    expect((await autoWaiting()).find((w) => w.threadId === offer.thread_id)!.reasons.map((x) => x.code)).toEqual(['tema_ki', 'penzugy']);
+    await q(`UPDATE drafts SET auto_category = 'store_link', body = $2, tags = '{}', updated_at = now() WHERE id = $1`, [fromLetter.id, 'Hi,\n\nCould you send us a build?\n\nBest regards,\nThe Arctavia Team']);
+    await activateCategory('store_link', dani);
+    expect((await autoWaiting()).find((w) => w.threadId === fromLetter.thread_id)!.reasons.map((x) => x.code)).toEqual(['varakozas']);
   });
 
   it('várakozási idő, napi limit, vészleállítás', async () => {

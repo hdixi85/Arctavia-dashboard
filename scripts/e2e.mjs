@@ -1927,6 +1927,17 @@ try {
       && ((await page.textContent('[data-testid=cat-creator_rutin] [data-testid=gate-optional]')) ?? '').includes('feltételek nélkül')
       && (await page.locator('[data-testid=cat-store_link] [data-testid=gate-optional]').count()) === 0);
     await page.locator('[data-testid=cat-creator_rutin]').screenshot({ path: `${SHOTS}/111-creator-kapu-nelkul.png` });
+    // „Miért nem ment ki magától?” (Dani 2026-12-15): minden várakozó válasznál látszik az ok; kikapcsolt témánál semmi nem mehet ki
+    const waitItems = page.locator('[data-testid=auto-waiting-item]');
+    const nWait = await waitItems.count();
+    check('„Miért nem ment ki magától?”: a várakozó válaszok és az okuk látszik (minden téma ki → egyik sem megy ki)',
+      nWait > 0 && (await page.locator('[data-testid=auto-waiting-item][data-ready="1"]').count()) === 0
+      && (await page.locator('[data-testid=auto-waiting-item] [data-testid=auto-waiting-reasons]').count()) === nWait
+      && (await page.locator('[data-testid=auto-waiting-reasons] li[data-code=nincs_tema], [data-testid=auto-waiting-reasons] li[data-code=tema_ki]').count()) >= nWait);
+    await page.locator('[data-testid=auto-waiting]').screenshot({ path: `${SHOTS}/112-miert-nem-ment-ki.png` });
+    const gw = await (await page.request.get(BASE + '/api/ingest/autonomy', { headers: auth })).json();
+    check('a chat is látja a várakozó válaszok okát (csak kódok, levélszöveg nélkül)', Array.isArray(gw.waiting) && gw.waiting.length === nWait
+      && gw.waiting.every((w) => Array.isArray(w.reasons) && !('body' in w)));
     // ellenőrző kérdéssor: kérés → a chat kérdése → válasz = közös szabály
     await page.click('[data-testid=cat-store_link] [data-testid=cat-calibration]');
     await page.waitForSelector('[data-testid=cat-store_link] [data-testid=cat-calibration]:has-text("készül")');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftTags } from '@/lib/draft-tags';
+import { autoMoneyBlocked, draftTags, moneyOffer } from '@/lib/draft-tags';
 
 describe('tervezet-címkék', () => {
   it('időpont és pénzügy felismerése; a [kitöltendő] rész nem számít', () => {
@@ -9,6 +9,20 @@ describe('tervezet-címkék', () => {
     expect(draftTags('Kedves Mira! Jövő héten küldjük a díjajánlatot.')).toEqual(['idopont', 'penzugy']);
     expect(draftTags('Thanks, we will review the build. [dátum] [díj]')).toEqual([]);
     expect(draftTags('Thank you for the materials, we will get back to you after our evaluation.')).toEqual([]);
+  });
+
+  it('önálló küldés (5.3): a tervezett ár megkérdezése nem pénzügyi ajánlat; összeg, díj, százalék, finanszírozás igen', () => {
+    const ask = 'Hi,\n\nThank you for sending us your game. Could you also share the planned price of the game and a Steam store link?\n\nBest regards,\nThe Arctavia Team';
+    expect(draftTags(ask)).toEqual(['penzugy']);                     // a tájékoztató címke marad (a felületen látszik)
+    expect(moneyOffer(ask)).toBe(false);
+    expect(autoMoneyBlocked(ask, ['penzugy'])).toBe(false);          // a címke a válasz szövegéből jön → kimehet magától
+    expect(moneyOffer('Kérjük, írd meg a játék tervezett eladási árát is.')).toBe(false);
+    for (const t of ['We can offer a 30% revenue share.', 'The price would be 19.99.', 'Our fee is 500 EUR.', 'There is no submission fee.',
+      'We could discuss funding later.', 'Az ára 15 euró lenne.', 'Előleget most nem tudunk adni.', 'A minimum guarantee is possible.'])
+      expect([t, moneyOffer(t)]).toEqual([t, true]);
+    // a „Pénzügy” címke nem a válaszból jön (a bejövő levél pénzügyi jelölése, pl. finanszírozást kértek) → ember dönt
+    expect(autoMoneyBlocked('Hi,\n\nThank you, could you send us a build?\n\nBest regards,\nThe Arctavia Team', ['penzugy'])).toBe(true);
+    expect(autoMoneyBlocked('Hi,\n\nThank you, could you send us a build?\n\nBest regards,\nThe Arctavia Team', [])).toBe(false);
   });
 });
 

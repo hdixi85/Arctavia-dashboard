@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #51, 2026-12-15: creator/utánkövetés kapu nélkül; előtte PR #50 célzott próbakör). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -245,5 +245,11 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a creator- és utánkövetés-témát admin a kapu teljesülése nélkül is bekapcsolhatja (`GATE_OPTIONAL`; tudatos eltérés az 5.3-tól). Kritikus hiba után ott is tilt;
    figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. **Összevonva (Dani: „élesítheted ha zöldek”, 2026-12-15): PR #51**;
    vitest 486/486, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
-   **Hibajavítás utána (munkaágon):** a sablon-emlékeztető magától nem kap kategóriát (`AUTO_CAT = d.auto_category`) – különben bekapcsolt Utánkövetésnél
-   elutasításra / pénzügyi tárgyalásra is kiment volna emlékeztető. Daninak szóltam: az Utánkövetést kapcsolja vissza jóváhagyásra a javítás élesítéséig.
+   **Hibajavítás utána – összevonva (Dani: „Igen”, 2026-12-15): PR #52**: a sablon-emlékeztető magától nem kap kategóriát (`AUTO_CAT = d.auto_category`) – különben bekapcsolt
+   Utánkövetésnél elutasításra / pénzügyi tárgyalásra is kiment volna emlékeztető. A chat utasítása és az ütemezett feladat promptja: „utankovetes” csak rutin kérésre.
+   vitest 487/487, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   **2. rész (munkaágon): migráció 054** – a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt). Az Utánkövetés addig maradjon jóváhagyáson.
+24. **Önálló küldés: pénzügy-szűrő + „Miért nem ment ki magától?”** (Dani 2026-12-15: mind a 4 téma élesben, mégis „ma 0 levél” → „Igen igen.”): az ár megkérdezése
+   (Dani anyagbekérési szabálya) „Pénzügy” címkét adott, és az megállította az önálló küldést. Most csak összeg / pénzügyi kifejezés / a bejövő levél pénzügyi jelölése állít meg
+   (`moneyOffer`, `autoMoneyBlocked` a `draft-tags.ts`-ben); `autoBlockReasons` + `autoWaiting` (`autonomy.ts`), Önállóság → „Miért nem ment ki magától?”, `GET /api/ingest/autonomy` → `waiting`.
+   „Új címzett” (Dani): csak akinek MI írnánk először – a chat utasítása és az ütemezett feladat promptja pontosítva (2026-12-15). Állapot `IMPLEMENTATION_STATUS.md` 39. A 054-gyel együtt élesítendő (Dani: „Igen igen.”).

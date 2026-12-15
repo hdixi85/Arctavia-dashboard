@@ -1,5 +1,5 @@
 import { authIngest } from '@/lib/ingest';
-import { AutonomyIngest, CAT_HELP, CAT_LABEL, CATEGORIES, calibrationForChat, ingestAutonomy, shadowForChat } from '@/lib/autonomy';
+import { AutonomyIngest, CAT_HELP, CAT_LABEL, CATEGORIES, autoWaiting, calibrationForChat, ingestAutonomy, shadowForChat } from '@/lib/autonomy';
 import { activeCompanyRules } from '@/lib/coach';
 
 /**
@@ -15,6 +15,8 @@ export async function GET(req: Request) {
     shadowTests: await shadowForChat(),
     calibrationRequests: await calibrationForChat(),
     companyRules: await activeCompanyRules(),
+    // „Miért nem ment ki magától?” – csak tájékoztatás (a várakozó tervezetek és az okuk); levelet ebből sem küldünk
+    waiting: (await autoWaiting()).map((w) => ({ providerThreadId: w.providerThreadId, subject: w.subject, category: w.category, reasons: w.reasons.map((r) => r.code), lastTry: w.lastTry })),
     howTo: [
       'Próbakör (shadowTests): mindegyikre írd meg a választ úgy, mintha most jött volna a replyToMessageId levél (a messages csak eddig tart; a mi tényleges válaszunkat szándékosan nem kapod meg). Küldd: shadow = [{testId, category, summary (1–2 magyar mondat), body (TELJES, azonnal küldhető levél a partner nyelvén), lang}].',
       'Ha egy próbaesetnél followUp: true: a messages utolsó levele a MI levelünk, amire nem jött válasz – írj rá emlékeztetőt az Utánkövetés szabályai szerint (category = utankovetes; új tartalom, ígéret nélkül), mintha most küldenénk; ha emlékeztető nem illik (pl. a levelünk lezárta az ügyet), skip.',
