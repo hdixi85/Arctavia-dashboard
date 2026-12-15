@@ -500,6 +500,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
 - Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
 - Teljes futás (2026-12-15 este): vitest 498/498, build OK, e2e 488/488.
+- Élesítés ellenőrizve: web + worker success; `/api/health` 200; `/api/settings/auto-read` belépés nélkül 401; `/beallitasok` 307 (8 bájt).
 - **Kiegészítés (Dani 2026-12-15: „Nem jön elő annyi kérdés… lehessen kérdések nélkül engedélyezni” → „A”):** `GATE_OPTIONAL = ['creator_rutin', 'utankovetes']` –
   admin a kapu teljesülése nélkül is bekapcsolhatja (tudatos eltérés az 5.3-tól). Kritikus hiba után itt is tilt (előbb számlálás-újraindítás kell);
   a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
@@ -563,7 +564,7 @@ A leveleknél a spam levelek leválogatása is fontos, hogy jól működjön.”
 - Teljes futás (2026-12-15 este): vitest 496/496, build OK, e2e 486/486.
 - Élesítés ellenőrizve (2026-12-15 este): web + worker success; `/api/health` 200; `/ma` 307 (8 bájt); `/api/spam/inbox/…` belépés nélkül 401; a pendingben megvan a `spamFolder`.
 
-## 42. Automatikus olvasottság: „Csak ami nem igényel választ” – munkaágon (2026-12-15)
+## 42. Automatikus olvasottság: „Csak ami nem igényel választ” – élesítve (PR #56, 2026-12-15)
 Dani 2026-12-15: „Szeretném, ha a kettő szinkronban lenne… ha nem kell rá válasz, akkor simán tegye olvasottá. Mindenre legyen valami action.” → választása: „Csak ami nem kell”.
 - Három mód (Beállítások → Gmail-kapcsolat, csak admin): **Csak ami nem igényel választ** (hírlevél / tájékoztató, „Nem kell válasz”, „Később”, megválaszolt, törölt → olvasott itt és a Gmailben;
   a válaszra váró olvasatlan marad, amíg a válasz el nem megy – így a Gmailben olvasatlan = teendő van), **Minden feldolgozott** (a régi „bekapcsolva”), **Kikapcsolva** (a V1.8 alapértéke).
