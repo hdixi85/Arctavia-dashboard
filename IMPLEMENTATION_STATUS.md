@@ -532,6 +532,14 @@ nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az 
 - Teljes futás (2026-12-15 este, a 054-gyel együtt): vitest 490/490, build OK, e2e 477/477.
 - **Élesítve: PR #53** (2026-12-15). Az első élő kijelzés: 11 várakozó válasz, mind „nincs téma” (2-n „pénzügy” is). A pénzügy-címke tehát csak mellékes ok volt; a fő ok, hogy a chat ezeket (a régi utasítással) nem sorolta témába – többségük finanszírozási vagy partneri megkeresés.
 
+## 40. Régi tervezetek újrabesorolása az új utasítás szerint – munkaágon
+Dani 2026-12-15 („Igen, csináld meg az újrabesorolást”): az élő kijelzés szerint a 11 várakozó válasz mind „nincs téma”, mert a régi utasítással készültek.
+- Migráció 055: `app_settings.chat_rules_changed_at` = a migráció ideje (naplózva). A pending (`pendingForChat`) a közös szabályok mellett ezt az időpontot is figyeli:
+  az ennél korábban feldolgozott, még el nem küldött, kézzel nem átírt tervezet **egyszer** újra a chathez kerül (`rewriteForNewRules: true`), és a chat a mostani
+  szabályok szerint adja meg az autoCategory-t is (a régi „null” nem kötelez). Ha a bekapcsolt témába sorolja, a várakozási idő után magától kimegy; különben marad ember előtt.
+- Később, ha a chat utasítása újra változik, ezt az időpontot kell frissíteni (új migrációval).
+- Teszt: `tests/rewrite-read.test.ts` új eset (egyszer kerül vissza, új témát kap, kézzel átírt nem, levél nem megy ki); 2 szándékos hibából 2-t elkap.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
