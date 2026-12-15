@@ -529,6 +529,7 @@ nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az 
 - Chat-utasítás (`src/lib/ingest.ts`): „új címzett” = akinek MI írnánk először; a nekünk írónak adott válasz (pl. első pitch) nem új címzett. Az ár megkérdezése
   nem pénzügyi ajánlat. Kikerült az elavult „a kiküldést most is ember hagyja jóvá” mondat (helyette: a bekapcsolt témában jelölt válasz jóváhagyás nélkül kimegy).
 - Tesztek: `tests/draft-tags.test.ts`, `tests/autonomy.test.ts` új esetek; 3 szándékos hibából 3-at elkap. e2e: a kijelzés és a chat-végpont, képernyőkép `112-miert-nem-ment-ki.png`.
+- Teljes futás (2026-12-15 este, a 054-gyel együtt): vitest 490/490, build OK, e2e 477/477.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
