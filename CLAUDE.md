@@ -266,4 +266,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **Összevonva (Dani: „Igen, most”, 2026-12-15): PR #55**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma` 307, `/api/spam/inbox/…` 401, pendingben `spamFolder`).
    Az ütemezett feladat promptja kiegészítve (2026-12-15): briefing `spam` mező, 3i Gmail Spam mappa, jelentés.
 27. **Automatikus olvasottság: „Csak ami nem igényel választ”** (Dani 2026-12-15: „szinkronban legyen … ha nem kell rá válasz, tegye olvasottá” → „Csak ami nem kell”): kész a munkaágon
-   (migráció 057: a mód `"nem_kell"`; Beállítások → Gmail-kapcsolat: Ki / Csak ami nem kell / Minden feldolgozott; állapot `IMPLEMENTATION_STATUS.md` 42.). A 8. pont „alapból KI”-ja ezzel Dani döntése szerint megváltozott.
+   (migráció 057: a mód `"nem_kell"`; Beállítások → Gmail-kapcsolat: Ki / Csak ami nem kell / Minden feldolgozott; állapot `IMPLEMENTATION_STATUS.md` 42.). A 8. pont „alapból KI”-ja ezzel Dani döntése szerint megváltozott. vitest 498/498, e2e 488/488. Összevonás csak Dani engedélyével.

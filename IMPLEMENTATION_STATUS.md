@@ -499,6 +499,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - A többi témánál (első pitch, anyagbekérés, utánkövetés) a próbakör kötelező marad. Ez tudatos eltérés Dani korábbi döntésétől (a próbakör minden témánál kell).
 - Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
 - Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
+- Teljes futás (2026-12-15 este): vitest 498/498, build OK, e2e 488/488.
 - **Kiegészítés (Dani 2026-12-15: „Nem jön elő annyi kérdés… lehessen kérdések nélkül engedélyezni” → „A”):** `GATE_OPTIONAL = ['creator_rutin', 'utankovetes']` –
   admin a kapu teljesülése nélkül is bekapcsolhatja (tudatos eltérés az 5.3-tól). Kritikus hiba után itt is tilt (előbb számlálás-újraindítás kell);
   a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
