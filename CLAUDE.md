@@ -252,4 +252,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 24. **Önálló küldés: pénzügy-szűrő + „Miért nem ment ki magától?”** (Dani 2026-12-15: mind a 4 téma élesben, mégis „ma 0 levél” → „Igen igen.”): az ár megkérdezése
    (Dani anyagbekérési szabálya) „Pénzügy” címkét adott, és az megállította az önálló küldést. Most csak összeg / pénzügyi kifejezés / a bejövő levél pénzügyi jelölése állít meg
    (`moneyOffer`, `autoMoneyBlocked` a `draft-tags.ts`-ben); `autoBlockReasons` + `autoWaiting` (`autonomy.ts`), Önállóság → „Miért nem ment ki magától?”, `GET /api/ingest/autonomy` → `waiting`.
-   „Új címzett” (Dani): csak akinek MI írnánk először – a chat utasítása és az ütemezett feladat promptja pontosítva (2026-12-15). Állapot `IMPLEMENTATION_STATUS.md` 39. A 054-gyel együtt élesítendő (Dani: „Igen igen.”).
+   „Új címzett” (Dani): csak akinek MI írnánk először – a chat utasítása és az ütemezett feladat promptja pontosítva (2026-12-15). Állapot `IMPLEMENTATION_STATUS.md` 39. **Összevonva a 054-gyel (Dani: „Igen igen.”, 2026-12-15): PR #53**; vitest 490/490, e2e 477/477; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   **Élesben kiderült (a `waiting` szerint):** a 11 várakozó válasz mindegyikén „nincs téma” (2-n pénzügy is) – a fő ok tehát nem a pénzügy-címke volt, hanem hogy a chat a régi
+   utasítással egyiket sem sorolta témába. Ezek többsége finanszírozási / partneri megkeresés (helyesen ember dönt); a régi tervezetek magától nem kapnak új besorolást.

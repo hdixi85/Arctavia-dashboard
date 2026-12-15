@@ -516,7 +516,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   Teszt: új eset, 2 szándékos hibából 2-t elkap.
   Teljes futás: vitest 488/488, build OK, e2e 475/475.
 
-## 39. Önálló küldés: pénzügy-szűrő pontosítása + „Miért nem ment ki magától?” (V1.8 5.3) – munkaágon
+## 39. Önálló küldés: pénzügy-szűrő pontosítása + „Miért nem ment ki magától?” (V1.8 5.3) – élesítve (PR #53, 2026-12-15)
 Dani 2026-12-15 (mind a 4 téma élesben, mégis „ma 0 levél”; „Igen igen.”). Gyökérok: Dani szabálya szerint minden anyagbekérés megkérdezi a játék
 tervezett árát („planned price”), a válasz emiatt „Pénzügy” címkét kapott, és pénzügyi címkés tervezet nem ment ki magától. A próbakörben ez a szűrő
 nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az új kijelzés mutatja meg élesben.)
@@ -530,6 +530,7 @@ nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az 
   nem pénzügyi ajánlat. Kikerült az elavult „a kiküldést most is ember hagyja jóvá” mondat (helyette: a bekapcsolt témában jelölt válasz jóváhagyás nélkül kimegy).
 - Tesztek: `tests/draft-tags.test.ts`, `tests/autonomy.test.ts` új esetek; 3 szándékos hibából 3-at elkap. e2e: a kijelzés és a chat-végpont, képernyőkép `112-miert-nem-ment-ki.png`.
 - Teljes futás (2026-12-15 este, a 054-gyel együtt): vitest 490/490, build OK, e2e 477/477.
+- **Élesítve: PR #53** (2026-12-15). Az első élő kijelzés: 11 várakozó válasz, mind „nincs téma” (2-n „pénzügy” is). A pénzügy-címke tehát csak mellékes ok volt; a fő ok, hogy a chat ezeket (a régi utasítással) nem sorolta témába – többségük finanszírozási vagy partneri megkeresés.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
