@@ -17,6 +17,7 @@ import { emailStopped } from './stops';
  *    legalább N (Dani döntése 2026-12-14: 20) ember által ellenőrzött eset az utolsó szabályváltozás óta, legalább 90% érdemi módosítás nélkül,
  *    0 kritikus hiba, és a próbakör (régi leveleken, holdout) is legalább 90%-ban jó. A küszöböket csak admin állítja.
  *    Creator-témánál a próbakör-eset nem kötelező (PROBA_OPTIONAL, Dani 2026-12-15) – ha van, annak is ≥90% kell.
+ *    Creator- és utánkövetés-témánál admin kapu nélkül is bekapcsolhat (GATE_OPTIONAL, Dani 2026-12-15: „A”), de kritikus hiba után ott is tilt.
  *  - Bekapcsoláskor rögtön élesben küld (Dani döntése 2026-12-14: „nem akarok már próbaüzemet” – a kapu és az admin-bekapcsolás marad);
  *    a próbaüzem (nem küld, csak rögzíti, mit küldene) a leírás szerint bármikor visszakapcsolható.
  *  - Soha nem automatikus: kockázati jelölés, pénzügyi tartalom, döntési határidő, futó projekt (tárgyalás), új / ismeretlen címzett,
@@ -25,7 +26,7 @@ import { emailStopped } from './stops';
  *  - Sikeres küldés után a levelezés olvasott lesz (itt és a Gmailben) – ugyanaz a küldési út, mint a kézi jóváhagyásnál; a próbaüzemben rögzített olvasatlan marad.
  */
 export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
-import { CATEGORIES, CAT_LABEL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
+import { CATEGORIES, CAT_LABEL, GATE_OPTIONAL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
   elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
@@ -67,6 +68,8 @@ export type CategoryStatus = {
   key: Category; label: string; mode: 'jovahagyas' | 'auto'; dryRun: boolean; countFrom: string; countReason: string; note: string; changedAt: string | null; changedBy: string | null;
   cases: number; accepted: number; acceptPct: number | null; critical: number; probaCases: number; probaAccepted: number; probaPct: number | null; probaOptional: boolean; live: number;
   gate: { ok: boolean; missing: string[] };
+  /** Kapu nélkül is bekapcsolható téma (GATE_OPTIONAL); canActivate: a kapu teljesül, vagy ilyen téma és 0 kritikus hiba. */
+  gateOptional: boolean; canActivate: boolean;
   autoToday: number; samplesOpen: number;
 };
 
@@ -99,7 +102,8 @@ export async function autonomyStatus(): Promise<{ categories: CategoryStatus[]; 
       else if ((probaPct ?? 0) < th.minAcceptPct) missing.push(`a próbakör aránya ${probaPct}% (legalább ${th.minAcceptPct}% kell)`);
       return { key: c.key, label: CAT_LABEL[c.key], mode: c.mode, dryRun: c.dry_run, countFrom: c.count_from, countReason: c.count_reason, note: c.note, changedAt: c.changed_at, changedBy: c.changed_by,
         cases: s.cases, accepted: s.accepted, acceptPct, critical: s.critical, probaCases: s.proba, probaAccepted: s.proba_ok, probaPct, probaOptional, live: s.live,
-        gate: { ok: missing.length === 0, missing }, autoToday: t?.n ?? 0, samplesOpen: t?.open ?? 0 };
+        gate: { ok: missing.length === 0, missing }, gateOptional: GATE_OPTIONAL.includes(c.key),
+        canActivate: missing.length === 0 || (GATE_OPTIONAL.includes(c.key) && s.critical === 0), autoToday: t?.n ?? 0, samplesOpen: t?.open ?? 0 };
     }),
   };
 }
@@ -114,9 +118,10 @@ export async function activateCategory(key: string, u: Who) {
   if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Önálló válaszolást csak admin kapcsolhat be.');
   const st = (await autonomyStatus()).categories.find((c) => c.key === key);
   if (!st) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
-  if (!st.gate.ok) throw new ConflictError('GATE', 'Még nem kapcsolható be: ' + st.gate.missing.join('; ') + '.');
+  if (!st.canActivate) throw new ConflictError('GATE', 'Még nem kapcsolható be: ' + st.gate.missing.join('; ') + '.');
   if (st.mode === 'auto') throw new ConflictError('ALREADY', 'Már be van kapcsolva.');
   await setCategory(key, u, { mode: 'auto', dryRun: false, note: '' }, 'autonomy_activated');
+  if (!st.gate.ok) await audit({ userId: u.id, action: 'autonomy_activated_without_gate', entityType: 'autonomy_category', entityId: key, details: { missing: st.gate.missing, cases: st.cases } });
 }
 /** Éles küldés be/ki a már bekapcsolt kategóriában (csak admin). */
 export async function setDryRun(key: string, dryRun: boolean, u: Who) {

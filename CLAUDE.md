@@ -241,5 +241,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Ugyanekkor: creator-kérdéssor +10 kérdés (összesen 70), a 6. próbakör megírva (30 eset: 14 válasz – 8 első pitch, 6 anyagbekérés –, 16 kihagyva).
    7. próbakör (a két célzott gomb után): 16 eset – 15 utánkövetés, 1 egyéb; 2 válasz (1 első pitch: FlyPlanks; 1 emlékeztető: Padma River Pursuit), 14 kihagyva
    (a levelünk lezárta az ügyet / nem kért semmit, vagy pénz-feltétel-scout). Creator-levél nem volt.
-23. **Creator-téma: próbakör nélkül is nyílhat a kapu** (Dani 2026-12-15: „B”): `PROBA_OPTIONAL = ['creator_rutin']`, a 20 / 90% / 0 kritikus az élő
-   jóváhagyásokból; ha van próbakör-eset, annak is ≥90%. Állapot `IMPLEMENTATION_STATUS.md` 38. Kész a munkaágon.
+23. **Creator- és utánkövetés-téma kapu nélkül** (Dani 2026-12-15: „B”, majd „A”): creatornál a próbakör nem kötelező (`PROBA_OPTIONAL`), és
+   a creator- és utánkövetés-témát admin a kapu teljesülése nélkül is bekapcsolhatja (`GATE_OPTIONAL`; tudatos eltérés az 5.3-tól). Kritikus hiba után ott is tilt;
+   figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. Kész a munkaágon.

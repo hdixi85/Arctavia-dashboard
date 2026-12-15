@@ -1920,6 +1920,13 @@ try {
     check('önállóság: 4 téma, mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 4
       && await page.locator('[data-testid=cat-store_link] [data-testid=cat-activate]').isDisabled());
     check('a kapu kiírja, mi hiányzik (20 eset)', ((await page.textContent('[data-testid=cat-store_link] [data-testid=gate-missing]')) ?? '').includes('/20'));
+    check('creator és utánkövetés: kapu nélkül is bekapcsolható (Dani 2026-12-15), a többinél nem',
+      await page.locator('[data-testid=cat-creator_rutin] [data-testid=cat-activate]').isEnabled()
+      && await page.locator('[data-testid=cat-utankovetes] [data-testid=cat-activate]').isEnabled()
+      && await page.locator('[data-testid=cat-elso_pitch] [data-testid=cat-activate]').isDisabled()
+      && ((await page.textContent('[data-testid=cat-creator_rutin] [data-testid=gate-optional]')) ?? '').includes('feltételek nélkül')
+      && (await page.locator('[data-testid=cat-store_link] [data-testid=gate-optional]').count()) === 0);
+    await page.locator('[data-testid=cat-creator_rutin]').screenshot({ path: `${SHOTS}/111-creator-kapu-nelkul.png` });
     // ellenőrző kérdéssor: kérés → a chat kérdése → válasz = közös szabály
     await page.click('[data-testid=cat-store_link] [data-testid=cat-calibration]');
     await page.waitForSelector('[data-testid=cat-store_link] [data-testid=cat-calibration]:has-text("készül")');
