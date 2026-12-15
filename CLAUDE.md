@@ -257,4 +257,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    utasítással egyiket sem sorolta témába. Ezek többsége finanszírozási / partneri megkeresés (helyesen ember dönt); a régi tervezetek magától nem kapnak új besorolást.
 25. **Régi tervezetek újrabesorolása** (Dani 2026-12-15: „Igen, csináld meg az újrabesorolást”): migráció 055 (`app_settings.chat_rules_changed_at`); az előtte feldolgozott,
    el nem küldött, kézzel nem átírt tervezet egyszer újra a chathez kerül (`rewriteForNewRules`), és a mostani szabályok szerint kap témát. Ha a chat utasítása változik, ezt az időpontot frissítsd (új migráció).
-   Állapot `IMPLEMENTATION_STATUS.md` 40. Összevonás csak Dani engedélyével.
+   Állapot `IMPLEMENTATION_STATUS.md` 40. **Összevonva (Dani: „Igen, élesítheted ha zöldek a tesztek”, 2026-12-15): PR #54**; vitest 491/491, e2e 477/477; élesítés ellenőrizve
+   (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401); a pendingben mind a 11 várakozó levelezés `rewriteForNewRules: true`.
