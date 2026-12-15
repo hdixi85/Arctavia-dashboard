@@ -559,6 +559,7 @@ A leveleknél a spam levelek leválogatása is fontos, hogy jól működjön.”
   „Lehet fontos levél a Gmail Spam mappájában” listára kerül, értesítéssel. Áthelyezni („Nem spam – a Beérkezőbe”) továbbra is csak ember tud. A pendingben: `spamFolder.open`.
 - Migráció 056 (`mail_threads.spam_*`, `spam_candidates.legit` NULL-ozható + `body_excerpt`, `known_sender`); `src/lib/spam.ts`, `/api/ingest/spam`, `/api/spam/inbox/[id]` (Levelek joga kell).
 - Teszt: `tests/spam-chat.test.ts` (5 teszt; 8 szándékos hibából 8-at elkap); e2e: Ma sorrend, „Minden OK” szöveg és „Nem megy vele” szám, spam-gyanú fül (képernyőkép 113, 114).
+- Teljes futás (2026-12-15 este): vitest 496/496, build OK, e2e 486/486.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

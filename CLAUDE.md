@@ -262,4 +262,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 26. **Ma oldal új sorrend + „Minden OK” + spam a Claude-dal** (Dani 2026-12-15: „Minden válaszra váróra legyen, mehet a terv”): kész a munkaágon (migráció 056; állapot `IMPLEMENTATION_STATUS.md` 41.).
    Ma: csempék → szinkron → vezetői összefoglaló → kiemelt → döntésre várnak + „Minden OK” (minden válaszra váró kész, kockázat nélküli tervezete, max. 50; mellette „Nem megy vele” ok szerint); a többi összecsukva.
    Spam: a chat a briefingben `spam` javaslatot ad, és a Gmail Spam mappáját is ő nézi át (`/api/ingest/spam`); elrejteni / áthelyezni csak ember dönt, a Gmailből semmi nem törlődik.
-   A 056 a `chat_rules_changed_at`-et is frissíti (a meglévő tervezetek egyszer újra a chathez kerülnek, spam-ítéletért). Összevonás csak Dani engedélyével.
+   A 056 a `chat_rules_changed_at`-et is frissíti (a meglévő tervezetek egyszer újra a chathez kerülnek, spam-ítéletért). Összevonás csak Dani engedélyével. vitest 496/496, e2e 486/486.
