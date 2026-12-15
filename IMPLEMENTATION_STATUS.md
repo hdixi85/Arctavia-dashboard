@@ -499,6 +499,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - A többi témánál (első pitch, anyagbekérés, utánkövetés) a próbakör kötelező marad. Ez tudatos eltérés Dani korábbi döntésétől (a próbakör minden témánál kell).
 - Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
 - Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
+- Teljes futás (2026-12-15 este): vitest 498/498, build OK, e2e 488/488.
 - **Kiegészítés (Dani 2026-12-15: „Nem jön elő annyi kérdés… lehessen kérdések nélkül engedélyezni” → „A”):** `GATE_OPTIONAL = ['creator_rutin', 'utankovetes']` –
   admin a kapu teljesülése nélkül is bekapcsolhatja (tudatos eltérés az 5.3-tól). Kritikus hiba után itt is tilt (előbb számlálás-újraindítás kell);
   a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
@@ -542,7 +543,7 @@ Dani 2026-12-15 („Igen, csináld meg az újrabesorolást”): az élő kijelz�
 - Teljes futás (2026-12-15 este): vitest 491/491, build OK, e2e 477/477.
 - Élesítés után a pendingben mind a 11 várakozó levelezés `rewriteForNewRules: true` (a következő chat-futás sorolja be újra).
 
-## 41. Ma oldal új sorrend + „Minden OK” + spam-szűrés a Claude-dal – munkaágon (2026-12-15)
+## 41. Ma oldal új sorrend + „Minden OK” + spam-szűrés a Claude-dal – élesítve (PR #55, 2026-12-15)
 Dani 2026-12-15: „Az egész Ma nagyon hosszú … Kerüljön feljebb a vezetői összefoglaló. Alatta a kiemelt lehetőségek és alatta a döntésre várnak. Legyen egy minden OK gomb …
 A leveleknél a spam levelek leválogatása is fontos, hogy jól működjön.” → „Minden válaszra váróra legyen, mehet a terv.”
 - **Ma oldal sorrendje:** csempék → szinkron-sor („Van új?”) → vezetői összefoglaló → kiemelt lehetőségek → „Döntésre várnak – legfrissebb elöl (N)” → „Minden OK” doboz → kártyák.
@@ -560,6 +561,14 @@ A leveleknél a spam levelek leválogatása is fontos, hogy jól működjön.”
 - Migráció 056 (`mail_threads.spam_*`, `spam_candidates.legit` NULL-ozható + `body_excerpt`, `known_sender`); `src/lib/spam.ts`, `/api/ingest/spam`, `/api/spam/inbox/[id]` (Levelek joga kell).
 - Teszt: `tests/spam-chat.test.ts` (5 teszt; 8 szándékos hibából 8-at elkap); e2e: Ma sorrend, „Minden OK” szöveg és „Nem megy vele” szám, spam-gyanú fül (képernyőkép 113, 114).
 - Teljes futás (2026-12-15 este): vitest 496/496, build OK, e2e 486/486.
+- Élesítés ellenőrizve (2026-12-15 este): web + worker success; `/api/health` 200; `/ma` 307 (8 bájt); `/api/spam/inbox/…` belépés nélkül 401; a pendingben megvan a `spamFolder`.
+
+## 42. Automatikus olvasottság: „Csak ami nem igényel választ” – munkaágon (2026-12-15)
+Dani 2026-12-15: „Szeretném, ha a kettő szinkronban lenne… ha nem kell rá válasz, akkor simán tegye olvasottá. Mindenre legyen valami action.” → választása: „Csak ami nem kell”.
+- Három mód (Beállítások → Gmail-kapcsolat, csak admin): **Csak ami nem igényel választ** (hírlevél / tájékoztató, „Nem kell válasz”, „Később”, megválaszolt, törölt → olvasott itt és a Gmailben;
+  a válaszra váró olvasatlan marad, amíg a válasz el nem megy – így a Gmailben olvasatlan = teendő van), **Minden feldolgozott** (a régi „bekapcsolva”), **Kikapcsolva** (a V1.8 alapértéke).
+- Migráció 057: a mód „Csak ami nem igényel választ” (tudatos eltérés a V1.8 alapértékétől, Dani döntése; naplózva). Levelet ettől semmi nem küld ki.
+- Teszt: `tests/auto-read.test.ts` új eset, `tests/chat-no-reply.test.ts` (a „nem kell válasz” most olvasott lesz; kikapcsolva nem változik); 3 szándékos hibából 3-at elkap.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

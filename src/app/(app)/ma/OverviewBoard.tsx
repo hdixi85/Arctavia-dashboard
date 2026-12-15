@@ -128,11 +128,13 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
             <span>📨 <b>Csapat-összefoglaló</b> Márknak és az info@-ra{data.digestPending ? ' – jóváhagyásra vár' : ''}</span><span className="spacer" /><span aria-hidden>›</span></Link>
           {ub && ub.total > 0 && (
             <div className="tiny muted" data-testid="unread-breakdown">Olvasatlan az appban: {ub.total} levelezés ({[ub.valaszra ? `${ub.valaszra} válaszra vár` : '', ...notOnTile].filter(Boolean).join(', ')}).{' '}
-              {data.autoRead
+              {data.autoRead === 'minden'
                 ? 'Feldolgozás után maguktól olvasottak lesznek – itt és a Gmailben: a hírlevél, a „Nem kell válasz”, a „Később” és a törölt levelezés a következő percben, a válaszra váró akkor, amikor elkészül hozzá az összefoglaló és a választerv.'
-                : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
+                : data.autoRead === 'nem_kell'
+                  ? 'Ami nem igényel választ (hírlevél, „Nem kell válasz”, „Később”, törölt), a következő percben magától olvasott lesz – itt és a Gmailben. A válaszra váró olvasatlan marad, amíg a válasz el nem megy.'
+                  : 'Az automatikus olvasottság ki van kapcsolva (Beállítások → Gmail-kapcsolat).'}{' '}A Gmail a saját szabálya szerint számol, ezért kis eltérés lehet.</div>
           )}
-          {ub && ub.total === 0 && data.autoRead && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
+          {ub && ub.total === 0 && data.autoRead && data.autoRead !== 'ki' && <div className="tiny muted" data-testid="unread-none">✓ Nincs olvasatlan levél az appban.</div>}
           <div className="small kpi-help" data-testid="kpi-help">
             <b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>

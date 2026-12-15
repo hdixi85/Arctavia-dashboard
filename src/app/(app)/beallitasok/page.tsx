@@ -12,7 +12,7 @@ import { PushToggle } from './PushToggle';
 import { AutoReadToggle } from './AutoReadToggle';
 import { McpPanel } from './McpPanel';
 import { listGrants, mcpEnabled } from '@/lib/mcp/oauth';
-import { autoReadEnabled } from '@/lib/auto-read';
+import { autoReadMode } from '@/lib/auto-read';
 import { stopsView } from '@/lib/stops';
 import { workerJobs } from '@/lib/worker-jobs';
 import { StopsPanel } from './StopsPanel';
@@ -113,7 +113,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
           isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
-        <div className="card"><AutoReadToggle on={await autoReadEnabled()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
+        <div className="card"><AutoReadToggle mode={await autoReadMode()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
         <div className="section-title" id="hatter">Háttérfolyamatok állapota</div>
         <div className="card small stack" data-testid="worker-health" style={{ gap: 4 }}>
           <div>Háttérfeldolgozó utoljára jelentkezett: <b data-testid="worker-heartbeat">{wj.heartbeat ? when(wj.heartbeat) : 'még nem'}</b>

@@ -5,7 +5,7 @@ import { runOverview } from './ai/index';
 import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
 import { KPI_KINDS, type KpiKind, negativeLabel } from './kpi-info';
 import { aiPendingNote } from './ai-pending';
-import { autoReadEnabled } from './auto-read';
+import { autoReadMode, type AutoReadMode } from './auto-read';
 import { type Evaluation, type Featured, featured } from './evaluation';
 
 /**
@@ -24,7 +24,7 @@ export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]
   /** az appban látható olvasatlan levelezések bontása (a Gmail számához) és az „OK mindegyik” kész tervezetei */
   unread?: UnreadBreakdown; ready?: { ids: string[]; total: number }; notReady?: NotReady[];
   /** a feldolgozott levél automatikusan olvasott (src/lib/auto-read.ts) */
-  autoRead?: boolean };
+  autoRead?: AutoReadMode };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -188,6 +188,6 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
      JOIN games g ON g.id = a.game_id AND g.merged_into IS NULL AND g.deleted_at IS NULL
     WHERE a.kind IN ('ertekeles_romlas', 'ertekeles_javulas', 'ertekeles_ugras') AND a.created_at > now() - interval '7 days' ORDER BY a.created_at DESC LIMIT 5`);
   const competitorAlerts = ca.map((x) => ({ gameId: x.game_id, game: x.game, title: x.title, body: x.body, at: new Date(x.created_at).toISOString() }));
-  const [unread, ready, autoRead, notReady] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadEnabled(), notReadyCounts()]);
+  const [unread, ready, autoRead, notReady] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadMode(), notReadyCounts()]);
   return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady };
 }

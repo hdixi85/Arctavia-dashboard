@@ -3,6 +3,7 @@ import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
 import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
+import { setAutoRead } from '@/lib/auto-read';
 import { syncInbox } from '@/lib/inbox';
 import { KPI_SQL } from '@/lib/overview';
 import { migrate } from '../scripts/migrate';
@@ -33,7 +34,7 @@ const base = { priority: 'alacsony' as const, summary: 'Csak megköszönte a vá
   reply: '', replyLang: 'en', isNewGame: false, metrics: [], warnings: [] };
 
 describe('A chat „nem kell válasz” döntése (külső AI mód)', () => {
-  it('„Nem igényel választ” javaslat lesz, nem vár tovább AI-ra, olvasatlan marad, levél nem megy ki, a chat nem kapja meg újra', async () => {
+  it('„Nem igényel választ” javaslat lesz, nem vár tovább AI-ra, olvasott lesz (Dani 2026-12-15: „Csak ami nem kell”), levél nem megy ki, a chat nem kapja meg újra', async () => {
     await makePending('New game pitch – Rustwood');
     const { id: keyId } = await createIngestKey(uid, 'teszt');
     const p = await pendingForChat();
@@ -52,7 +53,9 @@ describe('A chat „nem kell válasz” döntése (külső AI mód)', () => {
     expect(t.no_reply_suggested).toBe(true);                        // javaslat: a „Nem igényel választ” csoportba kerül, ember visszanyithatja
     expect(t.no_reply_reason).toBe(base.suggestedAction);
     expect(t.ai_pending_at).toBeNull();
-    expect(t.unread).toBe(unread0);                                 // olvasottságot nem változtat (az automatikus olvasottság alapból KI)
+    expect(unread0).toBe(true);
+    expect(t.unread).toBe(false);                                   // a „nem kell válasz” rögtön olvasott (itt és a Gmailben) – migráció 057
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE provider_thread_id = $1 AND unread`, [t.provider_thread_id]))!.n).toBe(0);
     expect(await waiting()).toBe(w0 - 1);                           // a „válaszra vár” szám csökken
     expect(await outCount()).toBe(out0);                            // levél nem ment ki
     expect((await pendingForChat()).threads.some((x) => /Rustwood/.test(x.subject))).toBe(false);
@@ -64,6 +67,17 @@ describe('A chat „nem kell válasz” döntése (külső AI mód)', () => {
     await syncInbox();
     expect((await th('New game pitch – Rustwood')).state).toBe('valaszra_var');
     expect((await pendingForChat()).threads.some((x) => /Rustwood/.test(x.subject))).toBe(true);
+  });
+
+  it('kikapcsolt automatikus olvasottságnál az olvasottság nem változik', async () => {
+    await setAutoRead(false, uid);
+    await makePending('New game pitch – Rustwood');
+    const { id: keyId } = await createIngestKey(uid, 'teszt');
+    const rust = (await pendingForChat()).threads.find((t) => /Rustwood/.test(t.subject))!;
+    const unread0 = (await th('New game pitch – Rustwood')).unread;
+    await ingestBriefing({ items: [{ ...base, providerThreadId: rust.providerThreadId, lastInboundMessageId: rust.lastInboundMessageId! }] }, keyId);
+    expect((await th('New game pitch – Rustwood')).state).toBe('nem_igenyel');
+    expect((await th('New game pitch – Rustwood')).unread).toBe(unread0);
   });
 
   it('nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha van élő tervezet; a „kell válasz” ág változatlan', async () => {
