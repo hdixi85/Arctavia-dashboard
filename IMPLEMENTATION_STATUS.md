@@ -428,6 +428,14 @@ Dani: „Igen!”.
 - `src/lib/briefing.ts` (`ingestBriefItem`), a betöltés válaszában `noReply: true`. Teszt: `tests/chat-no-reply.test.ts` (2); a javítás visszavonását és a kézi visszanyitás
   védelmének kivételét is elkapja.
 
+## 33. Önálló küldés: bekapcsoláskor rögtön élesben (próbaüzem nélkül) – munkaágon (2026-12-14)
+
+Dani (2026-12-14): „Én nem akarok már próbaüzemet” → visszakérdezve; döntései: (1) bekapcsolás után rögtön élesben – igen; (2) a kapu (20 eset / 90% / 0 kritikus + próbakör)
+marad – igen; (3) a chat írja meg a 120 próbakör-választ – igen.
+- `activateCategory` → `dry_run = false`. A gomb: „Bekapcsolás (éles)”, a megerősítés kiírja, hogy jóváhagyás nélkül küld (napi limit, szúrópróba, olvasott lesz; ember dönt: ajánlat, pénz, szerződés, tárgyalás, új címzett).
+- A leírás (5.3) szerint a próbaüzem mint lehetőség kötelező: „Vissza próbaüzemre” gomb megmarad (csak admin). A kapu és az admin-bekapcsolás változatlan.
+- Tesztek: `tests/autonomy.test.ts` (a régi viselkedés visszaállítását 3 teszt elkapja); e2e 31. szakasz: bekapcsolás élesben → vissza próbaüzemre → levél nem megy ki.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

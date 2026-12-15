@@ -16,7 +16,8 @@ import { emailStopped } from './stops';
  *  - Alapból minden kategória jóváhagyásos. AUTO-t csak admin kapcsol, és csak ha a kapu teljesül:
  *    legalább N (Dani döntése 2026-12-14: 20) ember által ellenőrzött eset az utolsó szabályváltozás óta, legalább 90% érdemi módosítás nélkül,
  *    0 kritikus hiba, és a próbakör (régi leveleken, holdout) is legalább 90%-ban jó. A küszöböket csak admin állítja.
- *  - Bekapcsoláskor próbaüzemben indul (nem küld, csak rögzíti, mit küldene); éles küldést külön kapcsol az admin.
+ *  - Bekapcsoláskor rögtön élesben küld (Dani döntése 2026-12-14: „nem akarok már próbaüzemet” – a kapu és az admin-bekapcsolás marad);
+ *    a próbaüzem (nem küld, csak rögzíti, mit küldene) a leírás szerint bármikor visszakapcsolható.
  *  - Soha nem automatikus: kockázati jelölés, pénzügyi tartalom, döntési határidő, futó projekt (tárgyalás), új / ismeretlen címzett,
  *    leiratkozott, kézi vagy tartalék tervezet, nyitott „Mit változtassak?” kérés, nem besorolt levél.
  *  - AUTO alatt: napi limit (alap 100), vészleállítás, szúrópróba (alap 10%, hetente legalább 1); kritikus hiba → a kategória visszaáll jóváhagyásra + értesítés.
@@ -112,14 +113,14 @@ async function setCategory(key: string, u: Who, patch: { mode: 'jovahagyas' | 'a
   await audit({ userId: u.id, action, entityType: 'autonomy_category', entityId: key, details: patch });
 }
 
-/** Bekapcsolás (csak admin, csak ha a kapu teljesül) – próbaüzemben indul: nem küld, csak rögzíti, mit küldene. */
+/** Bekapcsolás (csak admin, csak ha a kapu teljesül) – rögtön élesben (Dani, 2026-12-14); próbaüzemre a setDryRun-nal lehet váltani. */
 export async function activateCategory(key: string, u: Who) {
   if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Önálló válaszolást csak admin kapcsolhat be.');
   const st = (await autonomyStatus()).categories.find((c) => c.key === key);
   if (!st) throw new ConflictError('NOT_FOUND', 'Nincs ilyen kategória.');
   if (!st.gate.ok) throw new ConflictError('GATE', 'Még nem kapcsolható be: ' + st.gate.missing.join('; ') + '.');
   if (st.mode === 'auto') throw new ConflictError('ALREADY', 'Már be van kapcsolva.');
-  await setCategory(key, u, { mode: 'auto', dryRun: true, note: '' }, 'autonomy_activated');
+  await setCategory(key, u, { mode: 'auto', dryRun: false, note: '' }, 'autonomy_activated');
 }
 /** Éles küldés be/ki a már bekapcsolt kategóriában (csak admin). */
 export async function setDryRun(key: string, dryRun: boolean, u: Who) {
