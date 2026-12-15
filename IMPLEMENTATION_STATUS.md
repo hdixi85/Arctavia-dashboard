@@ -478,7 +478,7 @@ szabályváltozás óta” számol.
 - Megjegyzés: a kapu továbbra is kér legalább egy próbakör-esetet (régi levélen) – a creator-kérdés és az utánkövetés témában a próbakör nem ad esetet,
   ezért ott élő jóváhagyásokkal sem nyílik ki (javítandó, lásd a hátralévő teendőket).
 
-## 37. Célzott próbakör: creator-kérdés és utánkövetés (V1.8 5.3) – munkaágon (2026-12-15)
+## 37. Célzott próbakör: creator-kérdés és utánkövetés (V1.8 5.3) – élesítve (PR #50, 2026-12-15)
 Dani 2026-12-15 („oké”): az általános próbakör (a 30 legfrissebb régi levél, amire válaszoltunk) 270 esetből egy creator-levelet sem adott,
 az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszont próbakör-esetet is kér, így ez a két téma nem nyílhatott ki.
 - Migráció `053`: `shadow_tests.kind` ('valasz' | 'utankovetes').
@@ -490,6 +490,21 @@ az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszo
 - Teszt: `tests/autonomy.test.ts` új eset; 4 szándékos hibából 4-et elkap. e2e: gombok + visszajelzés, képernyőkép `110-celzott-probakor.png`.
 - Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
 - Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
+
+## 38. Creator- és utánkövetés-téma: kapu nélkül is bekapcsolható (V1.8 5.3) – munkaágon (2026-12-15)
+Dani 2026-12-15 („B”): a célzott creator-próbakör sem talált creator-levelet (eddig kb. 300 régi levélből egy sem volt creator-levél), ezért
+a creator-témánál a kapu a próbakörből nem nyílhatott ki.
+- `PROBA_OPTIONAL` (`src/lib/autonomy-categories.ts`): `creator_rutin`. Ennél a témánál a „még nincs próbakör-eset” feltétel elmarad;
+  a 20 eset / 90% / 0 kritikus az élő jóváhagyásokból is teljesülhet. Ha mégis van próbakör-eset, annak is legalább 90% kell.
+- A többi témánál (első pitch, anyagbekérés, utánkövetés) a próbakör kötelező marad. Ez tudatos eltérés Dani korábbi döntésétől (a próbakör minden témánál kell).
+- Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
+- Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
+- **Kiegészítés (Dani 2026-12-15: „Nem jön elő annyi kérdés… lehessen kérdések nélkül engedélyezni” → „A”):** `GATE_OPTIONAL = ['creator_rutin', 'utankovetes']` –
+  admin a kapu teljesülése nélkül is bekapcsolhatja (tudatos eltérés az 5.3-tól). Kritikus hiba után itt is tilt (előbb számlálás-újraindítás kell);
+  a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
+  A védelmek maradnak: napi limit, szúrópróba, vészleállítás, kritikus hiba → visszaáll; soha nem AUTO: pénz, szerződés, tárgyalás, új / ismeretlen címzett, kockázat.
+  Teszt: új eset, 4 szándékos hibából 4-et elkap; e2e: a két téma gombja aktív, a többi tiltva, képernyőkép `111-creator-kapu-nelkul.png`.
+- Teljes futás (2026-12-15): vitest 486/486, build OK, e2e 475/475.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -80,6 +80,19 @@ describe('Mérés és kapu', () => {
     expect((await cat('creator_rutin')).gate.missing.join(' ')).toMatch(/1 kritikus hiba/);
   });
 
+  it('creator-téma: próbakör nélkül, csak élő esetekből is nyílik (Dani 2026-12-15: B); ha van próbakör-eset, annak is ≥90% kell', async () => {
+    await cases('creator_rutin', 19, { source: 'eles' });
+    expect((await cat('creator_rutin')).gate.missing).toEqual(['még 1 ellenőrzött eset kell (19/20)']);
+    await cases('creator_rutin', 1, { source: 'eles' });
+    const c = await cat('creator_rutin');
+    expect([c.gate.ok, c.probaCases, c.probaOptional]).toEqual([true, 0, true]);
+    await cases('creator_rutin', 0, { bad: 1 });                    // 1 rossz próbakör-eset: 20/21 = 95,2%, de a próbakör 0%
+    expect((await cat('creator_rutin')).gate.missing).toEqual(['a próbakör aránya 0% (legalább 90% kell)']);
+    await cases('utankovetes', 25, { source: 'eles' });             // a többi témánál a próbakör marad kötelező
+    const u = await cat('utankovetes');
+    expect([u.probaOptional, u.gate.missing]).toEqual([false, ['még nincs próbakör-eset (régi levélen)']]);
+  });
+
   it('közös szabály változása újraindítja a számlálást; személyes nem; kézi újraindítás csak adminnak', async () => {
     await cases('store_link', 20);
     expect((await cat('store_link')).gate.ok).toBe(true);
@@ -148,6 +161,26 @@ describe('Mérés és kapu', () => {
 });
 
 describe('Bekapcsolás és visszakapcsolás', () => {
+  it('creator és utánkövetés: admin kapu nélkül is bekapcsolhatja (Dani 2026-12-15: A), naplózva; kritikus hiba után nem; a többi témánál marad a kapu', async () => {
+    const c0 = await cat('creator_rutin');
+    expect([c0.gate.ok, c0.gateOptional, c0.canActivate]).toEqual([false, true, true]);
+    await expect(activateCategory('creator_rutin', mark)).rejects.toThrow(/csak admin/);
+    await activateCategory('creator_rutin', dani);
+    expect(await cat('creator_rutin')).toMatchObject({ mode: 'auto', dryRun: false });
+    const log = await q<{ action: string; details: { cases: number } }>(`SELECT action, details FROM audit_log WHERE entity_id = 'creator_rutin' AND action LIKE 'autonomy_activated%' ORDER BY action`);
+    expect(log.map((l) => l.action)).toEqual(['autonomy_activated', 'autonomy_activated_without_gate']);
+    expect(log[1].details.cases).toBe(0);
+
+    await cases('utankovetes', 3, { bad: 1, critical: true });                     // kritikus hiba → itt sem kapcsolható be
+    const u = await cat('utankovetes');
+    expect([u.gateOptional, u.canActivate]).toEqual([true, false]);
+    await expect(activateCategory('utankovetes', dani)).rejects.toThrow(/1 kritikus hiba/);
+
+    const p = await cat('elso_pitch');
+    expect([p.gateOptional, p.canActivate]).toEqual([false, false]);
+    await expect(activateCategory('elso_pitch', dani)).rejects.toThrow(/Még nem kapcsolható be/);
+  });
+
   it('csak admin, csak teljesült kapuval; rögtön élesben indul; próbaüzem/éles váltás csak adminnak; vissza Csapattag is', async () => {
     await expect(activateCategory('store_link', dani)).rejects.toThrow(/Még nem kapcsolható be/);
     await cases('store_link', 20);

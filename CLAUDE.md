@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #49, 2026-12-15: témánkénti számlálás; előtte PR #48). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #50, 2026-12-15: célzott próbakör; előtte PR #49 témánkénti számlálás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -237,4 +237,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Próbakör 2026-12-15 délután: 90 eset (47 válasz: 29 első pitch, 18 anyagbekérés; 43 kihagyva) – Dani értékeli; utána +30 eset (10 válasz: 6 első pitch, 4 anyagbekérés). Anyagbekérésnél 18 < 20 (az első 90-ből), a hiányzó 2 élő jóváhagyásból jöhet.
    Nyitott: a kapu próbakör-esetet is kér → creator-kérdés és utánkövetés témában jelenleg nem nyílhat ki (próbakör ott nem ad esetet).
 22. **Célzott próbakör (V1.8 5.3)** (Dani 2026-12-15: „oké”): Önállóság → „Creator-próbakör” (creatorra utaló régi levelekből) és „Utánkövetés-próbakör” (régi emlékeztetőinkből; a chat a mi levelünkig lát,
-   `followUp: true`); migráció 053, állapot `IMPLEMENTATION_STATUS.md` 37. Kész a munkaágon; összevonás csak Dani engedélyével.
+   `followUp: true`); migráció 053, állapot `IMPLEMENTATION_STATUS.md` 37. **Összevonva (Dani: „élesítheted”, 2026-12-15): PR #50**; vitest 484/484, e2e 474/474; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   Ugyanekkor: creator-kérdéssor +10 kérdés (összesen 70), a 6. próbakör megírva (30 eset: 14 válasz – 8 első pitch, 6 anyagbekérés –, 16 kihagyva).
+   7. próbakör (a két célzott gomb után): 16 eset – 15 utánkövetés, 1 egyéb; 2 válasz (1 első pitch: FlyPlanks; 1 emlékeztető: Padma River Pursuit), 14 kihagyva
+   (a levelünk lezárta az ügyet / nem kért semmit, vagy pénz-feltétel-scout). Creator-levél nem volt.
+23. **Creator- és utánkövetés-téma kapu nélkül** (Dani 2026-12-15: „B”, majd „A”): creatornál a próbakör nem kötelező (`PROBA_OPTIONAL`), és
+   a creator- és utánkövetés-témát admin a kapu teljesülése nélkül is bekapcsolhatja (`GATE_OPTIONAL`; tudatos eltérés az 5.3-tól). Kritikus hiba után ott is tilt;
+   figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. Kész a munkaágon.
