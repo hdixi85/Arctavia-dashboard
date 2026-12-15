@@ -478,7 +478,7 @@ szabályváltozás óta” számol.
 - Megjegyzés: a kapu továbbra is kér legalább egy próbakör-esetet (régi levélen) – a creator-kérdés és az utánkövetés témában a próbakör nem ad esetet,
   ezért ott élő jóváhagyásokkal sem nyílik ki (javítandó, lásd a hátralévő teendőket).
 
-## 37. Célzott próbakör: creator-kérdés és utánkövetés (V1.8 5.3) – munkaágon (2026-12-15)
+## 37. Célzott próbakör: creator-kérdés és utánkövetés (V1.8 5.3) – élesítve (PR #50, 2026-12-15)
 Dani 2026-12-15 („oké”): az általános próbakör (a 30 legfrissebb régi levél, amire válaszoltunk) 270 esetből egy creator-levelet sem adott,
 az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszont próbakör-esetet is kér, így ez a két téma nem nyílhatott ki.
 - Migráció `053`: `shadow_tests.kind` ('valasz' | 'utankovetes').
