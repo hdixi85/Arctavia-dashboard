@@ -436,7 +436,7 @@ marad – igen; (3) a chat írja meg a 120 próbakör-választ – igen.
 - A leírás (5.3) szerint a próbaüzem mint lehetőség kötelező: „Vissza próbaüzemre” gomb megmarad (csak admin). A kapu és az admin-bekapcsolás változatlan.
 - Tesztek: `tests/autonomy.test.ts` (a régi viselkedés visszaállítását 3 teszt elkapja); e2e 31. szakasz: bekapcsolás élesben → vissza próbaüzemre → levél nem megy ki.
 
-## 34. Kézi frissítés indítja a Claude-ot + elavult tervezet javítása – munkaágon (2026-12-15)
+## 34. Kézi frissítés indítja a Claude-ot + elavult tervezet javítása – élesítve (PR #48, 2026-12-15)
 
 Dani (2026-12-15): Battle Chicks tervezete nem volt küldhető („A szálba a tervezet óta új levél érkezett”), és nem frissült; „kézi frissítésnél is jó lenne, ha működne”.
 - **Elavult tervezet:** ha a chat átír egy tervezetet, az a szál legutolsó bejövő levelére és annak küldőjére szól (`applyReply`, ugyanaz a levél, amit a küldés frissnek tekint).
@@ -446,7 +446,7 @@ Dani (2026-12-15): Battle Chicks tervezete nem volt küldhető („A szálba a t
   A token csak a hivatalos címre mehet (`api.anthropic.com/v1/claude_code/routines/trig_…/fire`), soha nem kerül naplóba, hibaüzenetbe, válaszba. Levelet nem küld.
 - Tesztek: `tests/stale-draft.test.ts` (5), `tests/chat-run.test.ts` (5); szándékos hibák: 9/9 elkapva.
 
-## 35. Publisher Score – 1. lépés (V1.8 9.) – munkaágon (2026-12-15)
+## 35. Publisher Score – 1. lépés (V1.8 9.) – élesítve (PR #48, 2026-12-15)
 
 Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges időt / levelezést ne töltsünk nem jó címekkel”; 60 alatt „A”: udvarias elutasító választerv, ember hagyja jóvá.
 - A chat (Claude) a 7 szempontot (súly: piac 20, minőség 20, wishlist 15, csapat 10, készültség 10, megtérülés 15, marketing 10) 0–10-ig pontozza, mindegyikhez szó szerinti
