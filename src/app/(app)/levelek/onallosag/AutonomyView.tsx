@@ -81,7 +81,7 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
       <div className="section-title">Ellenőrző kérdések ({data.questions.length})</div>
       {data.questions.length === 0 ? <div className="small muted">Nincs nyitott kérdés. A „Kérdéssor kérése” gombbal kérhetsz egy témához.</div> : (
         <div className="stack" data-testid="questions">
-          <div className="tiny muted">{admin ? 'A válaszodból közös válaszszabály lesz (rögtön érvényes). Egy új közös szabály újraindítja a számlálást – ezért érdemes előbb a kérdésekre válaszolni, utána a próbakört értékelni.' : 'A válaszodból szabályjavaslat lesz, az admin hagyja jóvá.'}</div>
+          <div className="tiny muted">{admin ? 'A válaszodból közös válaszszabály lesz (rögtön érvényes). Egy új közös szabály újraindítja a számlálást abban a témában, amelyre szól (a minden levélre szóló szabály minden témában) – ezért érdemes előbb a kérdésekre válaszolni, utána a próbakört értékelni.' : 'A válaszodból szabályjavaslat lesz, az admin hagyja jóvá.'}</div>
           {data.questions.map((qq) => (
             <div key={qq.id} className="card stack" style={{ gap: 6 }} data-testid="question">
               <div className="tiny muted">{label(qq.category)}</div>

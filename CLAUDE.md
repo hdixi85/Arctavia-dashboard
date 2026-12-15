@@ -232,3 +232,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/ma`, `/beallitasok` 307 (8 bájt); `/api/ingest/scores` él; a pendingben megvan a `publisherScores`. Az ütemezett feladat promptja kiegészítve (3h Publisher Score, 2026-12-15).
    2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
    Automatizmus (Dani 2026-12-15: „mihamarabb”): a kód kész; Daninak kell értékelnie a próbakört (Levelek → Önállóság: 49 első pitch + 17 anyagbekérés), utána „Bekapcsolás (éles)”.
+21. **Témánkénti számlálás (V1.8 5.3)** (Dani 2026-12-15: „Igen csináld meg a számlálást”): egy közös szabály csak a saját témája számlálását indítja újra,
+   a minden levélre szóló (vagy témához nem köthető hatókörű) mindet (`src/lib/autonomy-reset.ts`; állapot `IMPLEMENTATION_STATUS.md` 36.). Kész a munkaágon; összevonás csak Dani engedélyével.
+   Próbakör 2026-12-15 délután: 90 eset (47 válasz: 29 első pitch, 18 anyagbekérés; 43 kihagyva) – Dani értékeli. Anyagbekérésnél 18 < 20, a hiányzó 2 élő jóváhagyásból jöhet.
+   Nyitott: a kapu próbakör-esetet is kér → creator-kérdés és utánkövetés témában jelenleg nem nyílhat ki (próbakör ott nem ad esetet).

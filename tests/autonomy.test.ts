@@ -5,7 +5,8 @@ import {
   activateCategory, answerQuestion, autoSendTick, autonomyStatus, createShadowTests, decideShadow, pauseCategory, requestCalibration,
   restartCategoryCount, reviewSample, setDryRun, setThresholds, shadowForChat, shadowToRate,
 } from '@/lib/autonomy';
-import { createRule } from '@/lib/coach';
+import { createRule, setRuleStatus, updateRule } from '@/lib/coach';
+import { categoriesForScopes } from '@/lib/autonomy-reset';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
 import { approveAndSend, resetSendAsCache } from '@/lib/send';
 import { setStop } from '@/lib/stops';
@@ -89,6 +90,37 @@ describe('Mérés és kapu', () => {
     const s = await cat('store_link');
     expect([s.cases, s.gate.ok, s.countReason]).toEqual([0, false, 'Új közös szabály']);
     await expect(restartCategoryCount('store_link', mark)).rejects.toThrow(/csak admin/);
+  });
+
+  it('témánkénti számlálás: a témához kötött szabály csak azt a témát indítja újra; minden levélre szóló vagy ismeretlen hatókör mindet', async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    const n = async () => Object.fromEntries((await autonomyStatus()).categories.map((c) => [c.key, c.cases]));
+    for (const k of ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']) await cases(k, 3);
+    await wait();
+    const creatorRule = await createRule(dani, { text: 'Creatornak mindig angolul írj.', scope: 'Rutin creator-kérdés', kind: 'vallalati' });
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3 });
+    expect((await cat('creator_rutin')).countReason).toBe('Új közös szabály');
+
+    await cases('creator_rutin', 2); await wait();
+    await setRuleStatus(creatorRule, dani, 'inaktiv');                                   // kikapcsolás is csak a saját témáját
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3 });
+
+    await cases('creator_rutin', 2); await wait();
+    const pitchRule = await createRule(dani, { text: 'Első pitchnél kérj trailert.', scope: 'Első válasz egy játékbeküldésre', kind: 'vallalati' });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 3, creator_rutin: 2, utankovetes: 3 });
+
+    await cases('elso_pitch', 1); await wait();                                           // szerkesztés, hatókörváltással: a régi és az új téma is
+    const v = (await q1<{ version: number }>(`SELECT version FROM reply_rules WHERE id = $1`, [pitchRule]))!.version;
+    await updateRule(pitchRule, dani, { text: 'Kérj trailert.', scope: 'Store link / anyag bekérése', exceptions: '', expectVersion: v });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 2, utankovetes: 3 });
+
+    await cases('store_link', 1); await wait();
+    await createRule(dani, { text: 'Személyes szabály nem számít.', scope: 'Utánkövetés', kind: 'szemelyes' });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3 });
+    await createRule(dani, { text: 'VR-pitchnél kérj Quest-verziót.', scope: 'VR-pitch', kind: 'vallalati' });   // nem téma neve → mind
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0 });
+    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(4);
+    expect(categoriesForScopes([' utánkövetés '])).toEqual(['utankovetes']);
   });
 });
 
