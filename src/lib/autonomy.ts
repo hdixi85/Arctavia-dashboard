@@ -140,36 +140,58 @@ export async function restartCategoryCount(key: string, u: Who) {
 // ---------------------------------------------------------------------------------------------
 // Próbakör a régi leveleken (shadow / holdout) – levél soha nem megy ki belőle
 // ---------------------------------------------------------------------------------------------
-/** Korábbi bejövő levelek, amelyekre már válaszoltunk (a következő saját levelünk a „tényleges válasz”). A chat ezt nem látja. */
-export async function createShadowTests(u: Who, limit = 30): Promise<number> {
+/** Creator-levélre utaló jelek (csatornalink, kulcskérés stb.) – a célzott creator-próbakörhöz; a témát a chat dönti el, ami nem creator, azt kihagyja. */
+const CREATOR_HINTS = ['%youtube.com/%', '%youtu.be/%', '%twitch.tv/%', '%tiktok.com/@%', '%instagram.com/%', '%subscribers%', '%content creator%',
+  '%influencer%', '%my channel%', '%our channel%', '%steam key%', '%review key%', '%press key%', '%curator%'];
+export type ShadowFocus = 'altalanos' | 'creator' | 'utankovetes';
+
+/**
+ * Próbakör a régi leveleken (a chat nem látja a mi akkori levelünket):
+ *  - általános: régi bejövő levél, amire válaszoltunk (a következő saját levelünk a „tényleges válasz”);
+ *  - creator: ugyanez, de csak creatorra utaló levelekből (a Creatorok fül üzleti e-mail-címe, csatornalink, kulcskérés…);
+ *  - utánkövetés: régi saját levelünk, amire nem jött válasz, és legalább egy nap múlva emlékeztetőt küldtünk (a „tényleges válasz” az emlékeztető).
+ */
+export async function createShadowTests(u: Who, limit = 30, focus: ShadowFocus = 'altalanos'): Promise<number> {
   const n = Math.min(Math.max(limit, 1), 60);
-  const rows = await q<{ thread_id: string; inbound_id: string; actual_id: string }>(
-    `WITH pairs AS (
-       SELECT m.thread_id, m.id AS inbound_id, o.id AS actual_id, o.sent_at
-         FROM mail_messages m
-         JOIN mail_threads t ON t.id = m.thread_id AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
-         JOIN LATERAL (SELECT x.id, x.sent_at FROM mail_messages x WHERE x.thread_id = m.thread_id AND x.direction = 'out' AND x.sent_at > m.sent_at ORDER BY x.sent_at LIMIT 1) o ON true
-        WHERE m.direction = 'in' AND NOT m.is_automated AND length(m.body_text) > 20
-          AND NOT EXISTS (SELECT 1 FROM mail_messages y WHERE y.thread_id = m.thread_id AND y.direction = 'in' AND y.sent_at > m.sent_at AND y.sent_at < o.sent_at))
-     SELECT p.thread_id, p.inbound_id, p.actual_id FROM pairs p
-      WHERE NOT EXISTS (SELECT 1 FROM shadow_tests s WHERE s.inbound_message_id = p.inbound_id
-                          AND (s.status IN ('var_ai', 'var_ember') OR s.created_at >= (SELECT min(count_from) FROM autonomy_categories)))
-      ORDER BY p.sent_at DESC LIMIT $1`, [n]);
-  for (const r of rows) await q(`INSERT INTO shadow_tests (thread_id, inbound_message_id, actual_message_id, created_by) VALUES ($1,$2,$3,$4)`, [r.thread_id, r.inbound_id, r.actual_id, u.id]);
-  await audit({ userId: u.id, action: 'shadow_tests_created', entityType: 'autonomy', entityId: 'proba', details: { count: rows.length } });
+  const notYet = `NOT EXISTS (SELECT 1 FROM shadow_tests s WHERE s.inbound_message_id = p.inbound_id
+                          AND (s.status IN ('var_ai', 'var_ember') OR s.created_at >= (SELECT min(count_from) FROM autonomy_categories)))`;
+  const threadOk = `JOIN mail_threads t ON t.id = m.thread_id AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'`;
+  const rows = focus === 'utankovetes'
+    ? await q<{ thread_id: string; inbound_id: string; actual_id: string }>(
+      `WITH pairs AS (
+         SELECT m.thread_id, m.id AS inbound_id, o.id AS actual_id, o.sent_at
+           FROM mail_messages m ${threadOk}
+           JOIN LATERAL (SELECT x.id, x.sent_at, x.direction FROM mail_messages x WHERE x.thread_id = m.thread_id AND x.sent_at > m.sent_at ORDER BY x.sent_at LIMIT 1) o
+             ON o.direction = 'out' AND o.sent_at >= m.sent_at + interval '1 day'
+          WHERE m.direction = 'out' AND length(m.body_text) > 20
+            AND EXISTS (SELECT 1 FROM mail_messages y WHERE y.thread_id = m.thread_id AND y.direction = 'in' AND y.sent_at < m.sent_at))
+       SELECT p.thread_id, p.inbound_id, p.actual_id FROM pairs p WHERE ${notYet} ORDER BY p.sent_at DESC LIMIT $1`, [n])
+    : await q<{ thread_id: string; inbound_id: string; actual_id: string }>(
+      `WITH pairs AS (
+         SELECT m.thread_id, m.id AS inbound_id, o.id AS actual_id, o.sent_at
+           FROM mail_messages m ${threadOk}
+           JOIN LATERAL (SELECT x.id, x.sent_at FROM mail_messages x WHERE x.thread_id = m.thread_id AND x.direction = 'out' AND x.sent_at > m.sent_at ORDER BY x.sent_at LIMIT 1) o ON true
+          WHERE m.direction = 'in' AND NOT m.is_automated AND length(m.body_text) > 20
+            AND NOT EXISTS (SELECT 1 FROM mail_messages y WHERE y.thread_id = m.thread_id AND y.direction = 'in' AND y.sent_at > m.sent_at AND y.sent_at < o.sent_at)
+            AND ($2::boolean IS FALSE OR EXISTS (SELECT 1 FROM creators c WHERE lower(c.business_email) = lower(m.from_addr))
+                 OR m.body_text ILIKE ANY ($3::text[]) OR t.subject ILIKE ANY ($3::text[])))
+       SELECT p.thread_id, p.inbound_id, p.actual_id FROM pairs p WHERE ${notYet} ORDER BY p.sent_at DESC LIMIT $1`, [n, focus === 'creator', CREATOR_HINTS]);
+  const kind = focus === 'utankovetes' ? 'utankovetes' : 'valasz';
+  for (const r of rows) await q(`INSERT INTO shadow_tests (thread_id, inbound_message_id, actual_message_id, created_by, kind) VALUES ($1,$2,$3,$4,$5)`, [r.thread_id, r.inbound_id, r.actual_id, u.id, kind]);
+  await audit({ userId: u.id, action: 'shadow_tests_created', entityType: 'autonomy', entityId: 'proba', details: { count: rows.length, focus } });
   return rows.length;
 }
 
 /** A chatnek: a levelezés a bejövő levélig (bezárólag) – a tényleges válaszunkat és az utána jövőket NEM kapja meg. */
 export async function shadowForChat(limit = 10) {
-  const tests = await q<{ id: string; thread_id: string; inbound_id: string; subject: string; inbound_at: string; inbound_provider: string }>(
-    `SELECT s.id, s.thread_id, s.inbound_message_id AS inbound_id, t.subject, m.sent_at AS inbound_at, m.provider_message_id AS inbound_provider
+  const tests = await q<{ id: string; thread_id: string; inbound_id: string; subject: string; inbound_at: string; inbound_provider: string; kind: string }>(
+    `SELECT s.id, s.thread_id, s.inbound_message_id AS inbound_id, t.subject, m.sent_at AS inbound_at, m.provider_message_id AS inbound_provider, s.kind
        FROM shadow_tests s JOIN mail_threads t ON t.id = s.thread_id JOIN mail_messages m ON m.id = s.inbound_message_id
       WHERE s.status = 'var_ai' ORDER BY s.created_at LIMIT $1`, [limit]);
   const out = [];
   for (const s of tests) {
     const msgs = await upTo(s.thread_id, s.inbound_at, s.inbound_id, 8);
-    out.push({ testId: s.id, subject: s.subject, replyToMessageId: s.inbound_provider, messages: msgs.map((m) => forChat(m, 3000)) });
+    out.push({ testId: s.id, subject: s.subject, replyToMessageId: s.inbound_provider, ...(s.kind === 'utankovetes' ? { followUp: true } : {}), messages: msgs.map((m) => forChat(m, 3000)) });
   }
   return out;
 }
@@ -189,8 +211,8 @@ const ShadowItem = z.object({
   lang: z.enum(['en', 'hu']).default('en'),
 });
 async function ingestShadowItem(it: z.infer<typeof ShadowItem>): Promise<{ ok: boolean; reason?: string }> {
-  const s = await q1<{ status: string; thread_id: string; inbound_id: string; inbound_at: string }>(
-    `SELECT s.status, s.thread_id, s.inbound_message_id AS inbound_id, m.sent_at AS inbound_at FROM shadow_tests s JOIN mail_messages m ON m.id = s.inbound_message_id WHERE s.id = $1`, [it.testId]);
+  const s = await q1<{ status: string; thread_id: string; inbound_id: string; inbound_at: string; kind: string }>(
+    `SELECT s.status, s.thread_id, s.inbound_message_id AS inbound_id, m.sent_at AS inbound_at, s.kind FROM shadow_tests s JOIN mail_messages m ON m.id = s.inbound_message_id WHERE s.id = $1`, [it.testId]);
   if (!s) return { ok: false, reason: 'Nincs ilyen próbaeset.' };
   if (s.status !== 'var_ai') return { ok: false, reason: 'Ez a próbaeset már elkészült.' };
   if (it.skip || !it.category) {
@@ -198,6 +220,7 @@ async function ingestShadowItem(it: z.infer<typeof ShadowItem>): Promise<{ ok: b
     return { ok: true };
   }
   if (it.summary.length < 3 || !it.body.trim()) return { ok: false, reason: 'Hiányzik az összefoglaló vagy a levél szövege.' };
+  if (s.kind === 'utankovetes' && it.category !== 'utankovetes') return { ok: false, reason: 'Ez utánkövetési próbaeset: emlékeztetőt kell írni (category = utankovetes), vagy kihagyni (skip).' };
   // ugyanaz az ellenőrzés, mint élesben: teljes szöveg, és szám csak abból, ami a levelekben (az adott pontig) szerepel
   const sources = (await upTo(s.thread_id, s.inbound_at, s.inbound_id, 200)).map((m) => m.body_text);
   const guarded = guardInventedFigures(it.body, sources, it.lang).body;
@@ -209,8 +232,8 @@ async function ingestShadowItem(it: z.infer<typeof ShadowItem>): Promise<{ ok: b
 
 /** Az értékelendő próbaesetek: az AI válasza és a ténylegesen elküldött válaszunk egymás mellett. */
 export async function shadowToRate(limit = 50) {
-  return q<{ id: string; category: Category; subject: string; inbound_from: string; inbound_body: string; inbound_at: string; ai_body: string; ai_summary: string; actual_body: string; actual_at: string }>(
-    `SELECT s.id, s.category, t.subject, i.from_addr AS inbound_from, left(i.body_text, 1500) AS inbound_body, i.sent_at AS inbound_at,
+  return q<{ id: string; category: Category; kind: 'valasz' | 'utankovetes'; subject: string; inbound_from: string; inbound_body: string; inbound_at: string; ai_body: string; ai_summary: string; actual_body: string; actual_at: string }>(
+    `SELECT s.id, s.category, s.kind, t.subject, i.from_addr AS inbound_from, left(i.body_text, 1500) AS inbound_body, i.sent_at AS inbound_at,
             s.body AS ai_body, s.summary AS ai_summary, left(a.body_text, 3000) AS actual_body, a.sent_at AS actual_at
        FROM shadow_tests s JOIN mail_threads t ON t.id = s.thread_id JOIN mail_messages i ON i.id = s.inbound_message_id JOIN mail_messages a ON a.id = s.actual_message_id
       WHERE s.status = 'var_ember' ORDER BY s.created_at LIMIT $1`, [limit]);

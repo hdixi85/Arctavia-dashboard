@@ -275,6 +275,44 @@ describe('Próbakör a régi leveleken', () => {
     expect((await q1<{ status: string; skip_reason: string }>(`SELECT status, skip_reason FROM shadow_tests WHERE id = $1`, [starfall.testId]))).toEqual({ status: 'kihagyva', skip_reason: 'Nem rutin: visszajelzés a trailerre.' });
     expect((await pendingForChat() as { autonomy: { shadowTestsOpen: number } }).autonomy.shadowTestsOpen).toBe(0);
   });
+
+  it('célzott próbakör: creator csak creatorra utaló levélből; utánkövetés a régi emlékeztetőinkből (a chat a mi levelünkig lát, csak emlékeztető lehet)', async () => {
+    // creator: a Hollow Keep bejövő levelében csatornalink → csak az kerül be, a Starfall nem
+    await q(`UPDATE mail_messages SET body_text = body_text || E'\\n\\nMy channel: https://www.youtube.com/@samplays' WHERE provider_message_id = 'd2a'`);
+    expect(await createShadowTests(dani, 30, 'creator')).toBe(1);
+    expect((await shadowForChat()).map((t) => t.subject)).toEqual([expect.stringMatching(/^Hollow/)]);
+    expect((await shadowForChat())[0]).not.toHaveProperty('followUp');
+
+    // utánkövetés: Starfall – bejövő → a mi levelünk (A) → 2 nap múlva emlékeztetőnk (B), közben nincs válasz
+    expect(await createShadowTests(dani, 30, 'utankovetes')).toBe(0);                      // még nincs emlékeztető
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+             SELECT thread_id, 'd13-reminder', 'out', from_addr, from_name, to_addrs, subject, 'Hi Nora, just checking in on our previous email about the trailer.', sent_at + interval '2 days'
+               FROM mail_messages WHERE provider_message_id = 'd13b'`);
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+             SELECT thread_id, 'd13-fix', 'out', from_addr, from_name, to_addrs, subject, 'Sorry, forgot the attachment in the previous email, here it is.', sent_at + interval '2 hours'
+               FROM mail_messages WHERE provider_message_id = 'd13-reminder'`);               // 1 napon belüli saját levél: nem emlékeztető
+    expect(await createShadowTests(dani, 30, 'utankovetes')).toBe(1);
+    expect(await createShadowTests(dani, 30, 'utankovetes')).toBe(0);                      // nem duplikál
+    const fu = (await shadowForChat()).find((t) => !t.subject.startsWith('Hollow'))!;
+    expect(fu.followUp).toBe(true);
+    expect(fu.messages.map((m) => m.direction)).toEqual(['in', 'out']);                    // a mi levelünkig, az emlékeztetőt nem látja
+    expect(JSON.stringify(fu)).not.toContain('just checking in');
+    expect(fu.replyToMessageId).toBe('d13b');
+
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const post = async (body: unknown) => (await autoPOST(new Request('http://x/api/ingest/autonomy', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify(body) }))).json() as Promise<{ shadow: { ok: boolean; reason?: string }[] }>;
+    const body = 'Hi Nora,\n\nJust following up on our previous email about the trailer. Let us know if you have any questions.\n\nBest regards,\nThe Arctavia Team';
+    expect((await post({ shadow: [{ testId: fu.testId, category: 'store_link', summary: 'Emlékeztető.', body, lang: 'en' }] })).shadow[0]).toMatchObject({ ok: false, reason: expect.stringMatching(/utánkövetési/) });
+    expect((await post({ shadow: [{ testId: fu.testId, category: 'utankovetes', summary: 'Emlékeztető a trailer-visszajelzésre.', body, lang: 'en' }] })).shadow[0].ok).toBe(true);
+    const rate = (await shadowToRate()).find((r) => r.kind === 'utankovetes')!;
+    expect(rate.actual_body).toContain('just checking in');
+    await decideShadow(rate.id, 'jo', false, dani);
+    expect(await q1(`SELECT category, source, verdict FROM autonomy_cases`)).toEqual({ category: 'utankovetes', source: 'proba', verdict: 'jo' });
+    expect((await cat('utankovetes')).probaCases).toBe(1);
+
+    const g = await (await autoGET(new Request('http://x/api/ingest/autonomy', { headers: { authorization: `Bearer ${k}` } }))).json() as { howTo: string[] };
+    expect(g.howTo.join(' ')).toMatch(/followUp: true/);
+  });
 });
 
 describe('Ellenőrző kérdéssor', () => {
