@@ -374,7 +374,12 @@ export async function setDraftCategory(threadId: string, category: Category | nu
 // ---------------------------------------------------------------------------------------------
 // AUTO küldés (worker, percenként) és szúrópróba
 // ---------------------------------------------------------------------------------------------
-const AUTO_CAT = `coalesce(d.auto_category, CASE WHEN d.source = 'utankovetes' THEN 'utankovetes' END)`;
+/**
+ * Csak a chat (Claude) által kifejezetten megadott kategória számít. Az emlékeztető (source = 'utankovetes') sem kap magától kategóriát:
+ * a worker sablon-emlékeztetőt készít minden levelezésre, ahol mi írtunk utoljára – elutasításra, „jelentkezünk”-re, pénzügyi tárgyalásra is –,
+ * ezért csak az mehet ki magától, amit a chat átnézett, és rutinnak jelölt (autoCategory = "utankovetes"). Javítva 2026-12-15.
+ */
+const AUTO_CAT = `d.auto_category`;
 /** A soha nem automatikus esetek kizárása SQL-ben (a küldés előtti ellenőrzés – preview – ezen felül is fut). */
 const ELIGIBLE = `d.status = 'aktiv' AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
   AND (t.state = 'valaszra_var' OR d.source = 'utankovetes')

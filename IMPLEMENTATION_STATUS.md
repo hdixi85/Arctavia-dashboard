@@ -491,7 +491,7 @@ az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszo
 - Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
 - Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
 
-## 38. Creator- és utánkövetés-téma: kapu nélkül is bekapcsolható (V1.8 5.3) – munkaágon (2026-12-15)
+## 38. Creator- és utánkövetés-téma: kapu nélkül is bekapcsolható (V1.8 5.3) – élesítve (PR #51, 2026-12-15)
 Dani 2026-12-15 („B”): a célzott creator-próbakör sem talált creator-levelet (eddig kb. 300 régi levélből egy sem volt creator-levél), ezért
 a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - `PROBA_OPTIONAL` (`src/lib/autonomy-categories.ts`): `creator_rutin`. Ennél a témánál a „még nincs próbakör-eset” feltétel elmarad;
@@ -505,6 +505,12 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   A védelmek maradnak: napi limit, szúrópróba, vészleállítás, kritikus hiba → visszaáll; soha nem AUTO: pénz, szerződés, tárgyalás, új / ismeretlen címzett, kockázat.
   Teszt: új eset, 4 szándékos hibából 4-et elkap; e2e: a két téma gombja aktív, a többi tiltva, képernyőkép `111-creator-kapu-nelkul.png`.
 - Teljes futás (2026-12-15): vitest 486/486, build OK, e2e 475/475.
+- **Hibajavítás (2026-12-15 este, az élesítés után találtam):** az emlékeztető (source = 'utankovetes') eddig magától „utankovetes” kategóriát kapott
+  (`AUTO_CAT` coalesce). A worker minden levelezéshez sablon-emlékeztetőt készít, ahol mi írtunk utoljára – elutasításhoz, „jelentkezünk”-höz,
+  pénzügyi tárgyaláshoz is –, így bekapcsolt Utánkövetés mellett ezek a chat átnézése nélkül kimehettek volna. Javítás: csak a chat által kifejezetten
+  megadott `auto_category` számít; a chat utasítása: „utankovetes” csak rutin kérésre (anyag, build, adat), pénz / feltétel / tárgyalás / hívás / lezárt ügy → null.
+  Teszt: új eset (sablon-emlékeztető kategória nélkül nem megy; a régi kóddal elbukik).
+  Teljes futás: vitest 487/487, build OK, e2e 475/475. Az ütemezett feladat promptja is javítva (a „followUp → mindig utankovetes” sor helyett a rutin-feltétel).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
