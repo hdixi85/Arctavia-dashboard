@@ -510,6 +510,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   pénzügyi tárgyaláshoz is –, így bekapcsolt Utánkövetés mellett ezek a chat átnézése nélkül kimehettek volna. Javítás: csak a chat által kifejezetten
   megadott `auto_category` számít; a chat utasítása: „utankovetes” csak rutin kérésre (anyag, build, adat), pénz / feltétel / tárgyalás / hívás / lezárt ügy → null.
   Teszt: új eset (sablon-emlékeztető kategória nélkül nem megy; a régi kóddal elbukik).
+  Teljes futás: vitest 487/487, build OK, e2e 475/475. Az ütemezett feladat promptja is javítva (a „followUp → mindig utankovetes” sor helyett a rutin-feltétel).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
