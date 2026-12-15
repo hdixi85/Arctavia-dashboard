@@ -65,6 +65,27 @@ describe('Régi tervezet újraírása az új szabályok szerint', () => {
     expect(await outCount()).toBe(before);
   });
 
+  it('újrabesorolás (Dani 2026-12-15): ha a chat utasítása változott, a korábban írt, el nem küldött tervezet egyszer újra a chathez kerül, és új témát kaphat', async () => {
+    const before = await outCount();
+    const { key } = await createIngestKey(dani.id, 'teszt');
+    const lantern = (await pending(key)).find((t) => t.subject.startsWith('Publishing pitch: Lantern'))!;
+    expect((await (await briefPOST(req('/api/ingest/briefing', key, { items: [{ ...brief(lantern, REPLY), autoCategory: null }] }))).json()).results[0].ok).toBe(true);
+    expect((await pending(key)).some((t) => t.providerThreadId === lantern.providerThreadId)).toBe(false);   // a migráció időpontja utáni tervezet nem kerül vissza
+    // az utasítás megváltozott (migráció 055 mintájára)
+    await q(`UPDATE app_settings SET value = jsonb_build_object('at', now()) WHERE key = 'chat_rules_changed_at'`);
+    const again = (await pending(key)).find((t) => t.providerThreadId === lantern.providerThreadId)!;
+    expect(again.rewriteForNewRules).toBe(true);
+    expect((await (await briefPOST(req('/api/ingest/briefing', key, { items: [{ ...brief(again, REPLY), autoCategory: 'elso_pitch' }] }))).json()).results[0].ok).toBe(true);
+    expect((await q1<{ auto_category: string | null }>(`SELECT d.auto_category FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE t.provider_thread_id = $1 AND d.status = 'aktiv'`,
+      [lantern.providerThreadId]))!.auto_category).toBe('elso_pitch');
+    expect((await pending(key)).some((t) => t.providerThreadId === lantern.providerThreadId)).toBe(false);   // csak egyszer
+    // kézzel átírt tervezet: utasítás-változás után sem kerül vissza
+    await q(`UPDATE drafts SET edited = true WHERE thread_id = (SELECT id FROM mail_threads WHERE provider_thread_id = $1) AND status = 'aktiv'`, [lantern.providerThreadId]);
+    await q(`UPDATE app_settings SET value = jsonb_build_object('at', now()) WHERE key = 'chat_rules_changed_at'`);
+    expect((await pending(key)).some((t) => t.providerThreadId === lantern.providerThreadId)).toBe(false);
+    expect(await outCount()).toBe(before);
+  });
+
   it('az utánkövetés újraírva is utánkövetés marad (különben a küldés elavultnak látná)', async () => {
     const { key } = await createIngestKey(dani.id, 'teszt');
     const t = (await pending(key)).find((x) => x.subject.startsWith('Publishing pitch: Lantern'))!;
