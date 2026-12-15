@@ -516,6 +516,20 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   Teszt: új eset, 2 szándékos hibából 2-t elkap.
   Teljes futás: vitest 488/488, build OK, e2e 475/475.
 
+## 39. Önálló küldés: pénzügy-szűrő pontosítása + „Miért nem ment ki magától?” (V1.8 5.3) – munkaágon
+Dani 2026-12-15 (mind a 4 téma élesben, mégis „ma 0 levél”; „Igen igen.”). Gyökérok: Dani szabálya szerint minden anyagbekérés megkérdezi a játék
+tervezett árát („planned price”), a válasz emiatt „Pénzügy” címkét kapott, és pénzügyi címkés tervezet nem ment ki magától. A próbakörben ez a szűrő
+nem futott, ezért ott 100%, élesben 0. (A kódból levezetve; levelenként az új kijelzés mutatja meg élesben.)
+- `src/lib/draft-tags.ts`: `moneyOffer` / `autoMoneyBlocked`. Önálló küldést megállít: összeg, pénznem, százalék, ár mellett szám, pénzügyi kifejezés
+  (díj, költségvetés, bevétel, bevételmegosztás, jogdíj, finanszírozás, befektetés, fizetés, számla, előleg, minimumgarancia), valamint ha a „Pénzügy” címke
+  nem a válasz szövegéből jön (hanem a bejövő levél pénzügyi jelöléséből). Az ár puszta megkérdezése nem állítja meg. A tájékoztató „Pénzügy” címke a felületen marad.
+- `src/lib/autonomy.ts`: a küldhetőséget egy függvény dönti el (`autoBlockReasons`), ugyanez adja az okot a kijelzéshez (`autoWaiting`) – nem csúszhat szét.
+  Önállóság oldal → „Miért nem ment ki magától?”: minden várakozó válasz, a témája és az ok (nincs téma, téma kikapcsolva, pénzügy, kockázat, határidő,
+  futó projekt, „Mit változtassak?” kérés, várakozási idő, utolsó próbálkozás üzenete). A chat is lekérheti (`GET /api/ingest/autonomy` → `waiting`, csak kódok, levélszöveg nélkül).
+- Chat-utasítás (`src/lib/ingest.ts`): „új címzett” = akinek MI írnánk először; a nekünk írónak adott válasz (pl. első pitch) nem új címzett. Az ár megkérdezése
+  nem pénzügyi ajánlat. Kikerült az elavult „a kiküldést most is ember hagyja jóvá” mondat (helyette: a bekapcsolt témában jelölt válasz jóváhagyás nélkül kimegy).
+- Tesztek: `tests/draft-tags.test.ts`, `tests/autonomy.test.ts` új esetek; 3 szándékos hibából 3-at elkap. e2e: a kijelzés és a chat-végpont, képernyőkép `112-miert-nem-ment-ki.png`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

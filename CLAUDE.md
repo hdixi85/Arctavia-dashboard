@@ -249,3 +249,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Utánkövetésnél elutasításra / pénzügyi tárgyalásra is kiment volna emlékeztető. A chat utasítása és az ütemezett feladat promptja: „utankovetes” csak rutin kérésre.
    vitest 487/487, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
    **2. rész (munkaágon): migráció 054** – a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt). Az Utánkövetés addig maradjon jóváhagyáson.
+24. **Önálló küldés: pénzügy-szűrő + „Miért nem ment ki magától?”** (Dani 2026-12-15: mind a 4 téma élesben, mégis „ma 0 levél” → „Igen igen.”): az ár megkérdezése
+   (Dani anyagbekérési szabálya) „Pénzügy” címkét adott, és az megállította az önálló küldést. Most csak összeg / pénzügyi kifejezés / a bejövő levél pénzügyi jelölése állít meg
+   (`moneyOffer`, `autoMoneyBlocked` a `draft-tags.ts`-ben); `autoBlockReasons` + `autoWaiting` (`autonomy.ts`), Önállóság → „Miért nem ment ki magától?”, `GET /api/ingest/autonomy` → `waiting`.
+   „Új címzett” (Dani): csak akinek MI írnánk először – a chat utasítása és az ütemezett feladat promptja pontosítva (2026-12-15). Állapot `IMPLEMENTATION_STATUS.md` 39. A 054-gyel együtt élesítendő (Dani: „Igen igen.”).

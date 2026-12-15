@@ -13,6 +13,7 @@ type Data = {
   answered: { id: string; category: string; thread_id: string; subject: string; dry_run: boolean; status: string; message: string; body: string; to_addrs: string[]; sample: boolean; sample_verdict: string | null; created_at: string }[];
   counts: { ai: number; ember: number };
   today: { received: number; auto: number; waiting: number };
+  waiting: { threadId: string; subject: string; category: string | null; categoryLabel: string | null; reasons: { code: string; label: string }[]; lastTry: string | null }[];
 };
 const SEND_STATUS: Record<string, [string, string]> = {
   proba: ['Próbaüzem – nem ment ki', 'b-muted'], elkuldve: ['Elküldve', 'b-ok'], ellenorzes_alatt: ['Ellenőrzés alatt', 'b-warn'],
@@ -78,6 +79,26 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
           </section>
         );
       })}
+
+      <div className="section-title">Miért nem ment ki magától? ({data.waiting.length})</div>
+      {data.waiting.length === 0 ? <div className="small muted">Nincs várakozó válasz.</div> : (
+        <div className="stack" style={{ gap: 6 }} data-testid="auto-waiting">
+          <div className="tiny muted">A válaszra váró levelek és az emlékeztetők: ami kimehet magától, azt az agent a várakozási idő után elküldi; a többinél látszik, miért nem.</div>
+          {data.waiting.map((w) => {
+            const ready = w.reasons.length === 0;
+            const waitOnly = w.reasons.length === 1 && w.reasons[0].code === 'varakozas';
+            return (
+              <div key={w.threadId} className="card small stack" style={{ gap: 4 }} data-testid="auto-waiting-item" data-ready={ready || waitOnly ? '1' : '0'}>
+                <div className="row" style={{ gap: 6 }}><Link href={`/levelek/${w.threadId}`}><b>{w.subject}</b></Link><span className="spacer" />
+                  <span className={`badge ${ready || waitOnly ? 'b-ok' : 'b-muted'}`}>{ready ? 'Kimegy magától' : waitOnly ? 'Hamarosan kimegy' : 'Ember dönt'}</span></div>
+                <div className="tiny muted">Téma: {w.categoryLabel ?? 'nincs'}</div>
+                {w.reasons.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }} data-testid="auto-waiting-reasons">{w.reasons.map((r) => <li key={r.code} data-code={r.code}>{r.label}</li>)}</ul>}
+                {w.lastTry && <div className="tiny muted">Utolsó próbálkozás: {w.lastTry}</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="section-title">Ellenőrző kérdések ({data.questions.length})</div>
       {data.questions.length === 0 ? <div className="small muted">Nincs nyitott kérdés. A „Kérdéssor kérése” gombbal kérhetsz egy témához.</div> : (

@@ -10,6 +10,7 @@ import { incompleteParts } from './placeholders';
 import { pushToUsers } from './push';
 import { approveAndSend } from './send';
 import { emailStopped } from './stops';
+import { autoMoneyBlocked } from './draft-tags';
 
 /**
  * 5.3 Betanításból fokozatos önállóság – kategóriánként.
@@ -380,15 +381,77 @@ export async function setDraftCategory(threadId: string, category: Category | nu
  * ezért csak az mehet ki magától, amit a chat átnézett, és rutinnak jelölt (autoCategory = "utankovetes"). Javítva 2026-12-15.
  */
 const AUTO_CAT = `d.auto_category`;
-/** A soha nem automatikus esetek kizárása SQL-ben (a küldés előtti ellenőrzés – preview – ezen felül is fut). */
-const ELIGIBLE = `d.status = 'aktiv' AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
-  AND (t.state = 'valaszra_var' OR d.source = 'utankovetes')
-  AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
-  AND NOT t.no_reply_suggested AND t.ai_pending_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
-  AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
-  AND NOT EXISTS (SELECT 1 FROM auto_sends s WHERE s.draft_id = d.id AND s.draft_version = d.version)
-  AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve'))`;
+/** A várakozó tervezetek köre (válaszra váró levelezés vagy emlékeztető). Hogy közülük melyik mehet ki magától, azt az autoBlockReasons dönti el. */
+const SCOPE = `d.status = 'aktiv' AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
+  AND (t.state = 'valaszra_var' OR d.source = 'utankovetes')`;
+
+/** Ok-kódok: miért nem megy ki magától egy tervezet (ugyanaz dönt a küldésről és a kijelzésről – „Miért nem ment ki magától?”). */
+export const AUTO_BLOCK_LABEL = {
+  nincs_tema: 'A Claude nem sorolta rutin témába – ember dönt.',
+  tema_ki: 'Ez a téma nincs önállóra kapcsolva.',
+  kockazat: 'Kockázati jelölés (pl. jogi, szerződés, vállalás).',
+  penzugy: 'Pénzügyi tartalom (összeg, díj, előleg, finanszírozás…) vagy pénzügyi kérés a levélben.',
+  hatarido: 'Döntési határidő van benne.',
+  ai_hiba: 'Tartalék szöveg (AI-hiba).',
+  kezi: 'Kézi tervezet.',
+  nem_kell_valasz: '„Nem igényel választ” javaslat.',
+  ai_var: 'AI-feldolgozásra vár.',
+  futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
+  coach: 'Nyitott „Mit változtassak?” kérés.',
+  mar_megprobalta: 'Ezt a változatot már megpróbálta.',
+  kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
+  varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
+} as const;
+export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
+
+type Candidate = { id: string; version: number; thread_id: string; subject: string; provider_thread_id: string; cat: Category | null; body: string; to_addrs: string[];
+  last_message_id: string | null; risk_flags: string[]; tags: string[]; decision_deadline: string | null; ai_fallback: boolean; source: string; updated_at: string;
+  no_reply_suggested: boolean; ai_pending: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean };
+
+async function candidates(): Promise<Candidate[]> {
+  return q<Candidate>(
+    `SELECT d.id, d.version, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
+            d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending,
+            EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo') AS futo,
+            EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var') AS coach_open,
+            s.status AS tried_status, s.message AS tried_message,
+            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending
+       FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+       LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
+      WHERE ${SCOPE} ORDER BY d.ready_at`);
+}
+
+/** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
+export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinutes: number, now = new Date()): AutoBlock[] {
+  const r: AutoBlock[] = [];
+  if (d.tried_status) r.push('mar_megprobalta');
+  if (d.sending) r.push('kuldes_folyamatban');
+  if (!d.cat) r.push('nincs_tema');
+  else if (!activeCats.includes(d.cat)) r.push('tema_ki');
+  if (d.risk_flags.length) r.push('kockazat');
+  if (autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  if (d.decision_deadline) r.push('hatarido');
+  if (d.ai_fallback) r.push('ai_hiba');
+  if (d.source === 'kezi') r.push('kezi');
+  if (d.no_reply_suggested) r.push('nem_kell_valasz');
+  if (d.ai_pending) r.push('ai_var');
+  if (d.futo) r.push('futo_projekt');
+  if (d.coach_open) r.push('coach');
+  if (!r.length && new Date(d.updated_at).getTime() > now.getTime() - graceMinutes * 60_000) r.push('varakozas');
+  return r;
+}
+
+/** „Miért nem ment ki magától?” – a várakozó tervezetek és az okuk (Önállóság oldal; a chat is lekérheti). */
+export async function autoWaiting(now = new Date()): Promise<{ threadId: string; providerThreadId: string; subject: string; category: Category | null; categoryLabel: string | null;
+  reasons: { code: AutoBlock; label: string }[]; lastTry: string | null }[]> {
+  const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
+  const th = await getThresholds();
+  return (await candidates()).map((d) => ({
+    threadId: d.thread_id, providerThreadId: d.provider_thread_id, subject: d.subject, category: d.cat, categoryLabel: d.cat ? CAT_LABEL[d.cat] : null,
+    reasons: autoBlockReasons(d, active, th.graceMinutes, now).map((code) => ({ code, label: AUTO_BLOCK_LABEL[code] })),
+    lastTry: d.tried_status ? `${d.tried_status}: ${d.tried_message ?? ''}`.slice(0, 300) : null,
+  }));
+}
 
 export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
   const res = { sent: 0, dry: 0, rejected: 0 };
@@ -399,10 +462,8 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
   const used = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM auto_sends WHERE created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' AND status <> 'elutasitva'`, [now]))!.n;
   let left = th.dailyLimit - used;
   if (left <= 0) return res;
-  const rows = await q<{ id: string; version: number; thread_id: string; cat: Category; body: string; to_addrs: string[]; last_message_id: string | null }>(
-    `SELECT d.id, d.version, d.thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
-      WHERE ${ELIGIBLE} AND ${AUTO_CAT} = ANY($1) AND d.updated_at <= $2::timestamptz - make_interval(mins => $3) ORDER BY d.ready_at LIMIT 20`,
-    [cats.map((c) => c.key), now, th.graceMinutes]);
+  const active = cats.map((c) => c.key);
+  const rows = (await candidates()).filter((d) => autoBlockReasons(d, active, th.graceMinutes, now).length === 0).slice(0, 20);
   for (const d of rows) {
     if (left <= 0) break;
     const cat = cats.find((c) => c.key === d.cat)!;
@@ -415,7 +476,7 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     if (await emailStopped()) break;                                   // vészleállítás: nem rögzítünk semmit, később újrapróbálja
     if (!cat.changed_by) continue;
     const r = await approveAndSend({ userId: cat.changed_by, draftId: d.id, version: d.version, expectedLastMessageId: d.last_message_id ?? '',
-      idempotencyKey: 'auto' + d.id.replace(/-/g, '') + 'v' + d.version, mode: 'koteg', auto: d.cat });
+      idempotencyKey: 'auto' + d.id.replace(/-/g, '') + 'v' + d.version, mode: 'koteg', auto: d.cat! });
     if (r.code === 'STOPPED') break;
     const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
