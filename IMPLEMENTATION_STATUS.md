@@ -436,6 +436,33 @@ marad – igen; (3) a chat írja meg a 120 próbakör-választ – igen.
 - A leírás (5.3) szerint a próbaüzem mint lehetőség kötelező: „Vissza próbaüzemre” gomb megmarad (csak admin). A kapu és az admin-bekapcsolás változatlan.
 - Tesztek: `tests/autonomy.test.ts` (a régi viselkedés visszaállítását 3 teszt elkapja); e2e 31. szakasz: bekapcsolás élesben → vissza próbaüzemre → levél nem megy ki.
 
+## 34. Kézi frissítés indítja a Claude-ot + elavult tervezet javítása – munkaágon (2026-12-15)
+
+Dani (2026-12-15): Battle Chicks tervezete nem volt küldhető („A szálba a tervezet óta új levél érkezett”), és nem frissült; „kézi frissítésnél is jó lenne, ha működne”.
+- **Elavult tervezet:** ha a chat átír egy tervezetet, az a szál legutolsó bejövő levelére és annak küldőjére szól (`applyReply`, ugyanaz a levél, amit a küldés frissnek tekint).
+  Kézzel szerkesztett tervezethez és utánkövetéshez nem nyúl. A nem szerkesztett, elavult tervezet visszakerül a chat sorába (`pendingForChat`); ha a chat szerint nem kell válasz, a tervezet „elavult” lesz.
+- **„Frissítés most”:** Gmail-lehúzás után, ha van feldolgozandó levél, a Claude ütemezett feladat azonnal elindul (Claude API-indító, kísérleti funkció; `src/lib/chat-run.ts`).
+  Csak külső AI módban, legfeljebb 10 percenként egyszer (atomikus foglalás), „Háttérfolyamatok” vészleállítás alatt nem. Render env (csak web): `CLAUDE_ROUTINE_FIRE_URL`, `CLAUDE_ROUTINE_TOKEN`.
+  A token csak a hivatalos címre mehet (`api.anthropic.com/v1/claude_code/routines/trig_…/fire`), soha nem kerül naplóba, hibaüzenetbe, válaszba. Levelet nem küld.
+- Tesztek: `tests/stale-draft.test.ts` (5), `tests/chat-run.test.ts` (5); szándékos hibák: 9/9 elkapva.
+
+## 35. Publisher Score – 1. lépés (V1.8 9.) – munkaágon (2026-12-15)
+
+Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges időt / levelezést ne töltsünk nem jó címekkel”; 60 alatt „A”: udvarias elutasító választerv, ember hagyja jóvá.
+- A chat (Claude) a 7 szempontot (súly: piac 20, minőség 20, wishlist 15, csapat 10, készültség 10, megtérülés 15, marketing 10) 0–10-ig pontozza, mindegyikhez szó szerinti
+  idézettel (levél, pitch deck vagy store-adat) – `/api/ingest/scores`. Az app ellenőrzi az idézetet; ha nem található, a szempont „nincs adat”. Szám az indoklásban csak idézettel.
+- A 0–100-at a szerver számolja (`src/lib/publisher-score.ts`). Hiányzó szempont null, nem nulla → előzetes pont min–max sávval (nem normalizáljuk fel 100-ra).
+  Ebben a lépésben minden pont ELŐZETES (végleges kapuhoz QA, benchmark, 3 pénzügyi forgatókönyv kell – 2. lépés).
+- Előszűrés (alap 60, végleges 80 – a leírás induló értékei): átment, ha a sáv alja is eléri; nem ment át, ha a teteje sem; különben „adat kell”.
+- Nem ment át → a chat udvarias elutasító tervezetet ír (anyagot nem kér, okot / pontot nem ír), prioritás alacsony, és a tervezet soha nem megy AUTO-ban (a szerver kényszeríti).
+  Ha a pont egy meglévő (anyagbekérő) tervezet után jött, a szál újraírásra visszakerül.
+- Adatbizalom (külön mutató, 0–100): lefedettség 40 + bizonyíték minősége 35 (store 1, a fejlesztő állítása 0,6) + frissesség 25 (ellentmondó forrás −10). Javasolt képlet, a pilot alapján kalibrálandó.
+- Minden értékelés új sor (`publisher_scores`, migráció 051) – az előzmény megmarad. Régi játékbeküldések is pontozást kapnak (visszamenőleg, futásonként 10).
+- Felület: a levél oldalán „Publisher Score” kártya (pont / sáv, előszűrés, adatbizalom, 7 szempont idézettel, mellette / kockázat).
+- **2. lépés (hátra):** döntési kártya (Kell / Nem kell / További adat), emberi felülbírálás indokkal, Automation Score, küszöb állítása a felületen, QA-pont emberi tesztből,
+  „Más kiadóval is tárgyal” szabály átírása „csak 85 pont felett”-re.
+- Tesztek: `tests/publisher-score.test.ts` (6); szándékos hibák: 6/6 elkapva; e2e 33. szakasz.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

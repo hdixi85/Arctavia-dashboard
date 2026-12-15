@@ -9,6 +9,7 @@ import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
 import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
+import { PublisherScorePanel, type PublisherScoreView } from '@/components/PublisherScorePanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { placeholders } from '@/lib/placeholders';
@@ -17,6 +18,7 @@ import { isFreeMailDomain } from '@/lib/email';
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
   evaluation?: import('@/lib/evaluation').Evaluation | null;
+  publisherScore?: PublisherScoreView | null;
   keys?: import('@/lib/keys').GameKey[]; decks?: { message_id: string; name: string; status: string; pages: number | null; error: string | null }[];
   meetings: { id: string; title: string; start_at: string; time_zone: string; attendees: string[]; html_link: string | null; meet_link: string | null; brief: ThreadSummary | null }[];
   jobs: { id: string; status: string; last_error: string | null; approved_at: string; to_addrs: string[]; cc_addrs?: string[]; bcc_addrs: string[]; draft_version: number }[];
@@ -192,6 +194,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
           {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
         </div>
       )}
+      {data.publisherScore && <PublisherScorePanel s={data.publisherScore} />}
       {data.evaluation && (
         <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Üzleti értékelés</b> <ScoreBadge e={data.evaluation} /></summary>
           <div style={{ marginTop: 8 }}><EvaluationPanel e={data.evaluation} threadId={c.id} /></div></details>

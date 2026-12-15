@@ -554,7 +554,10 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   }
   const decks = await q<{ message_id: string; name: string; status: string; pages: number | null; error: string | null }>(
     `SELECT x.message_id, x.name, x.status, x.pages, x.error FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = $1`, [id]);
-  return { card, messages, jobs, projects, meetings, evaluation, keys, decks };
+  const { latestScore, getThresholds, DIMS } = await import('./publisher-score');
+  const ps = await latestScore(id);
+  const publisherScore = ps ? { ...ps, thresholds: await getThresholds(), dimsMeta: DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })) } : null;
+  return { card, messages, jobs, projects, meetings, evaluation, publisherScore, keys, decks };
 }
 
 // ---------------------------------------------------------------------------------------------

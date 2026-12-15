@@ -223,3 +223,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    „Vissza próbaüzemre” megmarad; állapot `IMPLEMENTATION_STATUS.md` 33. A 120 próbakör-választ a chat megírta (2026-12-14 este: 66 válasz – 49 első pitch, 17 anyagbekérés –, 54 kihagyva; creator-kérdés és utánkövetés 0 → ezeknél a kapu a próbakörből nem nyílhat).
    **Összevonva (Dani: „oké akkor menjen élesbe”, 2026-12-15): PR #47**; vitest 465/465, e2e 464/464. Élesítés ellenőrizve: web + worker success, `/api/health` 200,
    `/levelek/onallosag` 307, `/api/autonomy` 401, a próbakörben 0 eset vár a chatre (mind Dani értékelésére vár).
+19. **Kézi frissítés indítja a Claude-ot + elavult tervezet javítása** (Dani 2026-12-15, Battle Chicks: „miért nem frissít, ha új levél jött?”): kész a munkaágon (`src/lib/chat-run.ts`,
+   `applyReply` átirányítás, `pendingForChat`; állapot `IMPLEMENTATION_STATUS.md` 34.). Dani létrehozta a Claude API-indítót és beírta a Renderbe (csak web): `CLAUDE_ROUTINE_FIRE_URL`, `CLAUDE_ROUTINE_TOKEN`
+   – a token SOHA nem kerül repóba / naplóba. Kísérleti Claude-funkció; 10 percenként max. 1 indítás. Battle Chicks: a jelenlegi tervezetet Dani NE küldje el (rossz címzett) – a gyökérok még nincs igazolva.
+20. **Publisher Score 1. lépés (V1.8 9.)** (Dani 2026-12-15: „a projektek jól fel legyenek mérve…”, 60 alatt „A”): kész a munkaágon (migráció 051, `src/lib/publisher-score.ts`,
+   `/api/ingest/scores`; állapot `IMPLEMENTATION_STATUS.md` 35.). Előzetes pont sávval, előszűrés 60 / végleges 80, adatbizalom; nem átment → elutasító tervezet, soha nem AUTO.
+   Összevonás után: az ütemezett feladat promptjába a `publisherScores` lépés; 2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
+   Automatizmus (Dani 2026-12-15: „mihamarabb”): a kód kész; Daninak kell értékelnie a próbakört (Levelek → Önállóság: 49 első pitch + 17 anyagbekérés), utána „Bekapcsolás (éles)”.

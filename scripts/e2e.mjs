@@ -2075,6 +2075,34 @@ try {
     check('a feladatnál link a levelezésre', await page.isVisible(`[data-testid=task-thread-link][href="/levelek/${th.id}"]`));
   }
 
+  // 33. V1.8 9. Publisher Score (1. lépés): a chat pontoz idézettel, az app számol; 60 alatt elutasító tervezet kell (levél nem megy ki)
+  {
+    const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const ingestKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${me.id}', 'e2e-score')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const auth = { authorization: `Bearer ${ingestKey}` };
+    const th = await one(`UPDATE mail_threads SET is_pitch = true WHERE subject LIKE 'New game pitch – Rustwood%' RETURNING id, provider_thread_id`);
+    check('Publisher Score: kulcs nélkül 401', (await fetch(BASE + '/api/ingest/scores')).status === 401);
+    const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
+    const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
+    check('Publisher Score: a játékbeküldés a chatnek megy, 7 szempont, küszöb 60/80', !!t && g.dimensions?.length === 7 && g.thresholds?.prescreen === 60 && g.thresholds?.final === 80);
+    const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    const quote = 'a turn-based tactics game for PC';
+    const dims = Object.fromEntries(g.dimensions.map((d) => [d.key, d.key === 'wishlist' ? { rating: null, quote: '', note: 'Nincs wishlist-adat.' } : { rating: 1, quote, note: 'Általános taktikai játék, VR nélkül.' }]));
+    const r = await (await page.request.post(BASE + '/api/ingest/scores', { headers: auth, data: { scores: [{ providerThreadId: th.provider_thread_id, basisKey: t?.basisKey, gameName: 'Rustwood Tactics', dims,
+      pros: ['Kész trailer van.'], risks: ['Nem VR-játék.', 'Egyszemélyes csapat.'], conflicts: [] }] } })).json();
+    check('Publisher Score: 60 alatt „nem ment át” (a legjobb eset sem éri el)', r.results?.[0]?.ok === true && r.results[0].prescreen === 'nem_ment_at', JSON.stringify(r));
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=publisher-score]');
+    check('levél oldala: pont sávval, előzetes, „Előszűrés: nem ment át”, adatbizalom', /–/.test(await page.textContent('[data-testid=ps-value]')) && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
+      && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 7);
+    check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Wishlist") :text("nincs adat")'));
+    check('Publisher Score: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=publisher-score]').screenshot({ path: `${SHOTS}/109-publisher-score.png` });
+    const pend = await (await page.request.get(BASE + '/api/ingest/pending', { headers: auth })).json();
+    check('pending: a chat elutasítást kap feladatul', pend.rules?.some((x) => /UDVARIAS ELUTASÍTÁS/.test(x)) && typeof pend.publisherScores?.open === 'number');
+    check('Publisher Score: levél nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
