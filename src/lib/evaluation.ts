@@ -60,8 +60,12 @@ export function validate(e: EvaluationAI, storeText: string, emailText: string):
   return { ...e, criteria: CRITERIA.map((k) => criteria.find((c) => c.key === k)!), metrics };
 }
 
+/** Melyik állapotra épül az értékelés: utolsó levél + store-adat + kész pitch deckek (ha bármelyik változik, újra kell értékelni). */
+export const basisKeyOf = (lastMessageId: string | null, store: Pick<StoreCheck, 'key' | 'at'> | null, deckNames: string[]) =>
+  createHash('sha1').update(`${lastMessageId}|${store?.key ?? ''}|${store?.at ?? ''}|${deckNames.join(',')}`).digest('hex').slice(0, 16);
+
 /** Kontextus: levelek, store-adat (közvetlenül a boltból), linkek, a projekt adatai és a korábbi döntéseink. */
-async function contextFor(threadId: string) {
+export async function evaluationContext(threadId: string) {
   const t = await q1<{ subject: string; topic: string | null; store_check: StoreCheck | null; links: { label: string; url: string }[]; last_message_id: string | null; project_id: string | null }>(
     `SELECT subject, topic, store_check, links, last_message_id, project_id FROM mail_threads WHERE id = $1`, [threadId]);
   if (!t) return null;
@@ -86,12 +90,12 @@ async function contextFor(threadId: string) {
     `<data>\n${store || '(no store data)'}\n</data>`,
     `Links in emails: ${(t.links ?? []).map((l) => l.label).join(', ') || 'none'}`,
     past ? `Team's past decisions (for fit):\n${past}` : '', emails, deckXml].filter(Boolean).join('\n\n');
-  const basisKey = createHash('sha1').update(`${t.last_message_id}|${t.store_check?.key ?? ''}|${t.store_check?.at ?? ''}|${decks.map((d) => d.name).join(',')}`).digest('hex').slice(0, 16);
+  const basisKey = basisKeyOf(t.last_message_id, t.store_check, decks.map((d) => d.name));
   return { t, text, store, emailText: [...msgs.map((m) => m.body_text), ...decks.map((d) => d.text)].join('\n'), basisKey, decks: decks.map((d) => ({ name: d.name, pages: d.pages })) };
 }
 
 export async function evaluateThread(threadId: string, force = false): Promise<Evaluation | null> {
-  const ctx = await contextFor(threadId);
+  const ctx = await evaluationContext(threadId);
   if (!ctx) return null;
   const cur = await q1<{ basis_key: string }>(`SELECT basis_key FROM game_evaluations WHERE thread_id = $1`, [threadId]);
   if (!force && cur?.basis_key === ctx.basisKey) return null;

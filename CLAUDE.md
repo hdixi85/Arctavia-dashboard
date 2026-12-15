@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #46, 2026-12-14: régi tervezetek új szabályokkal, Claude-csatlakozó B, feladat-javaslatok, „nem kell válasz” javítás). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #47, 2026-12-15: önálló küldés próbaüzem nélkül; előtte PR #46). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -220,4 +220,13 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Élesben a `taskSuggestions.assignees`-ben csak Dani van (Márk nincs aktív Admin/Csapattag felhasználóként?) – ellenőrizendő.
    Nyitott (Dani dönt): AUTO bekapcsoláskor rögtön élesben (próbaüzem nélkül)? a kapu marad? a 120 próbakör-választ a chat most írja meg? Az ütemezett futás eddig kihagyta a próbakört (3f).
 18. **Önálló küldés próbaüzem nélkül** (Dani 2026-12-14: „1 ok 2 ok 3 ok”): bekapcsoláskor rögtön élesben (`activateCategory` → `dry_run = false`), a kapu marad,
-   „Vissza próbaüzemre” megmarad; állapot `IMPLEMENTATION_STATUS.md` 33. A 120 próbakör-választ a chat írja (2026-12-14 este). Összevonás csak Dani engedélyével.
+   „Vissza próbaüzemre” megmarad; állapot `IMPLEMENTATION_STATUS.md` 33. A 120 próbakör-választ a chat megírta (2026-12-14 este: 66 válasz – 49 első pitch, 17 anyagbekérés –, 54 kihagyva; creator-kérdés és utánkövetés 0 → ezeknél a kapu a próbakörből nem nyílhat).
+   **Összevonva (Dani: „oké akkor menjen élesbe”, 2026-12-15): PR #47**; vitest 465/465, e2e 464/464. Élesítés ellenőrizve: web + worker success, `/api/health` 200,
+   `/levelek/onallosag` 307, `/api/autonomy` 401, a próbakörben 0 eset vár a chatre (mind Dani értékelésére vár).
+19. **Kézi frissítés indítja a Claude-ot + elavult tervezet javítása** (Dani 2026-12-15, Battle Chicks: „miért nem frissít, ha új levél jött?”): kész a munkaágon (`src/lib/chat-run.ts`,
+   `applyReply` átirányítás, `pendingForChat`; állapot `IMPLEMENTATION_STATUS.md` 34.). Dani létrehozta a Claude API-indítót és beírta a Renderbe (csak web): `CLAUDE_ROUTINE_FIRE_URL`, `CLAUDE_ROUTINE_TOKEN`
+   – a token SOHA nem kerül repóba / naplóba. Kísérleti Claude-funkció; 10 percenként max. 1 indítás. Battle Chicks: a jelenlegi tervezetet Dani NE küldje el (rossz címzett) – a gyökérok még nincs igazolva.
+20. **Publisher Score 1. lépés (V1.8 9.)** (Dani 2026-12-15: „a projektek jól fel legyenek mérve…”, 60 alatt „A”): kész a munkaágon (migráció 051, `src/lib/publisher-score.ts`,
+   `/api/ingest/scores`; állapot `IMPLEMENTATION_STATUS.md` 35.). Előzetes pont sávval, előszűrés 60 / végleges 80, adatbizalom; nem átment → elutasító tervezet, soha nem AUTO.
+   Összevonás után: az ütemezett feladat promptjába a `publisherScores` lépés; 2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
+   Automatizmus (Dani 2026-12-15: „mihamarabb”): a kód kész; Daninak kell értékelnie a próbakört (Levelek → Önállóság: 49 első pitch + 17 anyagbekérés), utána „Bekapcsolás (éles)”.

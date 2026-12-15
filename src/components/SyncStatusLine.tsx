@@ -30,14 +30,15 @@ export function SyncStatusLine({ s }: { s: SyncStatus }) {
 
   const syncNow = async () => {
     setBusy(true); setMsg('');
-    const r = await api<{ error?: string; newMessages?: number; busy?: boolean }>('/api/sync', 'POST', {});
+    const r = await api<{ error?: string; newMessages?: number; busy?: boolean; chat?: { status: string; text: string } }>('/api/sync', 'POST', {});
     setBusy(false);
-    setMsg(!r.ok ? (r.data?.error ?? 'Nem sikerült.') : r.data.busy ? 'Épp fut egy szinkron – pár másodperc múlva frissül.' : `Kész${r.data.newMessages ? `: ${r.data.newMessages} új levél` : ', nincs új levél'}.`);
+    const base = !r.ok ? (r.data?.error ?? 'Nem sikerült.') : r.data.busy ? 'Épp fut egy szinkron – pár másodperc múlva frissül.' : `Kész${r.data.newMessages ? `: ${r.data.newMessages} új levél` : ', nincs új levél'}.`;
+    setMsg(r.ok && r.data.chat?.text ? `${base} ${r.data.chat.text}` : base);
     router.refresh();
   };
   return (
     <div className={cls === 'muted' ? 'row tiny muted' : `alert ${cls} small`} data-testid="sync-status" role={cls === 'muted' ? undefined : 'status'}>
-      <span style={{ flex: 1 }}>{text}{msg && <> · <b>{msg}</b></>}</span>
+      <span style={{ flex: 1 }}>{text}{msg && <> · <b data-testid="sync-msg">{msg}</b></>}</span>
       <button className="btn ghost small" disabled={busy} onClick={syncNow} data-testid="sync-now">{busy ? 'Frissítés…' : 'Frissítés most'}</button>
     </div>
   );
