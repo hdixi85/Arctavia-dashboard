@@ -488,6 +488,7 @@ az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszo
 - A chat utánkövetési esetnél `followUp: true` jelzést kap, a levelezést a mi levelünkig látja (az emlékeztetőnket nem); csak `utankovetes` témájú emlékeztető vagy kihagyás fogadható el.
 - Önállóság oldal: „Creator-próbakör” és „Utánkövetés-próbakör” gomb; 0 találatnál őszinte „Nem találtam ilyen régi levelet…”; az értékelésnél a feliratok („A mi levelünk, amire nem jött válasz”, „Az emlékeztető, amit akkor küldtünk”).
 - Teszt: `tests/autonomy.test.ts` új eset; 4 szándékos hibából 4-et elkap. e2e: gombok + visszajelzés, képernyőkép `110-celzott-probakor.png`.
+- Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
 - Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
