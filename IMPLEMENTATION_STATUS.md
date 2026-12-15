@@ -539,6 +539,7 @@ Dani 2026-12-15 („Igen, csináld meg az újrabesorolást”): az élő kijelz�
   szabályok szerint adja meg az autoCategory-t is (a régi „null” nem kötelez). Ha a bekapcsolt témába sorolja, a várakozási idő után magától kimegy; különben marad ember előtt.
 - Később, ha a chat utasítása újra változik, ezt az időpontot kell frissíteni (új migrációval).
 - Teszt: `tests/rewrite-read.test.ts` új eset (egyszer kerül vissza, új témát kap, kézzel átírt nem, levél nem megy ki); 2 szándékos hibából 2-t elkap.
+- Teljes futás (2026-12-15 este): vitest 491/491, build OK, e2e 477/477.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
