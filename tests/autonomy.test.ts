@@ -122,6 +122,29 @@ describe('Mérés és kapu', () => {
     expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(4);
     expect(categoriesForScopes([' utánkövetés '])).toEqual(['utankovetes']);
   });
+
+  it('052 egyszeri visszaszámolás: a régi „mindent nulláz” után témánként az utolsó saját szabályváltozástól számol; kézi újraindítás marad', async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    const n = async () => Object.fromEntries((await autonomyStatus()).categories.map((c) => [c.key, c.cases]));
+    await createRule(dani, { text: 'Minden levélben köszönd meg a megkeresést.', kind: 'vallalati' }); await wait();   // minden témára
+    await createRule(dani, { text: 'Anyagbekérésnél kérj trailert.', scope: 'Store link / anyag bekérése', kind: 'vallalati' }); await wait();
+    for (const k of ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']) await cases(k, 4);
+    await wait();
+    const cr = await createRule(dani, { text: 'Creatornak mindig angolul írj.', scope: 'Rutin creator-kérdés', kind: 'vallalati' }); await wait();
+    await cases('creator_rutin', 1); await wait();
+    const ver = (await q1<{ version: number }>(`SELECT version FROM reply_rules WHERE id = $1`, [cr]))!.version;
+    await updateRule(cr, dani, { text: 'Mindig angolul írj.', scope: 'Utánkövetés', exceptions: '', expectVersion: ver }); await wait();   // a régi téma is újraindul
+    await cases('creator_rutin', 2);
+    await restartCategoryCount('utankovetes', dani); await wait();
+    await q(`UPDATE autonomy_categories SET count_from = now(), count_reason = 'Új közös szabály'`);        // ahogy a régi kód nullázott
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0 });
+    const { readFileSync } = await import('node:fs');
+    await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0 });
+    expect((await cat('store_link')).countReason).toMatch(/Témánkénti számlálás/);
+    await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));                     // ismételve sem hoz későbbre / nem változtat
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0 });
+  });
 });
 
 describe('Bekapcsolás és visszakapcsolás', () => {

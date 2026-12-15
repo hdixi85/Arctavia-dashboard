@@ -471,7 +471,10 @@ szabályváltozás óta” számol.
   vagy témához nem köthető szöveg → minden téma (óvatos olvasat). Szerkesztésnél a régi és az új hatókör témája is; kikapcsolás, visszaállítás ugyanígy.
 - `src/lib/autonomy-categories.ts`: a témák listája külön fájlban (körkörös import nélkül); az `autonomy.ts` tovább exportálja.
 - Önállóság oldal: a magyarázó szöveg ennek megfelelően.
-- Teszt: `tests/autonomy.test.ts` új eset (téma, kikapcsolás, hatókörváltás, személyes, ismeretlen hatókör); a WHERE kivétele → elbukik.
+- Migráció `052` (egyszeri visszaszámolás): a régi „mindent nulláz” miatt elveszett esetek visszakerülnek – témánként a számlálás kezdete az utolsó olyan
+  esemény, ami az új szabály szerint is újraindította volna (közös szabály aktív / kikapcsolt verziója a hatóköre és az előző hatóköre szerint; kézi újraindítás az auditból).
+  Csak korábbra hozhat, soha nem későbbre. (Ok: Dani 2026-12-15 délután 10 creator-kérdésre válaszolt, ami a régi kóddal az anyagbekérés értékeléseit is nullázta.)
+- Teszt: `tests/autonomy.test.ts` két új eset (téma, kikapcsolás, hatókörváltás, személyes, ismeretlen hatókör; a 052 visszaszámolás); 4 szándékos hibából 4-et elkap.
 - Megjegyzés: a kapu továbbra is kér legalább egy próbakör-esetet (régi levélen) – a creator-kérdés és az utánkövetés témában a próbakör nem ad esetet,
   ezért ott élő jóváhagyásokkal sem nyílik ki (javítandó, lásd a hátralévő teendőket).
 
