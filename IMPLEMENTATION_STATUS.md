@@ -491,6 +491,15 @@ az utánkövetést pedig elvből nem (bejövő levélre épül) – a kapu viszo
 - Teljes futás (2026-12-15): vitest 484/484, build OK, e2e 474/474.
 - Ha élesben a creator-próbakör sem talál creator-levelet, akkor a levelezésben nincs ilyen régi eset – ezt Danival meg kell beszélni (kapu-feltétel).
 
+## 38. Creator-téma: a kapuhoz nem kötelező a próbakör (V1.8 5.3) – munkaágon (2026-12-15)
+Dani 2026-12-15 („B”): a célzott creator-próbakör sem talált creator-levelet (eddig kb. 300 régi levélből egy sem volt creator-levél), ezért
+a creator-témánál a kapu a próbakörből nem nyílhatott ki.
+- `PROBA_OPTIONAL` (`src/lib/autonomy-categories.ts`): `creator_rutin`. Ennél a témánál a „még nincs próbakör-eset” feltétel elmarad;
+  a 20 eset / 90% / 0 kritikus az élő jóváhagyásokból is teljesülhet. Ha mégis van próbakör-eset, annak is legalább 90% kell.
+- A többi témánál (első pitch, anyagbekérés, utánkövetés) a próbakör kötelező marad. Ez tudatos eltérés Dani korábbi döntésétől (a próbakör minden témánál kell).
+- Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
+- Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

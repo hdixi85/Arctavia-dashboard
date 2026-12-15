@@ -57,7 +57,7 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
             <div className="row" style={{ gap: 6 }}><b>{c.label}</b><span className="spacer" /><span className={`badge ${mode[1]}`}>{mode[0]}</span></div>
             <div className="tiny muted">{data.help[c.key]}</div>
             <div className="small" data-testid="cat-numbers">Ellenőrzött eset: <b>{c.cases}/{data.thresholds.minCases}</b> · változtatás nélkül jó: <b>{pctTxt(c.acceptPct)}</b> · kritikus hiba: <b>{c.critical}</b>
-              <span className="muted"> · ebből próbakör: {c.probaCases} ({pctTxt(c.probaPct)}), élő: {c.live}</span></div>
+              <span className="muted"> · ebből próbakör: {c.probaCases} ({pctTxt(c.probaPct)}){c.probaOptional ? ' – ennél a témánál nem kötelező' : ''}, élő: {c.live}</span></div>
             <div className="tiny muted">Számlálás kezdete: {fmtDateTime(c.countFrom)} ({c.countReason})</div>
             {c.gate.ok ? <div className="alert ok small" data-testid="gate-ok">Teljesíti a feltételeket{c.mode === 'auto' ? '.' : ' – admin bekapcsolhatja.'}</div>
               : <div className="small" data-testid="gate-missing"><span className="muted">Még hiányzik:</span><ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{c.gate.missing.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}

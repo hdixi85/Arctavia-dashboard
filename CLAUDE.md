@@ -239,3 +239,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 22. **Célzott próbakör (V1.8 5.3)** (Dani 2026-12-15: „oké”): Önállóság → „Creator-próbakör” (creatorra utaló régi levelekből) és „Utánkövetés-próbakör” (régi emlékeztetőinkből; a chat a mi levelünkig lát,
    `followUp: true`); migráció 053, állapot `IMPLEMENTATION_STATUS.md` 37. **Összevonva (Dani: „élesítheted”, 2026-12-15): PR #50**; vitest 484/484, e2e 474/474; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
    Ugyanekkor: creator-kérdéssor +10 kérdés (összesen 70), a 6. próbakör megírva (30 eset: 14 válasz – 8 első pitch, 6 anyagbekérés –, 16 kihagyva).
+   7. próbakör (a két célzott gomb után): 16 eset – 15 utánkövetés, 1 egyéb; 2 válasz (1 első pitch: FlyPlanks; 1 emlékeztető: Padma River Pursuit), 14 kihagyva
+   (a levelünk lezárta az ügyet / nem kért semmit, vagy pénz-feltétel-scout). Creator-levél nem volt.
+23. **Creator-téma: próbakör nélkül is nyílhat a kapu** (Dani 2026-12-15: „B”): `PROBA_OPTIONAL = ['creator_rutin']`, a 20 / 90% / 0 kritikus az élő
+   jóváhagyásokból; ha van próbakör-eset, annak is ≥90%. Állapot `IMPLEMENTATION_STATUS.md` 38. Kész a munkaágon.

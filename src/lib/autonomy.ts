@@ -16,6 +16,7 @@ import { emailStopped } from './stops';
  *  - Alapból minden kategória jóváhagyásos. AUTO-t csak admin kapcsol, és csak ha a kapu teljesül:
  *    legalább N (Dani döntése 2026-12-14: 20) ember által ellenőrzött eset az utolsó szabályváltozás óta, legalább 90% érdemi módosítás nélkül,
  *    0 kritikus hiba, és a próbakör (régi leveleken, holdout) is legalább 90%-ban jó. A küszöböket csak admin állítja.
+ *    Creator-témánál a próbakör-eset nem kötelező (PROBA_OPTIONAL, Dani 2026-12-15) – ha van, annak is ≥90% kell.
  *  - Bekapcsoláskor rögtön élesben küld (Dani döntése 2026-12-14: „nem akarok már próbaüzemet” – a kapu és az admin-bekapcsolás marad);
  *    a próbaüzem (nem küld, csak rögzíti, mit küldene) a leírás szerint bármikor visszakapcsolható.
  *  - Soha nem automatikus: kockázati jelölés, pénzügyi tartalom, döntési határidő, futó projekt (tárgyalás), új / ismeretlen címzett,
@@ -24,7 +25,7 @@ import { emailStopped } from './stops';
  *  - Sikeres küldés után a levelezés olvasott lesz (itt és a Gmailben) – ugyanaz a küldési út, mint a kézi jóváhagyásnál; a próbaüzemben rögzített olvasatlan marad.
  */
 export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
-import { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
+import { CATEGORIES, CAT_LABEL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
   elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
@@ -64,7 +65,7 @@ export async function setThresholds(input: unknown, u: Who) {
 // ---------------------------------------------------------------------------------------------
 export type CategoryStatus = {
   key: Category; label: string; mode: 'jovahagyas' | 'auto'; dryRun: boolean; countFrom: string; countReason: string; note: string; changedAt: string | null; changedBy: string | null;
-  cases: number; accepted: number; acceptPct: number | null; critical: number; probaCases: number; probaAccepted: number; probaPct: number | null; live: number;
+  cases: number; accepted: number; acceptPct: number | null; critical: number; probaCases: number; probaAccepted: number; probaPct: number | null; probaOptional: boolean; live: number;
   gate: { ok: boolean; missing: string[] };
   autoToday: number; samplesOpen: number;
 };
@@ -93,10 +94,11 @@ export async function autonomyStatus(): Promise<{ categories: CategoryStatus[]; 
       if (s.cases < th.minCases) missing.push(`még ${th.minCases - s.cases} ellenőrzött eset kell (${s.cases}/${th.minCases})`);
       if (s.cases && (acceptPct ?? 0) < th.minAcceptPct) missing.push(`a változtatás nélkül jó arány ${acceptPct}% (legalább ${th.minAcceptPct}% kell)`);
       if (s.critical) missing.push(`${s.critical} kritikus hiba volt (0 lehet)`);
-      if (!s.proba) missing.push('még nincs próbakör-eset (régi levélen)');
+      const probaOptional = PROBA_OPTIONAL.includes(c.key);
+      if (!s.proba) { if (!probaOptional) missing.push('még nincs próbakör-eset (régi levélen)'); }
       else if ((probaPct ?? 0) < th.minAcceptPct) missing.push(`a próbakör aránya ${probaPct}% (legalább ${th.minAcceptPct}% kell)`);
       return { key: c.key, label: CAT_LABEL[c.key], mode: c.mode, dryRun: c.dry_run, countFrom: c.count_from, countReason: c.count_reason, note: c.note, changedAt: c.changed_at, changedBy: c.changed_by,
-        cases: s.cases, accepted: s.accepted, acceptPct, critical: s.critical, probaCases: s.proba, probaAccepted: s.proba_ok, probaPct, live: s.live,
+        cases: s.cases, accepted: s.accepted, acceptPct, critical: s.critical, probaCases: s.proba, probaAccepted: s.proba_ok, probaPct, probaOptional, live: s.live,
         gate: { ok: missing.length === 0, missing }, autoToday: t?.n ?? 0, samplesOpen: t?.open ?? 0 };
     }),
   };

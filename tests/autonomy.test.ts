@@ -80,6 +80,19 @@ describe('Mérés és kapu', () => {
     expect((await cat('creator_rutin')).gate.missing.join(' ')).toMatch(/1 kritikus hiba/);
   });
 
+  it('creator-téma: próbakör nélkül, csak élő esetekből is nyílik (Dani 2026-12-15: B); ha van próbakör-eset, annak is ≥90% kell', async () => {
+    await cases('creator_rutin', 19, { source: 'eles' });
+    expect((await cat('creator_rutin')).gate.missing).toEqual(['még 1 ellenőrzött eset kell (19/20)']);
+    await cases('creator_rutin', 1, { source: 'eles' });
+    const c = await cat('creator_rutin');
+    expect([c.gate.ok, c.probaCases, c.probaOptional]).toEqual([true, 0, true]);
+    await cases('creator_rutin', 0, { bad: 1 });                    // 1 rossz próbakör-eset: 20/21 = 95,2%, de a próbakör 0%
+    expect((await cat('creator_rutin')).gate.missing).toEqual(['a próbakör aránya 0% (legalább 90% kell)']);
+    await cases('utankovetes', 25, { source: 'eles' });             // a többi témánál a próbakör marad kötelező
+    const u = await cat('utankovetes');
+    expect([u.probaOptional, u.gate.missing]).toEqual([false, ['még nincs próbakör-eset (régi levélen)']]);
+  });
+
   it('közös szabály változása újraindítja a számlálást; személyes nem; kézi újraindítás csak adminnak', async () => {
     await cases('store_link', 20);
     expect((await cat('store_link')).gate.ok).toBe(true);
