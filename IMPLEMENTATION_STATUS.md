@@ -504,6 +504,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
   a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
   A védelmek maradnak: napi limit, szúrópróba, vészleállítás, kritikus hiba → visszaáll; soha nem AUTO: pénz, szerződés, tárgyalás, új / ismeretlen címzett, kockázat.
   Teszt: új eset, 4 szándékos hibából 4-et elkap; e2e: a két téma gombja aktív, a többi tiltva, képernyőkép `111-creator-kapu-nelkul.png`.
+- Teljes futás (2026-12-15): vitest 486/486, build OK, e2e 475/475.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
