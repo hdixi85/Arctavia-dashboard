@@ -463,7 +463,7 @@ Dani (2026-12-15): „a projektek jól fel legyenek mérve, hogy felesleges idő
   „Más kiadóval is tárgyal” szabály átírása „csak 85 pont felett”-re.
 - Tesztek: `tests/publisher-score.test.ts` (6); szándékos hibák: 6/6 elkapva; e2e 33. szakasz.
 
-## 36. Témánkénti számlálás az önállósági kapunál (V1.8 5.3) – munkaágon (2026-12-15)
+## 36. Témánkénti számlálás az önállósági kapunál (V1.8 5.3) – élesítve (PR #49, 2026-12-15)
 Dani 2026-12-15 („Igen csináld meg a számlálást”): eddig minden közös szabályváltozás mind a négy téma számlálását nullázta, ezért egy
 creator-kérdésre adott válasz az anyagbekérés értékeléseit is elvitte. A leírás (5.3) szerint a kapu „kategóriánként … az utolsó érdemi
 szabályváltozás óta” számol.

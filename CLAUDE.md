@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #48, 2026-12-15: kézi frissítés indítja a Claude-ot + Publisher Score 1. lépés; előtte PR #47). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #49, 2026-12-15: témánkénti számlálás; előtte PR #48). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -233,6 +233,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    2. lépés: döntési kártya, felülbírálás, Automation Score, 85+ szabály.
    Automatizmus (Dani 2026-12-15: „mihamarabb”): a kód kész; Daninak kell értékelnie a próbakört (Levelek → Önállóság: 49 első pitch + 17 anyagbekérés), utána „Bekapcsolás (éles)”.
 21. **Témánkénti számlálás (V1.8 5.3)** (Dani 2026-12-15: „Igen csináld meg a számlálást”): egy közös szabály csak a saját témája számlálását indítja újra,
-   a minden levélre szóló (vagy témához nem köthető hatókörű) mindet (`src/lib/autonomy-reset.ts`; migráció 052: egyszeri visszaszámolás a szabálytörténetből – csak korábbra hozhat; állapot `IMPLEMENTATION_STATUS.md` 36.). Kész a munkaágon; összevonás csak Dani engedélyével.
-   Próbakör 2026-12-15 délután: 90 eset (47 válasz: 29 első pitch, 18 anyagbekérés; 43 kihagyva) – Dani értékeli. Anyagbekérésnél 18 < 20, a hiányzó 2 élő jóváhagyásból jöhet.
+   a minden levélre szóló (vagy témához nem köthető hatókörű) mindet (`src/lib/autonomy-reset.ts`; migráció 052: egyszeri visszaszámolás a szabálytörténetből – csak korábbra hozhat; állapot `IMPLEMENTATION_STATUS.md` 36.). **Összevonva (Dani: „Igen”, 2026-12-15): PR #49**; vitest 483/483, e2e 472/472; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   Próbakör 2026-12-15 délután: 90 eset (47 válasz: 29 első pitch, 18 anyagbekérés; 43 kihagyva) – Dani értékeli; utána +30 eset (10 válasz: 6 első pitch, 4 anyagbekérés). Anyagbekérésnél 18 < 20 (az első 90-ből), a hiányzó 2 élő jóváhagyásból jöhet.
    Nyitott: a kapu próbakör-esetet is kér → creator-kérdés és utánkövetés témában jelenleg nem nyílhat ki (próbakör ott nem ad esetet).
