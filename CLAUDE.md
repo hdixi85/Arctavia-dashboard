@@ -245,3 +245,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    a creator- és utánkövetés-témát admin a kapu teljesülése nélkül is bekapcsolhatja (`GATE_OPTIONAL`; tudatos eltérés az 5.3-tól). Kritikus hiba után ott is tilt;
    figyelmeztető ablak + külön naplóbejegyzés; a többi védelem marad. Állapot `IMPLEMENTATION_STATUS.md` 38. **Összevonva (Dani: „élesítheted ha zöldek”, 2026-12-15): PR #51**;
    vitest 486/486, e2e 475/475; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/levelek/onallosag` 307, `/api/autonomy` 401).
+   **Hibajavítás utána (munkaágon):** a sablon-emlékeztető magától nem kap kategóriát (`AUTO_CAT = d.auto_category`) – különben bekapcsolt Utánkövetésnél
+   elutasításra / pénzügyi tárgyalásra is kiment volna emlékeztető. Daninak szóltam: az Utánkövetést kapcsolja vissza jóváhagyásra a javítás élesítéséig.

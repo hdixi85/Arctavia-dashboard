@@ -224,6 +224,19 @@ describe('Önálló küldés (worker)', () => {
     expect(await autoSendTick()).toMatchObject({ dry: 0 });          // ugyanazt a változatot nem veszi újra
   });
 
+  it('emlékeztető: csak akkor megy magától, ha a chat kifejezetten rutinnak jelölte (a worker sablon-emlékeztetője magától nem)', async () => {
+    const d = await draftOf('Lantern');
+    await q(`UPDATE drafts SET source = 'utankovetes', auto_category = NULL, reply_to_message_id = $2, updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id, d.last_message_id]);
+    await activateCategory('utankovetes', dani);                     // kapu nélkül (Dani 2026-12-15: A)
+    await setDryRun('utankovetes', true, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    expect(await autoSendTick()).toEqual({ sent: 0, dry: 0, rejected: 0 });
+    await q(`UPDATE drafts SET auto_category = 'utankovetes' WHERE id = $1`, [d.id]);
+    const r = await autoSendTick();
+    expect(r.dry + r.rejected).toBe(1);
+    expect(r.sent).toBe(0);
+  });
+
   it('éles: elküldi, a jóváhagyáson jelölve az AUTO; élő esetnek nem számít; a soha-nem-automatikus esetek kimaradnak', async () => {
     await enable(true);
     const a = await ready('Lantern');
