@@ -5,7 +5,7 @@ import { sendConfigProblems } from '@/lib/send';
 import { activeTopics } from '@/lib/topics';
 import { MailBoard } from './MailBoard';
 import { SpamList } from './SpamList';
-import { openSpamCandidates } from '@/lib/spam';
+import { inboxSpamSuggestions, openSpamCandidates } from '@/lib/spam';
 import { TopicList } from './TopicList';
 import { aiPendingNote } from '@/lib/ai-pending';
 import { requirePageUser } from '@/lib/auth';
@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const sp = await searchParams;
   const u = await requirePageUser();
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
-  const [c, problems, due, sugg, topics, spam, pendingNote] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates(), aiPendingNote()]);
+  const [c, problems, due, sugg, topics, spam, pendingNote, inboxSpam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
   // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
   const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
   const rows = view === 'folyamatban' || view === 'spam' ? [] : await listCards(view as CardFilter, n + 1);
@@ -48,8 +48,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
       {showBar && <CommandBar recent={JSON.parse(JSON.stringify(recent))} pendingRules={pendingRules} visibleIds={cards.filter((x) => x.state === 'valaszra_var' && x.category === 'normal').map((x) => x.id)} />}
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
-        : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} />
-        : <MailBoard filter={view} spamCount={spam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
+        : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} inbox={JSON.parse(JSON.stringify(inboxSpam))} />
+        : <MailBoard filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
             more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
     </>

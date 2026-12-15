@@ -509,6 +509,33 @@ try {
   await page.click('[data-testid=spam-item]:has-text("Glacier Run") [data-testid=spam-rescue]');
   await page.waitForTimeout(800);
   check('„Nem spam”: vissza a Beérkezőbe', (await one(`SELECT spam FROM demo_mailbox WHERE provider_message_id = 'e2e-spam'`)).spam === false);
+  // a Claude spam-gyanút jelez a beérkezettek között (élesben az ütemezett futás tölti be; itt SQL-lel) → ember dönt; levél nem megy ki
+  {
+    const sp = (await db.query(`SELECT t.id, t.subject FROM mail_threads t WHERE t.category = 'normal' AND t.hidden_at IS NULL AND t.state = 'valaszra_var'
+      AND EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv') ORDER BY t.last_message_at DESC LIMIT 2`)).rows;
+    await db.query(`UPDATE mail_threads SET spam_verdict = 'spam', spam_reason = 'Tömeges kéretlen ajánlat (e2e).', spam_suggested_at = now() WHERE id = $1`, [sp[0].id]);
+    await db.query(`UPDATE mail_threads SET spam_verdict = 'ketes', spam_reason = 'Díjért ajánl „referral”-t (e2e).', spam_suggested_at = now() WHERE id = $1`, [sp[1].id]);
+    const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    await page.goto(BASE + '/levelek');
+    check('Levelek: figyelmeztetés a spam-gyanús beérkezett levelekről', ((await page.textContent('[data-testid=inbox-spam-alert]').catch(() => '')) ?? '').includes('2 beérkezett levél spam-gyanús'));
+    await page.goto(BASE + '/levelek?f=spam');
+    check('Spam fül: „Spam-gyanús a beérkezettek között (2)”, a spam és a kétes is', ((await page.textContent('[data-testid=inbox-spam-title]').catch(() => '')) ?? '').includes('(2)')
+      && await page.isVisible('[data-testid=inbox-spam-item][data-verdict=spam]') && await page.isVisible('[data-testid=inbox-spam-item][data-verdict=ketes]'));
+    check('mobilon nincs vízszintes túlcsordulás (spam-gyanú)', await noOverflow());
+    await shot('114-spam-gyanu');
+    await page.click('[data-testid=inbox-spam-item][data-verdict=ketes] [data-testid=inbox-spam-keep]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=inbox-spam-item]').length === 1, null, { timeout: 8000 }).catch(() => null);
+    const kept = await one(`SELECT category, spam_decided, spam_verdict FROM mail_threads WHERE id = $1`, [sp[1].id]);
+    check('„Nem spam”: a javaslat eltűnik, a levelezés marad', kept.category === 'normal' && kept.spam_decided === 'nem_spam' && kept.spam_verdict === null, JSON.stringify(kept));
+    await page.click('[data-testid=inbox-spam-item][data-verdict=spam] [data-testid=inbox-spam-hide]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=inbox-spam-item]').length === 0, null, { timeout: 8000 }).catch(() => null);
+    const hid = await one(`SELECT t.category, t.spam_decided, (SELECT count(*)::int FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv') AS drafts FROM mail_threads t WHERE t.id = $1`, [sp[0].id]);
+    check('„Spam – elrejtés”: az elrejtettek közé kerül, a tervezet elvetve, levél nem ment ki, a Gmailből nem törlődik',
+      hid.category === 'tajekoztato' && hid.spam_decided === 'spam' && hid.drafts === 0 && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0, JSON.stringify(hid));
+    // visszaállítás, hogy a későbbi lépések ugyanazt az adatot lássák
+    await db.query(`UPDATE mail_threads SET category = 'normal', state = 'valaszra_var', spam_decided = NULL, spam_verdict = NULL, spam_reason = '' WHERE id = ANY($1)`, [sp.map((s) => s.id)]);
+    await db.query(`UPDATE drafts SET status = 'aktiv' WHERE id = (SELECT id FROM drafts WHERE thread_id = $1 ORDER BY updated_at DESC LIMIT 1)`, [sp[0].id]);
+  }
 
   // 9) Navigáció és apróságok mobilon
   await page.goto(BASE + '/levelek');
@@ -587,6 +614,7 @@ try {
   check('Steam-kulcs felismerve, belsőként jelölve', keysTxt.includes('GR8K2-7QWX4-P9ZT3') && keysTxt.includes('csak belső'), keysTxt.slice(0, 120));
   check('mobilon nincs vízszintes túlcsordulás (kulcs, deck)', await noOverflow());
   await page.goto(BASE + '/ma');
+  await page.click('[data-testid=ov-more-info] > summary');
   await page.click('[data-testid=digest-link]');
   await page.waitForSelector('[data-testid=digest]');
   const before = await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%'`);
@@ -1692,10 +1720,20 @@ try {
       && ubText.includes('ki van kapcsolva'), ubText);
     check('első csempe: „válaszra vár” – minden válaszra váró levelezés, az olvasott is', Number(await page.textContent('[data-testid=kpi-valaszra] b')) === vvAll.n
       && ((await page.textContent('[data-testid=kpi-valaszra] span')) ?? '').startsWith('válaszra vár'), `${await page.textContent('[data-testid=kpi-valaszra] b')} / ${vvAll.n}`);
-    await page.click('[data-testid=kpi-help] > summary');
-    const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
-    check('magyarázó mező: minden csempe, a Teendők és az OK mindegyik jelentése', ['válaszra vár', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Teendők', 'OK mindegyik', 'Eddig'].every((x) => help.includes(x)));
+    // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
+    const order = await page.evaluate(() => ['kpis', 'exec-summary', 'ov-featured-title', 'ov-decisions-title', 'ov-more-info'].map((id) => {
+      const el = document.querySelector(`[data-testid=${id}]`); return el ? el.getBoundingClientRect().top + window.scrollY : null; }));
+    const presentOrder = order.filter((x) => x !== null);
+    check('Ma: sorrend – csempék, vezetői összefoglaló, kiemelt lehetőségek, döntésre várnak, alul a „További infók”',
+      order[0] !== null && order[1] !== null && order[3] !== null && order[4] !== null && presentOrder.every((y, i) => i === 0 || y > presentOrder[i - 1]), JSON.stringify(order));
+    check('Ma: a „Minden OK” a döntésre várók tetején van (az első levélkártya előtt)', await page.evaluate(() => {
+      const b = document.querySelector('[data-testid=ov-okall-box]'), it = document.querySelector('[data-testid=ov-item]');
+      return !b || !it || b.getBoundingClientRect().top < it.getBoundingClientRect().top; }));
+    check('Ma: a negatív fejlemények és a magyarázat alapból becsukva', !(await page.isVisible('[data-testid=kpi-help]')) && !(await page.isVisible('[data-testid=digest-link]')));
     await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
+    await page.click('[data-testid=ov-more-info] > summary');
+    const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
+    check('magyarázó mező: minden csempe, a Döntésre várnak és a Minden OK jelentése', ['válaszra vár', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Döntésre várnak', 'Minden OK', 'Eddig'].every((x) => help.includes(x)));
     const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
     check('negatív fejlemény: 1–3 szavas címke + idézet a levélből', (await page.textContent('[data-testid=negative]:has-text("Frost Hollow") [data-testid=negative-label]').catch(() => '')) === 'kizárólagosság'
       && negText.includes('„We would need exclusivity on Quest for the first year.”'), negText.slice(0, 160));
@@ -1704,7 +1742,13 @@ try {
       AND t.state = 'valaszra_var' AND NOT t.no_reply_suggested AND cardinality(d.risk_flags) = 0 AND d.source IS DISTINCT FROM 'kezi'
       AND NOT EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) a JOIN contact_optouts o ON o.status = 'aktiv' AND (o.pattern = lower(a) OR o.pattern = '@' || split_part(lower(a), '@', 2)))`);
     const okAll = (await page.textContent('[data-testid=ov-ok-all]').catch(() => '')) ?? '';
-    check('OK mindegyik: az összes kész, kockázat nélküli válasz száma (nem csak a látható kártyáké)', ready.n === 0 ? okAll === '' : okAll.includes(`(${Math.min(ready.n, 50)}${ready.n > 50 ? ` / ${ready.n}` : ''} kész válasz)`), `${okAll} / ${ready.n}`);
+    check('Minden OK: az összes kész, kockázat nélküli válasz száma (nem csak a látható kártyáké)', ready.n === 0 ? okAll === '' : okAll.includes(`Minden OK – ${Math.min(ready.n, 50)}${ready.n > 50 ? ` / ${ready.n}` : ''} kész válasz`), `${okAll} / ${ready.n}`);
+    const notReady = await one(`SELECT count(*)::int AS n FROM mail_threads t LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
+      WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND (t.no_reply_suggested OR d.id IS NULL OR cardinality(d.risk_flags) > 0 OR d.source = 'kezi'
+        OR EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) a JOIN contact_optouts o ON o.status = 'aktiv' AND (o.pattern = lower(a) OR o.pattern = '@' || split_part(lower(a), '@', 2))))`);
+    const nrText = (await page.textContent('[data-testid=ov-not-ready]').catch(() => '')) ?? '';
+    check('Minden OK: kiírja, mi nem megy vele és miért (a szám egyezik)', notReady.n === 0 ? nrText === '' : nrText.includes(`Nem megy vele (${notReady.n})`), `${nrText} / ${notReady.n}`);
+    await page.locator('[data-testid=ov-okall-box]').screenshot({ path: `${SHOTS}/113-minden-ok.png` }).catch(() => {});
     await page.locator('[data-testid=negative]:has-text("Frost Hollow")').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/89-ma-negativ.png` });
     await page.locator('[data-testid=ov-item]:has([data-testid=recap])').screenshot({ path: `${SHOTS}/91-ma-eddig.png` });

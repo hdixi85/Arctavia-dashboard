@@ -27,8 +27,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, more = null, pendingNote = '' }: {
-  filter: string; spamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, inboxSpamCount = 0, more = null, pendingNote = '' }: {
+  filter: string; spamCount?: number; inboxSpamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -131,6 +131,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         <Link href="/levelek?f=spam" className="alert warn small" style={{ textDecoration: 'none', display: 'block' }} data-testid="spam-alert">
           ⚠ {spamCount} levél a spamben valószínűleg nem spam – nézd át ›</Link>
       )}
+      {!closedView && inboxSpamCount > 0 && (
+        <Link href="/levelek?f=spam" className="alert warn small" style={{ textDecoration: 'none', display: 'block' }} data-testid="inbox-spam-alert">
+          🚫 {inboxSpamCount} beérkezett levél spam-gyanús (a Claude szerint) – döntsd el, elrejtsük-e ›</Link>
+      )}
       {!closedView && (
         <section aria-labelledby="dontes-h">
           <div className="row" style={{ gap: 6 }}>
@@ -176,7 +180,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       {closedView && (
         <nav className="chips" aria-label="Lezárt nézetek">
           {CLOSED_CHIPS.map(([k, label]) => (
-            <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{label}{k === 'tajekoztato' && counts.tajekoztato ? ` · ${counts.tajekoztato}` : ''}{k === 'spam' && spamCount ? ` · ${spamCount}` : ''}</Link>
+            <Link key={k} className="chip" href={`/levelek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{label}{k === 'tajekoztato' && counts.tajekoztato ? ` · ${counts.tajekoztato}` : ''}{k === 'spam' && spamCount + inboxSpamCount ? ` · ${spamCount + inboxSpamCount}` : ''}</Link>
           ))}
         </nav>
       )}
