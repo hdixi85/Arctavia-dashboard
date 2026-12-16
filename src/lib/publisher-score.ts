@@ -13,7 +13,7 @@ import {
 } from './ps-data';
 import { quoteFound } from './tracking';
 import {
-  computeStaged, creatorRating, dimRating, dimSource, emptySub, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
+  computeStaged, creatorRating, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
   type PlatformTag, type Stage, type StoreState, type Sub,
 } from './ps-subs';
 import { buildMentioned } from './build-detect';
@@ -771,7 +771,7 @@ export async function gateFor(threadId: string, s: PublisherScore) {
     { key: 'complete', ok: s.rubricVersion >= 4 ? allDims : s.complete, label: 'Minden szempontra van adat',
       detail: s.complete ? 'Teljes.' : s.rubricVersion >= 4 && allDims ? 'Minden szempontra van adat (néhány részpont hiányzik – az 0-nak számít a végleges pontban).' : 'Van „nincs adat” szempont.' },
     { key: 'score', ok: point !== null && point >= set.final, label: `Publisher Score legalább ${set.final}`,
-      detail: point === null ? 'Csak előzetes pont (sáv).' : `${point}/100${s.complete ? '' : ' (a hiányzó részpont 0-nak számít)'}.` },
+      detail: point === null ? 'Csak előzetes pont.' : s.complete ? `${point}/100.` : `Még hiányzik néhány részpont – a végső kapunál a hiányzó adat nem ad pontot (így most ${point}/100).` },
     { key: 'trust', ok: s.trust >= set.trustMin, label: `Adatbizalom legalább ${set.trustMin}`, detail: `${s.trust}/100.` },
   ];
   if (s.profile === 'automatizalt') {
@@ -928,7 +928,7 @@ export async function ingestScores(raw: z.input<typeof ScoreIngest>, keyId: stri
 }
 
 /** Rövid változat a chatnek (pending) és a listákhoz. */
-export const scoreBrief = (s: PublisherScore) => ({ scoreMin: s.scoreMin, scoreMax: s.scoreMax, complete: s.complete, trust: s.trust, prescreen: s.prescreen, preliminary: true,
+export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.scoreMin, s.scoreMax), scoreMin: s.scoreMin, scoreMax: s.scoreMax, complete: s.complete, trust: s.trust, prescreen: s.prescreen, preliminary: true,
   ...(s.facts?.stage ? { stage: s.facts.stage.stage, stageMin: s.facts.stage.stageMin, stageMax: s.facts.stage.stageMax, threshold: s.facts.stage.threshold } : {}) });
 
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
@@ -946,7 +946,7 @@ export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, {
     `SELECT DISTINCT ON (x.game_id) x.* FROM (
         SELECT DISTINCT ON (s.thread_id) t.game_id, s.thread_id, s.score_min, s.score_max, s.prescreen, s.trust
           FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY s.thread_id, s.created_at DESC) x
-      ORDER BY x.game_id, x.score_min DESC, x.score_max DESC`, [gameIds]);
+      ORDER BY x.game_id, (x.score_min + x.score_max) DESC, x.score_min DESC`, [gameIds]);
   return new Map(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id }]));
 }
 

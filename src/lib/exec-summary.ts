@@ -1,4 +1,5 @@
 import { q, q1 } from './db';
+import { expectedScore } from './ps-subs';
 import { autoWaiting, CAT_LABEL, type Category } from './autonomy';
 
 /**
@@ -14,7 +15,7 @@ export type ExecSummary = {
   today: { inbound: number; sent: number; auto: number };
   waiting: { total: number; soon: number; byReason: { label: string; n: number }[]; lines: ExecLine[] };
   autoSent: ExecLine[];
-  topGames: { threadId: string; name: string; scoreMin: number; scoreMax: number; prescreen: string }[];
+  topGames: { threadId: string; name: string; scoreMin: number; scoreMax: number; score: number; prescreen: string }[];
   spam: { folder: number; inbox: number };
   negatives: number;
   text: string;
@@ -57,7 +58,8 @@ export function execText(s: Omit<ExecSummary, 'text'>): string {
   if (s.spam.folder) parts.push(`${n(s.spam.folder, 'levél')} lehet valódi a Gmail Spam mappájában – nézd át.`);
   return parts.join(' ');
 }
-export const band = (g: { scoreMin: number; scoreMax: number }) => g.scoreMin === g.scoreMax ? `${g.scoreMin}` : `${g.scoreMin}–${g.scoreMax}`;
+/** egy szám (Dani 2026-12-16): a várható pont */
+export const band = (g: { score: number }) => `${g.score}`;
 
 /** Rövid ok a „miért vár rád” listához (a „Miért nem ment ki magától?” kódjaiból). */
 const SHORT: Record<string, string> = {
@@ -93,8 +95,8 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
         FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id
        WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days'
        ORDER BY s.thread_id, s.created_at DESC) x
-     WHERE x.prescreen <> 'nem_ment_at' ORDER BY x.score_min DESC, x.score_max DESC LIMIT 3`))
-    .map((r) => ({ threadId: r.thread_id, name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), prescreen: r.prescreen }));
+     WHERE x.prescreen <> 'nem_ment_at' ORDER BY (x.score_min + x.score_max) DESC, x.score_min DESC LIMIT 3`))
+    .map((r) => ({ threadId: r.thread_id, name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: Math.round(expectedScore(Number(r.score_min), Number(r.score_max))), prescreen: r.prescreen }));
   const sp = (await q1<{ folder: number; inbox: number }>(`SELECT
       (SELECT count(*) FROM spam_candidates WHERE status = 'uj' AND legit)::int AS folder,
       (SELECT count(*) FROM mail_threads t WHERE t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL AND t.hidden_at IS NULL AND t.category = 'normal')::int AS inbox`))!;

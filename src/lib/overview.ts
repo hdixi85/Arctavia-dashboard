@@ -1,4 +1,5 @@
 import { maskKeys } from './keys';
+import { expectedScore } from './ps-subs';
 import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { runOverview } from './ai/index';
@@ -155,7 +156,7 @@ function basisOf(k: Kpis, its: (Card | OverviewItem)[], neg: NegativeItem[]): { 
     'Teendők (prioritás szerint):',
     ...its.slice(0, 8).map((c) => {
       const st = c.store_check?.items.find((i) => i.steam)?.steam;
-      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}${(c as OverviewItem).ps ? `, Publisher Score ${Math.round((c as OverviewItem).ps!.scoreMin)}–${Math.round((c as OverviewItem).ps!.scoreMax)}/100` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
+      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}${(c as OverviewItem).ps ? `, Publisher Score ${Math.round(expectedScore((c as OverviewItem).ps!.scoreMin, (c as OverviewItem).ps!.scoreMax))}/100` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
     }),
     ...(neg.length ? ['Negatív fejlemények:', ...neg.map((n) => `- ${n.name}: ${n.issue}`)] : []),
   ];

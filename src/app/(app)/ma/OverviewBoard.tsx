@@ -280,7 +280,7 @@ function ExecBox({ data }: { data: Overview }) {
 
         {e.topGames.length > 0 && <>
           <div style={{ marginTop: 8 }}><b>Legjobb játékok (Publisher Score)</b></div>
-          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-games">{e.topGames.map((g) => <li key={g.threadId}><Link className="lnk" href={`/levelek/${g.threadId}`}>{g.name}</Link> <span className="tiny muted">– {g.scoreMin === g.scoreMax ? g.scoreMin : `${g.scoreMin}–${g.scoreMax}`} pont{g.prescreen === 'adat_kell' ? ' (még bizonytalan, adat kell)' : ''}</span></li>)}</ul>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-games">{e.topGames.map((g) => <li key={g.threadId}><Link className="lnk" href={`/levelek/${g.threadId}`}>{g.name}</Link> <span className="tiny muted">– {g.score} pont{g.prescreen === 'adat_kell' ? ' (még bizonytalan, adat kell)' : ''}</span></li>)}</ul>
         </>}
         {(e.spam.folder > 0 || e.spam.inbox > 0) && <div style={{ marginTop: 8 }} data-testid="exec-spam"><b>Spam:</b> {e.spam.folder > 0 && <Link className="lnk" href="/levelek?f=spam">{e.spam.folder} levél lehet valódi a Gmail Spam mappájában</Link>}{e.spam.folder > 0 && e.spam.inbox > 0 ? ' · ' : ''}{e.spam.inbox > 0 && <Link className="lnk" href="/levelek?f=spam">{e.spam.inbox} beérkezett levél spam-gyanús</Link>}</div>}
       </details>

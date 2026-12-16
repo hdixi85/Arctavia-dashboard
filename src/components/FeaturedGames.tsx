@@ -9,7 +9,8 @@ const PRE: Record<FeaturedGame['prescreen'], { t: string; cls: string }> = {
   adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn' },
   nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad' },
 };
-export const scoreBand = (g: Pick<FeaturedGame, 'scoreMin' | 'scoreMax'>) => (g.scoreMin === g.scoreMax ? `${g.scoreMin}` : `${g.scoreMin}–${g.scoreMax}`);
+/** egy szám (Dani 2026-12-16): a várható pont – a hiányzó részpont átlagosnak számít */
+export const scoreBand = (g: Pick<FeaturedGame, 'score'>) => `${g.score}`;
 
 /** Csak akkor tölt be / játszik le, amikor a kártya legalább félig látszik (mobilon kíméli az adatforgalmat, és egyszerre csak a látható szól). */
 function useVisible<T extends Element>(): [React.RefObject<T | null>, boolean] {
@@ -69,7 +70,7 @@ function Media({ g }: { g: FeaturedGame }) {
       )}
       {!pick && page && <a className="ftrailer tiny" href={page.page} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {page.store === 'quest' ? 'a Meta Quest oldalon' : 'a Steamen'}</a>}
       {!first && !g.image && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
-      <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (sáv: legrosszabb – legjobb eset)">{scoreBand(g)}/100</span></span>
+      <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (várható pont – a hiányzó adat átlagosnak számít)">{scoreBand(g)}/100</span></span>
     </div>
   );
 }

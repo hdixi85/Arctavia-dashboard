@@ -1,4 +1,5 @@
 import { q, q1 } from './db';
+import { expectedScore } from './ps-subs';
 import { audit } from './audit';
 import { isValidEmail, normEmail } from './email';
 import { ConflictError } from './errors';
@@ -75,9 +76,9 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
     const canTest = keys.length > 0 || links.some((l) => TESTABLE.has(l.label));
     items.push({
       threadId: r.thread_id, projectId: r.project_id, name: d.gameName || 'Névtelen játék', platforms: d.platforms ?? [], genre: d.genre ?? '',
-      // a tesztelési prioritás a Publisher Score sávjának alsó végéből (a biztos rész); előszűrésen elbukott játék alacsony
-      score: ps ? Math.round(ps.scoreMin) : null, ps: ps ? { scoreMin: ps.scoreMin, scoreMax: ps.scoreMax, prescreen: ps.prescreen, trust: ps.trust } : null, certainty: r.certainty,
-      priority: ps?.prescreen === 'nem_ment_at' ? 'alacsony' : testPriority(ps ? Math.round(ps.scoreMin) : null, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
+      // a tesztelési prioritás a kijelzett egy számból (várható pont – Dani 2026-12-16); előszűrésen elbukott játék alacsony
+      score: ps ? Math.round(expectedScore(ps.scoreMin, ps.scoreMax)) : null, ps: ps ? { scoreMin: ps.scoreMin, scoreMax: ps.scoreMax, prescreen: ps.prescreen, trust: ps.trust } : null, certainty: r.certainty,
+      priority: ps?.prescreen === 'nem_ment_at' ? 'alacsony' : testPriority(ps ? Math.round(expectedScore(ps.scoreMin, ps.scoreMax)) : null, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
       fundingNeed: d.fundingNeed ?? '', releaseDate: d.releaseDate ?? '', metrics: (d.metrics ?? []).map((m) => ({ label: m.label, value: m.value, kind: m.kind })),
       links, decks, keys: keys.map((k) => ({ platform: k.platform })), nextStep: d.nextStep ?? '', questions: (r.summary?.open ?? []).slice(0, 2),
     });
@@ -95,10 +96,10 @@ export function renderBody(day: string, since: Date, items: DigestItem[], extra:
   if (!items.length) out.push('Nincs új vagy frissült játékmegkeresés az előző összefoglaló óta.', '');
   else {
     out.push('ÚJ / FRISSÜLT JÁTÉKOK (Publisher Score szerint)', '');
-    items.sort((a, b) => (b.ps?.scoreMin ?? -1) - (a.ps?.scoreMin ?? -1));
+    items.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
     items.forEach((it, i) => {
       const pre = { atment: 'átment', nem_ment_at: 'nem ment át', adat_kell: 'adat kell' } as Record<string, string>;
-      const L: string[] = [`${i + 1}) ${it.name} – ${it.ps ? `Publisher Score ${Math.round(it.ps.scoreMin)}–${Math.round(it.ps.scoreMax)}/100 (előszűrés: ${pre[it.ps.prescreen] ?? it.ps.prescreen}, adatbizalom ${it.ps.trust}/100)` : 'Publisher Score: még nincs'}`];
+      const L: string[] = [`${i + 1}) ${it.name} – ${it.ps ? `Publisher Score ${it.score}/100 (előszűrés: ${pre[it.ps.prescreen] ?? it.ps.prescreen}, adatbizalom ${it.ps.trust}/100)` : 'Publisher Score: még nincs'}`];
       const pg = [it.platforms.length ? `Platform: ${it.platforms.join(', ')}` : '', nz(it.genre) ? `Műfaj: ${it.genre}` : ''].filter(Boolean).join(' · ');
       if (pg) L.push(pg);
       L.push(`Tesztelési prioritás: ${it.priority}`);
