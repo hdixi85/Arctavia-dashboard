@@ -34,13 +34,13 @@ export const CAT_HELP: Record<Category, string> = {
   store_link: 'A válasz csak hiányzó anyagot kér (store link, build, trailer, pitch deck, kulcs), semmi mást nem vállal.',
   creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
   utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
-  koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy erről az értékelés után beszélünk. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” szabály szerinti helyzet van: null.',
-  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés nélkül. Más esetben ezt a kulcsot soha ne add.',
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy a részletekről az értékelés után beszélünk. Pénzügyi / feltétel-kérdés (finanszírozás, előleg, bevételmegosztás, NDA, feltételek) esetén is ez a téma (Dani 2026-12-16: B): a válaszban pénzügyi szó, összeg, igen / nem ne legyen, és adj feladat-javaslatot a döntésről (kind = "dontes_elokeszites"). null csak: valódi tárgyalás vagy szerződés, rendezvény, kiadói együttműködés, és a replyRules „ember dönt” esetei.',
+  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Más esetben ezt a kulcsot soha ne add.',
 };
 /** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
 export const CAT_HELP_UI: Partial<Record<Category, string>> = {
-  koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” helyzet van, ide nem sorolja – az eléd kerül.',
-  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés; minden más esetben az eléd kerül.',
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a partner pénzről vagy feltételekről kérdez, a válasz csak annyi, hogy a részletekről az értékelés után beszélünk – a pénzügyi döntés feladatként nálad marad. Valódi tárgyalás, szerződés, rendezvény vagy kiadói együttműködés az eléd kerül.',
+  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés – akkor is, ha a fejlesztő pénzt kér (elutasításkor semmit nem vállalunk); minden más esetben az eléd kerül.',
 };
 
 type Who = PWho & { id: string };
@@ -443,8 +443,9 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
-  // elutasításnál csak a mi szövegünkben lévő pénzügyi ajánlat állít meg (a bejövő finanszírozási kérést nem teljesítjük, csak udvariasan nemet mondunk)
-  if (d.cat === 'elutasitas' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  // elutasításnál és köszönő levélnél csak a mi szövegünkben lévő pénzügyi szó / összeg állít meg (Dani 2026-12-16: A, B) – a bejövő
+  // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
+  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.decision_deadline) r.push('hatarido');
   if (d.ai_fallback) r.push('ai_hiba');

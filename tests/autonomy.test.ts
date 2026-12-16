@@ -7,7 +7,7 @@ import {
 } from '@/lib/autonomy';
 import { createRule, setRuleStatus, updateRule } from '@/lib/coach';
 import { categoriesForScopes } from '@/lib/autonomy-reset';
-import { createIngestKey, pendingForChat } from '@/lib/ingest';
+import { createIngestKey, MONEY_DECISION_TASK, pendingForChat } from '@/lib/ingest';
 import { approveAndSend, resetSendAsCache } from '@/lib/send';
 import { setStop } from '@/lib/stops';
 import { apiDenied } from '@/lib/permissions';
@@ -239,16 +239,21 @@ describe('Önálló küldés (worker)', () => {
     expect(r.sent).toBe(0);
   });
 
-  it('Köszönő / átnézzük (Dani 2026-12-16): kapu nélkül bekapcsolható; a bejövő pénzügyi kérés itt is megállít', async () => {
+  it('Köszönő / átnézzük (Dani 2026-12-16): kapu nélkül bekapcsolható; a bejövő pénzügyi kérés nem állítja meg (B), a saját szövegben lévő pénzügyi szó igen', async () => {
     const d = await ready('Lantern', 'koszono');
     await activateCategory('koszono', dani);                          // kapu nélkül („Kapu nélkül”)
     await setDryRun('koszono', true, dani);
     await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
-    await q(`UPDATE drafts SET tags = '{penzugy}' WHERE id = $1`, [d.id]);                                     // a pitch finanszírozást kér
-    expect((await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code)).toContain('penzugy');
+    const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
+    await q(`UPDATE drafts SET tags = '{penzugy}', body = 'Hi,\n\nThank you for the materials. We will review them, and we can discuss the details after our evaluation.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);   // a pitch finanszírozást kér
+    expect(await why()).toEqual([]);
+    await q(`UPDATE drafts SET body = body || '\nWe could cover the funding.' WHERE id = $1`, [d.id]);
+    expect(await why()).toContain('penzugy');                                      // a saját szövegben vállalt / említett pénz megállít
     expect(await autoSendTick()).toMatchObject({ dry: 0, sent: 0 });
-    await q(`UPDATE drafts SET tags = '{}' WHERE id = $1`, [d.id]);
+    await q(`UPDATE drafts SET body = replace(body, '\nWe could cover the funding.', '') WHERE id = $1`, [d.id]);
     expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+    await q(`UPDATE drafts SET auto_category = 'store_link' WHERE id = $1`, [d.id]);
+    expect(await why()).toContain('penzugy');                                      // más témánál a bejövő pénzügyi jelölés továbbra is megállít
   });
 
   it('Pitch elutasítása: csak ha a legutóbbi Publisher Score szerint az előszűrés nem ment át, és nincs „Kell” döntés', async () => {
@@ -512,5 +517,36 @@ describe('Kapcsolódások', () => {
     expect(p.autonomy.fetch).toBe('/api/ingest/autonomy');
     expect(apiDenied({ role: 'csapattag' }, 'POST', '/api/autonomy')).toBeNull();
     expect(apiDenied({ role: 'kozremukodo' }, 'GET', '/api/autonomy')).not.toBeNull();
+  });
+
+  it('pénzügyi kérdésre köszönő levél (Dani 2026-12-16: B): a döntés feladat-javaslatként megmarad – ha a chat kihagyja, az app veszi fel', async () => {
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const t = (await q1<{ id: string; provider_thread_id: string; last_inbound: string; last_inbound_id: string }>(`SELECT t.id, t.provider_thread_id, t.last_inbound_id, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last_inbound FROM mail_threads t WHERE t.subject LIKE 'Publishing pitch: Lantern%'`))!;
+    const post = (extra: Record<string, unknown>) => briefPOST(new Request('http://x/api/ingest/briefing', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` },
+      body: JSON.stringify({ items: [{ providerThreadId: t.provider_thread_id, lastInboundMessageId: t.last_inbound, priority: 'kozepes', summary: 'Anyagot küldött.', suggestedAction: 'Átnézni.', needsReply: true, waitingFor: '',
+        reply: 'Hi Mira,\n\nThank you for the materials. We will review them, and we can discuss the details after our evaluation.\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: false, metrics: [], warnings: [], autoCategory: 'koszono', ...extra }] }) }));
+    const sugg = async () => (await q<{ title: string; kind: string; priority: string }>(`SELECT title, kind, priority FROM task_suggestions WHERE thread_id = $1 ORDER BY created_at`, [t.id]));
+    // pénz nélküli bejövő levél → nincs külön döntési javaslat
+    await q(`UPDATE mail_messages SET body_text = 'Here is our trailer and the Steam page.' WHERE id = $1`, [t.last_inbound_id]);
+    expect((await post({ tasks: [] })).status).toBe(200);
+    expect(await sugg()).toEqual([]);
+    // finanszírozást kér, a chat nem adott feladatot → az app veszi fel (magas, döntés-előkészítés); a téma megmarad
+    await q(`UPDATE mail_messages SET body_text = 'We are looking for milestone funding of $40,000 and a revenue share.' WHERE id = $1`, [t.last_inbound_id]);
+    expect((await post({ tasks: [] })).status).toBe(200);
+    expect(await sugg()).toEqual([{ title: MONEY_DECISION_TASK.title, kind: 'dontes_elokeszites', priority: 'magas' }]);
+    expect((await q1<{ auto_category: string }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.id]))!.auto_category).toBe('koszono');
+    // ha a chat maga adott döntési javaslatot, az app nem tesz mellé még egyet
+    await q(`DELETE FROM task_suggestions WHERE thread_id = $1`, [t.id]);
+    expect((await post({ tasks: [{ title: 'Finanszírozási kérés – döntés', reason: 'Mérföldkő-finanszírozást kér.', kind: 'dontes_elokeszites', priority: 'magas', owner: null, due: null, dueQuote: null }] })).status).toBe(200);
+    expect((await sugg()).map((s) => s.title)).toEqual(['Finanszírozási kérés – döntés']);
+    // más témánál (pl. anyagbekérés) az app nem vesz fel külön döntést
+    await q(`DELETE FROM task_suggestions WHERE thread_id = $1`, [t.id]);
+    expect((await post({ autoCategory: 'store_link', tasks: [] })).status).toBe(200);
+    expect(await sugg()).toEqual([]);
+    // a chat utasítása leírja mindkét eltérést
+    const p = await pendingForChat() as { autoCategories: { key: string; when: string }[]; rules: string[] };
+    expect(p.autoCategories.find((c) => c.key === 'koszono')!.when).toContain('Dani 2026-12-16: B');
+    expect(p.autoCategories.find((c) => c.key === 'elutasitas')!.when).toContain('Dani 2026-12-16: A');
+    expect(p.rules.join('\n')).toContain('önmagában NEM ok a null-ra');
   });
 });
