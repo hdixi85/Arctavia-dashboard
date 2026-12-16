@@ -8,6 +8,7 @@ import {
 import { createRule, setRuleStatus, updateRule } from '@/lib/coach';
 import { categoriesForScopes } from '@/lib/autonomy-reset';
 import { createIngestKey, MONEY_DECISION_TASK, pendingForChat } from '@/lib/ingest';
+import { mentionsBuild } from '@/lib/build-detect';
 import { approveAndSend, resetSendAsCache } from '@/lib/send';
 import { setStop } from '@/lib/stops';
 import { apiDenied } from '@/lib/permissions';
@@ -258,6 +259,7 @@ describe('Önálló küldés (worker)', () => {
 
   it('Pitch elutasítása: csak ha a legutóbbi Publisher Score szerint az előszűrés nem ment át, és nincs „Kell” döntés', async () => {
     const d = await ready('Lantern', 'elutasitas');
+    await q(`UPDATE mail_messages SET body_text = 'We are looking for milestone funding for our game.', attachments = '[]' WHERE thread_id = $1 AND direction = 'in'`, [d.thread_id]);   // build nélkül (lásd a kipróbálatlan-build tesztet)
     await q(`UPDATE drafts SET tags = '{penzugy}', body = 'Hi,\n\nThank you for sending us your game. It is not a fit for our portfolio right now. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);
     await activateCategory('elutasitas', dani);
     await setDryRun('elutasitas', true, dani);
@@ -278,6 +280,44 @@ describe('Önálló küldés (worker)', () => {
     expect(await why()).toContain('penzugy');                                      // a saját szövegben lévő összeg viszont megállít
     await q(`UPDATE drafts SET body = replace(body, '\nOur fee would be $500.', '') WHERE id = $1`, [d.id]);
     expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+  });
+
+  it('kipróbálatlan build (Dani 2026-12-16): ha a fejlesztő buildet küldött / ígért, és nincs beküldött QA, az elutasítás nem megy ki magától', async () => {
+    const d = await ready('Lantern', 'elutasitas');
+    await q(`UPDATE drafts SET body = 'Hi,\n\nThank you for sending us your game. It is not a fit for our portfolio right now. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);
+    await activateCategory('elutasitas', dani);
+    await setDryRun('elutasitas', true, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 10, 40, 50, 'nem_ment_at')`, [d.thread_id]);
+    const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
+    const inbound = (await q1<{ id: string }>(`SELECT last_inbound_id AS id FROM mail_threads WHERE id = $1`, [d.thread_id]))!.id;
+    await q(`UPDATE mail_messages SET body_text = 'Here is our pitch deck.' WHERE thread_id = $1 AND direction = 'in'`, [d.thread_id]);
+    expect(await why()).toEqual([]);                                                // build nélkül az elutasítás kimehet
+    // ígért build (sortöréssel is) → ember dönt
+    await q(`UPDATE mail_messages SET body_text = 'We will prepare a playable\nWindows build next week.' WHERE id = $1`, [inbound]);
+    expect(await why()).toEqual(['build_kiprobalatlan']);
+    expect(await autoSendTick()).toMatchObject({ dry: 0, sent: 0 });
+    // csatolmányként küldött build is számít
+    await q(`UPDATE mail_messages SET body_text = 'See attached.', attachments = '[{"name": "Game_v0.3.apk", "size": 1, "mimeType": "application/octet-stream"}]' WHERE id = $1`, [inbound]);
+    expect(await why()).toEqual(['build_kiprobalatlan']);
+    // beküldött emberi QA a játékhoz → már kipróbálták, az elutasítás mehet
+    const g = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Buildtest Game', 'buildtest game') RETURNING id`))!.id;
+    await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [d.thread_id, g]);
+    const a = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $2, 'assigned', current_date) RETURNING id`, [g, dani.id]))!.id;
+    expect(await why()).toEqual(['build_kiprobalatlan']);                           // kiosztott, de be nem küldött teszt még nem számít
+    await q(`UPDATE qa_assignments SET status = 'submitted' WHERE id = $1`, [a]);
+    await q(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+      VALUES ($1,$2,$3,3,3,3,3,3,3,3,'a','b','c','d','e','Quest 3',60,'0.3',current_date,true,false)`, [a, g, dani.id]);
+    expect(await why()).toEqual([]);
+    expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+  });
+
+  it('build-felismerés: küldött / ígért / csatolt build, kulcs, letöltési link; sima pitch nem', () => {
+    for (const t of ['We will prepare a playable\nWindows build.', 'Here is the Steam key for you.', 'You can download it from itch.io.', 'I attached the demo.', 'The demo is ready, link below.',
+      'Beta build available on request.', 'A playable\nversion is coming soon.', 'Join via App Lab.', 'Game_v1.exe', 'Küldjük a játszható verziót.', 'A buildet holnap feltöltjük.'])
+      expect([t, mentionsBuild(t)]).toEqual([t, true]);
+    for (const t of ['Here is our pitch deck and trailer.', 'We are looking for milestone funding.', 'We want to build a strong community.', 'Our Steam page is live.', 'Csatoltuk a pitch decket.', 'We are sending a demo video of the gameplay.', 'The demo trailer link is below.'])
+      expect([t, mentionsBuild(t)]).toEqual([t, false]);
   });
 
   it('054: a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt); más tervezet nem változik', async () => {
@@ -548,5 +588,31 @@ describe('Kapcsolódások', () => {
     expect(p.autoCategories.find((c) => c.key === 'koszono')!.when).toContain('Dani 2026-12-16: B');
     expect(p.autoCategories.find((c) => c.key === 'elutasitas')!.when).toContain('Dani 2026-12-16: A');
     expect(p.rules.join('\n')).toContain('önmagában NEM ok a null-ra');
+  });
+
+  it('kipróbálatlan build (Dani 2026-12-16): nem átment előszűrésnél a köszönő („kipróbáljuk”) téma megmarad; build nélkül nem; a pending jelzi', async () => {
+    const k = (await createIngestKey(dani.id, 'teszt')).key;
+    const t = (await q1<{ id: string; provider_thread_id: string; last_inbound: string; last_inbound_id: string }>(`SELECT t.id, t.provider_thread_id, t.last_inbound_id, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last_inbound FROM mail_threads t WHERE t.subject LIKE 'Publishing pitch: Lantern%'`))!;
+    await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 10, 40, 50, 'nem_ment_at')`, [t.id]);
+    const post = (autoCategory: string) => briefPOST(new Request('http://x/api/ingest/briefing', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` },
+      body: JSON.stringify({ items: [{ providerThreadId: t.provider_thread_id, lastInboundMessageId: t.last_inbound, priority: 'kozepes', summary: 'Pitch.', suggestedAction: 'Átnézni.', needsReply: true, waitingFor: '',
+        reply: 'Hi Mira,\n\nThank you for the update. We will try the build and get back to you.\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: false, metrics: [], warnings: [], autoCategory, tasks: [] }] }) }));
+    const catNow = async () => (await q1<{ auto_category: string | null }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.id]))!.auto_category;
+    const flag = async () => ((await pendingForChat()) as { threads: { providerThreadId: string; buildUntested: boolean }[] }).threads.find((x) => x.providerThreadId === t.provider_thread_id)?.buildUntested;
+    await q(`UPDATE mail_messages SET body_text = 'Here is our pitch deck.' WHERE thread_id = $1 AND direction = 'in'`, [t.id]);
+    expect(await flag()).toBe(false);
+    await q(`UPDATE mail_messages SET body_text = 'We will send the test build tomorrow.' WHERE id = $1`, [t.last_inbound_id]);
+    expect(await flag()).toBe(true);
+    await q(`UPDATE mail_messages SET body_text = 'Here is our pitch deck.' WHERE id = $1`, [t.last_inbound_id]);
+    expect((await post('koszono')).status).toBe(200);
+    expect(await catNow()).toBeNull();                                              // build nélkül nem átment játéknál csak az elutasítás lehet önálló
+    await q(`UPDATE mail_messages SET body_text = 'The playable demo is ready, download link: example.com/demo' WHERE id = $1`, [t.last_inbound_id]);
+    expect((await post('koszono')).status).toBe(200);
+    expect(await catNow()).toBe('koszono');
+    expect((await post('elso_pitch')).status).toBe(200);
+    expect(await catNow()).toBeNull();                                              // más téma továbbra sem
+    const p = await pendingForChat() as { rules: string[]; autoCategories: { key: string; when: string }[] };
+    expect(p.rules.join('\n')).toContain('buildUntested = true');
+    expect(p.autoCategories.find((c) => c.key === 'elutasitas')!.when).toContain('buildUntested = true');
   });
 });
