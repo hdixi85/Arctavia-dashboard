@@ -604,7 +604,7 @@ Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézz
 - **Kiemelt lehetőségek:** a régi, szabályalapú demó-értékelés (külső AI módban minden VR-játékra ~70) helyett a Publisher Score. A Ma oldalon a legjobb 5 (az előszűrésen elbukott nem kiemelt), a végén „Összes játék (N)” → `/ma/lehetosegek`
   (pontszám szerint, az elbukottak külön, a lista végén). A kártyán: pontsáv, előszűrés, adatbizalom, erősség, kockázat, linkek. Csak az utóbbi 45 napban mozgott, nem rejtett levelezés.
 - **Videó magától, hang nélkül**, amikor a kártya legalább félig látszik: Steam-trailer, különben YouTube / Vimeo link a levélből (YouTube: `youtube-nocookie.com`). A Steam 2025 óta HLS-ben adja a trailert
-  (ellenőrizve 2026-12-16 a Steam appdetails válaszán: `movies[].hls_h264`, mp4 nincs) – iPhone / Safari / Android natívan játssza; ahol nem (pl. asztali Chrome), ott kép + „Trailer a Steamen” link.
+  (ellenőrizve 2026-12-16 a Steam appdetails válaszán: `movies[].hls_h264`, mp4 nincs) – iPhone / Safari natívan játssza (valódi iPhone-on még nem kipróbálva: a teszt-böngésző Chromium); ahol nem (pl. asztali Chrome), ott kép + „Trailer a Steamen” link.
   A régebben mentett bolti adatokban nincs trailer: a worker 5 percenként legfeljebb 4 pontozott játéknál pótolja (`fillMissingTrailers`); a „nincs trailer” is mentődik.
 - **Önálló küldés – két új téma (kapu és próbakör nélkül bekapcsolható, alapból KI):** „Köszönő / átnézzük válasz” (csak köszönet / átnézzük, ígéret és üzleti érdemi válasz nélkül; a bejövő pénzügyi kérés itt is megállít)
   és „Pitch elutasítása” (csak ha a legutóbbi Publisher Score előszűrése „nem ment át”, és nincs „Kell” döntés; pénzügyi összeg a mi szövegünkben megállít). A chat utasítása: többedik körnél nem eszkalál pusztán a sorszám miatt (leírás 5.).
@@ -615,6 +615,8 @@ Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézz
   (Steam / itch / Quest link, pitch, demo, trailer, press kit stb.). Lapozva 200 szálig visszanéz, a már látottat kihagyja. Migráció 060: a régi „Tömeges vagy nem nekünk címzett” kiszűrtek újra átnézésre kerülnek.
 - Fájlok: `src/lib/featured.ts`, `src/components/FeaturedGames.tsx`, `src/app/(app)/ma/lehetosegek/`, `src/lib/exec-summary.ts`, `src/lib/autonomy*.ts`, `src/lib/spam.ts`, `src/lib/mail/gmail-provider.ts`, `src/lib/market/sources.ts`.
 - Teszt: `tests/featured.test.ts`, `tests/exec-summary.test.ts` (új), `tests/autonomy.test.ts`, `tests/publisher-score.test.ts`, `tests/spam.test.ts` (bővítve); e2e: kiemelt sáv, Összes játék, összefoglaló lenyitva, 6 téma.
+- Mutációs ellenőrzés: 19 szándékos hibából 19-et elkap (az első körben 6-ot nem – a teszteket szigorítottam). Teljes futás (2026-12-16): vitest 532/532, build OK, e2e 511/511.
+- Az Önállóság oldalon az új témák közérthető leírást kapnak (`CAT_HELP_UI`); a Claude a mezőnevekkel ellátott változatot kapja.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

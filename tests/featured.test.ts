@@ -33,6 +33,7 @@ describe('videó a linkből', () => {
     expect(videoFromUrl('https://vimeo.com/123456789')).toMatchObject({ src: expect.stringContaining('muted=1') });
     expect(videoFromUrl('https://www.youtube.com/watch?v=rovid')).toBeNull();             // nem 11 jeles azonosító
     expect(videoFromUrl('https://evil.example/watch?v=dQw4w9WgXcQ')).toBeNull();
+    expect(videoFromUrl('https://evil.example/video/123456789')).toBeNull();               // csak a vimeo.com számazonosítója
     expect(videoFromUrl('javascript:alert(1)')).toBeNull();
     expect(videoFromUrl('nem link')).toBeNull();
   });
@@ -55,7 +56,7 @@ describe('kiemelt játékok', () => {
     await ps(ids[0], 50, 90, 'adat_kell', 'A');
     await ps(ids[1], 70, 75, 'atment', 'B');
     await ps(ids[2], 70, 80, 'atment', 'C');
-    await ps(ids[3], 20, 40, 'nem_ment_at', 'D');
+    await ps(ids[3], 45, 55, 'nem_ment_at', 'D');                                     // a pontja magasabb, mint G alsó határa – mégis a végén
     await ps(ids[4], 61, 61, 'atment', 'E');
     await ps(ids[5], 62, 70, 'atment', 'F');
     await ps(ids[6], 30, 85, 'adat_kell', 'G');
@@ -66,6 +67,7 @@ describe('kiemelt játékok', () => {
     const all = await featuredGames();
     expect(all.map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A', 'G', 'D']);
     expect(await featuredCount()).toBe(7);
+    expect((await featuredGames({ kiemelt: true })).map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A', 'G']);   // korlát nélkül sem kiemelt az elbukott
     expect(top[0]).toMatchObject({ scoreMin: 70, scoreMax: 80, prescreen: 'atment', trust: 64, pros: ['jó'], risks: ['kockázat'] });
     const o = await overview();
     expect(o.featured.map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A']);

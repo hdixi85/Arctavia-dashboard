@@ -4,6 +4,7 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { execSummary, execText } from '@/lib/exec-summary';
 import { overview } from '@/lib/overview';
 import { syncInbox } from '@/lib/inbox';
+import { activateCategory } from '@/lib/autonomy';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -33,6 +34,7 @@ describe('vezetői összefoglaló', () => {
     const d = (await q1<{ id: string; version: number }>(`SELECT id, version FROM drafts WHERE status = 'aktiv' LIMIT 1`))!;
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, body, to_addrs, created_at) VALUES ('store_link', $1, $2, $3, false, 'elkuldve', 'b', '{a@b.example}', ${YDAY})`, [d.id, d.version, t]);
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, body, to_addrs, created_at) VALUES ('store_link', $1, $2, $3, true, 'proba', 'b', '{a@b.example}', ${YDAY})`, [d.id, d.version + 1, t]);
+    await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, body, to_addrs, created_at) VALUES ('store_link', $1, $2, $3, true, 'ellenorzes_alatt', 'b', '{a@b.example}', ${YDAY})`, [d.id, d.version + 2, t]);
     const s = await execSummary({ negatives: 0 });
     expect(s.yesterday.inbound - before.yesterday.inbound).toBe(2);
     expect(s.yesterday.informational - before.yesterday.informational).toBe(1);
@@ -51,6 +53,22 @@ describe('vezetői összefoglaló', () => {
     expect(s.waiting.byReason.reduce((a, r) => a + r.n, 0) + s.waiting.soon).toBe(s.waiting.total);
     expect(s.waiting.lines.every((l) => l.note.length > 0)).toBe(true);
     expect(o.exec?.text).toBe(s.text);
+  });
+
+  it('ami csak a várakozási idő miatt nem ment még ki, az „hamarosan magától kimegy”, nem „rád vár”', async () => {
+    const dani = (await q1<{ id: string; role: 'admin' }>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
+    const d = (await q1<{ id: string; thread_id: string }>(`SELECT d.id, d.thread_id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+       WHERE d.status = 'aktiv' AND t.state = 'valaszra_var' AND t.category = 'normal' AND t.hidden_at IS NULL AND t.project_id IS NULL ORDER BY t.last_message_at DESC LIMIT 1`))!;
+    await q(`UPDATE drafts SET auto_category = 'koszono', body = $2, tags = '{}', risk_flags = '{}', source = 'ai', ai_fallback = false, decision_deadline = NULL, updated_at = now() WHERE id = $1`,
+      [d.id, 'Hi,\n\nThank you for your email, we will review it and get back to you.\n\nBest regards,\nThe Arctavia Team']);
+    await q(`DELETE FROM coach_requests WHERE thread_id = $1`, [d.thread_id]);
+    await q(`UPDATE mail_threads SET no_reply_suggested = false, ai_pending_at = NULL WHERE id = $1`, [d.thread_id]);
+    await activateCategory('koszono', dani);
+    const s = await execSummary({ negatives: 0 });
+    const line = s.waiting.lines.find((l) => l.threadId === d.thread_id)!;
+    expect(line.note).toBe('hamarosan magától kimegy');
+    expect(s.waiting.soon).toBeGreaterThanOrEqual(1);
+    expect(s.text).toContain(`; ${s.waiting.soon} hamarosan magától kimegy`);
   });
 
   it('legjobb játékok: a legutóbbi Publisher Score szerint, az előszűrésen elbukott kimarad', async () => {

@@ -56,8 +56,11 @@ describe('spam-ellenőrzés', () => {
     await spam('s-other', 'bob@else.example', 'Indie game pitch', 'Our studio game demo', {}, '{undisclosed-recipients@else.example}');
     // küldőprogrammal (List-Unsubscribe) küldött pitch, Steam-linkkel
     await spam('s-mailer', 'eve@pixelmoth.example', 'Moth Hollow – publishing inquiry', 'Hi! Our game is on Steam: https://store.steampowered.com/app/123/ – looking for a publisher.', { 'List-Unsubscribe': '<mailto:u@pixelmoth.example>' });
+    // BCC-ben kapott, nem tömeges levél játék-jel nélkül is átnézésre kerül (nem esik ki az előszűrésen)
+    await spam('s-bcc-plain', 'kim@partner.example', 'Quick question', 'Hello, could we schedule a short call next week?', {}, '{undisclosed-recipients@partner.example}');
     const r = await scanSpam({ force: true });
-    expect(r).toEqual({ checked: 5, flagged: 3 });
+    expect(r?.checked).toBe(6);
+    expect((await q1<{ reason: string }>(`SELECT reason FROM spam_candidates WHERE from_addr = 'kim@partner.example'`))!.reason).not.toMatch(/Tömeges levél/);
     const open = await openSpamCandidates();
     expect(open.map((o) => o.from_addr).sort()).toEqual(['ana@frostbyte.example', 'bob@else.example', 'eve@pixelmoth.example']);
     expect((await q1<{ reason: string }>(`SELECT reason FROM spam_candidates WHERE from_addr = 'news@tools.example'`))!.reason).toMatch(/Tömeges levél/);

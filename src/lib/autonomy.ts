@@ -37,6 +37,12 @@ export const CAT_HELP: Record<Category, string> = {
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy erről az értékelés után beszélünk. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” szabály szerinti helyzet van: null.',
   elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés nélkül. Más esetben ezt a kulcsot soha ne add.',
 };
+/** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
+export const CAT_HELP_UI: Partial<Record<Category, string>> = {
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” helyzet van, ide nem sorolja – az eléd kerül.',
+  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés; minden más esetben az eléd kerül.',
+};
+
 type Who = PWho & { id: string };
 const isCat = (s: string): s is Category => (CATEGORIES as readonly string[]).includes(s);
 

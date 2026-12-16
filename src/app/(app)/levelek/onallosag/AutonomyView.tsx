@@ -62,7 +62,7 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
             <div className="tiny muted">Számlálás kezdete: {fmtDateTime(c.countFrom)} ({c.countReason})</div>
             {c.gate.ok ? <div className="alert ok small" data-testid="gate-ok">Teljesíti a feltételeket{c.mode === 'auto' ? '.' : ' – admin bekapcsolhatja.'}</div>
               : <div className="small" data-testid="gate-missing"><span className="muted">Még hiányzik:</span><ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{c.gate.missing.map((m, i) => <li key={i}>{m}</li>)}</ul>
-                {c.gateOptional && c.mode !== 'auto' && <div className="tiny muted" data-testid="gate-optional">{c.canActivate ? 'Ennél a témánál admin a feltételek nélkül is bekapcsolhatja (Dani döntése, 2026-12-15).' : 'Kritikus hiba után ennél a témánál sem kapcsolható be – előbb indítsd újra a számlálást.'}</div>}</div>}
+                {c.gateOptional && c.mode !== 'auto' && <div className="tiny muted" data-testid="gate-optional">{c.canActivate ? 'Ennél a témánál admin a feltételek nélkül is bekapcsolhatja (Dani döntése).' : 'Kritikus hiba után ennél a témánál sem kapcsolható be – előbb indítsd újra a számlálást.'}</div>}</div>}
             {c.note && <div className="alert warn small">{c.note}</div>}
             {data.degrading.includes(c.key) && <div className="alert warn small">Az utolsó 7 nap szúrópróbáiban több hiba volt – javasolt visszaállítani jóváhagyásra.</div>}
             {c.mode === 'auto' && <div className="tiny muted">Bekapcsolta: {c.changedBy ?? '–'}{c.changedAt ? `, ${fmtDateTime(c.changedAt)}` : ''} · ma {c.autoToday} levél{c.samplesOpen ? ` · ${c.samplesOpen} szúrópróba vár` : ''}</div>}
