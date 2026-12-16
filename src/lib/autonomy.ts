@@ -11,6 +11,7 @@ import { pushToUsers } from './push';
 import { approveAndSend } from './send';
 import { emailStopped } from './stops';
 import { autoMoneyBlocked, moneyOffer } from './draft-tags';
+import { buildUntested } from './build-detect';
 
 /**
  * 5.3 Betanításból fokozatos önállóság – kategóriánként.
@@ -35,12 +36,12 @@ export const CAT_HELP: Record<Category, string> = {
   creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
   utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy a részletekről az értékelés után beszélünk. Pénzügyi / feltétel-kérdés (finanszírozás, előleg, bevételmegosztás, NDA, feltételek) esetén is ez a téma (Dani 2026-12-16: B): a válaszban pénzügyi szó, összeg, igen / nem ne legyen, és adj feladat-javaslatot a döntésről (kind = "dontes_elokeszites"). null csak: valódi tárgyalás vagy szerződés, rendezvény, kiadói együttműködés, és a replyRules „ember dönt” esetei.',
-  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Más esetben ezt a kulcsot soha ne add.',
+  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Ha a szálnál buildUntested = true (buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el: köszönő válasz, „koszono”, és feladat-javaslat a kipróbálásról. Más esetben ezt a kulcsot soha ne add.',
 };
 /** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
 export const CAT_HELP_UI: Partial<Record<Category, string>> = {
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a partner pénzről vagy feltételekről kérdez, a válasz csak annyi, hogy a részletekről az értékelés után beszélünk – a pénzügyi döntés feladatként nálad marad. Valódi tárgyalás, szerződés, rendezvény vagy kiadói együttműködés az eléd kerül.',
-  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés – akkor is, ha a fejlesztő pénzt kér (elutasításkor semmit nem vállalunk); minden más esetben az eléd kerül.',
+  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés – akkor is, ha a fejlesztő pénzt kér (elutasításkor semmit nem vállalunk). Ha buildet / demót küldött vagy ígért, és még senki nem próbálta ki, nem utasítja el magától: előbb ki kell próbálni. Minden más esetben az eléd kerül.',
 };
 
 type Who = PWho & { id: string };
@@ -408,6 +409,7 @@ export const AUTO_BLOCK_LABEL = {
   coach: 'Nyitott „Mit változtassak?” kérés.',
   spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
   nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az előszűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
+  build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
@@ -418,7 +420,9 @@ type Candidate = { id: string; version: number; thread_id: string; subject: stri
   last_message_id: string | null; risk_flags: string[]; tags: string[]; decision_deadline: string | null; ai_fallback: boolean; source: string; updated_at: string;
   no_reply_suggested: boolean; ai_pending: boolean; spam: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean;
   /** a játék legutóbbi Publisher Score-ja szerint az előszűrés nem ment át (az elutasítás téma feltétele) */
-  prescreen_failed?: boolean };
+  prescreen_failed?: boolean;
+  /** a fejlesztő buildet küldött / ígért, de még nincs emberi QA (Dani 2026-12-16) – elutasítás nem mehet magától */
+  build_untested?: boolean };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -432,7 +436,10 @@ async function candidates(): Promise<Candidate[]> {
             EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
-      WHERE ${SCOPE} ORDER BY d.ready_at`);
+      WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
+    const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas').map((r) => r.thread_id));
+    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id) }));
+  });
 }
 
 /** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
@@ -447,6 +454,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
   if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
+  if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.decision_deadline) r.push('hatarido');
   if (d.ai_fallback) r.push('ai_hiba');
   if (d.source === 'kezi') r.push('kezi');

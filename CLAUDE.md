@@ -289,3 +289,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 32. **Kevesebb emberi döntés** (Dani 2026-12-16: „a lehető legkevesebbet … csak a végső dolgokban”; „A: Igen”, „B: Igen” – tudatos eltérés a V1.8-tól): pénzkérésnél is magától mehet
    az előszűrésen nem átment játék elutasítása (A), és a köszönő levél („a részletekről az értékelés után beszélünk”) – a pénzügyi döntés feladat-javaslatként marad, ha a chat kihagyja, az app veszi fel (B).
    Migráció 062 (újrabesorolás); állapot `IMPLEMENTATION_STATUS.md` 47. Kiinduló helyzet: 6 levelezés várt döntésre (Padma, vulkáni sandbox, Hansan, Arcade Heroes, Gesture Royale, KICKSLAUGHT-scout).
+   **Összevonva (Dani: „Elesitheted”, 2026-12-16): PR #60**; vitest 542/542, e2e 517/517; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/levelek/onallosag` 307, `/api/autonomy` 401, a pendingben az új A / B szöveg, a 6 levelezés `rewriteForNewRules: true`). Az ütemezett feladat 2. lépése kiegészítve (2026-12-16).
+33. **Kipróbálatlan build → nincs önálló elutasítás** (Dani 2026-12-16: „Építsd be”; előzmény: vulkáni sandbox, a fejlesztő játszható buildet ígért): ha a fejlesztő buildet / demót / kulcsot
+   küldött vagy ígért, és a játékhoz nincs beküldött emberi QA, az elutasítás nem megy ki magától (`build_kiprobalatlan`; `src/lib/build-detect.ts`); a chat ilyenkor köszönő levelet ír
+   („koszono”) + „Build kipróbálása” feladat-javaslat (pendingben `buildUntested`). Migráció nincs (szándékosan). Állapot `IMPLEMENTATION_STATUS.md` 48. Összevonás csak Dani engedélyével.

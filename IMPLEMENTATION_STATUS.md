@@ -645,7 +645,7 @@ Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játéko
 - Teszt: `tests/publisher-score-2.test.ts` (bolti idézet, kihagyás, wishlist-mérce és saját kívánságlista, szabályverzió + újraszámolás, rövid pont listákhoz), `tests/featured.test.ts`, `tests/decks-digest.test.ts`; e2e: levél, Ma kártya, Összes játék (régebbi is), Játék-adatlap.
 - Teljes futás (2026-12-16): vitest 541/541, build OK, e2e 517/517; mutációs ellenőrzés: 14 szándékos hibából 14-et elkap (az első körben 3-at nem – a teszteket szigorítottam).
 
-## 47. Kevesebb emberi döntés: pénzkérésnél is önálló elutasítás / köszönő levél (Dani 2026-12-16: „A: Igen”, „B: Igen”) – munkaágon
+## 47. Kevesebb emberi döntés: pénzkérésnél is önálló elutasítás / köszönő levél (Dani 2026-12-16: „A: Igen”, „B: Igen”) – élesítve (PR #60, 2026-12-16)
 Kiinduló helyzet (élesben, 2026-12-16 délután, a két új téma bekapcsolása után): 6 levelezés várt emberi döntésre, mind „nincs téma” okkal – a chat a pénzügyi kérés
 (finanszírozás, bevételmegosztás, NDA) miatt ember elé tette őket, akkor is, ha a válasz elutasítás vagy csak „átnézzük” lett volna. **Tudatos eltérés a V1.8-tól**
 (ott pénzügyi kérdésnél mindig ember dönt), Dani döntése:
@@ -658,6 +658,22 @@ Kiinduló helyzet (élesben, 2026-12-16 délután, a két új téma bekapcsolás
 - Migráció 062: `chat_rules_changed_at` frissítve → a meglévő, el nem küldött, kézzel nem átírt tervezetek egyszer újra a chathez kerülnek besorolásra.
 - Tesztek: `tests/autonomy.test.ts` (köszönő: bejövő pénz nem állít meg, saját pénzügyi szó igen, más témánál igen; döntési javaslat: pénz nélkül nincs, pénznél az app veszi fel,
   a chat sajátja mellé nem tesz másikat, más témánál nincs; a chat utasítása mindkét eltérést leírja). Mutáció: 7-ből 6 elkapva (a 7. csak szövegátírás, a teszt más részletet néz).
+
+## 48. Kipróbálatlan build → nincs önálló elutasítás (Dani 2026-12-16: „Építsd be”) – munkaágon
+Előzmény: a vulkáni sandbox-játék (előszűrés „nem ment át”, 32,5–47,5 pont, adatbizalom 54) fejlesztője december 7-én játszható Windows-buildet ígért;
+az elutasítás magától kiment volna. Dani: „Ne utasítsd így el, várjuk meg a válaszát.” (Az élő tervezetet a chat aznap semlegesre cserélte, téma nélkül.)
+- **Szabály:** ha a fejlesztő buildet / demót / kulcsot / letöltési linket küldött vagy ígért (levélszövegben vagy csatolmánynévben, pl. `.apk`, `.exe`),
+  és a játékhoz még nincs beküldött emberi QA-űrlap (`qa_reports` + `qa_assignments.status` = submitted / reviewed), az elutasítás nem megy ki magától
+  (`build_kiprobalatlan`, látszik a „Miért nem ment ki magától?” listában). Beküldött QA után a szokásos szabály él.
+- Felismerés: `src/lib/build-detect.ts` (`BUILD_RE`, `mentionsBuild`, `buildUntested`) – szándékosan tág (inkább kerüljön ember elé); a „demo video / trailer” nem számít.
+  Ha a levélhez nincs játék-adatlap, QA sem lehet → kipróbálatlannak számít.
+- A chat a pendingben szálanként `buildUntested` jelet kap; ilyenkor nem elutasít, hanem megköszöni, jelzi, hogy kipróbáljuk / várjuk, „koszono” téma, és
+  „Build kipróbálása” feladat-javaslat (QA). Nem átment előszűrésnél ez az egyetlen eset, amikor a köszönő téma megmarad (más téma továbbra sem).
+- Migráció nincs: a meglévő tervezetek nem kerülnek vissza a chathez (különben a sandbox-szál semleges tervezete helyett felesleges köszönő levél mehetne ki);
+  a szerveroldali tiltás a meglévő elutasítás-tervezetekre is azonnal érvényes.
+- Tesztek: `tests/autonomy.test.ts` (build nélkül mehet; ígért build sortöréssel is, csatolt `.apk` → megáll; kiosztott, be nem küldött teszt nem elég; beküldött QA után mehet;
+  felismerés 11 igen / 7 nem példa; chat-betöltés: build nélkül nincs téma, kipróbálatlan buildnél „koszono”, más téma nem; a pending jelzi). Mutáció: 8-ból 7 elkapva,
+  a 8. egyenértékű (kiosztott teszthez nincs űrlap, így az állapotfeltétel bővítése nem változtat).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
