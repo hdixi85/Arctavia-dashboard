@@ -659,7 +659,7 @@ Kiinduló helyzet (élesben, 2026-12-16 délután, a két új téma bekapcsolás
 - Tesztek: `tests/autonomy.test.ts` (köszönő: bejövő pénz nem állít meg, saját pénzügyi szó igen, más témánál igen; döntési javaslat: pénz nélkül nincs, pénznél az app veszi fel,
   a chat sajátja mellé nem tesz másikat, más témánál nincs; a chat utasítása mindkét eltérést leírja). Mutáció: 7-ből 6 elkapva (a 7. csak szövegátírás, a teszt más részletet néz).
 
-## 48. Kipróbálatlan build → nincs önálló elutasítás (Dani 2026-12-16: „Építsd be”) – munkaágon
+## 48. Kipróbálatlan build → nincs önálló elutasítás (Dani 2026-12-16: „Építsd be”) – élesítve (PR #61, 2026-12-16)
 Előzmény: a vulkáni sandbox-játék (előszűrés „nem ment át”, 32,5–47,5 pont, adatbizalom 54) fejlesztője december 7-én játszható Windows-buildet ígért;
 az elutasítás magától kiment volna. Dani: „Ne utasítsd így el, várjuk meg a válaszát.” (Az élő tervezetet a chat aznap semlegesre cserélte, téma nélkül.)
 - **Szabály:** ha a fejlesztő buildet / demót / kulcsot / letöltési linket küldött vagy ígért (levélszövegben vagy csatolmánynévben, pl. `.apk`, `.exe`),
