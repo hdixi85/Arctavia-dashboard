@@ -611,7 +611,7 @@ try {
     await page.reload();
     await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);
     const fcText = (await page.textContent('[data-testid=featured-card] >> nth=0').catch(() => '')) ?? '';
-    check('Ma: kiemelt kártya a Publisher Score-sávval, előszűréssel, erősséggel és kockázattal', fcText.includes('E2E Kiemelt Játék') && fcText.includes('66–82/100') && fcText.includes('Előszűrés: átment')
+    check('Ma: kiemelt kártya a Publisher Score-ral (egy szám: 66–82 → 74), előszűréssel, erősséggel és kockázattal', fcText.includes('E2E Kiemelt Játék') && fcText.includes('74/100') && !fcText.includes('66–82') && fcText.includes('Előszűrés: átment')
       && fcText.includes('Erős VR-mechanika') && fcText.includes('Kicsi a csapat'), fcText.slice(0, 200));
     check('Ma: az előszűrésen elbukott játék nem kiemelt', !((await page.textContent('[data-testid=featured]')) ?? '').includes('E2E Elbukott Játék'));
     const allCard = (await page.textContent('[data-testid=featured-all]').catch(() => '')) ?? '';
@@ -664,7 +664,7 @@ try {
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=ov-item]', { timeout: 10000 }).catch(() => null);
       const badges = await page.locator('[data-testid=ov-item] [data-testid=ps-badge]').allTextContents();
-      check('Ma: a levélkártyán a Publisher Score sávja (nem a régi pont)', badges.some((b) => b.includes('55–77')) && (await page.locator('[data-testid=ov-item] [data-testid=score-badge]').count()) === 0, JSON.stringify(badges));
+      check('Ma: a levélkártyán a Publisher Score egy számként (55–77 → 66; nem a régi pont)', badges.some((b) => b.includes('66/100') && !b.includes('–')) && (await page.locator('[data-testid=ov-item] [data-testid=score-badge]').count()) === 0, JSON.stringify(badges));
     } else check('van válaszra váró levél a demóadatban', false);
     await db.query(`DELETE FROM publisher_scores WHERE basis_key = 'e2e'`);
   } else check('van pitch a demóadatban', false);
@@ -2254,10 +2254,10 @@ try {
     check('Publisher Score: az első szűrés küszöbe (40) alatt „nem ment át” (a legjobb eset sem éri el)', r.results?.[0]?.ok === true && r.results[0].prescreen === 'nem_ment_at' && r.results[0].scoreMin === 12.1, JSON.stringify(r));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=publisher-score]');
-    check('levél oldala: pont sávval, előzetes, „Előszűrés: nem ment át”, adatbizalom', /–/.test(await page.textContent('[data-testid=ps-value]')) && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
+    check('levél oldala: egy szám (12,1–54,1 → 33,1), előzetes, „Előszűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '33,1/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
       && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 8);
     check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Fejlesztőcsapat") :text("nincs adat")'));
-    check('PS4: lépcső-sor (első szűrés, 12,1–37,1 a 83-ból, küszöb 40) és részpontok (a platform a bolti adatból)', /Első szűrés:.*12,1–37,1 pont a most elérhető 83-ból, küszöb 40/.test(await page.textContent('[data-testid=ps-stage]'))
+    check('PS4: lépcső-sor egy számmal (első szűrés, 12,1–37,1 → 24,6 a 83-ból, küszöb 40) és részpontok (a platform a bolti adatból)', /Első szűrés:.*\b24,6 pont a most elérhető 83-ból, küszöb 40/.test(await page.textContent('[data-testid=ps-stage]')) && !/12,1–/.test(await page.textContent('[data-testid=ps-stage]'))
       && /6\/10.*bolti adat/.test(await page.textContent('[data-testid=ps-dim]:has-text("Platform")')) && (await page.locator('[data-testid=ps-sub]').count()) >= 20
       && /–/.test(await page.textContent('[data-testid=ps-sub][data-key=trend]')));
     check('Publisher Score: nincs vízszintes túlcsordulás', await noOverflow());

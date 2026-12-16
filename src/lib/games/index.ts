@@ -389,7 +389,7 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
-  const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : 'ps.score_min DESC NULLS LAST, ps.score_max DESC NULLS LAST, g.updated_at DESC';
+  const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : '(ps.score_min + ps.score_max) DESC NULLS LAST, ps.score_min DESC NULLS LAST, g.updated_at DESC';
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,
       ps.score_min AS ps_min, ps.score_max AS ps_max, ps.prescreen AS ps_prescreen, ps.trust AS ps_trust, ps.thread_id AS ps_thread,
@@ -399,7 +399,7 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true
     LEFT JOIN LATERAL (SELECT x.* FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
         FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
-      ORDER BY x.score_min DESC, x.score_max DESC LIMIT 1) ps ON true
+      ORDER BY (x.score_min + x.score_max) DESC, x.score_min DESC LIMIT 1) ps ON true
     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${p.length}`, p);
 }
 

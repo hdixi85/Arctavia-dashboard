@@ -703,7 +703,7 @@ egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, f�
   félúti bukás 16,8–55,8 < 60), új `tests/publisher-score-4.test.ts` (rubrika, bolti adat, platform-idézet, levezetés, korábbi játékok ellenőrzése a Steamen, válaszidő, creatorok, beállítás + migráció).
   A levél oldalán a részpontok szempontonként lenyithatók (alapból csukva, mobilon rövid marad). Dani 2026-12-16 este: csak konzol 0 pont; a 41. szabály marad (sáv felső vége ≥ 85); végső kapu = 100-ból legalább 80. vitest 558/558, e2e 519/519, mutáció 24/24 (szándékos hibát a tesztek mind elkapják).
 
-## 50. „Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai (Dani 2026-12-16) – munkaágon
+## 50. „Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai (Dani 2026-12-16) – élesítve (PR #63)
 Dani: „ha nem igényel választ is legyen egy válasz, ami nálunk be van kattintva (eltűnik tőlünk, és a levelezésünkben olvasott lesz)”; „Rejtsd el, ha spam!”; „ugyanúgy viselkedjen, hogy nem igényel választ”.
 - A chat „nem kell válasz” döntése eddig nem zárta le a levelezést, ha már volt hozzá (a chat korábbi) tervezete. Most a chat saját, kézzel nem szerkesztett tervezete (`source = 'ai'`)
   elvetett lesz, a levelezés „Nem igényel választ”, és az automatikus olvasottság („Csak ami nem kell”) olvasottá teszi itt és a Gmailben. A „Visszasorolom” a tervezetet visszaállítja.
@@ -712,6 +712,15 @@ Dani: „ha nem igényel választ is legyen egy válasz, ami nálunk be van katt
 - `POST /api/ingest/thread-actions` (`src/lib/chat-thread-actions.ts`): Dani chatben adott, kifejezett utasítására a chat lezárhat („nem_igenyel”) vagy spamként elrejthet („spam” → Elrejtett fül) egy levelezést;
   csak aktív admin kulcsával, indokkal naplózva; ütemezett futásban soha (nincs a pending / howTo listában). Levelet nem küld, a Gmailből semmit nem töröl; az appban visszacsinálható.
 - Tesztek: `tests/chat-thread-actions.test.ts` (5), `tests/chat-no-reply.test.ts` igazítva; mutáció 6/6; vitest 563/563, e2e 519/519.
+
+## 51. Publisher Score: egy szám a sáv helyett (Dani 2026-12-16) – munkaágon
+Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor alsó–felső nem jó.” → választása: **„Várható pont”**.
+- A kijelzett szám = az ismert részpontok + a hiányzó részpontok fele, vagyis a hiányzó adat átlagosnak (5/10) számít (`expectedScore` a `src/lib/ps-subs.ts`-ben).
+  Mindenhol egy szám: levél oldala (fejléc, lépcső-sor, döntések), Ma (levélkártya, kiemelt játékok, vezetői összefoglaló), Lehetőségek, Játékok, napi játék-összefoglaló.
+  A sorrend is e szerint (kiemelt, legjobb játékok, Játékok lista); a tesztelési prioritás is ebből.
+- A döntések NEM változnak: első szűrés / félúti ellenőrzés „nem ment át” csak ha a legjobb esetben sem érné el a küszöböt; a végső kapunál a hiányzó részpont továbbra sem ad pontot
+  (a kapu-sor ezt szövegesen jelzi). A 41. szabály marad (a belső felső határ ≥ 85). A chat a `score` mezőt is megkapja.
+- Tesztek: `tests/publisher-score-4.test.ts` (várható pont), `tests/exec-summary.test.ts` (a sorrend a várható pont szerint – az alsó határ szerint más lenne), `tests/featured.test.ts`, `tests/decks-digest.test.ts`, e2e; vitest 564/564, e2e 519/519.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

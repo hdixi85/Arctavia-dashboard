@@ -51,7 +51,7 @@ describe('videó a linkből', () => {
 });
 
 describe('kiemelt játékok', () => {
-  it('Publisher Score szerint (alsó, majd felső sávhatár); a Ma sáv legfeljebb 5, az elbukott nem kiemelt; az „Összes” mindet mutatja, az elbukottat a végén', async () => {
+  it('Publisher Score szerint (egy szám: a várható pont – Dani 2026-12-16); a Ma sáv legfeljebb 5, az elbukott nem kiemelt; az „Összes” mindet mutatja, az elbukottat a végén', async () => {
     const ids = await threads(7);
     await ps(ids[0], 50, 90, 'adat_kell', 'A');
     await ps(ids[1], 70, 75, 'atment', 'B');
@@ -63,14 +63,14 @@ describe('kiemelt játékok', () => {
     await ps(ids[1], 10, 30, 'nem_ment_at', 'B-régi');                                  // régebbi sor nem számít…
     await q(`UPDATE publisher_scores SET created_at = now() - interval '1 day' WHERE game_name = 'B-régi'`);
     const top = await featuredGames({ limit: 5, kiemelt: true });
-    expect(top.map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A']);
+    expect(top.map((g) => g.name)).toEqual(['C', 'B', 'A', 'F', 'E']);   // várható pont: C 75, B 72,5, A 70, F 66, E 61
     const all = await featuredGames();
-    expect(all.map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A', 'G', 'D']);
+    expect(all.map((g) => g.name)).toEqual(['C', 'B', 'A', 'F', 'E', 'G', 'D']);
     expect(await featuredCount()).toBe(7);
-    expect((await featuredGames({ kiemelt: true })).map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A', 'G']);   // korlát nélkül sem kiemelt az elbukott
-    expect(top[0]).toMatchObject({ scoreMin: 70, scoreMax: 80, prescreen: 'atment', trust: 64, pros: ['jó'], risks: ['kockázat'] });
+    expect((await featuredGames({ kiemelt: true })).map((g) => g.name)).toEqual(['C', 'B', 'A', 'F', 'E', 'G']);   // korlát nélkül sem kiemelt az elbukott
+    expect(top[0]).toMatchObject({ scoreMin: 70, scoreMax: 80, score: 75, prescreen: 'atment', trust: 64, pros: ['jó'], risks: ['kockázat'] });
     const o = await overview();
-    expect(o.featured.map((g) => g.name)).toEqual(['C', 'B', 'F', 'E', 'A']);
+    expect(o.featured.map((g) => g.name)).toEqual(['C', 'B', 'A', 'F', 'E']);
     expect(o.featuredTotal).toBe(7);
   });
 

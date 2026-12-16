@@ -8,7 +8,7 @@ import {
   CHAT_DIM_KEYS, chatPlatforms, creatorFit, DEFAULT_SETTINGS, derive, getPsSettings, ingestScores, latestScore, replyDelay, savePsSettings, scoresForChat, SettingsIn, storeFacts,
   type ChatDimKey, type DeriveCtx, type Dim, type DimKey,
 } from '@/lib/publisher-score';
-import { creatorRating, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating } from '@/lib/ps-subs';
+import { creatorRating, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating } from '@/lib/ps-subs';
 import { buildMentioned } from '@/lib/build-detect';
 import { finishCal, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
 import type { StoreCheck } from '@/lib/inbox';
@@ -64,6 +64,14 @@ const steamSc = (o: Record<string, unknown> = {}): StoreCheck => ({ key: 'k', at
   items: [{ store: 'steam', url: 'u', steam: { appId: 4242, name: 'G', url: 'u', fetchedAt: '', price: null, free: false, releaseDate: 'Coming soon', comingSoon: true, genres: [], vr: false, reviews: null, ...o } as never }] });
 
 describe('rögzített szabályok (rubrika)', () => {
+  it('egy szám (Dani 2026-12-16: „Várható pont”): a hiányzó részpont átlagos (5/10), vagyis alsó határ + a hiányzó rész fele', () => {
+    expect(expectedScore(12.1, 54.1)).toBe(33.1);
+    expect(expectedScore(80, 80)).toBe(80);
+    expect(expectedScore(0, 100)).toBe(50);
+    expect(expectedScore(66, 82)).toBe(74);
+    expect(expectedScore(62.3, 81.4)).toBe(71.9);   // egy tizedesre
+  });
+
   it('platform (Dani: VR 10, csak PC 6, csak mobil 3, csak konzol 0); pozitív arány a Steam-sávok szerint; válaszidő; creatorok; bolti állapot; anyagok; dátum', () => {
     expect(platformRating(new Set(['vr', 'pc']))).toBe(10);
     expect(platformRating(new Set(['pc', 'mobil']))).toBe(6);

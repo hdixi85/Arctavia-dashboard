@@ -1,4 +1,5 @@
 import { q } from './db';
+import { expectedScore } from './ps-subs';
 import { questTrailerFor, steamTrailerFor } from './market/sources';
 import type { StoreCheck } from './inbox';
 
@@ -10,7 +11,7 @@ import type { StoreCheck } from './inbox';
 export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
   | { kind: 'youtube' | 'vimeo'; src: string; id: string };
 export type FeaturedGame = {
-  threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
+  threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
   image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
   pros: string[]; risks: string[]; links: { label: string; url: string }[]; scoredAt: string;
   /** a fő platform (a levélben előbb linkelt bolt; ha nem dönthető el: VR-játéknál a Quest) – ennek a videója indul elsőként */
@@ -70,7 +71,7 @@ function toGame(r: Row): FeaturedGame {
     .filter((l) => (seen.has(l.label) ? false : (seen.add(l.label), true)));
   return {
     threadId: r.thread_id, href: r.project_id ? `/${r.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${r.project_id}` : `/levelek/${r.thread_id}`,
-    name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), prescreen: r.prescreen, trust: r.trust,
+    name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: Math.round(expectedScore(Number(r.score_min), Number(r.score_max))), prescreen: r.prescreen, trust: r.trust,
     image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
     video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
@@ -95,7 +96,7 @@ export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; a
        WHERE t.hidden_at IS NULL ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
        ORDER BY s.thread_id, s.created_at DESC) x
      ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at'` : ''}
-     ORDER BY x.prescreen = 'nem_ment_at', x.score_min DESC, x.score_max DESC, x.created_at DESC
+     ORDER BY x.prescreen = 'nem_ment_at', (x.score_min + x.score_max) DESC, x.score_min DESC, x.created_at DESC
      ${opts.limit ? `LIMIT ${Math.max(1, Math.floor(opts.limit))}` : 'LIMIT 300'}`);
   return rows.map(toGame);
 }

@@ -301,6 +301,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **Összevonva (Dani: „élesítheted”, 2026-12-16): PR #62**; vitest 558/558, e2e 519/519; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/levelek/onallosag` 307, `/api/ingest/scores` rubricVersion 4, küszöbök 40/60/80, 51 szál újrapontozásra vár).
    Az ütemezett feladat 3h lépése kiegészítve (2026-12-16): `platforms`, `developer`, `devGames`, `subs`, friss + régebbi hasonló játékok.
    Dani 2026-12-16 este: a 41. szabály marad (sáv felső vége ≥ 85); végső kapu = 100 pontból legalább 80; kevesebb korai elutasítás, sok adatot kérő végső kapu és a trend-szabály rendben.
-35. **„Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai** (Dani 2026-12-16 este: „eltűnik tőlünk, és a levelezésünkben olvasott lesz”, „Rejtsd el, ha spam!”): kész a munkaágon
+35. **„Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai** (Dani 2026-12-16 este: „eltűnik tőlünk, és a levelezésünkben olvasott lesz”, „Rejtsd el, ha spam!”): **összevonva (Dani: „Igen, most”), PR #63**, élesítés ellenőrizve
    (`src/lib/briefing.ts`, `src/lib/chat-thread-actions.ts`, `/api/ingest/thread-actions`, migráció 064; állapot `IMPLEMENTATION_STATUS.md` 50.). A thread-actions végpontot a chat CSAK Dani kifejezett, chatben adott utasítására használja, ütemezett futásban soha.
-   Élesítés után elvégzendő (Dani kérte): JAT AI LAB portfólió és a régi Reeve's Chronicle levelezés → „nem_igenyel”; „Independent game scout referrals” → „spam”.
+   Elvégezve élesben (2026-12-16 este): JAT AI LAB portfólió és a régi Reeve's Chronicle levelezés → „nem_igenyel”; „Independent game scout referrals” → „spam” (markedRead 3).
+36. **Publisher Score egy számként** (Dani 2026-12-16: „ne tól–ig legyen, hanem egy szám” → „Várható pont”): a hiányzó részpont átlagosnak (5/10) számít (`expectedScore`); a döntések
+   a belső alsó–felső határ szerint maradnak. Kész a munkaágon (állapot `IMPLEMENTATION_STATUS.md` 51.). Összevonás csak Dani engedélyével.

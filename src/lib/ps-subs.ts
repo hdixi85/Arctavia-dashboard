@@ -152,3 +152,11 @@ export function computeStaged(dims: Record<string, DimLike | undefined>, list: r
     prescreen: stageMin >= threshold ? 'atment' : stageMax < threshold ? 'nem_ment_at' : 'adat_kell',
   };
 }
+
+/**
+ * A kijelzett EGY szám (Dani 2026-12-16: „ne tól–ig legyen, hanem egy szám”; „Várható pont”): a hiányzó részpont átlagosnak (5/10) számít,
+ * vagyis az ismert pontok + a hiányzó részpontok fele. A döntések (első szűrés / félúti ellenőrzés / végső kapu) a belső alsó–felső határ szerint maradnak.
+ */
+export function expectedScore(min: number, max: number): number {
+  return Math.round((min + (max - min) / 2) * 10) / 10;
+}
