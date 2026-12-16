@@ -7,6 +7,9 @@ import { metrics, sendConfigProblems } from '@/lib/send';
 import { getFinanceSettings, getSendConfig } from '@/lib/settings';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
 import { CompetitorAlertsForm } from './CompetitorAlertsForm';
+import { PublisherScoreForm } from './PublisherScoreForm';
+import { decisionStats, getPsSettings, suggestedAnchors } from '@/lib/publisher-score';
+import { ownCalibration } from '@/lib/ps-data';
 import { getThresholds } from '@/lib/games/competitor-alerts';
 import { PushToggle } from './PushToggle';
 import { AutoReadToggle } from './AutoReadToggle';
@@ -159,6 +162,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
         <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
+
+        {user.role === 'admin' && await (async () => {
+          const cal = await ownCalibration();
+          return <>
+            <div className="section-title" id="publisher-score">Publisher Score – küszöbök és mércék</div>
+            <div className="card"><PublisherScoreForm s={await getPsSettings()} suggested={suggestedAnchors(cal)} stats={await decisionStats()}
+              ownGames={{ steam: cal.steam.games.length, quest: cal.quest.games.length, ratiosSteam: cal.steam.ratios.length, ratiosQuest: cal.quest.ratios.length }} /></div>
+          </>;
+        })()}
 
         {user.role === 'admin' && <>
           <div className="section-title" id="versenytars-jelzesek">Versenytárs-jelzések</div>

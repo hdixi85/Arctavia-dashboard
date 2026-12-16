@@ -554,9 +554,15 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   }
   const decks = await q<{ message_id: string; name: string; status: string; pages: number | null; error: string | null }>(
     `SELECT x.message_id, x.name, x.status, x.pages, x.error FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = $1`, [id]);
-  const { latestScore, getThresholds, DIMS } = await import('./publisher-score');
-  const ps = await latestScore(id);
-  const publisherScore = ps ? { ...ps, thresholds: await getThresholds(), dimsMeta: DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })) } : null;
+  const P = await import('./publisher-score');
+  const ps = await P.latestScore(id);
+  const ctl = ps ? await q1<{ ps_profile: string; ps_rights_ok_at: string | null; ps_business_na: string }>(`SELECT ps_profile, ps_rights_ok_at, ps_business_na FROM mail_threads WHERE id = $1`, [id]) : null;
+  const publisherScore = ps ? {
+    // a saját (bizalmas) kalibráció és a becsült számok csak adminnak
+    ...(opts.admin ? ps : P.publicScore(ps)), thresholds: await P.getThresholds(), dimsMeta: P.DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })),
+    autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: await P.gateFor(id, ps).then((g) => ({ status: g.status, items: g.items })),
+    decisions: await P.decisionsFor(id), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
+  } : null;
   return { card, messages, jobs, projects, meetings, evaluation, publisherScore, keys, decks };
 }
 

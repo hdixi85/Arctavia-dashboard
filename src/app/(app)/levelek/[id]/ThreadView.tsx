@@ -194,7 +194,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
           {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
         </div>
       )}
-      {data.publisherScore && <PublisherScorePanel s={data.publisherScore} />}
+      {data.publisherScore && <PublisherScorePanel s={data.publisherScore} threadId={data.card.id} />}
       {data.evaluation && (
         <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Üzleti értékelés</b> <ScoreBadge e={data.evaluation} /></summary>
           <div style={{ marginTop: 8 }}><EvaluationPanel e={data.evaluation} threadId={c.id} /></div></details>

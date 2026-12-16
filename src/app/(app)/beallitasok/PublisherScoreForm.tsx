@@ -1,0 +1,59 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { api } from '@/components/api';
+import type { AnchorKey, PsSettings } from '@/lib/publisher-score';
+
+/** V1.8 9. Publisher Score küszöbök és mércék (csak admin). Üres mérce = a saját adatokból számolt javaslat. */
+const TH = [
+  ['prescreen', 'Előszűrési küszöb (0–100)'], ['final', 'Végleges küszöb (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
+  ['automationMin', 'Automation Score küszöb (0–100)'], ['capacityHoursMonth', 'Automatizált játék: max. emberóra / hó'],
+] as const;
+const AN: [AnchorKey, string, string][] = [
+  ['reviewsSteam', 'Piac / közönség mérce – Steam-értékelésszám', 'saját játékaink mediánja'],
+  ['reviewsQuest', 'Piac / közönség mérce – Quest-értékelésszám', 'saját játékaink mediánja'],
+  ['netUsdSteam', 'Megtérülés korai becslés mérce – Steam nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
+  ['netUsdQuest', 'Megtérülés korai becslés mérce – Quest nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
+  ['f2pNet12mUsd', 'F2P mérce – 12 havi bevétel (USD)', 'saját F2P játék még nincs – te adod meg'],
+  ['wishlist', 'Wishlist mérce (darab)', 'te adod meg'],
+  ['profitHuf', 'Prémium profil: egy jó projekt Arctavia-profitja (Ft, 12 hó)', 'te adod meg'],
+  ['profitPerHourHuf', 'Automatizált profil: profit / emberóra (Ft)', 'te adod meg'],
+];
+const toNum = (x: string) => { const t = x.replace(/\s/g, '').replace(',', '.'); return t === '' ? null : Number(t); };
+const big = (n: number | null) => (n === null ? 'nincs' : Math.round(n).toLocaleString('hu-HU'));
+
+export function PublisherScoreForm({ s, suggested, ownGames, stats }: { s: PsSettings; suggested: Record<AnchorKey, number | null>; ownGames: { steam: number; quest: number; ratiosSteam: number; ratiosQuest: number };
+  stats: { total: number; ready: number; ready_kell: number; kell: number; nem_kell: number; tovabbi: number; against: number } }) {
+  const router = useRouter();
+  const [t, setT] = useState<Record<string, string>>(Object.fromEntries(TH.map(([k]) => [k, String(s[k])])));
+  const [a, setA] = useState<Record<string, string>>(Object.fromEntries(AN.map(([k]) => [k, s.anchors[k] === null ? '' : String(s.anchors[k])])));
+  const [msg, setMsg] = useState<{ t: 'ok' | 'bad'; m: string } | null>(null);
+  const save = async () => {
+    setMsg(null);
+    const th = Object.fromEntries(TH.map(([k]) => [k, toNum(t[k])]));
+    const an = Object.fromEntries(AN.map(([k]) => [k, toNum(a[k])]));
+    if ([...Object.values(th), ...Object.values(an)].some((x) => x !== null && !Number.isFinite(x)) || Object.values(th).some((x) => x === null)) return setMsg({ t: 'bad', m: 'Csak számot írj be; a küszöbök kötelezők.' });
+    const r = await api<{ error?: string }>('/api/settings/publisher-score', 'PUT', { ...th, anchors: an });
+    if (!r.ok) return setMsg({ t: 'bad', m: r.data?.error ?? 'Mentés sikertelen.' });
+    setMsg({ t: 'ok', m: 'Mentve. A pontokat az app néhány percen belül újraszámolja (a régi értékelés megmarad).' }); router.refresh();
+  };
+  return (
+    <div className="stack" data-testid="ps-settings">
+      <div className="small muted">A leírás (V1.8 9.) javasolt induló értékei: előszűrés 60, végleges 80, adatbizalom 75, Automation Score 85, 2 emberóra / hó. A pilot eredményei alapján érdemes állítani.</div>
+      {TH.map(([k, l]) => (
+        <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
+          <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
+      ))}
+      <div className="lbl">Mércék (a 2× szint = 7,5 pont, a mércével egyező = 5, a fele = 2,5)</div>
+      <div className="small muted">Üresen hagyva a saját eladási adatainkból számolt javaslatot használja (bizalmas – csak admin látja). Saját játékok: Steam {ownGames.steam} (ebből arányra alkalmas {ownGames.ratiosSteam}), Quest {ownGames.quest} (alkalmas {ownGames.ratiosQuest}). Arányra alkalmas: van eladási adat és legalább 50 értékelés.</div>
+      {AN.map(([k, l, hint]) => (
+        <div key={k} className="field"><label htmlFor={'psa-' + k}>{l}</label>
+          <input id={'psa-' + k} type="text" inputMode="decimal" value={a[k]} placeholder={`javaslat: ${big(suggested[k])} (${hint})`} onChange={(e) => setA({ ...a, [k]: e.target.value })} data-testid={'ps-anchor-' + k} /></div>
+      ))}
+      <button className="btn primary" onClick={save} data-testid="ps-settings-save">Mentés</button>
+      {msg && <div className={`alert ${msg.t === 'ok' ? 'ok' : 'bad'} small`}>{msg.m}</div>}
+      <div className="small" data-testid="ps-stats"><b>Döntések eddig</b> (levelezésenként a legutolsó): {stats.total} – Kell {stats.kell}, Nem kell {stats.nem_kell}, További adat {stats.tovabbi}.
+        {' '}Döntésre kész kártyák elfogadási aránya: {stats.ready ? `${Math.round((stats.ready_kell / stats.ready) * 100)}% (${stats.ready_kell} / ${stats.ready})` : 'még nincs'}. Kapu nélkül, felülbírálással: {stats.against}.</div>
+    </div>
+  );
+}
