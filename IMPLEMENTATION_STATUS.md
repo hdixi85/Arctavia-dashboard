@@ -598,7 +598,7 @@ Dani 2026-12-16: „Oke menjen majd a publishing score 2. De jól legyen szofisz
 - Teszt: `tests/publisher-score-2.test.ts` (új) + `tests/publisher-score.test.ts` (igazítva a 7-es plafonhoz és az új minőségi súlyokhoz); e2e: kapu, döntés, felülbírálás, Beállítások (képernyőkép 115, 116).
 - Mutációs ellenőrzés: 22 szándékos hibából 22-t elkap. Teljes futás (2026-12-16): vitest 518/518, build OK, e2e 502/502.
 
-## 44. Ma oldal és önálló küldés javítása (Dani 2026-12-16) – munkaágon
+## 44. Ma oldal és önálló küldés javítása (Dani 2026-12-16) – élesítve (PR #58, 2026-12-16)
 Dani kérése: (1) a kiemelt játékok mind 70 pontosak → valódi pont, mind a körhintában, videó magától; (2) kevés levél megy ki magától; (3) a vezetői összefoglaló legyen naprakész, mondja el a tegnapot, lenyitható; (4) jobb spam-szűrés.
 Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézzük” és „Pitch elutasítása”, „Kapu nélkül”; spam: „Valódi levél a spambe”.
 - **Kiemelt lehetőségek:** a régi, szabályalapú demó-értékelés (külső AI módban minden VR-játékra ~70) helyett a Publisher Score. A Ma oldalon a legjobb 5 (az előszűrésen elbukott nem kiemelt), a végén „Összes játék (N)” → `/ma/lehetosegek`
@@ -617,6 +617,33 @@ Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézz
 - Teszt: `tests/featured.test.ts`, `tests/exec-summary.test.ts` (új), `tests/autonomy.test.ts`, `tests/publisher-score.test.ts`, `tests/spam.test.ts` (bővítve); e2e: kiemelt sáv, Összes játék, összefoglaló lenyitva, 6 téma.
 - Mutációs ellenőrzés: 19 szándékos hibából 19-et elkap (az első körben 6-ot nem – a teszteket szigorítottam). Teljes futás (2026-12-16): vitest 532/532, build OK, e2e 511/511.
 - Az Önállóság oldalon az új témák közérthető leírást kapnak (`CAT_HELP_UI`); a Claude a mezőnevekkel ellátott változatot kapja.
+
+## 45. Meta (Quest) trailer + fő platform; 41. szabály 85 felett (Dani 2026-12-16) – munkaágon
+Dani kérése: „Ne csak a steam induljon el (videó), hanem a metás is, ha van (először a main platformjának a videója, ha meg lehet állapítani)”; a 41. szabályhoz: „B”.
+- **Quest-trailer:** a Meta Quest-adat eddig is a vrdb.app játékoldaláról jön (másodlagos forrás, lásd „Ismert korlátok”); az oldal első videója MP4 (a Meta bolti trailer másolata, kb. 16 MB / videó), minden böngésző lejátssza.
+  Csak a vrdb.app saját tárhelyéről (`https://…vrdb.app/videos/….mp4`) fogadjuk el, másképp „nincs trailer”. A régi bolti adatokhoz a worker pótolja (Steam + Quest, 5 percenként legfeljebb 4).
+- **Fő platform** (`mainStoreOf`): ha csak egy bolt adata van, az; különben a levélben előbb linkelt bolt (Steam / Quest store); ha ez sem dönthető el, VR-játéknál a Quest, egyébként a Steam.
+  Elöl a fő platform videója (és képe); ha az a böngészőben nem játszható (pl. Steam HLS asztali Chrome-ban), a következő jön, végül YouTube / Vimeo a levélből, ha egyik sem: kép + „Trailer a … oldalon” link.
+- **41. szabály („Más kiadóval is tárgyal.” jelzés), Dani: „B”:** csak ha a legutóbbi Publisher Score sávjának felső vége legalább 85. A chat erre utasítást kap, és a szerver is kiveszi a jelzést (javasolt lépés + figyelmeztetés), ha nincs pontszám, vagy a felső határ 85 alatt van (`stripOtherPublisher`).
+- Teszt: `tests/featured.test.ts` (fő platform, Quest-trailer, pótlás, idegen cím), `tests/market.test.ts`, `tests/publisher-score.test.ts` (41. szabály); e2e: a kiemelt kártya videó-sorrendje a linkek szerint.
+- Teljes futás (2026-12-16): vitest 536/536, build OK, e2e 513/513; mutációs ellenőrzés: 9 szándékos hibából 9-et elkap.
+
+## 46. Publisher Score 3. szabályverzió + a régi játékoknál is a Publisher Score (Dani 2026-12-16) – munkaágon
+Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játékoknál is már a Publisher Score jelenne meg, mert azokat is frissíteni kellene”.
+- **Bolti leírás:** a chat pontja bolti (store-oldali) idézettel is legfeljebb 7 – a bolti leírást is a fejlesztő írja. 8+ csak ott lehet, ahol az app adatból számol (hivatalos bolti számok, saját eladás, emberi QA).
+- **Wishlist-mérce a saját adatból:** ha a Beállításokban üres, a saját Steam-játékaink kívánságlista-állománya a megjelenés napján (medián). A Steam napi adataiból számolva (hozzáadás − törlés − ajándékozás
+  a megjelenés előtti napokra; megjelenés = az első nap, amikor kívánságlistáról vásárlás történt). Csak hézag nélküli, minden napon ismert hozzáadású játék számít (`ownWishlistAtRelease`). BIZALMAS (csak admin látja a mércét).
+  A fejlesztő wishlist-száma (idézettel) ehhez mérve, legfeljebb 7 pont. Megjegyzés: a fejlesztő száma a megjelenés előtti, a mérce a megjelenéskori – az összevetés inkább óvatos.
+- **Hasonló játékok:** a chat utasítása: 4–8 játék, hasonlóság szerint, ne siker szerint (a közepesen és gyengén teljesítők is). Az app legalább 4 azonos boltbeli hasonló játéknál a legtöbb értékelésűt kihagyja (indokkal a kihagyottak között).
+  Ez csak egy kiugró sikerjáték torzítását szűri; ha a chat következetesen csak sikerjátékokat választ, azt a lista mutatja a panelen, és admin a piaci pontot indokkal felülbírálhatja.
+- **Szabályverzió 3:** minden régebbi pont újra a chathez kerül (`threadsToScore`, a `remaining` mutatja a hátralékot). Migráció 061: a worker a meglévő pontokat a chat korábbi bemenetéből azonnal újraszámolja az új szabályokkal
+  (a régi értékelés megmarad; az újraszámolt sor a régi szabályverziót viseli, így a chat teljes újrapontozása sem marad el).
+- **A régi szabályalapú pontszám sehol nem látszik, helyette a Publisher Score:** Ma (levélkártya), levél oldala (ha még nincs: „még nincs” jelzés; a régi elemzés tényei pont nélkül, „Játék-adatok”), projekt oldala (nav + szakasz, link a levelezéshez),
+  Játékok lista (jelvény, alapértelmezett rendezés Publisher Score szerint; a régi verdikt-szűrő kikerült) és adatlap, csapat-összefoglaló (a tesztelési prioritás a sáv alsó végéből; előszűrésen elbukott: alacsony), a vezetői összefoglaló alapja.
+  Az „Összes játék” oldal a régebbi (45 napnál régebben mozgott) levelezések játékait is mutatja; a Ma kiemelt sávja továbbra is az utóbbi 45 napból választ. A trailer-pótlás a régebbi pontozott játékoknál is fut.
+- Fájlok: `src/lib/publisher-score.ts`, `src/lib/ps-data.ts`, `src/components/PsBadge.tsx` (új), `src/components/EvaluationPanel.tsx`, `src/components/ProjectView.tsx`, `src/app/(app)/jatekok/*`, `src/lib/overview.ts`, `src/lib/digest.ts`, `src/lib/featured.ts`, `db/migrations/061_ps_rubric3.sql`.
+- Teszt: `tests/publisher-score-2.test.ts` (bolti idézet, kihagyás, wishlist-mérce és saját kívánságlista, szabályverzió + újraszámolás, rövid pont listákhoz), `tests/featured.test.ts`, `tests/decks-digest.test.ts`; e2e: levél, Ma kártya, Összes játék (régebbi is), Játék-adatlap.
+- Teljes futás (2026-12-16): vitest 541/541, build OK, e2e 517/517; mutációs ellenőrzés: 14 szándékos hibából 14-et elkap (az első körben 3-at nem – a teszteket szigorítottam).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

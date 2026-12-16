@@ -8,7 +8,7 @@ import { ProjectForm, emptyProject } from '@/components/ProjectForm';
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
-import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
+import { EvaluationPanel } from '@/components/EvaluationPanel';
 import { PublisherScorePanel, type PublisherScoreView } from '@/components/PublisherScorePanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
@@ -195,8 +195,9 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
         </div>
       )}
       {data.publisherScore && <PublisherScorePanel s={data.publisherScore} threadId={data.card.id} />}
+      {!data.publisherScore && c.is_pitch && <div className="card small muted" data-testid="ps-pending"><b>Publisher Score:</b> még nincs – a Claude a következő futáskor pontozza.</div>}
       {data.evaluation && (
-        <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Üzleti értékelés</b> <ScoreBadge e={data.evaluation} /></summary>
+        <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Játék-adatok</b> <span className="tiny muted">(levelekből és a boltból, pont nélkül)</span></summary>
           <div style={{ marginTop: 8 }}><EvaluationPanel e={data.evaluation} threadId={c.id} /></div></details>
       )}
       <SummaryCard c={c} messageCount={messages.length} />

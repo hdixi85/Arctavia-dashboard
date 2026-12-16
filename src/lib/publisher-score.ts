@@ -20,11 +20,17 @@ import { quoteFound } from './tracking';
  *   - TÉNYEK ADATBÓL: piac = összehasonlító játékok hivatalos értékelésszáma a saját játékaink szintjéhez mérve; megjelent játék közönsége
  *     ugyanígy; megtérülés = a játék 3 pénzügyi forgatókönyve (ha van), különben korai becslés a saját eladási adatainkból (prémium) vagy
  *     a fejlesztő idézett adataiból (F2P); minőség = KIZÁRÓLAG emberi QA (az agent nem írhatja át). Lásd ps-data.ts.
- *   - A fejlesztő igazolatlan állítása (levél, deck) legfeljebb 7 pont; 8+ csak független (store / saját adat) bizonyítékkal.
+ *   - A fejlesztő igazolatlan állítása (levél, deck, bolti leírás) legfeljebb 7 pont; 8+ csak az app által adatból számolt szempontnál (hivatalos bolti számok, saját adat, QA).
  *   - Adatbizalom: a forrás típusa szerint (saját adat / QA 1, store 0,85, fejlesztői állítás 0,5).
  *   - Végső kapu, döntési kártya (Kell / Nem kell / További adat), emberi felülbírálás indokkal (az előző értékelés megmarad), Automation Score, profil.
  */
-export const RUBRIC_VERSION = 2;
+/**
+ * 3 (Dani 2026-12-16): bolti leírás idézetével is legfeljebb 7; hasonló játékok hasonlóság (nem siker) szerint, a legtöbb értékelésű kimarad;
+ * wishlist-mérce saját adatból. A régebbi szabállyal pontozott szálak újra a chathez kerülnek.
+ */
+export const RUBRIC_VERSION = 3;
+/** ennyi (azonos boltbeli) hasonló játéktól a legtöbb értékelésű kimarad */
+export const TRIM_PEERS_FROM = 4;
 export const DIMS = [
   { key: 'piac', label: 'Zsáner piaci potenciál', weight: 20, measures: 'peer traction, értékelés, trend, verseny' },
   { key: 'minoseg', label: 'Játékminőség és egyediség', weight: 20, measures: 'QA, stabilitás, VR-élmény, egyedi vonás (USP)' },
@@ -111,7 +117,7 @@ export function effectiveAnchors(s: PsSettings, cal: Calibration) {
 }
 export function suggestedAnchors(cal: Calibration): Record<AnchorKey, number | null> {
   return { reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: cal.quest.reviewsMedian, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: cal.quest.netUsdMedian,
-    f2pNet12mUsd: null, wishlist: null, profitHuf: null, profitPerHourHuf: null };   // saját F2P- és profit-adat még nincs → csak admin adhatja meg
+    f2pNet12mUsd: null, wishlist: cal.steam.wishlistMedian ?? null, profitHuf: null, profitPerHourHuf: null };   // saját F2P- és profit-adat még nincs → csak admin adhatja meg
 }
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -223,8 +229,9 @@ export type Facts = {
     f2pRevenue12Usd?: number | null; finance?: { pesszimista: number; alap: number; optimista: number } | null };
 };
 
-const capSelfClaim = (d: Dim): Dim => (d.rating !== null && d.source === 'level' && d.rating > SELF_CLAIM_CAP
-  ? { ...d, rating: SELF_CLAIM_CAP, capped: true, note: `${d.note ? d.note + ' ' : ''}(A fejlesztő állítása – független igazolás nélkül legfeljebb ${SELF_CLAIM_CAP} pont.)`.trim() } : d);
+// A bolti oldal szövegét is a fejlesztő írja (Dani 2026-12-16: „javítsd ki”) – a chat pontja bolti idézettel is legfeljebb 7; 8+ csak adatból (az app számolja).
+const capSelfClaim = (d: Dim): Dim => (d.rating !== null && (d.source === 'level' || d.source === 'store') && d.rating > SELF_CLAIM_CAP
+  ? { ...d, rating: SELF_CLAIM_CAP, capped: true, note: `${d.note ? d.note + ' ' : ''}(A fejlesztő állítása (levél vagy bolti leírás) – független igazolás nélkül legfeljebb ${SELF_CLAIM_CAP} pont.)`.trim() } : d);
 
 export function derive(base: Record<DimKey, Dim>, ctx: DeriveCtx): { dims: Record<DimKey, Dim>; facts: Facts; load: Dim | null } {
   const dims = { ...base } as Record<DimKey, Dim>;
@@ -233,7 +240,12 @@ export function derive(base: Record<DimKey, Dim>, ctx: DeriveCtx): { dims: Recor
   const { used, skipped } = usablePeers(ctx.peers, ctx.model);
   const nSteam = used.filter((p) => p.store === 'steam').length, nQuest = used.filter((p) => p.store === 'quest').length;
   const store: Store | null = nSteam === 0 && nQuest === 0 ? null : nSteam >= nQuest ? 'steam' : 'quest';
-  const same = used.filter((p) => p.store === store);
+  // A hasonló játékokat a chat választja – ha csak sikerjátékokat választ, a pont túl magas lenne (Dani 2026-12-16: „javítsd ki”). Ezért legalább
+  // TRIM_PEERS_FROM játéknál a legnagyobb értékelésszámú nem számít (óvatos irány); a chat utasítása is: hasonlóság szerint válasszon, ne siker szerint.
+  const same0 = used.filter((p) => p.store === store);
+  const top = same0.length >= TRIM_PEERS_FROM ? same0.reduce((a, b) => ((b.reviews ?? 0) > (a.reviews ?? 0) ? b : a)) : null;
+  const same = top ? same0.filter((p) => p !== top) : same0;
+  if (top) { used.splice(used.indexOf(top), 1); skipped.push({ name: top.name, why: 'a legtöbb értékelésű hasonló játék nem számít (egy kiugró sikerjáték felfelé torzítana)' }); }
   facts.peers = { used: used.map((p) => ({ name: p.name, store: p.store, id: p.id, reviews: p.reviews, positivePct: p.positivePct, ageYears: p.ageYears, listUsd: p.listUsd })), skipped, store };
   const cal = store ? ctx.cal[store] : null;
   const weak = (cal?.games.length ?? 0) === 1;
@@ -442,15 +454,15 @@ async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[
 }
 
 async function insertRow(threadId: string, basisKey: string, it: ScoreIn, b: NonNullable<Awaited<ReturnType<typeof buildScore>>>, by: { source: 'chat' | 'ember' | 'app'; userId?: string | null; reason?: string },
-  overrides: Record<string, unknown>) {
+  overrides: Record<string, unknown>, rubric = RUBRIC_VERSION) {
   const row = await q1<{ id: string }>(`INSERT INTO publisher_scores (thread_id, basis_key, rubric_version, game_name, dims, score_min, score_max, trust, prescreen, pros, risks, conflicts, source, created_by,
       facts, ai_input, overrides, automation, automation_min, automation_max, profile, reason)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
-    [threadId, basisKey, RUBRIC_VERSION, it.gameName.trim().slice(0, 120), JSON.stringify(b.dims), b.sc.scoreMin, b.sc.scoreMax, b.trust, b.sc.prescreen,
+    [threadId, basisKey, rubric, it.gameName.trim().slice(0, 120), JSON.stringify(b.dims), b.sc.scoreMin, b.sc.scoreMax, b.trust, b.sc.prescreen,
       JSON.stringify(b.pros), JSON.stringify(b.risks), JSON.stringify(b.conflicts), by.source, by.userId ?? null,
       JSON.stringify(b.facts), JSON.stringify(it), JSON.stringify(overrides), b.automation ? JSON.stringify(b.automation) : null, b.au?.scoreMin ?? null, b.au?.scoreMax ?? null, b.profile, (by.reason ?? '').slice(0, 500)]);
   await audit({ userId: by.userId ?? null, action: 'publisher_score', entityType: 'thread', entityId: threadId,
-    details: { min: b.sc.scoreMin, max: b.sc.scoreMax, trust: b.trust, prescreen: b.sc.prescreen, dropped: b.dropped, source: by.source, rubric: RUBRIC_VERSION, reason: by.reason ?? null } });
+    details: { min: b.sc.scoreMin, max: b.sc.scoreMax, trust: b.trust, prescreen: b.sc.prescreen, dropped: b.dropped, source: by.source, rubric, reason: by.reason ?? null } });
   return row!.id;
 }
 
@@ -471,7 +483,7 @@ export async function storeScore(threadId: string, it: ScoreIn, by: { source: 'c
  * Új sor csak akkor, ha a pont, a sáv, az adatbizalom vagy egy szempont változott – a régi értékelés megmarad.
  */
 export async function rescore(threadId: string, by: { source: 'app' | 'ember'; userId?: string | null; reason: string }, overrides?: Record<string, Dim['overridden'] & { rating: number }>) {
-  const last = await q1<{ id: string; basis_key: string; ai_input: ScoreIn | null; overrides: Record<string, Dim['overridden'] & { rating: number }>; dims: Record<DimKey, Dim>; score_min: string; score_max: string;
+  const last = await q1<{ id: string; basis_key: string; rubric_version: number; ai_input: ScoreIn | null; overrides: Record<string, Dim['overridden'] & { rating: number }>; dims: Record<DimKey, Dim>; score_min: string; score_max: string;
     trust: number; automation_min: string | null; profile: Profile }>(`SELECT * FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [threadId]);
   if (!last?.ai_input) return { changed: false, reason: 'Nincs újraszámolható (2. lépés szerinti) értékelés.' };
   const ctx = await evaluationContext(threadId);
@@ -485,7 +497,8 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
     && DIMS.every((d) => last.dims[d.key]?.rating === b.dims[d.key].rating && last.dims[d.key]?.source === b.dims[d.key].source)
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
   if (same) return { changed: false, id: last.id };
-  const id = await insertRow(threadId, last.basis_key, it, b, by, ov);
+  // az app újraszámolása a chat régi bemenetéből történik – a pontozási szabály verziója marad, így a chat a régi szabállyal adott pontokat újra megkapja
+  const id = await insertRow(threadId, last.basis_key, it, b, by, ov, last.rubric_version);
   return { changed: true, id };
 }
 
@@ -496,9 +509,9 @@ export async function rescoreDue(limit = 10): Promise<number> {
       WHERE t.hidden_at IS NULL AND (
         EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = t.game_id AND greatest(r.created_at, a.updated_at) > s.created_at)
         OR EXISTS (SELECT 1 FROM game_finance_versions f WHERE f.game_id = t.game_id AND f.created_at > s.created_at)
-        OR EXISTS (SELECT 1 FROM app_settings x WHERE (x.key = 'publisher_score.settings' OR x.key LIKE 'finance.%') AND x.updated_at > s.created_at)
+        OR EXISTS (SELECT 1 FROM app_settings x WHERE (x.key IN ('publisher_score.settings', 'publisher_score.recalc') OR x.key LIKE 'finance.%') AND x.updated_at > s.created_at)
         OR EXISTS (SELECT 1 FROM sales_imports i WHERE i.loaded_at > s.created_at)
-        OR EXISTS (SELECT 1 FROM steam_fin_runs r WHERE r.kind = 'sync' AND r.ok AND r.finished_at > s.created_at AND r.rows_loaded > 0))
+        OR EXISTS (SELECT 1 FROM steam_fin_runs r WHERE r.kind IN ('sync', 'wishlist') AND r.ok AND r.finished_at > s.created_at AND r.rows_loaded > 0))
       LIMIT $1`, [limit]);
   let n = 0;
   for (const d of due) {
@@ -663,13 +676,15 @@ export async function scoresForChat() {
     automationDimensions: AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight, measures: d.measures })),
     thresholds: th,
     threads: await threadsWithContext(10),
+    /** hány szál vár még (újra)pontozásra összesen – a régi szabállyal pontozottak is (Dani 2026-12-16: a régi játékokat is frissíteni kell) */
+    remaining: (await threadsToScore(500)).length,
     howTo: [
       'Minden szálnál (threads) olvasd el a context mezőt (levelek, pitch deck, store-adat a <data> részben, korábbi döntéseink), és pontozd a 7 szempontot 0–10-ig.',
       'Skála: 0 = bizonyított súlyos negatívum, 2 = gyenge, 5 = összehasonlítható átlag, 8 = erős, 10 = kivételes és igazolt.',
       'Minden pontozott szemponthoz quote = SZÓ SZERINTI idézet a context-ből (levél, deck vagy a <data> store-sor) – az app ellenőrzi; ha nem találja, „nincs adat”.',
-      'Ha nincs rá adat: rating = null (NEM 0). Ne becsülj adat nélkül. A fejlesztő saját állítása (levél, deck) legfeljebb 7 pontot ér – ezt az app is érvényesíti.',
+      'Ha nincs rá adat: rating = null (NEM 0). Ne becsülj adat nélkül. A te pontod (levél, deck vagy bolti leírás idézetével) legfeljebb 7 pontot ér – a bolti leírást is a fejlesztő írja; 8+ csak az app által adatból számolt szempontnál lehet. Ezt az app is érvényesíti.',
       'A Piac, a megjelent játék közönsége, a Megtérülés és a Minőség pontját az app ADATBÓL számolja, ha tudja – a te pontod csak tartalék. Ezért add meg:',
-      ' peers = 3–8 összehasonlító játék: ugyanaz a platform (VR / PC), hasonló zsáner és üzleti modell (fizetős / F2P), az elmúlt ~5 évben megjelent; {store: "steam" vagy "quest", id: Steam appid (szám) vagy Meta Quest azonosító, name, why (miért hasonló)}. Csak olyat adj meg, amit biztosan ismersz – ne találj ki azonosítót; a valódi számokat az app kérdezi le a hivatalos boltból.',
+      ' peers = 4–8 összehasonlító játék: ugyanaz a platform (VR / PC), hasonló zsáner és üzleti modell (fizetős / F2P), az elmúlt ~5 évben megjelent; {store: "steam" vagy "quest", id: Steam appid (szám) vagy Meta Quest azonosító, name, why (miért hasonló)}. A HASONLÓSÁG alapján válassz, NE a siker alapján: ne csak ismert sikerjátékokat adj meg, hanem a leginkább hasonlókat, a közepesen és gyengén teljesítőket is (a mérce az lenne, ahogy egy ilyen játék tipikusan teljesít). Az app a legtöbb értékelésű hasonló játékot kihagyja, ha legalább 4 van. Csak olyat adj meg, amit biztosan ismersz – ne találj ki azonosítót; a valódi számokat az app kérdezi le a hivatalos boltból.',
       ' businessModel = "premium" (fizetős) vagy "f2p" – ha nem egyértelmű, null.',
       ' claims = a fejlesztő SZÁMSZERŰ állításai {value, quote}: priceUsd (ár USD-ben), wishlist (wishlist-szám), F2P-nél mau (havi aktív játékos), payerPct (fizetők aránya %), arppuMonthlyUsd (havi költés fizetőnként, USD). Az idézetben a számnak is szerepelnie kell. Ami nincs, az null. Értékelésszámból eladást NE számolj.',
       ' automation = Automation Score 6 szempontja (automationDimensions) ugyanígy {rating, quote, note}; ha nem ítélhető meg, null.',
@@ -701,3 +716,29 @@ export async function ingestScores(raw: z.input<typeof ScoreIngest>, keyId: stri
 
 /** Rövid változat a chatnek (pending) és a listákhoz. */
 export const scoreBrief = (s: PublisherScore) => ({ scoreMin: s.scoreMin, scoreMax: s.scoreMax, complete: s.complete, trust: s.trust, prescreen: s.prescreen, preliminary: true });
+
+/** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
+export async function psBriefs(threadIds: string[]): Promise<Map<string, { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string }>> {
+  if (!threadIds.length) return new Map();
+  const rows = await q<{ thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number }>(
+    `SELECT DISTINCT ON (thread_id) thread_id, score_min, score_max, prescreen, trust FROM publisher_scores WHERE thread_id = ANY($1) ORDER BY thread_id, created_at DESC`, [threadIds]);
+  return new Map(rows.map((r) => [r.thread_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id }]));
+}
+
+/** Játékonként a legjobb (legfrissebb értékelésű szálak közül a legmagasabb alsó határú) Publisher Score – a Játékok listához és adatlaphoz. */
+export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string }>> {
+  if (!gameIds.length) return new Map();
+  const rows = await q<{ game_id: string; thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number }>(
+    `SELECT DISTINCT ON (x.game_id) x.* FROM (
+        SELECT DISTINCT ON (s.thread_id) t.game_id, s.thread_id, s.score_min, s.score_max, s.prescreen, s.trust
+          FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY s.thread_id, s.created_at DESC) x
+      ORDER BY x.game_id, x.score_min DESC, x.score_max DESC`, [gameIds]);
+  return new Map(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id }]));
+}
+
+/** Projekt: a hozzá kötött levelezések közül a legjobb legutóbbi Publisher Score (a régi szabályalapú értékelés helyett). */
+export async function psBriefForProject(projectId: string) {
+  const ids = await q<{ id: string }>(`SELECT id FROM mail_threads WHERE project_id = $1 AND hidden_at IS NULL`, [projectId]);
+  const m = await psBriefs(ids.map((r) => r.id));
+  return [...m.values()].sort((a, b) => b.scoreMin - a.scoreMin || b.scoreMax - a.scoreMax)[0] ?? null;
+}

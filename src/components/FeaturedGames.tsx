@@ -25,37 +25,50 @@ function useVisible<T extends Element>(): [React.RefObject<T | null>, boolean] {
   return [ref, vis];
 }
 
+/** A böngésző által lejátszható forrás egy bolti videóhoz (MP4 → HLS → WebM), vagy null. */
+function playable(v: FeaturedVideo): string | null {
+  if (v.kind !== 'store') return null;
+  const t = document.createElement('video');
+  return v.mp4 && t.canPlayType('video/mp4') ? v.mp4 : v.hls && t.canPlayType('application/vnd.apple.mpegurl') ? v.hls : v.webm && t.canPlayType('video/webm') ? v.webm : null;
+}
+
 function Media({ g }: { g: FeaturedGame }) {
   const [ref, vis] = useVisible<HTMLDivElement>();
   const vref = useRef<HTMLVideoElement | null>(null);
-  const v: FeaturedVideo | null = g.video;
-  // A Steam-trailer HLS (m3u8): iPhone / Safari / Android natívan játssza; ahol nem (pl. asztali Chrome), ott kép + „Trailer” link marad.
-  // Csak betöltés után döntünk (a szerver nem tudja, milyen böngésző – így nincs eltérés a kirajzolásban).
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  // Sorrend: a fő platform bolti trailere, a másik bolté, végül a levélben linkelt YouTube / Vimeo. A Quest-trailer MP4 (mindenhol megy), a Steamé HLS
+  // (iPhone / Safari natívan játssza; asztali Chrome nem) – ami itt nem játszható, azt átugorjuk. Csak betöltés után döntünk (a szerver nem tudja, milyen böngésző).
+  const [pick, setPick] = useState<{ v: FeaturedVideo; src: string | null } | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
   useEffect(() => {
-    if (v?.kind !== 'steam') return;
-    const t = document.createElement('video');
-    setSrc(v.mp4 && t.canPlayType('video/mp4') ? v.mp4 : v.hls && t.canPlayType('application/vnd.apple.mpegurl') ? v.hls : v.webm && t.canPlayType('video/webm') ? v.webm : null);
-  }, [v]);
-  const showSteam = v?.kind === 'steam' && !!src && !failed && vis;
+    for (const v of g.videos) {
+      if (v.kind !== 'store') { setPick({ v, src: null }); return; }
+      const src = playable(v);
+      if (src && !failed.includes(src)) { setPick({ v, src }); return; }
+    }
+    setPick(null);
+  }, [g.videos, failed]);
+  const storeSrc = pick?.v.kind === 'store' ? pick.src : null;
+  const showStore = !!storeSrc && vis;
   useEffect(() => {
     const el = vref.current;
     if (!el) return;
-    if (showSteam) el.play().catch(() => { /* a böngésző letilthatja az automatikus lejátszást – ilyenkor a kép marad */ });
+    if (showStore) el.play().catch(() => { /* a böngésző letilthatja az automatikus lejátszást – ilyenkor a kép marad */ });
     else el.pause();
-  }, [showSteam]);
+  }, [showStore]);
   const bg = g.image ? { backgroundImage: `url("${g.image.replace(/"/g, '')}")` } : undefined;
+  const first = g.videos[0];
+  const page = first?.kind === 'store' ? first : null;
   return (
-    <div ref={ref} className="fimg" style={bg} data-testid="featured-media" data-video={v ? v.kind : 'none'}>
-      {showSteam && (
-        <video ref={vref} className="fvid" data-testid="featured-video" src={src!} muted loop playsInline autoPlay preload="auto" poster={g.image ?? v.poster ?? undefined} onError={() => setFailed(true)} />
+    <div ref={ref} className="fimg" style={bg} data-testid="featured-media" data-video={first ? (first.kind === 'store' ? first.store : first.kind) : 'none'} data-main={g.mainStore ?? ''}>
+      {showStore && (
+        <video key={storeSrc} ref={vref} className="fvid" data-testid="featured-video" src={storeSrc!} muted loop playsInline autoPlay preload="auto"
+          poster={g.image ?? (pick!.v.kind === 'store' ? pick!.v.poster : null) ?? undefined} onError={() => setFailed((f) => [...f, storeSrc!])} />
       )}
-      {v && v.kind !== 'steam' && vis && (
-        <iframe className="fvid" data-testid="featured-video" src={v.src} title={`${g.name} – videó`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />
+      {pick && pick.v.kind !== 'store' && vis && (
+        <iframe className="fvid" data-testid="featured-video" src={pick.v.src} title={`${g.name} – videó`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />
       )}
-      {v?.kind === 'steam' && (!src || failed) && <a className="ftrailer tiny" href={v.page} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer a Steamen</a>}
-      {!v && !g.image && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
+      {!pick && page && <a className="ftrailer tiny" href={page.page} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {page.store === 'quest' ? 'a Meta Quest oldalon' : 'a Steamen'}</a>}
+      {!first && !g.image && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
       <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (sáv: legrosszabb – legjobb eset)">{scoreBand(g)}/100</span></span>
     </div>
   );

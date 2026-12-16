@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
-import { featuredCount, featuredGames, fillMissingTrailers, videoFromUrl } from '@/lib/featured';
-import { steamTrailer } from '@/lib/market/sources';
+import { featuredCount, featuredGames, fillMissingTrailers, mainStoreOf, videoFromUrl } from '@/lib/featured';
+import { steamTrailer, vrdbTrailer } from '@/lib/market/sources';
 import { overview } from '@/lib/overview';
 import { syncInbox } from '@/lib/inbox';
 import { migrate } from '../scripts/migrate';
@@ -74,7 +74,7 @@ describe('kiemelt játékok', () => {
     expect(o.featuredTotal).toBe(7);
   });
 
-  it('a rejtett, a 45 napnál régebben mozgott és a törölt projekthez tartozó levelezés nem jelenik meg', async () => {
+  it('a rejtett, a 45 napnál régebben mozgott és a törölt projekthez tartozó levelezés nem jelenik meg a Ma sávban; a régebbi az „Összes” oldalon igen', async () => {
     const [a, b, c, d] = await threads(4);
     for (const [i, id] of [a, b, c, d].entries()) await ps(id, 70 - i, 80, 'atment', `J${i}`);
     await q(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1`, [b]);
@@ -84,6 +84,9 @@ describe('kiemelt játékok', () => {
     await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [d, p!.id]);
     expect((await featuredGames()).map((g) => g.name)).toEqual(['J0']);
     expect(await featuredCount()).toBe(1);
+    // Dani 2026-12-16: az „Összes játék” a régebben mozgott játékokat is mutatja (a rejtett és a törölt projekthez tartozó ott sem)
+    expect((await featuredGames({ all: true })).map((g) => g.name)).toEqual(['J0', 'J2']);
+    expect(await featuredCount({ all: true })).toBe(2);
   });
 
   it('videó: a Steam-trailer elöl, különben YouTube-link a levélből; kép a bolti adatból; linkek címkézve', async () => {
@@ -97,11 +100,66 @@ describe('kiemelt játékok', () => {
       JSON.stringify([{ label: 'Steam', url: steam.url }, { label: 'Videó', url: 'https://youtu.be/dQw4w9WgXcQ' }])]);
     await q(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [b, JSON.stringify([{ label: 'Videó', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { label: 'Weboldal', url: 'https://x.example' }])]);
     const [s, y] = await featuredGames();
-    expect(s.video).toEqual({ kind: 'steam', hls: steam.trailer.hls, mp4: null, webm: null, poster: null, page: steam.url });
+    expect(s.video).toEqual({ kind: 'store', store: 'steam', hls: steam.trailer.hls, mp4: null, webm: null, poster: null, page: steam.url });
+    expect(s.videos.map((v) => v.kind)).toEqual(['store', 'youtube']);                 // ha a Steam-trailer itt nem játszható, jön a YouTube
+    expect(s.mainStore).toBe('steam');
     expect(s).toMatchObject({ image: steam.screenshot, vr: true, genres: ['Action'], price: '$24.99', reviews: '95% · 1000 értékelés' });
     expect(s.links).toEqual([{ label: 'Steam', url: steam.url }, { label: 'Trailer', url: 'https://youtu.be/dQw4w9WgXcQ' }]);
     expect(y.video).toMatchObject({ kind: 'youtube', id: 'dQw4w9WgXcQ' });
     expect(y.links).toEqual([{ label: 'Trailer', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }]);   // a weboldal nem kerül a kártyára
+  });
+
+  it('fő platform: a levélben előbb linkelt bolt; ha csak egy van, az; ha nem dönthető el, VR-nél a Quest', () => {
+    const S = { label: 'Steam', url: 's' }, Q = { label: 'Quest store', url: 'q' }, V = { label: 'Videó', url: 'v' };
+    expect(mainStoreOf([V, Q, S], true, true, true)).toBe('quest');
+    expect(mainStoreOf([S, Q], true, true, true)).toBe('steam');
+    expect(mainStoreOf([], true, false, true)).toBe('steam');
+    expect(mainStoreOf([S], false, true, false)).toBe('quest');                        // csak Quest-adat van
+    expect(mainStoreOf([V], true, true, true)).toBe('quest');                          // nem dönthető el → VR: Quest
+    expect(mainStoreOf([V], true, true, false)).toBe('steam');
+    expect(mainStoreOf([], false, false, false)).toBeNull();
+  });
+
+  it('Quest-trailer: a vrdb.app oldal első videója (csak a vrdb tárhelyéről, https-en); a fő platform videója jön elsőként, a kép is onnan', async () => {
+    const html = `<div><video controls muted poster="https://static2.vrdb.app/images/p.webp"><source src="https://static2.vrdb.app/videos/1afcdcab-b950-4d2d-bcca-2281d54a57ac.mp4" type="video/mp4"/></video></div>`
+      + `<video><source src="https://static2.vrdb.app/videos/masodik.mp4"/></video>`;
+    expect(vrdbTrailer(html)).toEqual({ mp4: 'https://static2.vrdb.app/videos/1afcdcab-b950-4d2d-bcca-2281d54a57ac.mp4', poster: 'https://static2.vrdb.app/images/p.webp' });
+    expect(vrdbTrailer('<video><source src="https://evil.example/videos/a.mp4"></video>')).toBeNull();
+    expect(vrdbTrailer('<video><source src="http://static2.vrdb.app/videos/a.mp4"></video>')).toBeNull();
+    expect(vrdbTrailer('<div>nincs videó</div>')).toBeNull();
+
+    const [a] = await threads(1);
+    await ps(a, 70, 80, 'atment', 'Kettős');
+    const steam = { appId: 1, name: 'K', url: 'https://store.steampowered.com/app/1/', genres: [], vr: true, screenshot: 'https://shared.akamai.steamstatic.com/s.jpg',
+      trailer: { hls: 'https://video.akamai.steamstatic.com/k/hls.m3u8', mp4: null, webm: null, poster: null } };
+    const quest = { metaId: '123456789', vrdbUrl: 'https://vrdb.app/game/k/123456789', metaUrl: 'https://www.meta.com/experiences/123456789/', image: 'https://static2.vrdb.app/images/q.webp',
+      trailer: { mp4: 'https://static2.vrdb.app/videos/q.mp4', poster: null } };
+    const sc = JSON.stringify({ key: 'k', at: '', verdict: 'erdemes', reason: '', similar: [], items: [{ store: 'steam', url: steam.url, steam }, { store: 'quest', url: quest.metaUrl, quest }] });
+    await q(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [a, sc, JSON.stringify([{ label: 'Quest store', url: quest.metaUrl }, { label: 'Steam', url: steam.url }])]);
+    let [g] = await featuredGames();
+    expect(g.mainStore).toBe('quest');
+    expect(g.videos.map((v) => (v.kind === 'store' ? v.store : v.kind))).toEqual(['quest', 'steam']);
+    expect(g.video).toEqual({ kind: 'store', store: 'quest', hls: null, mp4: quest.trailer.mp4, webm: null, poster: null, page: quest.metaUrl });
+    expect(g.image).toBe(quest.image);
+    await q(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [a, JSON.stringify([{ label: 'Steam', url: steam.url }, { label: 'Quest store', url: quest.metaUrl }])]);
+    [g] = await featuredGames();
+    expect(g.videos.map((v) => (v.kind === 'store' ? v.store : v.kind))).toEqual(['steam', 'quest']);
+    expect(g.image).toBe(steam.screenshot);
+  });
+
+  it('trailer-pótlás Questnél: a vrdb játékoldalról; idegen címet nem kér le', async () => {
+    const [a, b] = await threads(2);
+    await ps(a, 70, 80, 'atment', 'A'); await ps(b, 70, 80, 'atment', 'B');
+    const sc = (vrdbUrl: string) => JSON.stringify({ key: 'k', at: '', verdict: 'erdemes', reason: '', similar: [], items: [{ store: 'quest', url: 'q', quest: { metaId: '1', vrdbUrl, metaUrl: 'm' } }] });
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [a, sc('https://vrdb.app/game/abc/1234567')]);
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [b, sc('https://evil.example/game/abc/1234567')]);
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (u: string) => { calls.push(String(u)); return new Response('<video poster="https://static2.vrdb.app/images/p.webp"><source src="https://static2.vrdb.app/videos/abc.mp4"></video>'); });
+    expect(await fillMissingTrailers(5)).toBe(2);
+    expect(calls).toEqual(['https://vrdb.app/game/abc/1234567']);
+    const t = async (id: string) => (await q1<{ t: unknown }>(`SELECT store_check->'items'->0->'quest'->'trailer' AS t FROM mail_threads WHERE id = $1`, [id]))!.t;
+    expect(await t(a)).toEqual({ mp4: 'https://static2.vrdb.app/videos/abc.mp4', poster: 'https://static2.vrdb.app/images/p.webp' });
+    expect(await t(b)).toBeNull();                                                                       // idegen cím: nem kér le, „nincs trailer”
   });
 
   it('trailer-pótlás: csak a pontozott, trailer-mező nélküli Steam-adatnál; a „nincs trailer” is mentődik; Steam-hiba esetén nem ír', async () => {

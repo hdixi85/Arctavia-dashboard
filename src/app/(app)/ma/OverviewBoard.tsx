@@ -7,7 +7,8 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { GameFacts } from '@/components/GameFacts';
 import { SendSheet } from '@/components/SendSheet';
-import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
+import { EvaluationPanel } from '@/components/EvaluationPanel';
+import { PsBadge } from '@/components/PsBadge';
 import { FeaturedGames } from '@/components/FeaturedGames';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
@@ -187,7 +188,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }} onClick={() => setOpen(!open)}>
         <span className={`odot ${color}`} aria-hidden />
         <b className="ellipsis" style={{ flex: 1, fontSize: 15 }}>{c.topic && c.topic.toLowerCase() !== c.subject.toLowerCase() ? c.topic : c.subject}</b>
-        {c.evaluation && <ScoreBadge e={c.evaluation} />}
+        {(c.ps || c.is_pitch) && <PsBadge ps={c.ps} />}
         <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
         <span aria-hidden className="muted">{open ? '▴' : '▾'}</span>
       </div>

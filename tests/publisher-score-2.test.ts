@@ -7,9 +7,10 @@ import { getThread } from '@/lib/inbox';
 import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
 import {
   claimOk, decide, derive, DIMS, gateFor, ingestScores, latestScore, numbersIn, overrideDim, publicScore, rescore, rescoreDue, savePsSettings, scoresForChat,
+  psBriefForProject, psBriefs, psBriefsForGames, RUBRIC_VERSION, suggestedAnchors, TRIM_PEERS_FROM,
   DEFAULT_SETTINGS, type DeriveCtx, type Dim, type DimKey,
 } from '@/lib/publisher-score';
-import { f2pRevenue12, finishCal, loadRating, ownCalibration, premiumEstimate, quantile, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
+import { f2pRevenue12, finishCal, loadRating, ownCalibration, ownWishlistAtRelease, premiumEstimate, quantile, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -139,13 +140,43 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     expect(r.dims.piac.note).not.toContain('1500');
   });
 
-  it('kevés összehasonlító játék → a chat pontja marad, de fejlesztői állításként legfeljebb 7; store-idézet 9 maradhat', () => {
+  it('hasonló játékok (Dani 2026-12-16): legalább 4-nél a legtöbb értékelésű kimarad (sikerjáték nem torzít felfelé); 3-nál nem', () => {
+    expect(TRIM_PEERS_FROM).toBe(4);
+    const four = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000), peer('4', 64000)] }));
+    expect(four.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '3']);
+    expect(four.facts.peers!.skipped).toEqual([{ name: 'P4', why: expect.stringMatching(/legtöbb értékelésű/) }]);
+    expect(four.facts.piac!.peerMedianReviews).toBe(2000);
+    expect(four.dims.piac.rating).toBe(ratioRating(2000, 1500));
+    const three = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('4', 64000)] }));
+    expect(three.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '4']);
+    expect(three.facts.piac!.peerMedianReviews).toBe(2000);
+    // a megtérülés-becslés is a megmaradt játékokból számol
+    expect(four.facts.own!.estimate!.units.optimista).toBe(derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000)] })).facts.own!.estimate!.units.optimista);
+    // más boltbeli (kisebbségi) játék nem számít bele a négybe
+    const mixed = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000), peer('q', 99999, { store: 'quest' })] }));
+    expect(mixed.facts.peers!.skipped).toEqual([]);
+  });
+
+  it('wishlist-mérce: üresen a saját Steam-adatból (a megjelenéskori kívánságlista-állomány mediánja); a fejlesztő száma ehhez mérve, legfeljebb 7', () => {
+    const cal: Calibration = { steam: { ...cal1(), wishlistMedian: 4000 }, quest: emptyCal() };
+    expect(suggestedAnchors(cal).wishlist).toBe(4000);
+    expect(suggestedAnchors({ steam: cal1(), quest: emptyCal() }).wishlist).toBeNull();
+    const c = ctx({ claims: { priceUsd: null, wishlist: 8000, mau: null, payerPct: null, arppuMonthlyUsd: null } });
+    const r = derive(levelDims(null), { ...c, anchors: { ...c.anchors, wishlist: 4000 } });
+    expect(r.dims.wishlist).toMatchObject({ rating: 7, source: 'level' });                   // 2× = 8 → igazolatlan, ezért 7
+    expect(derive(levelDims(null), { ...c, claims: { ...c.claims, wishlist: 1000 }, anchors: { ...c.anchors, wishlist: 4000 } }).dims.wishlist.rating).toBe(0);
+  });
+
+  it('kevés összehasonlító játék → a chat pontja marad, de fejlesztői állításként legfeljebb 7; bolti idézettel is legfeljebb 7 (Dani 2026-12-16)', () => {
     const r = derive(levelDims(9), ctx({ peers: [peer('1', 1000), peer('2', 3000)] }));
     expect(r.dims.piac).toMatchObject({ rating: 7, capped: true, source: 'level' });
     expect(r.facts.piac).toMatchObject({ derived: false });
     for (const k of ['csapat', 'keszultseg', 'marketing'] as DimKey[]) expect(r.dims[k].rating).toBe(7);
     const s = derive(levelDims(9, 'store'), ctx());
-    expect(s.dims.csapat.rating).toBe(9);
+    expect(s.dims.csapat).toMatchObject({ rating: 7, capped: true, source: 'store' });             // a bolti leírást is a fejlesztő írja
+    expect(s.dims.csapat.note).toMatch(/bolti leírás/);
+    expect(derive(levelDims(7, 'store'), ctx()).dims.marketing).toMatchObject({ rating: 7 });
+    expect(derive(levelDims(7, 'store'), ctx()).dims.marketing.capped).toBeUndefined();
     expect(s.dims.minoseg.rating).toBe(7);      // QA nélkül a minőség store-idézettel is csak előzetes, legfeljebb 7
   });
 
@@ -236,7 +267,7 @@ describe('adatbázissal: saját kalibráció, a chat összehasonlító játékai
     expect(r.results[0].ok).toBe(true);
     expect(calls.some((u) => u.includes('appreviews/9002'))).toBe(true);
     const s = (await latestScore(t.threadId))!;
-    expect(s.rubricVersion).toBe(2);
+    expect(s.rubricVersion).toBe(RUBRIC_VERSION);
     expect(s.dims.piac).toMatchObject({ rating: ratioRating(2000, 500), source: 'adat', weak: true });          // egyetlen saját játék → gyengébb bizonyíték
     expect(s.facts.peers!.skipped.map((x) => x.name)).toEqual(['Old Classic VR']);
     expect(s.facts.megterules!.stage).toBe('becsles');
@@ -252,6 +283,67 @@ describe('adatbázissal: saját kalibráció, a chat összehasonlító játékai
     const n = calls.length;
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: aiDims(9), peers: peersIn }] }, keyId);
     expect(calls.length).toBe(n);
+  });
+
+  it('saját kívánságlista a megjelenéskor: csak hézag nélküli, ismert napokból; a megjelenés = első kívánságlistás vásárlás', async () => {
+    await q(`INSERT INTO steam_wl_apps (appid, min_date, next_date) VALUES (1, '2025-01-01', '2025-02-01'), (2, '2025-01-01', '2025-02-01'), (3, '2025-01-01', '2025-02-01'), (4, '2025-01-01', '2025-02-01')`);
+    // 1: rendben – 3 nap a megjelenés előtt, a 4. napon vásárlás
+    await q(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (1, '2025-01-01', 1000, 100, 0, 0), (1, '2025-01-02', 2000, 0, 0, 50), (1, '2025-01-03', 500, null, 0, null), (1, '2025-01-04', 300, 10, 400, 0)`);
+    // 2: hézag (hiányzik 01-02) → kimarad
+    await q(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (2, '2025-01-01', 9000, 0, 0, 0), (2, '2025-01-03', 9000, 0, 0, 0), (2, '2025-01-04', 0, 0, 5, 0)`);
+    // 3: ismeretlen hozzáadás egy napon → kimarad
+    await q(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (3, '2025-01-01', null, 0, 0, 0), (3, '2025-01-02', 500, 0, 0, 0), (3, '2025-01-03', 7000, 0, 3, 0)`);
+    // 4: még nem jelent meg (nincs vásárlás) → kimarad
+    await q(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (4, '2025-01-01', 8000, 0, 0, 0)`);
+    expect(await ownWishlistAtRelease()).toEqual([{ appid: '1', balance: 3350 }]);
+    const c = await ownCalibration();
+    expect(c.steam.wishlistMedian).toBe(3350);
+    expect(c.steam.wishlistGames).toBe(1);
+  });
+
+  it('3. szabályverzió: az app azonnal újraszámol (a régi verziószám marad), a chat a régi szabállyal pontozottat újra megkapja; „remaining” a teljes hátralék', async () => {
+    const t = await rust();
+    await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: aiDims(9), peers: peersIn }] }, keyId);
+    const r0 = (await scoresForChat()).remaining;                          // a többi (még nem pontozott) pitch-szál a demóadatban
+    await q(`UPDATE app_settings SET updated_at = now() - interval '2 hours'`);
+    await q(`UPDATE publisher_scores SET rubric_version = 2, created_at = now() - interval '1 hour' WHERE thread_id = $1`, [t.threadId]);
+    const f = await scoresForChat();
+    expect(f.threads.some((x) => x.threadId === t.threadId)).toBe(true);
+    expect(f.remaining).toBe(r0 + 1);
+    await q(`UPDATE publisher_scores SET dims = jsonb_set(dims, '{csapat,rating}', '9') WHERE thread_id = $1`, [t.threadId]);
+    expect(await rescoreDue(10)).toBe(0);                                  // jelzés nélkül nincs újraszámolás
+    // a migráció jelzése (publisher_score.recalc) → a worker újraszámol, de a szabályverzió 2 marad (a chat újrapontozza)
+    await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('publisher_score.recalc', '{}', now()) ON CONFLICT (key) DO UPDATE SET updated_at = now()`);
+    await q(`UPDATE publisher_scores SET dims = jsonb_set(dims, '{csapat,rating}', '9') WHERE thread_id = $1`, [t.threadId]);   // a régi szabály szerinti pont
+    expect(await rescoreDue(10)).toBe(1);
+    const s = (await latestScore(t.threadId))!;
+    expect(s.rubricVersion).toBe(2);
+    expect(s.dims.csapat.rating).toBe(7);
+    expect((await scoresForChat()).threads.some((x) => x.threadId === t.threadId)).toBe(true);
+    expect(await rescoreDue(10)).toBe(0);
+    const howTo = (await scoresForChat()).howTo.join(' ');
+    expect(howTo).toMatch(/HASONLÓSÁG alapján válassz, NE a siker alapján/);
+    expect(howTo).toMatch(/bolti leírás/);
+  });
+
+  it('rövid pont listákhoz: szálanként, játékonként (a legjobb) és projektenként', async () => {
+    const t = await rust();
+    await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: aiDims(5) }] }, keyId);
+    const b = (await psBriefs([t.threadId])).get(t.threadId)!;
+    expect(b).toMatchObject({ scoreMin: 50, scoreMax: 50, prescreen: 'nem_ment_at', threadId: t.threadId });
+    expect((await psBriefs([])).size).toBe(0);
+    const g = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Rustwood Tactics', 'rustwood tactics') RETURNING id`))!.id;
+    await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [t.threadId, g]);
+    const other = (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE id <> $1 LIMIT 1`, [t.threadId]))!.id;
+    await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [other, g]);
+    await q(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source) VALUES ($1, 'x', '', '{}', 72, 90, 70, 'atment', 'app')`, [other]);
+    expect((await psBriefsForGames([g])).get(g)).toMatchObject({ scoreMin: 72, threadId: other });     // a játék legjobb szála
+    await q(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1`, [other]);
+    expect((await psBriefsForGames([g])).get(g)).toMatchObject({ scoreMin: 50, threadId: t.threadId });   // rejtett levelezés nem számít
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, kind) VALUES ('Rust', 'asztalon') RETURNING id`))!.id;
+    expect(await psBriefForProject(p)).toBeNull();
+    await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [t.threadId, p]);
+    expect(await psBriefForProject(p)).toMatchObject({ scoreMin: 50, threadId: t.threadId });
   });
 
   it('a régi (1. lépés szerinti) pontot újra kéri a chattől', async () => {

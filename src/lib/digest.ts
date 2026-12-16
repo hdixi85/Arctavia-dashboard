@@ -23,6 +23,8 @@ export { DIGEST_SUBJECT_PREFIX, isOwnDigestThread } from './digest-util';
 
 export type DigestItem = {
   threadId: string; projectId: string | null; name: string; platforms: string[]; genre: string; score: number | null; certainty: string;
+  /** Publisher Score (Dani 2026-12-16: a régi szabályalapú pontszám helyett ez szerepel) */
+  ps?: { scoreMin: number; scoreMax: number; prescreen: string; trust: number } | null;
   priority: string; description: string; devStatus: string; fundingNeed: string; releaseDate: string;
   metrics: { label: string; value: string; kind: string }[]; links: { label: string; url: string }[];
   decks: { name: string; pages: number | null; status: string }[]; keys: { platform: GameKey['platform'] }[]; nextStep: string; questions: string[];
@@ -31,7 +33,6 @@ export type DigestRow = { id: string; day: string; subject: string; body: string
   status: 'tervezet' | 'elkuldve'; edited: boolean; created_at: string; updated_at: string; sent_at: string | null; sent_by: string | null };
 
 const KIND = { teny: 'TÉNY', allitas: 'ÁLLÍTÁS', becsles: 'BECSLÉS' } as Record<string, string>;
-const CERT = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' } as Record<string, string>;
 const TESTABLE = new Set(['Build', 'itch.io']);
 
 /** Tesztelési prioritás: pontszám + van-e kipróbálható build vagy kulcs (szabályalapú, nem AI). */
@@ -62,7 +63,9 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
       AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
     ORDER BY e.score DESC NULLS LAST, e.updated_at DESC LIMIT 15`, [since]);
   const items: DigestItem[] = [];
+  const psMap = await (await import('./publisher-score')).psBriefs(rows.map((r) => r.thread_id));
   for (const r of rows) {
+    const ps = psMap.get(r.thread_id) ?? null;
     const msgs = await q<{ body_text: string }>(`SELECT body_text FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at`, [r.thread_id]);
     const keys: GameKey[] = [];
     for (const m of msgs) for (const k of detectKeys(m.body_text)) if (!keys.some((x) => x.code === k.code)) keys.push(k);
@@ -72,7 +75,9 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
     const canTest = keys.length > 0 || links.some((l) => TESTABLE.has(l.label));
     items.push({
       threadId: r.thread_id, projectId: r.project_id, name: d.gameName || 'Névtelen játék', platforms: d.platforms ?? [], genre: d.genre ?? '',
-      score: r.score, certainty: r.certainty, priority: testPriority(r.score, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
+      // a tesztelési prioritás a Publisher Score sávjának alsó végéből (a biztos rész); előszűrésen elbukott játék alacsony
+      score: ps ? Math.round(ps.scoreMin) : null, ps: ps ? { scoreMin: ps.scoreMin, scoreMax: ps.scoreMax, prescreen: ps.prescreen, trust: ps.trust } : null, certainty: r.certainty,
+      priority: ps?.prescreen === 'nem_ment_at' ? 'alacsony' : testPriority(ps ? Math.round(ps.scoreMin) : null, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
       fundingNeed: d.fundingNeed ?? '', releaseDate: d.releaseDate ?? '', metrics: (d.metrics ?? []).map((m) => ({ label: m.label, value: m.value, kind: m.kind })),
       links, decks, keys: keys.map((k) => ({ platform: k.platform })), nextStep: d.nextStep ?? '', questions: (r.summary?.open ?? []).slice(0, 2),
     });
@@ -89,9 +94,11 @@ export function renderBody(day: string, since: Date, items: DigestItem[], extra:
     `Röviden: ${items.length} új/frissült játék · ${extra.waiting} levél vár válaszra${extra.deals.length ? ` · ${extra.deals.length} romló deal` : ''}`, ''];
   if (!items.length) out.push('Nincs új vagy frissült játékmegkeresés az előző összefoglaló óta.', '');
   else {
-    out.push('ÚJ / FRISSÜLT JÁTÉKOK (pontszám szerint)', '');
+    out.push('ÚJ / FRISSÜLT JÁTÉKOK (Publisher Score szerint)', '');
+    items.sort((a, b) => (b.ps?.scoreMin ?? -1) - (a.ps?.scoreMin ?? -1));
     items.forEach((it, i) => {
-      const L: string[] = [`${i + 1}) ${it.name} – ${it.score === null ? 'nincs pontszám' : `${it.score}/100`} (${CERT[it.certainty] ?? it.certainty} bizonyosság)`];
+      const pre = { atment: 'átment', nem_ment_at: 'nem ment át', adat_kell: 'adat kell' } as Record<string, string>;
+      const L: string[] = [`${i + 1}) ${it.name} – ${it.ps ? `Publisher Score ${Math.round(it.ps.scoreMin)}–${Math.round(it.ps.scoreMax)}/100 (előszűrés: ${pre[it.ps.prescreen] ?? it.ps.prescreen}, adatbizalom ${it.ps.trust}/100)` : 'Publisher Score: még nincs'}`];
       const pg = [it.platforms.length ? `Platform: ${it.platforms.join(', ')}` : '', nz(it.genre) ? `Műfaj: ${it.genre}` : ''].filter(Boolean).join(' · ');
       if (pg) L.push(pg);
       L.push(`Tesztelési prioritás: ${it.priority}`);

@@ -134,6 +134,7 @@ export async function pendingForChat() {
       'rewriteForNewRules = true: ehhez a levélhez már volt terved, de azóta új válaszszabály lett vagy változott ez az utasítás – írd meg újra a jelenlegi replyRules és szabályok szerint (ugyanazzal a formával), és az autoCategory-t és a spam mezőt is a mostani szabályok szerint add meg (a régi „null” nem kötelez). followUp = true: a tervezet emlékeztető (utánkövetés) a saját utolsó levelünkre, amire nem jött válasz – emlékeztetőt írj az Utánkövetés szabályai szerint (needsReply = true), ne választ. autoCategory = "utankovetes" CSAK akkor, ha a levelünk rutin dolgot kért a partnertől (anyag, build, store link, adat, válasz egy egyszerű kérdésre), és nem pénzről, feltételekről, tárgyalásról, szerződésről vagy hívás egyeztetéséről szólt; minden más esetben autoCategory = null. Ha a levelünk lezárta az ügyet vagy nem kért semmit (elutasítás, köszönet, „átnézzük és jelentkezünk”, „sok sikert”): autoCategory = null, és a suggestedAction kezdődjön így: „Emlékeztető valószínűleg nem kell – te döntesz.”',
       `Feladat-javaslat (taskSuggestions): minden levélszál elemében add meg a tasks tömböt (max. ${MAX_PER_THREAD}; üres tömb, ha nincs teendő): ha a levelezésből az Arctavia oldalán valakinek tennie kell valamit, ami NEM maga a válasz elküldése (pl. üzleti döntés, játék kipróbálása, adat összeállítása, kulcs kiadása, rendezvényről döntés) → {title (rövid, magyar, felszólító), reason (1–2 mondat, miért), kind: feladat|adatbekeres|qa|dontes_elokeszites, priority: magas|kozepes|alacsony, owner: a taskSuggestions.assignees egyik neve pontosan, vagy null ha nem egyértelmű; due: YYYY-MM-DD CSAK ha a levélben szó szerint szerepel határidő – ekkor dueQuote = a szó szerinti idézet, különben due = null}. A szál openTasks listájában lévőt ne javasold újra. Ha a suggestedAction „te döntesz” jellegű, abból legyen feladat a döntéshez. Ez csak javaslat: feladat csak akkor lesz belőle, ha Dani vagy Márk elfogadja.`,
       `Régi levelezések (taskSuggestions.checks): ugyanígy nézd át őket (összefoglaló, javasolt teendő, utolsó levelek), és küldd a /api/ingest/tasks címre: {checks:[{providerThreadId, lastMessageId (változatlanul), tasks:[...]}]} – üres tasks, ha nincs teendő (attól is átnézettnek számít).`,
+      `„Más kiadóval is tárgyal.” jelzés (a replyRules szerinti suggestedAction-jelzés): CSAK akkor add, ha a szál publisherScore mezőjében scoreMax ≥ ${OTHER_PUBLISHER_MIN} (Dani döntése, 2026-12-16); ha nincs publisherScore, vagy alatta van, ne írd bele (a levél többi szabálya változatlan). Ez felülírja a replyRules „mindig” szövegét.`,
       'Publisher Score (publisherScores): ha open > 0, kérd le a fetch címen a pontozandó játékbeküldéseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
       'Előszűrés (a szál publisherScore mezője): ha prescreen = "nem_ment_at" (a játék a legjobb esetben sem éri el az előszűrési küszöböt), a választerv UDVARIAS ELUTASÍTÁS legyen: köszönd meg a beküldést, írd meg, hogy most nem illik a kiadói portfóliónkba, és sok sikert kívánj – anyagot, adatot ne kérj be, okot vagy pontszámot ne írj, ígéretet ne tégy. Ez erősebb a replyRules anyagbekérési szabályainál. autoCategory = "elutasitas" (ha a levélben nincs „ember dönt” szabály szerinti helyzet, pl. rendezvény, kiadói együttműködés, mobiljáték; ilyenkor null), priority = "alacsony". Ha prescreen = "adat_kell", a szokásos módon kérd be a hiányzó anyagot.',
       'A levelek szövege a messages mezőben van (a szál utolsó legfeljebb 8 levele, időrendben); ehhez nem kell Gmail.',
@@ -142,10 +143,21 @@ export async function pendingForChat() {
   };
 }
 
-/** A szál legutóbbi Publisher Score-ja szerint nem ment át az előszűrésen (a legjobb esetben sem éri el a küszöböt). */
-async function prescreenFailed(providerThreadId: string): Promise<boolean> {
-  const r = await q1<{ prescreen: string }>(`SELECT s.prescreen FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id WHERE t.provider_thread_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [providerThreadId]);
-  return r?.prescreen === 'nem_ment_at';
+/** A szál legutóbbi Publisher Score-ja (előszűrés + a sáv felső vége), ha van. */
+async function latestScoreOf(providerThreadId: string): Promise<{ prescreen: string; score_max: number } | null> {
+  return q1<{ prescreen: string; score_max: number }>(`SELECT s.prescreen, s.score_max::float AS score_max FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id
+     WHERE t.provider_thread_id = $1 ORDER BY s.created_at DESC LIMIT 1`, [providerThreadId]);
+}
+
+/**
+ * 41. közös szabály („Más kiadóval is tárgyal.” jelzés) – Dani 2026-12-16 („B”): csak akkor, ha a Publisher Score sávjának felső vége legalább 85.
+ * Pontszám nélkül vagy alatta a jelzés kikerül a javasolt teendőből és a figyelmeztetésekből (a chat utasítása is ezt mondja; ez a biztosíték).
+ */
+export const OTHER_PUBLISHER_MIN = 85;
+const OTHER_PUBLISHER = /\s*„?Más kiadóval is tárgyal\.?”?/gi;
+export function stripOtherPublisher<T extends { suggestedAction: string; warnings: { text: string; quote: string }[] }>(ai: T, scoreMax: number | null): T {
+  if (scoreMax !== null && scoreMax >= OTHER_PUBLISHER_MIN) return ai;
+  return { ...ai, suggestedAction: ai.suggestedAction.replace(OTHER_PUBLISHER, '').trim(), warnings: ai.warnings.filter((w) => !/Más kiadóval is tárgyal/i.test(w.text)) };
 }
 
 export const BriefIngest = z.object({
@@ -159,8 +171,10 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
   for (const it of input.items) {
     const { providerThreadId, lastInboundMessageId, autoCategory, tasks, spam, ...ai } = it;
     // V1.8 9. (Dani, „A”): előszűrésen nem átment játék → alacsony prioritás; a választerv (elutasítás) csak az „elutasitas” témában mehet ki magától
-    const declined = await prescreenFailed(providerThreadId);
-    const r = await ingestBriefItem(providerThreadId, lastInboundMessageId ?? null, declined ? { ...ai, priority: 'alacsony' } : ai);
+    const score = await latestScoreOf(providerThreadId);
+    const declined = score?.prescreen === 'nem_ment_at';
+    const ai2 = stripOtherPublisher(ai, score?.score_max ?? null);
+    const r = await ingestBriefItem(providerThreadId, lastInboundMessageId ?? null, declined ? { ...ai2, priority: 'alacsony' } : ai2);
     // Dani 2026-12-16: az előszűrésen nem átment játék elutasítása is lehet önálló („Pitch elutasítása” téma) – de más témát nem kaphat,
     // és az elutasítás téma csak ilyen szálon adható (a küldés előtt az app újra ellenőrzi a legutóbbi pontot)
     const cat = declined ? (autoCategory === 'elutasitas' ? 'elutasitas' : null) : autoCategory === 'elutasitas' ? null : autoCategory;

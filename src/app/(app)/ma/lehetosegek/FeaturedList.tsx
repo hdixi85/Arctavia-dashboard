@@ -21,7 +21,7 @@ export function FeaturedList({ items }: { items: FeaturedGame[] }) {
   );
   return (
     <div className="stack" style={{ gap: 10 }}>
-      <p className="small muted" style={{ margin: 0 }}>Publisher Score szerint (a sáv alsó vége a legrosszabb, a felső a legjobb eset a hiányzó adatokkal). Csak az utóbbi 45 napban mozgott levelezések.</p>
+      <p className="small muted" style={{ margin: 0 }}>Publisher Score szerint (a sáv alsó vége a legrosszabb, a felső a legjobb eset a hiányzó adatokkal). A régebbi levelezések játékai is itt vannak (a Ma oldal kiemelt sávja csak az utóbbi 45 napból választ).</p>
       {!items.length && <div className="card small muted" data-testid="opp-empty">Még nincs pontozott játék.</div>}
       {ok.map(row)}
       {failed.length > 0 && <>

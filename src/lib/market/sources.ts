@@ -233,7 +233,19 @@ export async function steamCharts(appId: number): Promise<ChartsData | null> {
 export type QuestData = {
   metaId: string; vrdbUrl: string; metaUrl: string; fetchedAt: string; image?: string | null;
   rating: number | null; ratingCount: number | null; releaseDate: string | null; price: string | null;
+  /** a Quest-oldal első trailere a vrdb.app tárhelyéről (MP4; a Meta store trailerének másolata) – a Ma oldal kiemelt kártyáján hang nélkül indul */
+  trailer?: { mp4: string; poster: string | null } | null;
 };
+
+/** A vrdb.app játékoldal első videója (<video poster><source src=…mp4>) – csak https, csak a vrdb saját tárhelyéről. */
+export function vrdbTrailer(html: string): { mp4: string; poster: string | null } | null {
+  const v = /<video\b([^>]*)>([\s\S]*?)<\/video>/i.exec(html);
+  if (!v) return null;
+  const src = /<source[^>]+src="(https:\/\/[a-z0-9.-]*vrdb\.app\/videos\/[A-Za-z0-9-]+\.mp4)"/i.exec(v[2])?.[1];
+  if (!src) return null;
+  const poster = /poster="(https:\/\/[a-z0-9.-]*vrdb\.app\/[^"]+)"/i.exec(v[1])?.[1] ?? null;
+  return { mp4: src, poster };
+}
 
 export function findVrdbGame(html: string, title: string, metaId: string | null): { path: string; id: string } | null {
   const want = slugify(title);
@@ -243,7 +255,7 @@ export function findVrdbGame(html: string, title: string, metaId: string | null)
   return null;
 }
 
-export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingCount' | 'releaseDate' | 'price' | 'image'> {
+export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingCount' | 'releaseDate' | 'price' | 'image' | 'trailer'> {
   const text = cellText(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
   const rating = /\b([1-5](?:\.\d)?)\s*★/.exec(text);
   const counts = [...text.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\s+ratings\b/gi)].map((m) => Number(m[1].replace(/,/g, '')));
@@ -254,7 +266,15 @@ export function parseVrdbGame(html: string): Pick<QuestData, 'rating' | 'ratingC
     releaseDate: rel ? rel[1] : null,
     price: null,     // a vrdb oldalán több ár szerepel (akció, legalacsonyabb ár) – nem olvassuk ki találgatva
     image: (/<meta[^>]+property="og:image"[^>]+content="(https:\/\/[^"]+)"/i.exec(html) ?? /<meta[^>]+content="(https:\/\/[^"]+)"[^>]+property="og:image"/i.exec(html))?.[1] ?? null,
+    trailer: vrdbTrailer(html),
   };
+}
+
+/** Csak a Quest-trailer (a régebben mentett adatokhoz). null = a vrdb.app nem válaszolt. */
+export async function questTrailerFor(vrdbUrl: string): Promise<{ trailer: { mp4: string; poster: string | null } | null } | null> {
+  if (!/^https:\/\/vrdb\.app\/game\/[a-z0-9-]+\/\d{6,}$/i.test(vrdbUrl)) return { trailer: null };
+  const p = await get(vrdbUrl, 'text/html');
+  return p.ok ? { trailer: vrdbTrailer(p.text) } : null;
 }
 
 export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {

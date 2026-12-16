@@ -17,7 +17,9 @@ import { type Evaluation } from './evaluation';
 /** newEmails: válaszra váró levelezések száma (a mező neve a régi, a jelentése 2026-12-12 óta ez). */
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string; quote: string; label: string; checked: boolean };
-export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
+export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null;
+  /** a legutóbbi Publisher Score (a régi szabályalapú pontszám helyett ez látszik) */
+  ps: import('@/components/PsBadge').PsBrief | null };
 export type Overview = { kpis: Kpis; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
   aiPending?: { n: number; note: string };
@@ -137,7 +139,8 @@ export async function items(limit = 20): Promise<OverviewItem[]> {
   const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev
     FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id LEFT JOIN game_evaluations e ON e.thread_id = t.id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
   const byId = new Map(bodies.map((x) => [x.id, x]));
-  return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null }));
+  const ps = await (await import('./publisher-score')).psBriefs(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null, ps: ps.get(r.id) ?? null }));
 }
 
 export async function negatives(limit = 10): Promise<NegativeItem[]> {
@@ -152,7 +155,7 @@ function basisOf(k: Kpis, its: (Card | OverviewItem)[], neg: NegativeItem[]): { 
     'Teendők (prioritás szerint):',
     ...its.slice(0, 8).map((c) => {
       const st = c.store_check?.items.find((i) => i.steam)?.steam;
-      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}${(c as OverviewItem).evaluation?.score != null ? `, üzleti pontszám ${(c as OverviewItem).evaluation!.score}/100` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
+      return `- ${c.topic || c.subject} (${c.priority === 'surgos' ? 'magas' : c.priority === 'fontos' ? 'közepes' : 'alacsony'} prioritás${c.is_pitch ? ', új játékmegkeresés' : ''}${c.project_name ? `, projekt: ${c.project_name}` : ''}${c.store_check ? `, javaslat: ${c.store_check.verdict}` : ''}${st?.reviews ? `, Steam ${st.reviews.pct}% / ${st.reviews.total} értékelés` : ''}${(c as OverviewItem).ps ? `, Publisher Score ${Math.round((c as OverviewItem).ps!.scoreMin)}–${Math.round((c as OverviewItem).ps!.scoreMax)}/100` : ''}): ${(c.key_points?.[0] || c.gist || '').slice(0, 160)}`;
     }),
     ...(neg.length ? ['Negatív fejlemények:', ...neg.map((n) => `- ${n.name}: ${n.issue}`)] : []),
   ];
@@ -194,6 +197,6 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
   const competitorAlerts = ca.map((x) => ({ gameId: x.game_id, game: x.game, title: x.title, body: x.body, at: new Date(x.created_at).toISOString() }));
   const [unread, ready, autoRead, notReady] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadMode(), notReadyCounts()]);
   const exec = await execSummary({ negatives: k.negatives });
-  const featuredTotal = await featuredCount();
+  const featuredTotal = await featuredCount({ all: true });   // az „Összes játék” oldal a régebbi játékokat is mutatja
   return { kpis: k, featured: feat, featuredTotal, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady, exec };
 }

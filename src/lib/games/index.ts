@@ -373,7 +373,9 @@ export async function rejectMerge(id: string, userId: string) {
 // Lekérdezések a felülethez
 // ---------------------------------------------------------------------------------------------
 export type GameListItem = GameRow & { score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
-  steam_pct: string | null; threads: number; header_image: string | null };
+  steam_pct: string | null; threads: number; header_image: string | null;
+  /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
+  ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
 
 export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
@@ -387,13 +389,17 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
-  const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : 's.score DESC NULLS LAST, g.updated_at DESC';
+  const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : 'ps.score_min DESC NULLS LAST, ps.score_max DESC NULLS LAST, g.updated_at DESC';
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,
+      ps.score_min AS ps_min, ps.score_max AS ps_max, ps.prescreen AS ps_prescreen, ps.trust AS ps_trust, ps.thread_id AS ps_thread,
       (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads,
       (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
     FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true
+    LEFT JOIN LATERAL (SELECT x.* FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
+        FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
+      ORDER BY x.score_min DESC, x.score_max DESC LIMIT 1) ps ON true
     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${p.length}`, p);
 }
 
@@ -413,7 +419,8 @@ export async function gameDetail(id: string) {
       JOIN games o ON o.id = CASE WHEN s.game_a = $1 THEN s.game_b ELSE s.game_a END WHERE s.status = 'nyitott' AND $1 IN (s.game_a, s.game_b) AND o.merged_into IS NULL`, [id]),
     q<{ id: string; name: string; kind: string; status: string }>(`SELECT id, name, kind, status FROM projects WHERE game_id = $1 AND deleted_at IS NULL`, [id]),
   ]);
-  return { game: g, links, facts, events, contacts, metrics, score, threads, merges, projects };
+  const ps = (await (await import('../publisher-score')).psBriefsForGames([id])).get(id) ?? null;
+  return { game: g, links, facts, events, contacts, metrics, score, threads, merges, projects, ps };
 }
 
 export async function openMergeSuggestions() {
