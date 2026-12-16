@@ -140,8 +140,15 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
     await q(`UPDATE drafts d SET status = 'elavult', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
         AND NOT d.edited AND d.source <> 'utankovetes' AND d.reply_to_message_id IS DISTINCT FROM t.last_inbound_id
         AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [t.id]);
+    // Dani 2026-12-16: „ha nem igényel választ … eltűnik tőlünk, és a levelezésünkben olvasott lesz”. A chat saját, kézzel nem szerkesztett
+    // tervezete (source = 'ai') a mostani döntéssel elvetett lesz – a „Visszasorolom” visszaállítja. Ember írta / átírta, emlékeztető vagy
+    // küldés alatt lévő tervezethez nem nyúl, és a kézzel visszanyitott levelezéshez sem.
+    await q(`UPDATE drafts d SET status = 'elvetve', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
+        AND NOT d.edited AND d.source = 'ai' AND NOT t.state_overridden
+        AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [t.id]);
     // A chat szerint nem kell válasz → ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” JAVASLAT (ember visszanyithatja),
-    // és már nem „AI-feldolgozásra vár”. Nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha van élő tervezet. Olvasottságot nem változtat.
+    // és már nem „AI-feldolgozásra vár”. Nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha még van élő (ember írta / emlékeztető) tervezet.
+    // Az olvasottságot az automatikus olvasottság intézi („Csak ami nem kell” módban olvasott lesz, itt és a Gmailben).
     const moved = await q(`UPDATE mail_threads SET state = 'nem_igenyel', no_reply_suggested = true, no_reply_reason = $2, ${CLEAR_PENDING}, updated_at = now()
         WHERE id = $1 AND state = 'valaszra_var' AND NOT state_overridden AND category = 'normal'
           AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv') RETURNING id`,
