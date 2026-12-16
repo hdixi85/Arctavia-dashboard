@@ -75,7 +75,8 @@ export interface MailProvider {
   /** Naptáresemény Meet-linkkel, meghívóval (Google Naptár: calendar.events jogosultság kell). */
   createEvent?(ev: CalendarEventInput): Promise<CalendarEventResult>;
   /** A Spam mappa friss levelei (csak olvasás, ellenőrzéshez). */
-  fetchSpam?(sinceDays: number): Promise<SpamItem[]>;
+  /** skip: a már átnézett szálak – ezeket le sem kell tölteni */
+  fetchSpam?(sinceDays: number, skip?: Set<string>): Promise<SpamItem[]>;
   /** „Nem spam”: vissza a Beérkező levelek közé (Gmail: gmail.modify kell). */
   rescueSpam?(providerThreadId: string): Promise<boolean>;
   /** Egy melléklet tartalma név alapján (pl. PDF pitch deck), méretkorláttal. */

@@ -39,15 +39,28 @@ describe('hírlevelek', () => {
 });
 
 describe('spam-ellenőrzés', () => {
-  it('a nekünk szóló, valódinak tűnő levelet jelzi; adathalászt, tömeges és nem nekünk címzett levelet nem', async () => {
+  it('060: a régi szűrővel átnézés nélkül kidobott sorok újra átnézésre kerülnek; az ember által eldöntött marad', async () => {
+    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, legit, reason) VALUES ('demo', 'old-1', 'a@x.example', false, 'Tömeges vagy nem nekünk címzett levél.')`);
+    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, legit, reason, status) VALUES ('demo', 'old-2', 'b@x.example', false, 'Tömeges vagy nem nekünk címzett levél.', 'spam')`);
+    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, legit, reason) VALUES ('demo', 'old-3', 'c@x.example', false, 'Adathalászat-gyanú.')`);
+    const { readFileSync } = await import('node:fs');
+    await q(readFileSync('db/migrations/060_spam_prefilter_rescan.sql', 'utf8'));
+    expect((await q<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM spam_candidates ORDER BY 1`)).map((r) => r.provider_thread_id)).toEqual(['old-2', 'old-3']);
+  });
+
+  it('a valódinak tűnő levelet jelzi – a BCC-s és a küldőprogrammal küldött pitch-et is; adathalászt és játékra nem utaló tömeges levelet nem', async () => {
     await spam('s-pitch', 'ana@frostbyte.example', 'Pitch: our VR game – demo build', 'Hi Arctavia team, we would love your publishing support for our Quest game. Demo build attached link.');
     await spam('s-phish', 'security@arctavia-games.example', 'Action required', 'Please verify your account password here to avoid suspension.');
     await spam('s-bulk', 'news@tools.example', 'Weekly game dev news', 'Top 10 tips for indie game marketing', { 'List-Unsubscribe': '<mailto:u@tools.example>' });
-    await spam('s-other', 'bob@else.example', 'Indie game pitch', 'Our studio game demo', {}, '{someone@else.example}');
+    // Dani 2026-12-16: sok kiadónak egyszerre (BCC-ben) küldött pitch – régen átnézés nélkül kiesett
+    await spam('s-other', 'bob@else.example', 'Indie game pitch', 'Our studio game demo', {}, '{undisclosed-recipients@else.example}');
+    // küldőprogrammal (List-Unsubscribe) küldött pitch, Steam-linkkel
+    await spam('s-mailer', 'eve@pixelmoth.example', 'Moth Hollow – publishing inquiry', 'Hi! Our game is on Steam: https://store.steampowered.com/app/123/ – looking for a publisher.', { 'List-Unsubscribe': '<mailto:u@pixelmoth.example>' });
     const r = await scanSpam({ force: true });
-    expect(r).toEqual({ checked: 4, flagged: 1 });
+    expect(r).toEqual({ checked: 5, flagged: 3 });
     const open = await openSpamCandidates();
-    expect(open.map((o) => o.from_addr)).toEqual(['ana@frostbyte.example']);
+    expect(open.map((o) => o.from_addr).sort()).toEqual(['ana@frostbyte.example', 'bob@else.example', 'eve@pixelmoth.example']);
+    expect((await q1<{ reason: string }>(`SELECT reason FROM spam_candidates WHERE from_addr = 'news@tools.example'`))!.reason).toMatch(/Tömeges levél/);
     expect(await q1(`SELECT 1 FROM notifications WHERE title = 'Lehet fontos levél a spamben'`)).toBeTruthy();
     // ugyanazt nem nézi át újra; félórán belül magától nem fut
     expect(await scanSpam()).toBeNull();

@@ -2,12 +2,13 @@
 import Link from 'next/link';
 import { BriefingCard } from '@/components/BriefingCard';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { GameFacts } from '@/components/GameFacts';
 import { SendSheet } from '@/components/SendSheet';
-import { EvaluationPanel, FeaturedCards, ScoreBadge } from '@/components/EvaluationPanel';
+import { EvaluationPanel, ScoreBadge } from '@/components/EvaluationPanel';
+import { FeaturedGames } from '@/components/FeaturedGames';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
@@ -30,13 +31,6 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
   // „OK mindegyik”: minden válaszra váró levelezés kész, kockázat nélküli tervezete (a szerver számolja, nem csak a látható 20 kártyából)
   const ready = data.ready ?? { ids: [], total: 0 };
   const ub = data.unread;
-
-  // ha az összefoglaló épp frissül, pár másodperc múlva újratöltjük
-  useEffect(() => {
-    if (!data.stale) return;
-    const t = setTimeout(() => router.refresh(), 6000);
-    return () => clearTimeout(t);
-  }, [data.stale, router]);
 
   // „Van új?”: szinkron + összefoglaló az új levelekről (erősebb AI, a teljes előzményből) – csak erre a gombra fut
   const sync = async () => {
@@ -75,14 +69,11 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
-      <div className="exec" data-testid="exec-summary">
-        <b>Vezetői összefoglaló:</b> {data.summary ? data.summary.text : 'Készül…'}
-        {data.stale && data.summary && <span className="tiny muted"> (frissül…)</span>}
-      </div>
+      <ExecBox data={data} />
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
-        <FeaturedCards items={data.featured} />
+        <FeaturedGames items={data.featured} total={data.featuredTotal} />
       </>}
 
       <div className="sec" data-testid="ov-decisions-title">Döntésre várnak – legfrissebb elöl ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
@@ -253,3 +244,45 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
   );
 }
 
+
+/** Vezetői összefoglaló (Dani 2026-12-16): rövid szöveg az adatbázisból, lenyitva a részletek – mi ment ki magától, mi vár rád és miért. */
+function ExecBox({ data }: { data: Overview }) {
+  const e = data.exec;
+  if (!e) return <div className="exec" data-testid="exec-summary"><b>Vezetői összefoglaló:</b> nincs adat</div>;
+  const human = e.waiting.lines.filter((l) => l.note !== 'hamarosan magától kimegy');
+  const at = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' }).format(new Date(e.at));
+  return (
+    <div className="exec" data-testid="exec-summary">
+      <b>Vezetői összefoglaló:</b> <span data-testid="exec-text">{e.text}</span> <span className="tiny muted">(frissítve {at})</span>
+      <details className="small" style={{ marginTop: 6 }} data-testid="exec-more">
+        <summary className="lnk">Bővebben</summary>
+        <table className="tiny" style={{ marginTop: 6, borderCollapse: 'collapse' }} data-testid="exec-table">
+          <thead><tr><th style={{ textAlign: 'left', paddingRight: 10 }}></th><th style={{ paddingRight: 10 }}>Tegnap</th><th>Ma eddig</th></tr></thead>
+          <tbody>
+            <tr><td style={{ paddingRight: 10 }}>Beérkezett levél</td><td style={{ textAlign: 'center' }}>{e.yesterday.inbound}</td><td style={{ textAlign: 'center' }}>{e.today.inbound}</td></tr>
+            <tr><td style={{ paddingRight: 10 }}>Elküldött levél</td><td style={{ textAlign: 'center' }}>{e.yesterday.sent}</td><td style={{ textAlign: 'center' }}>{e.today.sent}</td></tr>
+            <tr><td style={{ paddingRight: 10 }}>– ebből magától</td><td style={{ textAlign: 'center' }}>{e.yesterday.auto}</td><td style={{ textAlign: 'center' }}>{e.today.auto}</td></tr>
+          </tbody>
+        </table>
+        <div className="tiny muted" style={{ marginTop: 4 }}>Tegnap {e.yesterday.pitches} új játékbeküldés és {e.yesterday.informational} hírlevél / értesítés is jött. Az „elküldött” minden kimenő levelet számol (a Gmailből küldöttet is).</div>
+
+        <div style={{ marginTop: 8 }}><b>Rád vár ({human.length})</b>{e.waiting.soon ? <span className="tiny muted"> · {e.waiting.soon} hamarosan magától kimegy</span> : null}</div>
+        {e.waiting.byReason.length > 0 && <div className="tiny muted" data-testid="exec-reasons">{e.waiting.byReason.map((r) => `${r.n} – ${r.label}`).join(' · ')}</div>}
+        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-waiting">
+          {human.slice(0, 30).map((l) => <li key={l.threadId}><Link className="lnk" href={`/levelek/${l.threadId}`}>{l.title}</Link> <span className="tiny muted">– {l.note}</span></li>)}
+        </ul>
+        {human.length > 30 && <Link href="/levelek?f=dontes" className="lnk tiny">További {human.length - 30} a Levelekben ›</Link>}
+
+        <div style={{ marginTop: 8 }}><b>Magától kiment tegnap óta ({e.autoSent.length})</b></div>
+        {e.autoSent.length === 0 ? <div className="tiny muted">Egy sem. (Az Önállóság oldalon látod, melyik téma van bekapcsolva.)</div>
+          : <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-auto">{e.autoSent.map((l, i) => <li key={l.threadId + i}><Link className="lnk" href={`/levelek/${l.threadId}`}>{l.title}</Link> <span className="tiny muted">– {l.note}</span></li>)}</ul>}
+
+        {e.topGames.length > 0 && <>
+          <div style={{ marginTop: 8 }}><b>Legjobb játékok (Publisher Score)</b></div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-games">{e.topGames.map((g) => <li key={g.threadId}><Link className="lnk" href={`/levelek/${g.threadId}`}>{g.name}</Link> <span className="tiny muted">– {g.scoreMin === g.scoreMax ? g.scoreMin : `${g.scoreMin}–${g.scoreMax}`} pont{g.prescreen === 'adat_kell' ? ' (még bizonytalan, adat kell)' : ''}</span></li>)}</ul>
+        </>}
+        {(e.spam.folder > 0 || e.spam.inbox > 0) && <div style={{ marginTop: 8 }} data-testid="exec-spam"><b>Spam:</b> {e.spam.folder > 0 && <Link className="lnk" href="/levelek?f=spam">{e.spam.folder} levél lehet valódi a Gmail Spam mappájában</Link>}{e.spam.folder > 0 && e.spam.inbox > 0 ? ' · ' : ''}{e.spam.inbox > 0 && <Link className="lnk" href="/levelek?f=spam">{e.spam.inbox} beérkezett levél spam-gyanús</Link>}</div>}
+      </details>
+    </div>
+  );
+}

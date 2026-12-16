@@ -1,4 +1,5 @@
 import './env';
+import { fillMissingTrailers } from '../src/lib/featured';
 import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
@@ -11,7 +12,6 @@ import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
 import { summarizePending } from '../src/lib/thread-summary';
 import { storeCheckPending } from '../src/lib/storecheck';
 import { scanSpam } from '../src/lib/spam';
-import { refreshSummary } from '../src/lib/overview';
 import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
@@ -106,6 +106,11 @@ async function tick() {
     if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
   } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
   try {
+    // Kiemelt játékok a Ma oldalon: a régebben mentett bolti adatokból hiányzó trailer pótlása (legfeljebb 4 / 5 perc)
+    const n = await fillMissingTrailers(4);
+    if (n) console.log(new Date().toISOString(), 'kiemelt játék trailere pótolva:', n);
+  } catch (e) { jobError('trailer-pótlás hiba', e); }
+  try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);
     if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
@@ -142,7 +147,7 @@ async function reminders() {
     if (gr) console.log(new Date().toISOString(), 'játékadatbázis: adatlap frissítve:', gr);
     const ev = await evaluatePending(3);
     if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
-    if (await refreshSummary()) console.log(new Date().toISOString(), 'vezetői összefoglaló frissítve');
+    // a vezetői összefoglalót 2026-12-16 óta az oldal számolja az adatbázisból (src/lib/exec-summary.ts) – AI-hívás nem kell hozzá
   } catch (e) { jobError('összefoglaló/store hiba', e); }
   try {
     const t = await trackPending(10);

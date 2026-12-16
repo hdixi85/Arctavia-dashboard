@@ -7,7 +7,6 @@ import { CRITERIA, type EvaluationAI } from '@/lib/ai/types';
 import { syncInbox } from '@/lib/inbox';
 import { evaluateThread, evaluatePending, featured, scoreOf, validate } from '@/lib/evaluation';
 import { checkThread } from '@/lib/storecheck';
-import { overview } from '@/lib/overview';
 import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -85,7 +84,7 @@ describe('értékelés a gyakorlatban', () => {
     expect(e!.data.images.screenshot).toBe('https://shared.akamai.steamstatic.com/s1.jpg');
     expect(e!.data.metrics[0].kind).toBe('teny');
     expect((await featured()).map((f) => f.thread_id)).toContain(id);
-    expect((await overview()).featured.length).toBeGreaterThan(0);
+    // a Ma oldal kiemelt sávja a Publisher Score-ból jön (tests/featured.test.ts), nem ebből a régi értékelésből
     expect(await evaluateThread(id)).toBeNull();                  // ugyanarra az alapra nem fut újra
   });
   it('az AI kitalált számát kiszűri, a forrás nélküli TÉNY-t visszaminősíti', async () => {

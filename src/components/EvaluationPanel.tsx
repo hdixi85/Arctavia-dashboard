@@ -75,36 +75,3 @@ export function smallImage(url: string): string {
   return /steamstatic\.com\/.*\.1920x1080\.jpg/.test(url) ? url.replace('.1920x1080.jpg', '.600x338.jpg') : url;
 }
 
-/** Kiemelt játékkártyák (top 3) a „Ma” képernyőn: kép, pontszám, lényeg, linkek, következő lépés. */
-export function FeaturedCards({ items }: { items: Featured[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="feat" data-testid="featured">
-      {items.map((f) => (
-        <article key={f.thread_id} className="fcard" data-testid="featured-card">
-          <div className="fimg" style={f.images.screenshot || f.images.header ? { backgroundImage: `url("${smallImage((f.images.screenshot || f.images.header)!).replace(/"/g, '')}")` } : undefined}>
-            {!(f.images.screenshot || f.images.header) && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
-            <span className="fscore"><ScoreBadge e={f} /></span>
-            <span className="fcert tiny">{CERT[f.certainty]}</span>
-          </div>
-          <div className="stack" style={{ gap: 6, padding: '10px 12px' }}>
-            <Link href={f.project_id ? `/${f.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${f.project_id}` : `/levelek/${f.thread_id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-              <b style={{ fontSize: 16 }}>{f.gameName || 'Névtelen játék'}</b></Link>
-            <div className="tiny muted">{[f.platforms.join(', '), f.genre].filter(Boolean).join(' · ') || 'platform: nincs adat'}</div>
-            <div className="small clamp3">{f.description}</div>
-            <div className="chips2">
-              <span className="chip2">{f.devStatus || 'státusz: nincs adat'}</span>
-              <span className="chip2">Funding: {f.fundingNeed || 'nincs adat'}</span>
-              {f.releaseDate && <span className="chip2">{f.releaseDate}</span>}
-              {f.pricing && <span className="chip2">{f.pricing}</span>}
-              {f.metrics.slice(0, 2).map((m, i) => <span key={i} className="chip2">{m.label}: {m.value} <KindTag k={m.kind} /></span>)}
-            </div>
-            <div className="small"><b>Lehetőség:</b> {f.opportunity}<br /><b>Kockázat:</b> {f.risk}</div>
-            <div className="small"><b>Következő lépés:</b> {f.nextStep}</div>
-            {keyLinks(f).length > 0 && <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{keyLinks(f).map((l) => <a key={l.label} className="lnk small" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
-          </div>
-        </article>
-      ))}
-    </div>
-  );
-}

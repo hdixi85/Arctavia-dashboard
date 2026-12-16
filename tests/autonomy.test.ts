@@ -49,7 +49,8 @@ describe('Mérés és kapu', () => {
     const s = await autonomyStatus();
     expect(s.thresholds).toEqual({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 });
     expect(s.categories.map((c) => [c.key, c.mode, c.gate.ok])).toEqual([
-      ['elso_pitch', 'jovahagyas', false], ['store_link', 'jovahagyas', false], ['creator_rutin', 'jovahagyas', false], ['utankovetes', 'jovahagyas', false]]);
+      ['elso_pitch', 'jovahagyas', false], ['store_link', 'jovahagyas', false], ['creator_rutin', 'jovahagyas', false], ['utankovetes', 'jovahagyas', false],
+      ['koszono', 'jovahagyas', false], ['elutasitas', 'jovahagyas', false]]);
   });
 
   it('élő jóváhagyás: besorolt tervezet → eset (kézi módosítás nélkül jó, szerkesztve módosított); besorolatlan nem számít', async () => {
@@ -108,31 +109,32 @@ describe('Mérés és kapu', () => {
   it('témánkénti számlálás: a témához kötött szabály csak azt a témát indítja újra; minden levélre szóló vagy ismeretlen hatókör mindet', async () => {
     const wait = () => new Promise((r) => setTimeout(r, 5));
     const n = async () => Object.fromEntries((await autonomyStatus()).categories.map((c) => [c.key, c.cases]));
-    for (const k of ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']) await cases(k, 3);
+    for (const k of ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes', 'koszono', 'elutasitas']) await cases(k, 3);
     await wait();
     const creatorRule = await createRule(dani, { text: 'Creatornak mindig angolul írj.', scope: 'Rutin creator-kérdés', kind: 'vallalati' });
-    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3 });
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3 });
     expect((await cat('creator_rutin')).countReason).toBe('Új közös szabály');
 
     await cases('creator_rutin', 2); await wait();
     await setRuleStatus(creatorRule, dani, 'inaktiv');                                   // kikapcsolás is csak a saját témáját
-    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3 });
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3 });
 
     await cases('creator_rutin', 2); await wait();
     const pitchRule = await createRule(dani, { text: 'Első pitchnél kérj trailert.', scope: 'Első válasz egy játékbeküldésre', kind: 'vallalati' });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 3, creator_rutin: 2, utankovetes: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 3, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
 
     await cases('elso_pitch', 1); await wait();                                           // szerkesztés, hatókörváltással: a régi és az új téma is
     const v = (await q1<{ version: number }>(`SELECT version FROM reply_rules WHERE id = $1`, [pitchRule]))!.version;
     await updateRule(pitchRule, dani, { text: 'Kérj trailert.', scope: 'Store link / anyag bekérése', exceptions: '', expectVersion: v });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 2, utankovetes: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
 
     await cases('store_link', 1); await wait();
     await createRule(dani, { text: 'Személyes szabály nem számít.', scope: 'Utánkövetés', kind: 'szemelyes' });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
     await createRule(dani, { text: 'VR-pitchnél kérj Quest-verziót.', scope: 'VR-pitch', kind: 'vallalati' });   // nem téma neve → mind
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0 });
-    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(4);
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0 });
+    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(6);
+    expect(categoriesForScopes(['Pitch elutasítása'])).toEqual(['elutasitas']);
     expect(categoriesForScopes([' utánkövetés '])).toEqual(['utankovetes']);
   });
 
@@ -150,13 +152,13 @@ describe('Mérés és kapu', () => {
     await cases('creator_rutin', 2);
     await restartCategoryCount('utankovetes', dani); await wait();
     await q(`UPDATE autonomy_categories SET count_from = now(), count_reason = 'Új közös szabály'`);        // ahogy a régi kód nullázott
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0 });
     const { readFileSync } = await import('node:fs');
     await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));
-    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0 });
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0 });
     expect((await cat('store_link')).countReason).toMatch(/Témánkénti számlálás/);
     await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));                     // ismételve sem hoz későbbre / nem változtat
-    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0 });
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0 });
   });
 });
 
@@ -235,6 +237,42 @@ describe('Önálló küldés (worker)', () => {
     const r = await autoSendTick();
     expect(r.dry + r.rejected).toBe(1);
     expect(r.sent).toBe(0);
+  });
+
+  it('Köszönő / átnézzük (Dani 2026-12-16): kapu nélkül bekapcsolható; a bejövő pénzügyi kérés itt is megállít', async () => {
+    const d = await ready('Lantern', 'koszono');
+    await activateCategory('koszono', dani);                          // kapu nélkül („Kapu nélkül”)
+    await setDryRun('koszono', true, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    await q(`UPDATE drafts SET tags = '{penzugy}' WHERE id = $1`, [d.id]);                                     // a pitch finanszírozást kér
+    expect((await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code)).toContain('penzugy');
+    expect(await autoSendTick()).toMatchObject({ dry: 0, sent: 0 });
+    await q(`UPDATE drafts SET tags = '{}' WHERE id = $1`, [d.id]);
+    expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+  });
+
+  it('Pitch elutasítása: csak ha a legutóbbi Publisher Score szerint az előszűrés nem ment át, és nincs „Kell” döntés', async () => {
+    const d = await ready('Lantern', 'elutasitas');
+    await q(`UPDATE drafts SET tags = '{penzugy}', body = 'Hi,\n\nThank you for sending us your game. It is not a fit for our portfolio right now. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);
+    await activateCategory('elutasitas', dani);
+    await setDryRun('elutasitas', true, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
+    expect(await why()).toEqual(['nincs_elutasitasi_alap']);                       // nincs pont → ember dönt; a bejövő finanszírozási kérés itt nem akadály
+    const ps = async (prescreen: string) => q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 10, 40, 50, $2)`, [d.thread_id, prescreen]);
+    await ps('adat_kell');
+    expect(await why()).toEqual(['nincs_elutasitasi_alap']);
+    await new Promise((r) => setTimeout(r, 5));
+    await ps('nem_ment_at');
+    expect(await why()).toEqual([]);
+    await q(`INSERT INTO publisher_decisions (thread_id, decision, gate_status, created_by) VALUES ($1, 'kell', 'QA', $2)`, [d.thread_id, dani.id]);
+    expect(await why()).toEqual(['nincs_elutasitasi_alap']);                       // „Kell” döntés után soha nem utasít el magától
+    await new Promise((r) => setTimeout(r, 5));
+    await q(`INSERT INTO publisher_decisions (thread_id, decision, gate_status, created_by) VALUES ($1, 'nem_kell', 'QA', $2)`, [d.thread_id, dani.id]);
+    await q(`UPDATE drafts SET body = body || '\nOur fee would be $500.' WHERE id = $1`, [d.id]);
+    expect(await why()).toContain('penzugy');                                      // a saját szövegben lévő összeg viszont megállít
+    await q(`UPDATE drafts SET body = replace(body, '\nOur fee would be $500.', '') WHERE id = $1`, [d.id]);
+    expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
   });
 
   it('054: a régi utasítással jelölt élő emlékeztetők kategóriája törlődik (ember dönt); más tervezet nem változik', async () => {
@@ -470,7 +508,7 @@ describe('Kapcsolódások', () => {
     expect((await r.json() as { results: { ok: boolean }[] }).results[0].ok).toBe(true);
     expect((await q1<{ auto_category: string }>(`SELECT d.auto_category FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.subject LIKE 'Publishing pitch: Lantern%'`))!.auto_category).toBe('store_link');
     const p = await pendingForChat() as { autoCategories: { key: string }[]; autonomy: { fetch: string } };
-    expect(p.autoCategories.map((c) => c.key)).toEqual(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']);
+    expect(p.autoCategories.map((c) => c.key)).toEqual(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes', 'koszono', 'elutasitas']);
     expect(p.autonomy.fetch).toBe('/api/ingest/autonomy');
     expect(apiDenied({ role: 'csapattag' }, 'POST', '/api/autonomy')).toBeNull();
     expect(apiDenied({ role: 'kozremukodo' }, 'GET', '/api/autonomy')).not.toBeNull();
