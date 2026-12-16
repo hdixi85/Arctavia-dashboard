@@ -1,0 +1,154 @@
+/**
+ * Publisher Score 4. szabályverzió (Dani 2026-12-16: „ezeket kellene jobban kibontani és szofisztikálni”; új Platform szempont; háromlépcsős küszöb 40 / 60 / 80).
+ *
+ * Minden szempont részpontokra bomlik. A részpont pontértéke a 100-as skálán értendő (a szempont súlya = a részpontjai összege).
+ * Hiányzó részpont = „nincs adat” (nem nulla) → sáv. Adatból számolt részpont 10-ig mehet; a fejlesztő állítása (levél, deck, bolti leírás) legfeljebb 7.
+ *
+ * Lépcsők: 1 = első szűrés (pitch), 2 = félúti ellenőrzés (beküldött emberi QA után), 3 = végső kapu (pénzügyi számítással).
+ * Egy lépcső csak a hozzá (és a korábbi lépcsőkhöz) tartozó részpontokat nézi – ezért az elején kevesebb pont érhető el, és a küszöb is alacsonyabb.
+ */
+export type Stage = 1 | 2 | 3;
+export type SubSource = 'adat' | 'store' | 'level';
+export type Sub = { key: string; label: string; points: number; stage: Stage; rating: number | null; source: SubSource | null; quote: string; note: string; capped?: boolean; weak?: boolean };
+export type SubDef = { key: string; label: string; points: number; stage: Stage };
+
+export const SUB_DEFS: Record<string, SubDef[]> = {
+  platform: [{ key: 'platform', label: 'Platform (VR / PC / mobil)', points: 10, stage: 1 }],
+  piac: [
+    { key: 'hasonlok_ertekeles', label: 'Hasonló játékok értékelésszáma', points: 7, stage: 1 },
+    { key: 'hasonlok_arany', label: 'Hasonló játékok pozitív értékelési aránya', points: 4, stage: 1 },
+    { key: 'trend', label: 'Trend: a friss hasonló játékok a régiekhez képest', points: 4, stage: 1 },
+  ],
+  minoseg: [
+    { key: 'elso_benyomas', label: 'Első benyomás (bolti értékelés vagy előzetes vélemény)', points: 6, stage: 1 },
+    { key: 'qa', label: 'Emberi teszt (a QA-űrlap 7 alpontja)', points: 14, stage: 2 },
+  ],
+  wishlist: [
+    { key: 'kozonseg_meret', label: 'Közönség mérete (megjelent játéknál értékelésszám, különben wishlist)', points: 6, stage: 1 },
+    { key: 'utem', label: 'Wishlist-ütem', points: 2, stage: 1 },
+    { key: 'kozosseg', label: 'Közösség (Discord, követők)', points: 2, stage: 1 },
+  ],
+  megterules: [
+    { key: 'profit', label: 'Várható profit (pénzügyi számítás vagy korai becslés)', points: 9, stage: 1 },
+    { key: 'penzugyi_kockazat', label: 'Pénzügyi kockázat (előleg / finanszírozás igénye)', points: 3, stage: 1 },
+    { key: 'lefele', label: 'Lefelé mutató kockázat (pesszimista forgatókönyv)', points: 3, stage: 3 },
+  ],
+  csapat: [
+    { key: 'korabbi_jatekok', label: 'Korábbi játékaik a Steamen', points: 5, stage: 1 },
+    { key: 'megbizhatosag', label: 'Megbízhatóság (válaszidő a levelezésünkben)', points: 3, stage: 1 },
+    { key: 'tapasztalat', label: 'Csapatméret, tapasztalat', points: 2, stage: 1 },
+  ],
+  keszultseg: [
+    { key: 'build', label: 'Build (küldött / kipróbált)', points: 4, stage: 1 },
+    { key: 'bolti_allapot', label: 'Bolti állapot (oldal, megjelenési dátum, megjelenés)', points: 3, stage: 1 },
+    { key: 'utemterv', label: 'Ütemterv', points: 3, stage: 1 },
+  ],
+  marketing: [
+    { key: 'anyagok', label: 'Bolti anyagok (trailer, képek)', points: 4, stage: 1 },
+    { key: 'creator_illeszkedes', label: 'Illő creatorok a saját adatbázisunkban', points: 3, stage: 1 },
+    { key: 'hook', label: 'Hook, egyedi vonás', points: 3, stage: 1 },
+  ],
+};
+
+export const STAGE_LABEL: Record<Stage, string> = { 1: 'Első szűrés', 2: 'Félúti ellenőrzés (build kipróbálva)', 3: 'Végső kapu' };
+
+/** Üres részpont a definícióból. */
+export const emptySub = (d: SubDef): Sub => ({ ...d, rating: null, source: null, quote: '', note: '' });
+
+/** A szempont kijelzett pontja: az ismert részpontok pontértékkel súlyozott átlaga (egészre); ha egyik sem ismert, null. */
+export function dimRating(subs: Sub[]): number | null {
+  const known = subs.filter((s) => s.rating !== null);
+  const w = known.reduce((a, s) => a + s.points, 0);
+  return w ? Math.round(known.reduce((a, s) => a + s.rating! * s.points, 0) / w) : null;
+}
+/** A szempont forrása a kijelzéshez: a legnagyobb pontértékű ismert részpont forrása. */
+export function dimSource(subs: Sub[]): SubSource | null {
+  const known = subs.filter((s) => s.rating !== null && s.source).sort((a, b) => b.points - a.points);
+  return known[0]?.source ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rögzített szabályok (rubrika) – a részpontok adatból
+// ---------------------------------------------------------------------------------------------
+/** Pozitív értékelési arány → pont, a Steam hivatalos értékelési sávjai szerint (95% / 80% / 70% / 40%). */
+export function pctRating(pct: number | null): number | null {
+  if (pct === null || !Number.isFinite(pct)) return null;
+  return pct >= 95 ? 9 : pct >= 80 ? 7 : pct >= 70 ? 5 : pct >= 40 ? 3 : 1;
+}
+export type PlatformTag = 'vr' | 'pc' | 'mobil' | 'konzol';
+/** Platform (Dani 2026-12-16): VR (Quest / PC VR / PS VR2) 10, csak PC 6, csak mobil 3, csak konzol 0 („nem kell adni”). Több platformnál a legjobb számít; ismeretlen → null. */
+export function platformRating(tags: Set<PlatformTag>): number | null {
+  if (tags.has('vr')) return 10;
+  if (tags.has('pc')) return 6;
+  if (tags.has('mobil')) return 3;
+  if (tags.has('konzol')) return 0;
+  return null;
+}
+/** A fejlesztő válaszideje (órában, medián) → pont: 1 nap 9, 3 nap 7, 1 hét 5, 2 hét 3, lassabb 1. */
+export function replyRating(hours: number | null): number | null {
+  if (hours === null || !Number.isFinite(hours) || hours < 0) return null;
+  return hours <= 24 ? 9 : hours <= 72 ? 7 : hours <= 168 ? 5 : hours <= 336 ? 3 : 1;
+}
+/** Illő creatorok száma a saját adatbázisunkban → pont: 20+ 9, 10+ 7, 5+ 5, 1+ 3, 0 → 1. */
+export function creatorRating(n: number | null): number | null {
+  if (n === null || n < 0) return null;
+  return n >= 20 ? 9 : n >= 10 ? 7 : n >= 5 ? 5 : n >= 1 ? 3 : 1;
+}
+export type StoreState = { released: boolean; earlyAccess: boolean; comingSoon: boolean; dated: boolean };
+/** Bolti állapot → pont: megjelent 10, Early Access 8, dátummal bejelentve 6, dátum nélkül („hamarosan”) 4. */
+export function storeStateRating(s: StoreState | null): number | null {
+  if (!s) return null;
+  if (s.earlyAccess) return 8;
+  if (s.released) return 10;
+  if (s.comingSoon) return s.dated ? 6 : 4;
+  return null;
+}
+/** Bolti anyagok → pont: van trailer 8; trailer nincs, de van kép 4; semmi 2. Ha nem tudjuk, van-e trailer (régi bolti adat), null. */
+export function materialsRating(trailer: boolean | null, screenshot: boolean): number | null {
+  if (trailer === null) return null;
+  return trailer ? 8 : screenshot ? 4 : 2;
+}
+/** Megjelenési dátum szövegéből: van-e konkrét év (pl. „Q3 2026”, „Mar 2027”); a „To be announced” / „Coming soon” nem dátum. */
+export const isDated = (text: string | null | undefined) => !!text && /\b20\d{2}\b/.test(text) && !/to be announced|\btba\b/i.test(text);
+
+// ---------------------------------------------------------------------------------------------
+// Számítás: teljes sáv + a lépcső szerinti eredmény
+// ---------------------------------------------------------------------------------------------
+type DimLike = { rating: number | null; subs?: Sub[]; overridden?: unknown };
+export type StagedResult = {
+  scoreMin: number; scoreMax: number; complete: boolean;
+  stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number;
+  prescreen: 'atment' | 'nem_ment_at' | 'adat_kell';
+};
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+/**
+ * scoreMin / scoreMax: a teljes (100-as) sáv – minden részpont, a későbbi lépcsőké is (hiányzó = nyitott).
+ * stageMin / stageMax / available: csak az adott lépcsőig elvárt részpontok. Eredmény: stageMin ≥ küszöb → átment; stageMax < küszöb → nem ment át; különben adat kell.
+ * Emberi felülbírálásnál a szempont egésze az új ponttal számít (minden lépcsőben).
+ */
+export function computeStaged(dims: Record<string, DimLike | undefined>, list: readonly { key: string; weight: number }[], stage: Stage, threshold: number): StagedResult {
+  let known = 0, missing = 0, sKnown = 0, sMissing = 0, available = 0;
+  for (const m of list) {
+    const d = dims[m.key];
+    if (d?.overridden && d.rating !== null || !d?.subs?.length) {
+      // felülbírált, vagy régi (részpont nélküli) szempont: egészében, az első lépcsőtől
+      const r = d?.rating;
+      available += m.weight;
+      if (r === null || r === undefined) { missing += m.weight; sMissing += m.weight; } else { known += (r / 10) * m.weight; sKnown += (r / 10) * m.weight; }
+      continue;
+    }
+    for (const s of d.subs) {
+      const inStage = s.stage <= stage;
+      if (inStage) available += s.points;
+      if (s.rating === null) { missing += s.points; if (inStage) sMissing += s.points; }
+      else { const v = (s.rating / 10) * s.points; known += v; if (inStage) sKnown += v; }
+    }
+  }
+  const stageMin = round1(sKnown), stageMax = round1(sKnown + sMissing);
+  return {
+    scoreMin: round1(known), scoreMax: round1(known + missing), complete: missing === 0,
+    stage, stageMin, stageMax, available: round1(available), threshold,
+    prescreen: stageMin >= threshold ? 'atment' : stageMax < threshold ? 'nem_ment_at' : 'adat_kell',
+  };
+}

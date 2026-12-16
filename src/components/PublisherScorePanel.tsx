@@ -5,14 +5,14 @@ import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
-  thresholds: { prescreen: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
+  thresholds: { prescreen: number; midpoint?: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
   gate: { status: GateStatus; items: GateItem[] }; canDecide: boolean; rightsOk: boolean; businessNa: string;
   decisions: { id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null }[];
 };
 
 const PRESCREEN: Record<PublisherScore['prescreen'], { t: string; cls: string; help: string }> = {
-  atment: { t: 'Előszűrés: átment', cls: 'b-ok', help: 'A legrosszabb esetben is eléri az előszűrési küszöböt – érdemes a részletes adatbekérésre.' },
-  nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad', help: 'A legjobb esetben sem éri el a küszöböt – udvarias elutasító választerv készül (te hagyod jóvá).' },
+  atment: { t: 'Előszűrés: átment', cls: 'b-ok', help: 'A legrosszabb esetben is eléri az aktuális lépcső küszöbét – mehet tovább.' },
+  nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad', help: 'A legjobb esetben sem éri el az aktuális lépcső küszöbét – udvarias elutasító választerv készül (bekapcsolt „Pitch elutasítása” témánál magától kimegy).' },
   adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn', help: 'A hiányzó adatoktól függ – a válasz bekéri a hiányzó anyagot.' },
 };
 export const GATE: Record<GateStatus, { t: string; cls: string; help: string }> = {
@@ -22,7 +22,28 @@ export const GATE: Record<GateStatus, { t: string; cls: string; help: string }> 
   PAUSED: { t: 'Felfüggesztve', cls: 'b-warn', help: 'A játék adatlapja „felfüggesztett” szakaszban van.' },
   KUSZOB_ALATT: { t: 'Küszöb alatt', cls: 'b-bad', help: 'Minden adat megvan, de a pont (vagy az Automation Score) a végleges küszöb alatt.' },
 };
-const SRC: Record<string, string> = { adat: 'saját adat / QA', store: 'store', level: 'fejlesztő állítása' };
+const SRC: Record<string, string> = { adat: 'adatból', store: 'bolti adat', level: 'fejlesztő állítása' };
+const STAGE_NAME: Record<number, string> = { 1: 'Első szűrés', 2: 'Félúti ellenőrzés (build kipróbálva)', 3: 'Végső kapu' };
+const STAGE_FROM: Record<number, string> = { 2: 'a félúti ellenőrzéstől számít', 3: 'a végső kapunál számít' };
+
+/** Részpontok egy szempont alatt (4. szabályverziótól). */
+function SubRows({ d }: { d: Dim }) {
+  if (!d.subs?.length || d.subs.length < 2 && !d.subs[0]?.note) return null;
+  const known = d.subs.filter((x) => x.rating !== null).length;
+  return (
+    <details data-testid="ps-subs-box"><summary className="muted">Részpontok ({known}/{d.subs.length} ismert)</summary>
+    <ul style={{ margin: '4px 0 0 0', paddingLeft: 0, listStyle: 'none' }} data-testid="ps-subs">
+      {d.subs.map((x) => (
+        <li key={x.key} data-testid="ps-sub" data-key={x.key} style={{ overflowWrap: 'anywhere', marginTop: 2 }}>
+          <b>{x.rating === null ? <span className="muted">–</span> : `${x.rating}/10`}</b> {x.label} <span className="muted">({x.points} pont{x.stage > 1 ? `, ${STAGE_FROM[x.stage]}` : ''}{x.source ? `; ${SRC[x.source]}` : ''})</span>
+          {x.quote && <div><i>„{x.quote}”</i></div>}
+          {x.note && <div className="muted">{x.note}</div>}
+        </li>
+      ))}
+    </ul>
+    </details>
+  );
+}
 const DEC_LABEL: Record<Decision, string> = { kell: 'Kell (elvi jóváhagyás)', nem_kell: 'Nem kell', tovabbi_adat: 'További adat kell' };
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
 const big = (n: number | null | undefined) => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('hu-HU'));
@@ -47,6 +68,7 @@ function DimRows({ meta, dims, canOverride, onOverride }: { meta: { key: string;
               <td style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>
                 {d?.quote && <div><i>„{d.quote}”</i></div>}
                 {d?.note && <div className="muted">{d.note}</div>}
+                {d && <SubRows d={d} />}
                 {d?.overridden && <div data-testid="ps-overridden"><b>Felülbírálva</b> ({d.overridden.from === null ? 'nincs adat' : `${d.overridden.from}/10`} → {d.rating}/10): {d.overridden.reason}</div>}
                 {canOverride && m.key !== 'minoseg' && onOverride && <button type="button" className="btn ghost small" data-testid="ps-override-btn" onClick={() => onOverride(m.key)}>Felülbírálom</button>}
               </td>
@@ -89,8 +111,12 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         <span className={`badge ${g.cls}`} data-testid="ps-gate-status">{g.t}</span>
       </summary>
       <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-        <div className="tiny muted">{p.help} Küszöb: előszűrés {s.thresholds.prescreen}, végleges {s.thresholds.final}.
-          {!s.complete && ' A sáv azért széles, mert néhány szempontra nincs adat (nem nulla pontként számoljuk, hanem nyitottként).'}</div>
+        <div className="tiny muted">{p.help} Küszöbök: első szűrés {s.thresholds.prescreen}{s.thresholds.midpoint !== undefined ? `, félúti ellenőrzés ${s.thresholds.midpoint}` : ''}, végleges {s.thresholds.final}.
+          {!s.complete && ' A sáv azért széles, mert néhány részpontra nincs adat (nem nulla pontként számoljuk, hanem nyitottként).'}</div>
+        {f.stage && (
+          <div className="tiny" data-testid="ps-stage"><b>{STAGE_NAME[f.stage.stage]}:</b> {fmt(f.stage.stageMin)}{f.stage.stageMin !== f.stage.stageMax ? `–${fmt(f.stage.stageMax)}` : ''} pont a most elérhető {fmt(f.stage.available)}-ból, küszöb {f.stage.threshold}
+            <span className="muted"> – {f.stage.stage === 1 ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.' : 'az emberi teszt után magasabb a küszöb.'}</span></div>
+        )}
         <div className="tiny" data-testid="ps-trust"><b>Adatbizalom:</b> {s.trust}/100 <span className="muted">(mennyire megbízható az adat – nem azonos a pontszámmal)</span></div>
 
         <div className="tiny" data-testid="ps-gate">
