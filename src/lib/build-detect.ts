@@ -19,6 +19,14 @@ export function mentionsBuild(text: string): boolean {
   return BUILD_RE.test(text);
 }
 
+/** A fejlesztő (csak a bejövő levelekben, a csatolmányneveket is nézve) buildet / demót / kulcsot küldött vagy ígért-e – a Publisher Score „Build” részpontjához. */
+export async function buildMentioned(threadId: string): Promise<boolean> {
+  const rows = await q<{ text: string }>(
+    `SELECT coalesce(m.body_text, '') || E'\n' || coalesce((SELECT string_agg(a->>'name', E'\n') FROM jsonb_array_elements(m.attachments) a), '') AS text
+       FROM mail_messages m WHERE m.thread_id = $1 AND m.direction = 'in'`, [threadId]);
+  return rows.some((r) => mentionsBuild(r.text));
+}
+
 /** Azok a levelezések (a megadottak közül), ahol a fejlesztő buildet küldött / ígért, de a játékhoz még nincs emberi QA. */
 export async function buildUntested(threadIds: string[]): Promise<Set<string>> {
   if (!threadIds.length) return new Set();

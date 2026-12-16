@@ -6,7 +6,7 @@ import type { AnchorKey, PsSettings } from '@/lib/publisher-score';
 
 /** V1.8 9. Publisher Score küszöbök és mércék (csak admin). Üres mérce = a saját adatokból számolt javaslat. */
 const TH = [
-  ['prescreen', 'Előszűrési küszöb (0–100)'], ['final', 'Végleges küszöb (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
+  ['prescreen', 'Első szűrés küszöbe (0–100)'], ['midpoint', 'Félúti ellenőrzés küszöbe – emberi teszt után (0–100)'], ['final', 'Végső kapu küszöbe (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
   ['automationMin', 'Automation Score küszöb (0–100)'], ['capacityHoursMonth', 'Automatizált játék: max. emberóra / hó'],
 ] as const;
 const AN: [AnchorKey, string, string][] = [
@@ -39,7 +39,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats }: { s: PsSet
   };
   return (
     <div className="stack" data-testid="ps-settings">
-      <div className="small muted">A leírás (V1.8 9.) javasolt induló értékei: előszűrés 60, végleges 80, adatbizalom 75, Automation Score 85, 2 emberóra / hó. A pilot eredményei alapján érdemes állítani.</div>
+      <div className="small muted">Lépcsők (a te döntésed, 2026-12-16): első szűrés 40, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>

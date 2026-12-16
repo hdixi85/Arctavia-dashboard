@@ -675,6 +675,34 @@ az elutasítás magától kiment volna. Dani: „Ne utasítsd így el, várjuk m
   felismerés 11 igen / 7 nem példa; chat-betöltés: build nélkül nincs téma, kipróbálatlan buildnél „koszono”, más téma nem; a pending jelzi). Mutáció: 8-ból 7 elkapva,
   a 8. egyenértékű (kiosztott teszthez nincs űrlap, így az állapotfeltétel bővítése nem változtat).
 
+## 49. Publisher Score 4. szabályverzió: részpontok, Platform szempont, háromlépcsős küszöb (Dani 2026-12-16) – munkaágon
+Dani: „Ezt a score rendszert kicsit jobban át kéne dolgozni” – túl sok a „nincs adat”, túl korán utasít el, a szempontokat „jobban kibontani és szofisztikálni”;
+„Új szempont: Platform”; „az elején kevesebb pont érhető el, mert még nem jött be build … az elején kevesebb kelljen a továbbmenetelhez, a tárgyalások közepén
+egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, félúti bukásnál **„Magától elutasít”**, súlyok és platformpontok **„Jó így”**.
+**Tudatos eltérés a V1.8 9.-től** (ott egy előszűrés 60 és a végső kapu 80; félúti lépcső nincs) – Dani döntése.
+- **Súlyok (100):** piac 15, minőség 20, közönség 10, megtérülés 15, **platform 10**, csapat 10, készültség 10, marketing 10. Minden szempont részpontokra bomlik
+  (`src/lib/ps-subs.ts` → `SUB_DEFS`; a szempont súlya = a részpontok összege; a szempont kijelzett pontja a részpontok pontértékkel súlyozott átlaga).
+- **Részpontok és forrásuk** (adatból 10-ig; a fejlesztő állítása – levél, deck, bolti leírás – legfeljebb 7):
+  platform (Steam VR-kategória / Quest-oldal, vagy a chat idézett állítása; VR 10, csak PC 6, csak mobil 3, csak konzol → nincs szabály);
+  piac: hasonló játékok értékelésszáma (7), pozitív arányuk a Steam-sávok szerint (4), trend: friss (½–2 éves) vs régebbi hasonló játékok évi értékelésszáma (4; a régebbieknél az első 2 évre vetítve – óvatos irány, induló szabály);
+  minőség: első benyomás (6; a játék saját Steam-értékelése ≥ 10 értékelésnél, különben a chat előzetes véleménye), emberi QA (14, csak a félúti ellenőrzéstől);
+  közönség: méret (6; megjelent játéknál értékelésszám, különben igazolt wishlist), wishlist-ütem (2, chat), közösség (2, chat);
+  megtérülés: várható profit (9; pénzügyi számítás alap forgatókönyve > korai becslés > F2P > chat), pénzügyi kockázat (3, chat), pesszimista forgatókönyv (3, csak pénzügyi számításból, végső kapu);
+  csapat: korábbi Steam-játékaik (5; a chat adja az appid-t, az app a Steamen ellenőrzi, hogy ugyanaz a fejlesztő – a beküldött játék kimarad), válaszidő a mi leveleinkre (3; medián, az automatikus válasz nem számít), tapasztalat (2, chat);
+  készültség: build (4; beküldött QA 10, a fejlesztő buildet küldött / ígért 6), bolti állapot (3; megjelent 10, Early Access 8, dátummal 6, dátum nélkül 4), ütemterv (3, chat);
+  marketing: bolti anyagok (4; trailer 8, csak kép 4, semmi 2; régi bolti adatnál „nem tudjuk”), illő creatorok a saját adatbázisunkban (3; csak 20 aktív creator felett), hook (3, chat).
+- **Lépcsők:** emberi teszt előtt az *első szűrés* (40) csak a pitchből elérhető részpontokat nézi (83 pont), beküldött QA után a *félúti ellenőrzés* (60) a 97 pontot;
+  a *végső kapu* (80) a teljes 100-at. „Nem ment át” = a legjobb esetben sem éri el az aktuális lépcső küszöbét → a „Pitch elutasítása” témában magától mehet
+  (félúton is, Dani: „Magától elutasít”; QA után a kipróbálatlan-build védelem már nem áll meg). A lépcső eredménye a levél oldalán és a chatnek (`stage`, `stageMin`, `stageMax`, `threshold`).
+- **Végső kapu:** „Minden szempontra van adat” = minden szempontnak legalább egy részpontja ismert; a végleges pont az alsó határ (a hiányzó részpont 0-nak számít – óvatos).
+- **Adatbizalom** részpontonként (lefedettség, forrás minősége), a képlet változatlan.
+- Beállítások → Publisher Score: új mező „Félúti ellenőrzés küszöbe”; sorrend kötelező (első ≤ félúti ≤ végső). **Migráció 063:** a mentett beállításban 40 / 60
+  (ha a végső legalább 60), és újraszámolás-jelzés; a chat a szabályverzió miatt (3 → 4) minden szálat újra megkap.
+- A chat új mezői: `platforms`, `developer`, `devGames`, `subs` (ütem, közösség, pénzügyi kockázat); a régi bemenet is olvasható (az app azonnal újraszámol belőle).
+- Tesztek: `tests/publisher-score.test.ts`, `tests/publisher-score-2.test.ts` (részpontos elvárások; teljes kézi számítás a végső kapura: 81,9 pont, adatbizalom 92;
+  félúti bukás 16,8–55,8 < 60), új `tests/publisher-score-4.test.ts` (rubrika, bolti adat, platform-idézet, levezetés, korábbi játékok ellenőrzése a Steamen, válaszidő, creatorok, beállítás + migráció).
+  A levél oldalán a részpontok szempontonként lenyithatók (alapból csukva, mobilon rövid marad). vitest 558/558, e2e 519/519, mutáció 24/24 (szándékos hibát a tesztek mind elkapják).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

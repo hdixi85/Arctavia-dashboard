@@ -149,7 +149,9 @@ export async function refreshOwnStoreData(limit = 5) {
 // Összehasonlító játékok (a chat javasolja, az app kérdezi le a hivatalos boltból)
 // ---------------------------------------------------------------------------------------------
 export type PeerData = { store: Store; id: string; name: string; reviews: number | null; positivePct: number | null; listUsd: number | null; free: boolean;
-  releaseOn: string | null; fetchedAt: string; ageYears: number | null };
+  releaseOn: string | null; fetchedAt: string; ageYears: number | null;
+  /** Steam-fejlesztők (4. szabályverziótól; a régebben mentett adatban nincs) – a fejlesztő korábbi játékainak ellenőrzéséhez */
+  developers?: string[] };
 
 /** Bolti adat gyorsítótárral (7 nap). Steam: értékelés-API + appdetails (cc=us → USD), Quest: vrdb.app (másodlagos forrás). */
 export async function storePeer(store: Store, id: string, name: string, mode: 'normal' | 'force' | 'cache' = 'normal'): Promise<PeerData | null> {
@@ -162,7 +164,8 @@ export async function storePeer(store: Store, id: string, name: string, mode: 'n
     if (r.data) {
       const pd = r.data.priceDetail;
       data = { store, id, name: r.data.name, reviews: r.data.reviews?.total ?? null, positivePct: r.data.reviews?.pct ?? null,
-        listUsd: pd && pd.currency === 'USD' ? pd.list : null, free: r.data.free, releaseOn: r.data.releaseOn ?? null, fetchedAt: r.data.fetchedAt, ageYears: null };
+        listUsd: pd && pd.currency === 'USD' ? pd.list : null, free: r.data.free, releaseOn: r.data.releaseOn ?? null, fetchedAt: r.data.fetchedAt, ageYears: null,
+        developers: r.data.developers ?? [] };
     } else note = r.note ?? 'A Steam nem adott adatot.';
   } else {
     const r = await questData(name, id || null);
