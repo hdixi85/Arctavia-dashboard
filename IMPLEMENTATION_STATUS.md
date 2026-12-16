@@ -645,7 +645,7 @@ Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játéko
 - Teszt: `tests/publisher-score-2.test.ts` (bolti idézet, kihagyás, wishlist-mérce és saját kívánságlista, szabályverzió + újraszámolás, rövid pont listákhoz), `tests/featured.test.ts`, `tests/decks-digest.test.ts`; e2e: levél, Ma kártya, Összes játék (régebbi is), Játék-adatlap.
 - Teljes futás (2026-12-16): vitest 541/541, build OK, e2e 517/517; mutációs ellenőrzés: 14 szándékos hibából 14-et elkap (az első körben 3-at nem – a teszteket szigorítottam).
 
-## 47. Kevesebb emberi döntés: pénzkérésnél is önálló elutasítás / köszönő levél (Dani 2026-12-16: „A: Igen”, „B: Igen”) – munkaágon
+## 47. Kevesebb emberi döntés: pénzkérésnél is önálló elutasítás / köszönő levél (Dani 2026-12-16: „A: Igen”, „B: Igen”) – élesítve (PR #60, 2026-12-16)
 Kiinduló helyzet (élesben, 2026-12-16 délután, a két új téma bekapcsolása után): 6 levelezés várt emberi döntésre, mind „nincs téma” okkal – a chat a pénzügyi kérés
 (finanszírozás, bevételmegosztás, NDA) miatt ember elé tette őket, akkor is, ha a válasz elutasítás vagy csak „átnézzük” lett volna. **Tudatos eltérés a V1.8-tól**
 (ott pénzügyi kérdésnél mindig ember dönt), Dani döntése:
