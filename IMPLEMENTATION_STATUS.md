@@ -618,7 +618,7 @@ Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézz
 - Mutációs ellenőrzés: 19 szándékos hibából 19-et elkap (az első körben 6-ot nem – a teszteket szigorítottam). Teljes futás (2026-12-16): vitest 532/532, build OK, e2e 511/511.
 - Az Önállóság oldalon az új témák közérthető leírást kapnak (`CAT_HELP_UI`); a Claude a mezőnevekkel ellátott változatot kapja.
 
-## 45. Meta (Quest) trailer + fő platform; 41. szabály 85 felett (Dani 2026-12-16) – munkaágon
+## 45. Meta (Quest) trailer + fő platform; 41. szabály 85 felett (Dani 2026-12-16) – élesítve (PR #59, 2026-12-16)
 Dani kérése: „Ne csak a steam induljon el (videó), hanem a metás is, ha van (először a main platformjának a videója, ha meg lehet állapítani)”; a 41. szabályhoz: „B”.
 - **Quest-trailer:** a Meta Quest-adat eddig is a vrdb.app játékoldaláról jön (másodlagos forrás, lásd „Ismert korlátok”); az oldal első videója MP4 (a Meta bolti trailer másolata, kb. 16 MB / videó), minden böngésző lejátssza.
   Csak a vrdb.app saját tárhelyéről (`https://…vrdb.app/videos/….mp4`) fogadjuk el, másképp „nincs trailer”. A régi bolti adatokhoz a worker pótolja (Steam + Quest, 5 percenként legfeljebb 4).
@@ -628,7 +628,7 @@ Dani kérése: „Ne csak a steam induljon el (videó), hanem a metás is, ha va
 - Teszt: `tests/featured.test.ts` (fő platform, Quest-trailer, pótlás, idegen cím), `tests/market.test.ts`, `tests/publisher-score.test.ts` (41. szabály); e2e: a kiemelt kártya videó-sorrendje a linkek szerint.
 - Teljes futás (2026-12-16): vitest 536/536, build OK, e2e 513/513; mutációs ellenőrzés: 9 szándékos hibából 9-et elkap.
 
-## 46. Publisher Score 3. szabályverzió + a régi játékoknál is a Publisher Score (Dani 2026-12-16) – munkaágon
+## 46. Publisher Score 3. szabályverzió + a régi játékoknál is a Publisher Score (Dani 2026-12-16) – élesítve (PR #59, 2026-12-16)
 Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játékoknál is már a Publisher Score jelenne meg, mert azokat is frissíteni kellene”.
 - **Bolti leírás:** a chat pontja bolti (store-oldali) idézettel is legfeljebb 7 – a bolti leírást is a fejlesztő írja. 8+ csak ott lehet, ahol az app adatból számol (hivatalos bolti számok, saját eladás, emberi QA).
 - **Wishlist-mérce a saját adatból:** ha a Beállításokban üres, a saját Steam-játékaink kívánságlista-állománya a megjelenés napján (medián). A Steam napi adataiból számolva (hozzáadás − törlés − ajándékozás
@@ -644,6 +644,20 @@ Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játéko
 - Fájlok: `src/lib/publisher-score.ts`, `src/lib/ps-data.ts`, `src/components/PsBadge.tsx` (új), `src/components/EvaluationPanel.tsx`, `src/components/ProjectView.tsx`, `src/app/(app)/jatekok/*`, `src/lib/overview.ts`, `src/lib/digest.ts`, `src/lib/featured.ts`, `db/migrations/061_ps_rubric3.sql`.
 - Teszt: `tests/publisher-score-2.test.ts` (bolti idézet, kihagyás, wishlist-mérce és saját kívánságlista, szabályverzió + újraszámolás, rövid pont listákhoz), `tests/featured.test.ts`, `tests/decks-digest.test.ts`; e2e: levél, Ma kártya, Összes játék (régebbi is), Játék-adatlap.
 - Teljes futás (2026-12-16): vitest 541/541, build OK, e2e 517/517; mutációs ellenőrzés: 14 szándékos hibából 14-et elkap (az első körben 3-at nem – a teszteket szigorítottam).
+
+## 47. Kevesebb emberi döntés: pénzkérésnél is önálló elutasítás / köszönő levél (Dani 2026-12-16: „A: Igen”, „B: Igen”) – munkaágon
+Kiinduló helyzet (élesben, 2026-12-16 délután, a két új téma bekapcsolása után): 6 levelezés várt emberi döntésre, mind „nincs téma” okkal – a chat a pénzügyi kérés
+(finanszírozás, bevételmegosztás, NDA) miatt ember elé tette őket, akkor is, ha a válasz elutasítás vagy csak „átnézzük” lett volna. **Tudatos eltérés a V1.8-tól**
+(ott pénzügyi kérdésnél mindig ember dönt), Dani döntése:
+- **A) Pitch elutasítása:** az előszűrésen nem átment játék elutasítása akkor is mehet magától, ha a fejlesztő pénzt / finanszírozást / bevételmegosztást / NDA-t kér
+  (elutasításkor semmit nem vállalunk). A szerver eddig is csak a saját szövegünkben lévő pénzügyi szót / összeget nézte; most a chat utasítása is ezt mondja.
+- **B) Köszönő / átnézzük:** pénzügyi / feltétel-kérdésre a köszönő levél („a részletekről az értékelés után beszélünk”) mehet magától; a saját szövegben pénzügyi szó,
+  összeg nem lehet (`moneyOffer` → megáll). A döntés nem vész el: a chat döntési feladat-javaslatot ad, és ha kihagyja, az app veszi fel
+  (`MONEY_DECISION_TASK`, magas, „döntés-előkészítés”), ha az utolsó bejövő levélben pénzügyi tartalom van. Más témánál a bejövő pénzügyi jelölés továbbra is megállít.
+- Továbbra is ember dönt: valódi tárgyalás / szerződés, rendezvény, kiadói együttműködés, mobiljáték, spam-gyanú, a replyRules „ember dönt” esetei, futó projekt, a végső „Kell” döntés.
+- Migráció 062: `chat_rules_changed_at` frissítve → a meglévő, el nem küldött, kézzel nem átírt tervezetek egyszer újra a chathez kerülnek besorolásra.
+- Tesztek: `tests/autonomy.test.ts` (köszönő: bejövő pénz nem állít meg, saját pénzügyi szó igen, más témánál igen; döntési javaslat: pénz nélkül nincs, pénznél az app veszi fel,
+  a chat sajátja mellé nem tesz másikat, más témánál nincs; a chat utasítása mindkét eltérést leírja). Mutáció: 7-ből 6 elkapva (a 7. csak szövegátírás, a teszt más részletet néz).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
