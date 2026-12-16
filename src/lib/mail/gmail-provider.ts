@@ -279,11 +279,18 @@ export class GmailProvider implements MailProvider {
     } finally { clearTimeout(t); }
   }
 
-  /** Spam mappa (legfeljebb 40 szál, csak a legutolsó levél kell az ellenőrzéshez). */
-  async fetchSpam(sinceDays: number): Promise<SpamItem[]> {
-    const list = await this.api<{ threads?: { id: string }[] }>(`/threads?maxResults=40&includeSpamTrash=true&q=${encodeURIComponent(`in:spam newer_than:${sinceDays}d`)}`);
+  /** Spam mappa (a legutóbbi legfeljebb 200 szál; a már átnézetteket nem tölti le, egy körben legfeljebb 60 újat; csak a legutolsó levél kell). */
+  async fetchSpam(sinceDays: number, skip: Set<string> = new Set()): Promise<SpamItem[]> {
+    const ids: string[] = [];
+    let pageToken = '';
+    for (let page = 0; page < 2; page++) {
+      const list = await this.api<{ threads?: { id: string }[]; nextPageToken?: string }>(`/threads?maxResults=100&includeSpamTrash=true&q=${encodeURIComponent(`in:spam newer_than:${sinceDays}d`)}${pageToken ? `&pageToken=${pageToken}` : ''}`);
+      ids.push(...(list.threads ?? []).map((t) => t.id));
+      if (!list.nextPageToken) break;
+      pageToken = encodeURIComponent(list.nextPageToken);
+    }
     const out: SpamItem[] = [];
-    for (const { id } of list.threads ?? []) {
+    for (const id of ids.filter((x) => !skip.has(x)).slice(0, 60)) {
       const t = await this.api<{ id: string; messages: GMessage[] }>(`/threads/${id}?format=full`);
       await new Promise((r) => setTimeout(r, 150));
       const m = t.messages[t.messages.length - 1];

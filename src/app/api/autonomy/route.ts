@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { activateCategory, answerQuestion, autonomyStatus, autoWaiting, createShadowTests, decideShadow, pauseCategory, requestCalibration, restartCategoryCount, reviewSample, setDryRun, setThresholds } from '@/lib/autonomy';
+import { CATEGORIES, activateCategory, answerQuestion, autonomyStatus, autoWaiting, createShadowTests, decideShadow, pauseCategory, requestCalibration, restartCategoryCount, reviewSample, setDryRun, setThresholds } from '@/lib/autonomy';
 import { body, route, UUID } from '@/lib/http';
 
 // 5.3 önállósági kapu – felhasználói műveletek (Levelek joga kell; bekapcsolás, éles küldés, küszöb, számlálás: csak admin – a lib ellenőrzi).
 export const GET = route(async () => Response.json({ ...(await autonomyStatus()), waiting: await autoWaiting() }));
 
-const Cat = z.enum(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes']);
+const Cat = z.enum(CATEGORIES);
 const Act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('activate'), category: Cat }),
   z.object({ action: z.literal('live'), category: Cat, on: z.boolean() }),

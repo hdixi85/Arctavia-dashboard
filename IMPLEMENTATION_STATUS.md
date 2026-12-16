@@ -571,7 +571,7 @@ Dani 2026-12-15: „Szeretném, ha a kettő szinkronban lenne… ha nem kell rá
 - Migráció 057: a mód „Csak ami nem igényel választ” (tudatos eltérés a V1.8 alapértékétől, Dani döntése; naplózva). Levelet ettől semmi nem küld ki.
 - Teszt: `tests/auto-read.test.ts` új eset, `tests/chat-no-reply.test.ts` (a „nem kell válasz” most olvasott lesz; kikapcsolva nem változik); 3 szándékos hibából 3-at elkap.
 
-## 43. Publisher Score 2. lépés (V1.8 9.) – kész a munkaágon
+## 43. Publisher Score 2. lépés (V1.8 9.) – élesítve (PR #57, 2026-12-16)
 Dani 2026-12-16: „Oke menjen majd a publishing score 2. De jól legyen szofisztikálva, hogy minél validabb számok jöjjenek ki”; megtérülés mércéje: „az a és b keveréke”
 (saját eladási adatból javaslat + admin által állítható mérce); „Nekünk csak fizetősek vannak még egyelőre, de lesz F2P”.
 - **Tények adatból (`src/lib/ps-data.ts`):** a chat összehasonlító játékokat ad (Steam appid / Quest-azonosító), a számokat az app a hivatalos boltból kérdezi le (gyorsítótár 7 nap, `ps_store_cache`).
@@ -597,6 +597,26 @@ Dani 2026-12-16: „Oke menjen majd a publishing score 2. De jól legyen szofisz
 - Migráció 058; `src/lib/publisher-score.ts`, `src/lib/ps-data.ts`, `/api/threads/[id]/publisher`, `/api/settings/publisher-score` (mindkettő csak admin).
 - Teszt: `tests/publisher-score-2.test.ts` (új) + `tests/publisher-score.test.ts` (igazítva a 7-es plafonhoz és az új minőségi súlyokhoz); e2e: kapu, döntés, felülbírálás, Beállítások (képernyőkép 115, 116).
 - Mutációs ellenőrzés: 22 szándékos hibából 22-t elkap. Teljes futás (2026-12-16): vitest 518/518, build OK, e2e 502/502.
+
+## 44. Ma oldal és önálló küldés javítása (Dani 2026-12-16) – munkaágon
+Dani kérése: (1) a kiemelt játékok mind 70 pontosak → valódi pont, mind a körhintában, videó magától; (2) kevés levél megy ki magától; (3) a vezetői összefoglaló legyen naprakész, mondja el a tegnapot, lenyitható; (4) jobb spam-szűrés.
+Dani döntései: „Legjobb 5 + Összes”; új témák „Köszönő / átnézzük” és „Pitch elutasítása”, „Kapu nélkül”; spam: „Valódi levél a spambe”.
+- **Kiemelt lehetőségek:** a régi, szabályalapú demó-értékelés (külső AI módban minden VR-játékra ~70) helyett a Publisher Score. A Ma oldalon a legjobb 5 (az előszűrésen elbukott nem kiemelt), a végén „Összes játék (N)” → `/ma/lehetosegek`
+  (pontszám szerint, az elbukottak külön, a lista végén). A kártyán: pontsáv, előszűrés, adatbizalom, erősség, kockázat, linkek. Csak az utóbbi 45 napban mozgott, nem rejtett levelezés.
+- **Videó magától, hang nélkül**, amikor a kártya legalább félig látszik: Steam-trailer, különben YouTube / Vimeo link a levélből (YouTube: `youtube-nocookie.com`). A Steam 2025 óta HLS-ben adja a trailert
+  (ellenőrizve 2026-12-16 a Steam appdetails válaszán: `movies[].hls_h264`, mp4 nincs) – iPhone / Safari natívan játssza (valódi iPhone-on még nem kipróbálva: a teszt-böngésző Chromium); ahol nem (pl. asztali Chrome), ott kép + „Trailer a Steamen” link.
+  A régebben mentett bolti adatokban nincs trailer: a worker 5 percenként legfeljebb 4 pontozott játéknál pótolja (`fillMissingTrailers`); a „nincs trailer” is mentődik.
+- **Önálló küldés – két új téma (kapu és próbakör nélkül bekapcsolható, alapból KI):** „Köszönő / átnézzük válasz” (csak köszönet / átnézzük, ígéret és üzleti érdemi válasz nélkül; a bejövő pénzügyi kérés itt is megállít)
+  és „Pitch elutasítása” (csak ha a legutóbbi Publisher Score előszűrése „nem ment át”, és nincs „Kell” döntés; pénzügyi összeg a mi szövegünkben megállít). A chat utasítása: többedik körnél nem eszkalál pusztán a sorszám miatt (leírás 5.).
+  Migráció 059 (a téma-lista + a régi tervezetek egyszer újra a chathez kerülnek besorolásra).
+- **Vezetői összefoglaló az adatbázisból** (nem AI, nem demó): tegnap / ma eddig beérkezett, elküldött, ebből magától; most hány levél vár a döntésedre és miért (a „Miért nem ment ki magától?” okaiból), hány megy ki hamarosan magától;
+  legjobb 3 játék; spam. Legfeljebb 150 szó. „Bővebben”: táblázat, a rád váró levelek okkal, a magától kiment levelek, legjobb játékok, spam-linkek.
+- **Spam mappa:** eddig a tömeges (hírlevél-eszközzel küldött) és a titkos másolatban (BCC) kapott levél ellenőrzés nélkül kiesett – így valódi pitch is elveszhetett. Most a BCC-s levél mindig a chat elé kerül, a tömeges is, ha játékbeküldésre utal
+  (Steam / itch / Quest link, pitch, demo, trailer, press kit stb.). Lapozva 200 szálig visszanéz, a már látottat kihagyja. Migráció 060: a régi „Tömeges vagy nem nekünk címzett” kiszűrtek újra átnézésre kerülnek.
+- Fájlok: `src/lib/featured.ts`, `src/components/FeaturedGames.tsx`, `src/app/(app)/ma/lehetosegek/`, `src/lib/exec-summary.ts`, `src/lib/autonomy*.ts`, `src/lib/spam.ts`, `src/lib/mail/gmail-provider.ts`, `src/lib/market/sources.ts`.
+- Teszt: `tests/featured.test.ts`, `tests/exec-summary.test.ts` (új), `tests/autonomy.test.ts`, `tests/publisher-score.test.ts`, `tests/spam.test.ts` (bővítve); e2e: kiemelt sáv, Összes játék, összefoglaló lenyitva, 6 téma.
+- Mutációs ellenőrzés: 19 szándékos hibából 19-et elkap (az első körben 6-ot nem – a teszteket szigorítottam). Teljes futás (2026-12-16): vitest 532/532, build OK, e2e 511/511.
+- Az Önállóság oldalon az új témák közérthető leírást kapnak (`CAT_HELP_UI`); a Claude a mezőnevekkel ellátott változatot kapja.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

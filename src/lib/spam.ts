@@ -14,16 +14,21 @@ import { z } from 'zod';
  * azt jelezzük. Áthelyezni csak kézzel lehet („Nem spam”) – adathalász levelet így nem hozunk be véletlenül.
  */
 const SCAN_EVERY_MIN = 30;
-const own = () => normEmail(process.env.MAIL_FROM_ADDRESS || 'info@arctavia.games');
 
 export type SpamCandidate = { id: string; from_addr: string; from_name: string; subject: string; snippet: string; sent_at: string | null; reason: string; found_at: string };
 
-/** Előszűrés AI nélkül: tömeges levél és a nem nekünk címzett levél kiesik; akivel már leveleztünk, az mindig jelölt. */
+/** Játékbeküldésre / creatorra utaló jel: ilyenkor a tömeges küldőprogrammal (List-Unsubscribe) érkezett levél is átnézésre kerül. */
+export const PITCH_SIGNAL = /(store\.steampowered\.com|steamcommunity\.com|itch\.io|meta\.com\/experiences|oculus\.com\/experiences|\bpitch(ing)?\b|\bpublish(er|ing)\b|\bour (vr |indie |new |upcoming )?game\b|\bdemo\b|playable|\btrailer\b|wishlist|press ?kit|steam key|\bcreator\b|youtube\.com\/(@|c\/|channel))/i;
+
+/**
+ * Előszűrés AI nélkül – csak a biztosan nem nekünk szóló tömeges levél esik ki. Dani 2026-12-16: valódi levél került a spambe, és az app nem szólt,
+ * mert a régi szűrő a nem közvetlenül nekünk címzett (BCC-s, sok kiadónak egyszerre küldött) és a küldőprogrammal küldött pitch-et is kidobta.
+ * Most: akivel már leveleztünk → mindig; nem tömeges levél → mindig (címzettől függetlenül); tömeges levél → csak ha játékbeküldésre / creatorra utal.
+ */
 export async function prefilter(items: SpamItem[]): Promise<{ item: SpamItem; known: boolean }[]> {
-  const me = own();
   const known = new Set((await q<{ a: string }>(`SELECT DISTINCT lower(from_addr) AS a FROM mail_messages WHERE direction = 'in' UNION SELECT DISTINCT lower(unnest(to_addrs)) FROM mail_messages WHERE direction = 'out'`)).map((r) => r.a));
   return items
-    .filter((i) => known.has(i.from) || (!i.bulk && [...i.to, ...i.cc].map(normEmail).includes(me)))
+    .filter((i) => known.has(i.from) || !i.bulk || PITCH_SIGNAL.test(`${i.subject}\n${i.bodyText}`))
     .map((item) => ({ item, known: known.has(item.from) }));
 }
 
@@ -35,14 +40,14 @@ export async function scanSpam(opts: { force?: boolean; days?: number; viaChat?:
     if (last && Date.now() - new Date(String(last.value)).getTime() < SCAN_EVERY_MIN * 60_000) return null;
   }
   await q(`INSERT INTO app_settings (key, value) VALUES ('spam.last_scan', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date().toISOString())]);
-  const all = await p.fetchSpam(opts.days ?? 14);
   const seen = new Set((await q<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM spam_candidates WHERE provider = $1`, [p.name])).map((r) => r.provider_thread_id));
+  const all = await p.fetchSpam(opts.days ?? 14, seen);                 // a már átnézett szálakat le sem tölti
   const fresh = all.filter((i) => !seen.has(i.providerThreadId));
   const cands = await prefilter(fresh);
   let flagged = 0;
   // a kiszűrteket is megjegyezzük (legit=false), hogy ne nézzük át újra
   for (const i of fresh.filter((f) => !cands.some((c) => c.item.providerThreadId === f.providerThreadId))) {
-    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,false,'Tömeges vagy nem nekünk címzett levél.') ON CONFLICT DO NOTHING`,
+    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,false,'Tömeges levél, játékbeküldésre utaló jel nélkül.') ON CONFLICT DO NOTHING`,
       [p.name, i.providerThreadId, i.from, i.fromName, i.subject.slice(0, 300), i.bodyText.replace(/\s+/g, ' ').slice(0, 300), i.sentAt]);
   }
   // külső AI módban a szabályalapú szűrő helyett a chat (Claude) dönt: a jelöltek „chatre várnak” (legit = NULL), a következő futás nézi át

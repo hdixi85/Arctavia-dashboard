@@ -112,7 +112,12 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
       replyLang: 'en', isNewGame: true, metrics: [], warnings: [], autoCategory: 'elso_pitch' }] }, keyId);
     const d = (await q1<{ auto_category: string | null; body: string }>(`SELECT auto_category, body FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!;
     expect(d.body).toContain('not a fit');
-    expect(d.auto_category).toBeNull();                                                              // AUTO soha – ember hagyja jóvá
+    expect(d.auto_category).toBeNull();                                                              // más téma nem adható – ember hagyja jóvá
+    // Dani 2026-12-16: az elutasítás saját témát kaphat („Pitch elutasítása”), de csak ilyen szálon
+    await ingestBriefing({ items: [{ providerThreadId: t.providerThreadId, lastInboundMessageId: th!.lastInboundMessageId!, priority: 'magas', summary: 'Nem illik a portfólióba.', suggestedAction: 'Elutasítás.',
+      needsReply: true, waitingFor: 'Ránk.', reply: 'Hi Theo,\n\nThank you for sending us Rustwood Tactics. After reviewing it, it is not a fit for our publishing portfolio right now. We wish you the best of luck with the game.\n\nBest regards,\nThe Arctavia Team',
+      replyLang: 'en', isNewGame: true, metrics: [], warnings: [], autoCategory: 'elutasitas' }] }, keyId);
+    expect((await q1<{ auto_category: string | null }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!.auto_category).toBe('elutasitas');
     const item = (await q1<{ data: { priority: string } }>(`SELECT data FROM briefing_items WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [t.threadId]))!.data;
     expect(item.priority).toBe('alacsony');
     expect(await outCount()).toBe(out0);
@@ -128,5 +133,10 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
       needsReply: true, waitingFor: 'Ránk.', reply: 'Hi Theo,\n\nThank you for sharing Rustwood Tactics. Could you send us the store link?\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: true, metrics: [], warnings: [],
       autoCategory: 'elso_pitch' }] }, keyId);
     expect((await q1<{ auto_category: string | null }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!.auto_category).toBe('elso_pitch');
+    // elutasítás téma csak előszűrésen nem átment szálon adható
+    await ingestBriefing({ items: [{ providerThreadId: t.providerThreadId, lastInboundMessageId: th!.lastInboundMessageId!, priority: 'kozepes', summary: 'Új pitch.', suggestedAction: 'Elutasítás.',
+      needsReply: true, waitingFor: 'Ránk.', reply: 'Hi Theo,\n\nThank you for sharing Rustwood Tactics. It is not a fit for our portfolio right now. Best of luck!\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: true, metrics: [], warnings: [],
+      autoCategory: 'elutasitas' }] }, keyId);
+    expect((await q1<{ auto_category: string | null }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!.auto_category).toBeNull();
   });
 });

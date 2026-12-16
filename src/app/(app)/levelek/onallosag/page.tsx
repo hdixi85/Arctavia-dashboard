@@ -1,6 +1,6 @@
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
-import { autoAnswered, autonomyStatus, autoWaiting, CAT_HELP, degradingCategories, openQuestions, shadowCounts, shadowToRate, todayNumbers } from '@/lib/autonomy';
+import { autoAnswered, autonomyStatus, autoWaiting, CAT_HELP, CAT_HELP_UI, degradingCategories, openQuestions, shadowCounts, shadowToRate, todayNumbers } from '@/lib/autonomy';
 import { q } from '@/lib/db';
 import { AutonomyView } from './AutonomyView';
 
@@ -12,7 +12,7 @@ export default async function Page() {
     autonomyStatus(), openQuestions(), shadowToRate(), autoAnswered(7), shadowCounts(), degradingCategories(), todayNumbers(),
     q<{ category: string }>(`SELECT DISTINCT category FROM calibration_requests WHERE status = 'var'`), autoWaiting(),
   ]);
-  const data = { ...status, questions, toRate, answered, counts, degrading, today, help: CAT_HELP, calibOpen: calibOpen.map((x) => x.category), waiting };
+  const data = { ...status, questions, toRate, answered, counts, degrading, today, help: { ...CAT_HELP, ...CAT_HELP_UI }, calibOpen: calibOpen.map((x) => x.category), waiting };
   return (
     <>
       <TopBar title="Önálló válaszolás" back="/levelek" />

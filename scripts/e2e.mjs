@@ -561,6 +561,18 @@ try {
   await page.waitForFunction(() => !document.querySelector('[data-testid=exec-summary]')?.textContent?.includes('Készül'), null, { timeout: 15000 }).catch(() => null);
   const ex = (await page.textContent('[data-testid=exec-summary]')) ?? '';
   check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
+  // Dani 2026-12-16: a vezetői összefoglaló az adatbázisból számol (tegnap / ma, rád vár, magától kiment), lenyitható részletekkel
+  const vvNow = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`)).n;
+  const exHuman = Number(/Most (\d+) levél vár a döntésedre/.exec(ex)?.[1] ?? 0), exSoon = Number(/; (\d+) hamarosan magától kimegy/.exec(ex)?.[1] ?? 0);
+  check('vezetői összefoglaló: tegnapi számok; rád vár + hamarosan kimegy = a válaszra várók száma', ex.includes('Tegnap') && ex.includes('Ma eddig')
+    && (vvNow === 0 ? ex.includes('Most egy levél sem vár') : exHuman + exSoon === vvNow), `${exHuman}+${exSoon} / ${vvNow}: ${ex.slice(0, 260)}`);
+  check('vezetői összefoglaló: alapból becsukva', !(await page.isVisible('[data-testid=exec-table]')));
+  await page.click('[data-testid=exec-more] > summary');
+  check('lenyitva: tegnap / ma táblázat, „Rád vár” lista okokkal, „Magától kiment”', await page.isVisible('[data-testid=exec-table]')
+    && ((await page.textContent('[data-testid=exec-more]')) ?? '').includes('Rád vár') && ((await page.textContent('[data-testid=exec-more]')) ?? '').includes('Magától kiment'));
+  check('mobilon nincs vízszintes túlcsordulás (vezetői összefoglaló lenyitva)', await noOverflow());
+  await page.locator('[data-testid=exec-summary]').screenshot({ path: `${SHOTS}/p11b-vezetoi-osszefoglalo.png` });
+  await page.click('[data-testid=exec-more] > summary');
   const nItems = await page.locator('[data-testid=ov-item]').count();
   check('Ma: teendők, legfrissebb elöl', nItems > 0, `${nItems} tétel`);
   await page.locator('[data-testid=ov-item] >> nth=0').locator('.row >> nth=0').click();
@@ -589,11 +601,30 @@ try {
     await page.click('[data-testid=thread-evaluation] > summary');
     await page.click('[data-testid=evaluation] details > summary');
     check('11 szempont, forrásjelöléssel', (await page.locator('[data-testid=criterion]').count()) === 11 && (await page.locator('[data-testid=evaluation] .ktag').count()) > 0);
+    // Dani 2026-12-16: a kiemelt sáv a Publisher Score-ból jön (nem a régi demó-értékelésből), legjobb 5 + „Összes játék”
     await page.goto(BASE + '/ma');
+    check('Ma: Publisher Score nélkül nincs kiemelt kártya (a régi demó-értékelés nem kerül ki)', (await page.locator('[data-testid=featured-card]').count()) === 0);
+    const failThread = await one(`SELECT id FROM mail_threads WHERE is_pitch AND hidden_at IS NULL AND id <> $1 ORDER BY last_message_at DESC LIMIT 1`, [evThread.id]);
+    await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, pros, risks, source) VALUES ($1, 'e2e', 'E2E Kiemelt Játék', '{}', 66, 82, 71, 'atment', '["Erős VR-mechanika"]', '["Kicsi a csapat"]', 'app')`, [evThread.id]);
+    if (failThread) await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source) VALUES ($1, 'e2e', 'E2E Elbukott Játék', '{}', 20, 41, 60, 'nem_ment_at', 'app')`, [failThread.id]);
+    await page.reload();
     await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);
-    check('Ma: kiemelt játékkártya', await page.isVisible('[data-testid=featured-card]'));
+    const fcText = (await page.textContent('[data-testid=featured-card] >> nth=0').catch(() => '')) ?? '';
+    check('Ma: kiemelt kártya a Publisher Score-sávval, előszűréssel, erősséggel és kockázattal', fcText.includes('E2E Kiemelt Játék') && fcText.includes('66–82/100') && fcText.includes('Előszűrés: átment')
+      && fcText.includes('Erős VR-mechanika') && fcText.includes('Kicsi a csapat'), fcText.slice(0, 200));
+    check('Ma: az előszűrésen elbukott játék nem kiemelt', !((await page.textContent('[data-testid=featured]')) ?? '').includes('E2E Elbukott Játék'));
+    const allCard = (await page.textContent('[data-testid=featured-all]').catch(() => '')) ?? '';
+    check('Ma: „Összes játék (N)” kártya a sáv végén', allCard.includes(`Összes játék (${failThread ? 2 : 1})`), allCard);
     check('mobilon nincs vízszintes túlcsordulás (kiemelt kártyák)', await noOverflow());
     await page.locator('[data-testid=featured]').screenshot({ path: `${SHOTS}/p12-kiemelt.png` });
+    await page.click('[data-testid=featured-all]');
+    await page.waitForSelector('[data-testid=opp-row]', { timeout: 10000 }).catch(() => null);
+    const rows = await page.locator('[data-testid=opp-row]').allTextContents();
+    check('Összes játék oldal: pontszám szerint, az elbukott a végén, jelölve', rows.length === (failThread ? 2 : 1) && rows[0].includes('E2E Kiemelt Játék')
+      && (!failThread || (rows[1].includes('E2E Elbukott Játék') && rows[1].includes('nem ment át') && await page.isVisible('[data-testid=opp-failed-title]'))), JSON.stringify(rows));
+    check('mobilon nincs vízszintes túlcsordulás (Összes játék)', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/p12b-osszes-jatek.png` });
+    await db.query(`DELETE FROM publisher_scores WHERE basis_key = 'e2e'`);
   } else check('van pitch a demóadatban', false);
 
   // 12) Pitch deck, kulcs, csapat-összefoglaló (csak jóváhagyással megy ki, Márknak ÉS az info@-ra)
@@ -1970,12 +2001,14 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 4 téma, mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 4
+    check('önállóság: 6 téma, mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 6
       && await page.locator('[data-testid=cat-store_link] [data-testid=cat-activate]').isDisabled());
     check('a kapu kiírja, mi hiányzik (20 eset)', ((await page.textContent('[data-testid=cat-store_link] [data-testid=gate-missing]')) ?? '').includes('/20'));
-    check('creator és utánkövetés: kapu nélkül is bekapcsolható (Dani 2026-12-15), a többinél nem',
+    check('creator, utánkövetés, köszönő és elutasítás: kapu nélkül is bekapcsolható (Dani 2026-12-15 / 12-16), a többinél nem',
       await page.locator('[data-testid=cat-creator_rutin] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-utankovetes] [data-testid=cat-activate]').isEnabled()
+      && await page.locator('[data-testid=cat-koszono] [data-testid=cat-activate]').isEnabled()
+      && await page.locator('[data-testid=cat-elutasitas] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-elso_pitch] [data-testid=cat-activate]').isDisabled()
       && ((await page.textContent('[data-testid=cat-creator_rutin] [data-testid=gate-optional]')) ?? '').includes('feltételek nélkül')
       && (await page.locator('[data-testid=cat-store_link] [data-testid=gate-optional]').count()) === 0);

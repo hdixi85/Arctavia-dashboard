@@ -72,6 +72,9 @@ export type SteamData = {
   priceDetail?: { currency: string; list: number; final: number; discountPct: number } | null;
   /** Pontos megjelenési nap (ÉÉÉÉ-HH-NN), ha a bolt napra pontosan megadja és már megjelent; különben null. */
   releaseOn?: string | null;
+  /** az első bolti trailer (a Steam CDN-jéről; csak https) – a Ma oldal kiemelt kártyáján hang nélkül indul.
+   *  A Steam 2025 óta HLS / DASH formában adja (ellenőrizve 2026-12-16: appdetails → movies[].hls_h264); a régi mp4 / webm csak tartalék. */
+  trailer?: { hls: string | null; mp4: string | null; webm: string | null; poster: string | null } | null;
 };
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -96,7 +99,9 @@ type AppDetails = Record<string, { success: boolean; data?: {
   name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number; currency?: string; initial?: number; final?: number };
   release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
   header_image?: string; screenshots?: { path_full?: string; path_thumbnail?: string }[]; short_description?: string; developers?: string[];
+  movies?: SteamMovie[];
 } }>;
+type SteamMovie = { thumbnail?: string; hls_h264?: string; mp4?: Record<string, string>; webm?: Record<string, string>; highlight?: boolean };
 
 export async function steamFindAppId(title: string): Promise<number | null> {
   const j = await getJson<{ items?: { id: number; name: string; type?: string }[] }>(
@@ -132,6 +137,25 @@ export async function steamReviewPage(appId: number, o: { filter: 'recent' | 'al
     }));
 }
 
+/** Csak a Steam saját CDN-jéről (steamstatic.com), https-ről, a kisebb (480p) változat – mobilon a nagy felbontás felesleges adatforgalom. */
+export function steamTrailer(movies: SteamMovie[] | undefined): NonNullable<SteamData['trailer']> | null {
+  const ok = (u: string | undefined) => (u && /^https:\/\/[a-z0-9.-]+\.steamstatic\.com\//i.test(u) ? u : null);
+  const list = [...(movies ?? [])].sort((a, b) => Number(!!b.highlight) - Number(!!a.highlight));   // a bolt kiemelt trailere elöl
+  for (const m of list) {
+    const hls = ok(m.hls_h264), mp4 = ok(m.mp4?.['480'] ?? m.mp4?.max), webm = ok(m.webm?.['480'] ?? m.webm?.max);
+    if (hls || mp4 || webm) return { hls, mp4, webm, poster: ok(m.thumbnail) };
+  }
+  return null;
+}
+
+/** Csak a trailer lekérése (a régebben mentett bolti adatokhoz, amelyekben még nem volt trailer-mező). null = a Steam nem válaszolt. */
+export async function steamTrailerFor(appId: number): Promise<{ trailer: NonNullable<SteamData['trailer']> | null } | null> {
+  const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&filters=movies`);
+  const e = d?.[String(appId)];
+  if (!e) return null;
+  return { trailer: e.success ? steamTrailer(e.data?.movies) : null };
+}
+
 export async function steamData(appId: number, expectTitle: string | null): Promise<{ data: SteamData | null; note?: string }> {
   const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
   const e = d?.[String(appId)];
@@ -155,6 +179,7 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       screenshot: [e.data.screenshots?.[0]?.path_thumbnail, e.data.screenshots?.[0]?.path_full].find((x) => /^https:\/\//.test(x ?? '')) ?? null,
       shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
       developers: (e.data.developers ?? []).slice(0, 3),
+      trailer: steamTrailer(e.data.movies),
       priceDetail: !e.data.is_free && p && typeof p.initial === 'number' && typeof p.final === 'number' && p.currency
         ? { currency: p.currency, list: p.initial / 100, final: p.final / 100, discountPct: p.discount_percent ?? 0 } : null,
       releaseOn: e.data.release_date?.coming_soon ? null : parseSteamDate(e.data.release_date?.date),

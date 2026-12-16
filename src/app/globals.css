@@ -215,6 +215,10 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .fcard { flex: 0 0 84%; max-width: 380px; scroll-snap-align: start; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .fimg { height: 150px; background: linear-gradient(135deg, #1c3b6b, #3b7dd8 55%, #9cc3ff) center / cover no-repeat; position: relative; display: flex; align-items: flex-end; padding: 8px; color: #fff; }
 .fscore { position: absolute; top: 8px; right: 8px; }
+.fimg .fvid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; background: #000; }
+.fimg .fscore { z-index: 2; } .fscore .badge { background: rgba(0,0,0,.62); color: #fff; border-color: transparent; font-size: 14px; }
+.ftrailer { position: relative; z-index: 2; background: rgba(0,0,0,.62); color: #fff; border-radius: 6px; padding: 2px 8px; text-decoration: none; }
+.fall { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; padding: 16px; text-align: center; text-decoration: none; color: inherit; flex-basis: 46%; min-height: 150px; }
 .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .fcert { position: absolute; top: 40px; right: 8px; background: rgba(0,0,0,.45); color: #fff; border-radius: 6px; padding: 1px 6px; }
 

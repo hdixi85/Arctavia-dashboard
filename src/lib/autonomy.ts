@@ -10,7 +10,7 @@ import { incompleteParts } from './placeholders';
 import { pushToUsers } from './push';
 import { approveAndSend } from './send';
 import { emailStopped } from './stops';
-import { autoMoneyBlocked } from './draft-tags';
+import { autoMoneyBlocked, moneyOffer } from './draft-tags';
 
 /**
  * 5.3 Betanításból fokozatos önállóság – kategóriánként.
@@ -34,7 +34,15 @@ export const CAT_HELP: Record<Category, string> = {
   store_link: 'A válasz csak hiányzó anyagot kér (store link, build, trailer, pitch deck, kulcs), semmi mást nem vállal.',
   creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
   utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy erről az értékelés után beszélünk. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” szabály szerinti helyzet van: null.',
+  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés nélkül. Más esetben ezt a kulcsot soha ne add.',
 };
+/** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
+export const CAT_HELP_UI: Partial<Record<Category, string>> = {
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a levélben pénzügyi kérés, tárgyalás, szerződés, rendezvény vagy más „ember dönt” helyzet van, ide nem sorolja – az eléd kerül.',
+  elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés; minden más esetben az eléd kerül.',
+};
+
 type Who = PWho & { id: string };
 const isCat = (s: string): s is Category => (CATEGORIES as readonly string[]).includes(s);
 
@@ -399,6 +407,7 @@ export const AUTO_BLOCK_LABEL = {
   futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
   coach: 'Nyitott „Mit változtassak?” kérés.',
   spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
+  nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az előszűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
@@ -407,7 +416,9 @@ export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
 
 type Candidate = { id: string; version: number; thread_id: string; subject: string; provider_thread_id: string; cat: Category | null; body: string; to_addrs: string[];
   last_message_id: string | null; risk_flags: string[]; tags: string[]; decision_deadline: string | null; ai_fallback: boolean; source: string; updated_at: string;
-  no_reply_suggested: boolean; ai_pending: boolean; spam: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean };
+  no_reply_suggested: boolean; ai_pending: boolean; spam: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean;
+  /** a játék legutóbbi Publisher Score-ja szerint az előszűrés nem ment át (az elutasítás téma feltétele) */
+  prescreen_failed?: boolean };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -416,6 +427,8 @@ async function candidates(): Promise<Candidate[]> {
             EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo') AS futo,
             EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var') AS coach_open,
             s.status AS tried_status, s.message AS tried_message,
+            (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
+              AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
             EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
@@ -430,7 +443,9 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
-  if (autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  // elutasításnál csak a mi szövegünkben lévő pénzügyi ajánlat állít meg (a bejövő finanszírozási kérést nem teljesítjük, csak udvariasan nemet mondunk)
+  if (d.cat === 'elutasitas' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.decision_deadline) r.push('hatarido');
   if (d.ai_fallback) r.push('ai_hiba');
   if (d.source === 'kezi') r.push('kezi');

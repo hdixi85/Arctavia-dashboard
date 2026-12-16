@@ -2,11 +2,13 @@ import { maskKeys } from './keys';
 import { createHash } from 'node:crypto';
 import { q, q1 } from './db';
 import { runOverview } from './ai/index';
+import { execSummary, type ExecSummary } from './exec-summary';
+import { featuredCount, featuredGames, type FeaturedGame } from './featured';
 import { type Card, CARD_SQL_PUBLIC, counts } from './inbox';
 import { KPI_KINDS, type KpiKind, negativeLabel } from './kpi-info';
 import { aiPendingNote } from './ai-pending';
 import { autoReadMode, type AutoReadMode } from './auto-read';
-import { type Evaluation, type Featured, featured } from './evaluation';
+import { type Evaluation } from './evaluation';
 
 /**
  * Áttekintés („Ma”): a nap számai, legfeljebb 3 mondatos vezetői összefoglaló és a prioritás szerinti teendők.
@@ -16,7 +18,7 @@ import { type Evaluation, type Featured, featured } from './evaluation';
 export type Kpis = { newEmails: number; newPitches: number; projectUpdates: number; opportunities: number; negatives: number; decisions: number };
 export type NegativeItem = { project_id: string; name: string; kind: string; issue: string; at: string; quote: string; label: string; checked: boolean };
 export type OverviewItem = Card & { last_in_body: string | null; last_in_attachments: { name: string; size: number }[]; evaluation: Evaluation | null };
-export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
+export type Overview = { kpis: Kpis; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
   aiPending?: { n: number; note: string };
   /** 7.1: stratégiailag fontos versenytárs-változás az utolsó 7 napból (értékelés-romlás/-javulás, megugrás) */
@@ -24,7 +26,9 @@ export type Overview = { kpis: Kpis; featured: Featured[]; items: OverviewItem[]
   /** az appban látható olvasatlan levelezések bontása (a Gmail számához) és az „OK mindegyik” kész tervezetei */
   unread?: UnreadBreakdown; ready?: { ids: string[]; total: number }; notReady?: NotReady[];
   /** a feldolgozott levél automatikusan olvasott (src/lib/auto-read.ts) */
-  autoRead?: AutoReadMode };
+  autoRead?: AutoReadMode;
+  /** vezetői összefoglaló az adatbázisból (Dani 2026-12-16) */
+  exec?: ExecSummary };
 
 const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
 
@@ -176,7 +180,7 @@ export async function refreshSummary(force = false): Promise<boolean> {
 
 /** A „Ma” adatai. A levélszövegben lévő kulcsokat csak admin látja. */
 export async function overview(opts: { admin?: boolean } = {}): Promise<Overview> {
-  const [k, its, neg, cur, feat] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`), featured(3)]);
+  const [k, its, neg, cur, feat] = await Promise.all([kpis(), items(), negatives(), q1<{ value: { hash: string; text: string; at: string } }>(`SELECT value FROM app_settings WHERE key = 'overview.summary'`), featuredGames({ limit: 5, kiemelt: true })]);
   const b = basisOf(k, its, neg);
   const stale = cur?.value?.hash !== b.hash;
   const digestPending = !!(await q1(`SELECT 1 FROM team_digests WHERE status = 'tervezet' LIMIT 1`));
@@ -189,5 +193,7 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
     WHERE a.kind IN ('ertekeles_romlas', 'ertekeles_javulas', 'ertekeles_ugras') AND a.created_at > now() - interval '7 days' ORDER BY a.created_at DESC LIMIT 5`);
   const competitorAlerts = ca.map((x) => ({ gameId: x.game_id, game: x.game, title: x.title, body: x.body, at: new Date(x.created_at).toISOString() }));
   const [unread, ready, autoRead, notReady] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadMode(), notReadyCounts()]);
-  return { kpis: k, featured: feat, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady };
+  const exec = await execSummary({ negatives: k.negatives });
+  const featuredTotal = await featuredCount();
+  return { kpis: k, featured: feat, featuredTotal, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady, exec };
 }
