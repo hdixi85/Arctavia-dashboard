@@ -597,10 +597,11 @@ try {
     await page.evaluate((id) => fetch(`/api/threads/${id}/evaluate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), evThread.id);
     await page.reload();
     await page.waitForSelector('[data-testid=thread-evaluation]', { timeout: 10000 }).catch(() => null);
-    check('levélnél: üzleti értékelés pontszámmal', await page.isVisible('[data-testid=thread-evaluation] [data-testid=score-badge]'));
+    // Dani 2026-12-16: a régi szabályalapú pontszám sehol nem látszik – a Publisher Score váltja; a játék-adatok (tények, forrásjelöléssel) maradnak
+    check('levélnél: játék-adatok pont nélkül, „Publisher Score: még nincs” jelzés', await page.isVisible('[data-testid=thread-evaluation]')
+      && (await page.locator('[data-testid=score-badge]').count()) === 0 && await page.isVisible('[data-testid=ps-pending]'));
     await page.click('[data-testid=thread-evaluation] > summary');
-    await page.click('[data-testid=evaluation] details > summary');
-    check('11 szempont, forrásjelöléssel', (await page.locator('[data-testid=criterion]').count()) === 11 && (await page.locator('[data-testid=evaluation] .ktag').count()) > 0);
+    check('játék-adatok forrásjelöléssel, régi 11 szempontos pont nélkül', (await page.locator('[data-testid=criterion]').count()) === 0 && (await page.locator('[data-testid=evaluation] .ktag').count()) > 0);
     // Dani 2026-12-16: a kiemelt sáv a Publisher Score-ból jön (nem a régi demó-értékelésből), legjobb 5 + „Összes játék”
     await page.goto(BASE + '/ma');
     check('Ma: Publisher Score nélkül nincs kiemelt kártya (a régi demó-értékelés nem kerül ki)', (await page.locator('[data-testid=featured-card]').count()) === 0);
@@ -644,6 +645,27 @@ try {
       && (!failThread || (rows[1].includes('E2E Elbukott Játék') && rows[1].includes('nem ment át') && await page.isVisible('[data-testid=opp-failed-title]'))), JSON.stringify(rows));
     check('mobilon nincs vízszintes túlcsordulás (Összes játék)', await noOverflow());
     await page.screenshot({ path: `${SHOTS}/p12b-osszes-jatek.png` });
+    // régebbi játék is az „Összes” oldalon (Dani 2026-12-16)
+    const lm0 = await one(`SELECT last_message_at FROM mail_threads WHERE id = $1`, [evThread.id]);
+    await db.query(`UPDATE mail_threads SET last_message_at = now() - interval '90 days' WHERE id = $1`, [evThread.id]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=opp-row]', { timeout: 10000 }).catch(() => null);
+    check('Összes játék: a 45 napnál régebbi levelezés játéka is látszik', ((await page.locator('[data-testid=opp-row]').allTextContents()).some((r) => r.includes('E2E Kiemelt Játék'))));
+    await page.goto(BASE + '/ma');
+    check('Ma: a régebbi játék nem kiemelt (a sáv az aktuálisakból választ)', !(((await page.textContent('[data-testid=featured]').catch(() => '')) ?? '').includes('E2E Kiemelt Játék')));
+    await db.query(`UPDATE mail_threads SET last_message_at = $2 WHERE id = $1`, [evThread.id, lm0.last_message_at]);
+    await page.goto(BASE + '/levelek/' + evThread.id);
+    await page.waitForSelector('[data-testid=publisher-score], [data-testid=ps-pending]', { timeout: 10000 }).catch(() => null);
+    check('levélnél: a Publisher Score panel (a „még nincs” jelzés eltűnik)', !(await page.isVisible('[data-testid=ps-pending]')) && (await page.locator('[data-testid=score-badge]').count()) === 0);
+    // Ma: a legfrissebb válaszra váró levélkártyán a Publisher Score sávja (nem a régi pont)
+    const maT = await one(`SELECT id FROM mail_threads WHERE state = 'valaszra_var' AND hidden_at IS NULL AND category = 'normal' ORDER BY last_message_at DESC NULLS LAST LIMIT 1`);
+    if (maT) {
+      await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source) VALUES ($1, 'e2e', 'E2E Ma', '{}', 55, 77, 60, 'atment', 'app')`, [maT.id]);
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector('[data-testid=ov-item]', { timeout: 10000 }).catch(() => null);
+      const badges = await page.locator('[data-testid=ov-item] [data-testid=ps-badge]').allTextContents();
+      check('Ma: a levélkártyán a Publisher Score sávja (nem a régi pont)', badges.some((b) => b.includes('55–77')) && (await page.locator('[data-testid=ov-item] [data-testid=score-badge]').count()) === 0, JSON.stringify(badges));
+    } else check('van válaszra váró levél a demóadatban', false);
     await db.query(`DELETE FROM publisher_scores WHERE basis_key = 'e2e'`);
   } else check('van pitch a demóadatban', false);
 
@@ -750,7 +772,9 @@ try {
   await page.waitForSelector('[data-testid=game]');
   const facts = (await page.textContent('[data-testid=game-facts]')) ?? '';
   check('adatlap: adat forrással és idézettel (a pitch deckből, ÁLLÍTÁS)', facts.includes('12,400') && facts.includes('ÁLLÍTÁS') && facts.includes('pitch deck') && facts.includes('Wishlists'), facts.slice(0, 160));
-  check('adatlap: pontszám részekkel és lefedettséggel', (await page.locator('[data-testid=score-part]').count()) === 5 && ((await page.textContent('[data-testid=game-score]')) ?? '').includes('lefedettség'));
+  // Dani 2026-12-16: a régi ötrészes pontszám helyett a Publisher Score (amíg nincs: „még nincs”)
+  const gsText = (await page.textContent('[data-testid=game-score]')) ?? '';
+  check('adatlap: Publisher Score (a régi ötrészes pont nem látszik)', (await page.locator('[data-testid=score-part]').count()) === 0 && gsText.includes('PS: vár') && gsText.includes('Claude a következő futáskor'), gsText.slice(0, 160));
   check('adatlap: idővonal és állapot', await page.isVisible('[data-testid=game-timeline] >> text=Első megkeresés') && await page.isVisible('[data-testid=game-stage]'));
   check('mobilon nincs vízszintes túlcsordulás (adatlap)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p16-jatek-adatlap.png`, fullPage: true });
@@ -2234,7 +2258,7 @@ try {
     check('Publisher Score: levél nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
 
     // 33b. Publisher Score 2 (V1.8 9.): végső kapu, döntési kártya (csak admin), felülbírálás indokkal, küszöbök és mércék a Beállításokban
-    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 2 && g.automationDimensions?.length === 6
+    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 3 && g.automationDimensions?.length === 6
       && g.howTo?.some((x) => /peers/.test(x)) && g.howTo?.some((x) => /legfeljebb 7/.test(x)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-gate]');

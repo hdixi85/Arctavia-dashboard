@@ -628,6 +628,23 @@ Dani kérése: „Ne csak a steam induljon el (videó), hanem a metás is, ha va
 - Teszt: `tests/featured.test.ts` (fő platform, Quest-trailer, pótlás, idegen cím), `tests/market.test.ts`, `tests/publisher-score.test.ts` (41. szabály); e2e: a kiemelt kártya videó-sorrendje a linkek szerint.
 - Teljes futás (2026-12-16): vitest 536/536, build OK, e2e 513/513; mutációs ellenőrzés: 9 szándékos hibából 9-et elkap.
 
+## 46. Publisher Score 3. szabályverzió + a régi játékoknál is a Publisher Score (Dani 2026-12-16) – munkaágon
+Dani: „javíts ki ezt a 3-at, utána élesíts mindent”, „a régi játékoknál is már a Publisher Score jelenne meg, mert azokat is frissíteni kellene”.
+- **Bolti leírás:** a chat pontja bolti (store-oldali) idézettel is legfeljebb 7 – a bolti leírást is a fejlesztő írja. 8+ csak ott lehet, ahol az app adatból számol (hivatalos bolti számok, saját eladás, emberi QA).
+- **Wishlist-mérce a saját adatból:** ha a Beállításokban üres, a saját Steam-játékaink kívánságlista-állománya a megjelenés napján (medián). A Steam napi adataiból számolva (hozzáadás − törlés − ajándékozás
+  a megjelenés előtti napokra; megjelenés = az első nap, amikor kívánságlistáról vásárlás történt). Csak hézag nélküli, minden napon ismert hozzáadású játék számít (`ownWishlistAtRelease`). BIZALMAS (csak admin látja a mércét).
+  A fejlesztő wishlist-száma (idézettel) ehhez mérve, legfeljebb 7 pont. Megjegyzés: a fejlesztő száma a megjelenés előtti, a mérce a megjelenéskori – az összevetés inkább óvatos.
+- **Hasonló játékok:** a chat utasítása: 4–8 játék, hasonlóság szerint, ne siker szerint (a közepesen és gyengén teljesítők is). Az app legalább 4 azonos boltbeli hasonló játéknál a legtöbb értékelésűt kihagyja (indokkal a kihagyottak között).
+  Ez csak egy kiugró sikerjáték torzítását szűri; ha a chat következetesen csak sikerjátékokat választ, azt a lista mutatja a panelen, és admin a piaci pontot indokkal felülbírálhatja.
+- **Szabályverzió 3:** minden régebbi pont újra a chathez kerül (`threadsToScore`, a `remaining` mutatja a hátralékot). Migráció 061: a worker a meglévő pontokat a chat korábbi bemenetéből azonnal újraszámolja az új szabályokkal
+  (a régi értékelés megmarad; az újraszámolt sor a régi szabályverziót viseli, így a chat teljes újrapontozása sem marad el).
+- **A régi szabályalapú pontszám sehol nem látszik, helyette a Publisher Score:** Ma (levélkártya), levél oldala (ha még nincs: „még nincs” jelzés; a régi elemzés tényei pont nélkül, „Játék-adatok”), projekt oldala (nav + szakasz, link a levelezéshez),
+  Játékok lista (jelvény, alapértelmezett rendezés Publisher Score szerint; a régi verdikt-szűrő kikerült) és adatlap, csapat-összefoglaló (a tesztelési prioritás a sáv alsó végéből; előszűrésen elbukott: alacsony), a vezetői összefoglaló alapja.
+  Az „Összes játék” oldal a régebbi (45 napnál régebben mozgott) levelezések játékait is mutatja; a Ma kiemelt sávja továbbra is az utóbbi 45 napból választ. A trailer-pótlás a régebbi pontozott játékoknál is fut.
+- Fájlok: `src/lib/publisher-score.ts`, `src/lib/ps-data.ts`, `src/components/PsBadge.tsx` (új), `src/components/EvaluationPanel.tsx`, `src/components/ProjectView.tsx`, `src/app/(app)/jatekok/*`, `src/lib/overview.ts`, `src/lib/digest.ts`, `src/lib/featured.ts`, `db/migrations/061_ps_rubric3.sql`.
+- Teszt: `tests/publisher-score-2.test.ts` (bolti idézet, kihagyás, wishlist-mérce és saját kívánságlista, szabályverzió + újraszámolás, rövid pont listákhoz), `tests/featured.test.ts`, `tests/decks-digest.test.ts`; e2e: levél, Ma kártya, Összes játék (régebbi is), Játék-adatlap.
+- Teljes futás (2026-12-16): vitest 541/541, build OK, e2e 517/517; mutációs ellenőrzés: 14 szándékos hibából 14-et elkap (az első körben 3-at nem – a teszteket szigorítottam).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

@@ -49,6 +49,9 @@ export type StoreCalibration = {
   netUsdMedian: number | null;      // a saját játékok eddigi nettó bevételének mediánja, USD (megtérülés mércéje)
   unitsMedian: number | null;
   realized: number | null;          // realizált átlagár ÷ listaár (akciók, visszatérítés) – a bevételbecsléshez
+  /** a saját Steam-játékaink kívánságlista-állománya a megjelenés napján (mediánja) – a wishlist-mérce javaslata; csak Steam */
+  wishlistMedian?: number | null;
+  wishlistGames?: number;
 };
 export type Calibration = Record<Store, StoreCalibration>;
 
@@ -86,7 +89,30 @@ export async function ownCalibration(): Promise<Calibration> {
       listPriceUsd: r.list_usd === null ? null : Number(r.list_usd), ratio, source: r.source });
   }
   for (const s of ['steam', 'quest'] as Store[]) finishCal(out[s]);
+  const wl = await ownWishlistAtRelease();
+  out.steam.wishlistMedian = median(wl.map((w) => w.balance));
+  out.steam.wishlistGames = wl.length;
   return out;
+}
+
+/**
+ * Saját Steam-játékaink kívánságlista-állománya a megjelenéskor (BIZALMAS): a Steam napi adataiból (hozzáadás − törlés − ajándékozás) a megjelenés
+ * előtti napokra összegezve. Megjelenés napja = az első nap, amikor kívánságlistáról vásárlás történt. Csak az a játék számít, amelynél a letöltés
+ * hézag nélkül megvan a kívánságlista kezdetétől a megjelenésig, és minden napon ismert a hozzáadások száma (hiányzó napot nem pótolunk becsléssel).
+ * A fejlesztő megjelenés előtti wishlist-számát ehhez mérjük – mivel a mérce a megjelenéskori állapot, az összevetés inkább óvatos.
+ */
+export async function ownWishlistAtRelease(): Promise<{ appid: string; balance: number }[]> {
+  const rows = await q<{ appid: string; balance: number; days: number; span: number; known: number }>(
+    `WITH rel AS (
+       SELECT a.appid, a.min_date, (SELECT min(d.date) FROM steam_wl_days d WHERE d.appid = a.appid AND d.purchases > 0) AS rel
+         FROM steam_wl_apps a WHERE a.min_date IS NOT NULL
+     )
+     SELECT r.appid::text, coalesce(sum(coalesce(d.adds, 0) - coalesce(d.deletes, 0) - coalesce(d.gifts, 0)), 0)::int AS balance,
+            count(d.date)::int AS days, (r.rel - r.min_date)::int AS span, count(d.adds)::int AS known
+       FROM rel r LEFT JOIN steam_wl_days d ON d.appid = r.appid AND d.date >= r.min_date AND d.date < r.rel
+      WHERE r.rel IS NOT NULL AND r.rel > r.min_date
+      GROUP BY r.appid, r.min_date, r.rel`);
+  return rows.filter((r) => r.days === r.span && r.known === r.days && r.balance > 0).map((r) => ({ appid: r.appid, balance: r.balance }));
 }
 const emptyCal = (): StoreCalibration => ({ games: [], ratios: [], ratioMin: null, ratioMed: null, ratioMax: null, reviewsMedian: null, netUsdMedian: null, unitsMedian: null, realized: null });
 export function finishCal(c: StoreCalibration) {

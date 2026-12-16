@@ -5,10 +5,10 @@ import { FeaturedList } from './FeaturedList';
 
 export const dynamic = 'force-dynamic';
 
-/** Minden pontozott játék (az utóbbi 45 napban mozgott levelezésekből), Publisher Score szerint; az előszűrésen elbukottak a lista végén, jelölve. */
+/** Minden pontozott játék (a régebbiek is), Publisher Score szerint; az előszűrésen elbukottak a lista végén, jelölve. */
 export default async function Page() {
   await requirePageUser();
-  const items = await featuredGames();
+  const items = await featuredGames({ all: true });
   return (
     <>
       <TopBar title="Lehetőségek" back="/ma" />

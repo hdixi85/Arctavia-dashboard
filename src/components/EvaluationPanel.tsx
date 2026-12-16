@@ -33,8 +33,9 @@ export function EvaluationPanel({ e, threadId, compact = false }: { e: Evaluatio
   const redo = async () => { if (!threadId) return; setBusy(true); await api(`/api/threads/${threadId}/evaluate`, 'POST', {}); setBusy(false); router.refresh(); };
   return (
     <div className="stack evalp" style={{ gap: 8 }} data-testid="evaluation">
-      <div className="row" style={{ gap: 8 }}><ScoreBadge e={e} /><span className="tiny muted">{CERT[e.certainty]}</span><span className="spacer" />
-        {threadId && !compact && <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={redo}>{busy ? 'Készül…' : 'Újraértékelés'}</button>}</div>
+      {/* Dani 2026-12-16: a régi, szabályalapú pontszám nem látszik (a Publisher Score váltja); a tények, mutatók és linkek maradnak. */}
+      <div className="row" style={{ gap: 8 }}><span className="tiny muted">Játék-adatok a levelekből és a boltból (pont nélkül – a pontszám a Publisher Score)</span><span className="spacer" />
+        {threadId && !compact && <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={redo}>{busy ? 'Készül…' : 'Adatok frissítése'}</button>}</div>
       {e.summary && <div className="small"><b>{e.summary}</b></div>}
       {e.description && <div className="small">{e.description}</div>}
       {(e.decks ?? []).length > 0 && <div className="tiny muted" data-testid="eval-decks">📎 Figyelembe vett pitch deck: {e.decks!.map((d) => `${d.name}${d.pages ? ` (${d.pages} oldal)` : ''}`).join(', ')}</div>}
@@ -51,20 +52,6 @@ export function EvaluationPanel({ e, threadId, compact = false }: { e: Evaluatio
           <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>{e.metrics.map((m, i) => <li key={i}>{m.label}: <b>{m.value}</b> <KindTag k={m.kind} /></li>)}</ul></div>
       )}
       <div className="small"><b>Lehetőség:</b> {e.opportunity || 'nincs adat'}<br /><b>Kockázat:</b> {e.risk || 'nincs adat'}<br /><b>Következő lépés:</b> {e.nextStep || '—'}</div>
-      {!compact && (
-        <details className="small"><summary className="muted">Szempontok (11)</summary>
-          <div className="stack" style={{ gap: 6, marginTop: 6 }}>
-            {e.criteria.map((c) => (
-              <div key={c.key} data-testid="criterion">
-                <div className="row" style={{ gap: 6 }}><span style={{ flex: 1 }}>{LABEL[c.key] ?? c.key}</span><KindTag k={c.basis} /><b style={{ minWidth: 34, textAlign: 'right' }}>{c.score == null ? '–' : `${c.score}/10`}</b></div>
-                <div className="sbar"><i style={{ width: `${(c.score ?? 0) * 10}%` }} /></div>
-                <div className="tiny muted">{c.note}</div>
-              </div>
-            ))}
-            <div className="tiny muted">A pontszám a szempontok súlyozott átlaga (a finanszírozás nem számít bele). TÉNY = boltból ellenőrzött adat, ÁLLÍTÁS = a fejlesztő írta (levél vagy pitch deck), BECSLÉS = AI-vélemény.</div>
-          </div>
-        </details>
-      )}
       {keyLinks(e).length > 0 && <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{keyLinks(e).map((l) => <a key={l.label} className="lnk small" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
     </div>
   );

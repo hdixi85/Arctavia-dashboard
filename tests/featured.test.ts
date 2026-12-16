@@ -74,7 +74,7 @@ describe('kiemelt játékok', () => {
     expect(o.featuredTotal).toBe(7);
   });
 
-  it('a rejtett, a 45 napnál régebben mozgott és a törölt projekthez tartozó levelezés nem jelenik meg', async () => {
+  it('a rejtett, a 45 napnál régebben mozgott és a törölt projekthez tartozó levelezés nem jelenik meg a Ma sávban; a régebbi az „Összes” oldalon igen', async () => {
     const [a, b, c, d] = await threads(4);
     for (const [i, id] of [a, b, c, d].entries()) await ps(id, 70 - i, 80, 'atment', `J${i}`);
     await q(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1`, [b]);
@@ -84,6 +84,9 @@ describe('kiemelt játékok', () => {
     await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [d, p!.id]);
     expect((await featuredGames()).map((g) => g.name)).toEqual(['J0']);
     expect(await featuredCount()).toBe(1);
+    // Dani 2026-12-16: az „Összes játék” a régebben mozgott játékokat is mutatja (a rejtett és a törölt projekthez tartozó ott sem)
+    expect((await featuredGames({ all: true })).map((g) => g.name)).toEqual(['J0', 'J2']);
+    expect(await featuredCount({ all: true })).toBe(2);
   });
 
   it('videó: a Steam-trailer elöl, különben YouTube-link a levélből; kép a bolti adatból; linkek címkézve', async () => {

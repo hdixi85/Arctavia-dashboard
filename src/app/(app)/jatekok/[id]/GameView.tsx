@@ -14,13 +14,13 @@ import { QaSummary } from './QaSummary';
 import type { GameQa } from '@/lib/qa';
 import type { MonthRow } from '@/lib/own-data';
 import { PLATFORM_LABEL, type PostRow } from '@/lib/content/shared';
-import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, VERDICT_LABEL, type Stage } from '@/lib/games/util';
+import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, type Stage } from '@/lib/games/util';
+import { PsBadge, prescreenLabel } from '@/components/PsBadge';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
 const KIND: Record<string, string> = { teny: 'TÉNY', allitas: 'ÁLLÍTÁS', becsles: 'BECSLÉS', belso: 'BELSŐ' };
 const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pitch deck', kezi: 'kézi', csv: 'CSV', ai: 'AI', belso: 'belső', scout: 'felderítés' };
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
-const CONF: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
 export function GameView({ d, finance, competitors, sales, voice, qa, posts }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[] }) {
@@ -59,21 +59,12 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts }: {
           </div></div>
       ))}
 
-      <div className="sec">Pontszám</div>
-      <div className="card stack" style={{ gap: 6 }} data-testid="game-score">
-        {d.score ? <>
-          <div className="row" style={{ gap: 8 }}><b style={{ fontSize: 22 }}>{d.score.score ?? '–'}<span className="tiny muted">/100</span></b>
-            <span className="badge">{VERDICT_LABEL[d.score.verdict as keyof typeof VERDICT_LABEL]}</span>
-            <span className="tiny muted">lefedettség {d.score.coverage}% · bizalom: {CONF[d.score.confidence]}</span></div>
-          {d.score.parts.map((p) => (
-            <div key={p.key} data-testid="score-part">
-              <div className="row" style={{ gap: 6 }}><span style={{ flex: 1 }}>{p.label} <span className="tiny muted">({p.weight})</span></span><span className="tiny muted">{p.basis}</span><b style={{ minWidth: 40, textAlign: 'right' }}>{p.score ?? '–'}</b></div>
-              <div className="sbar"><i style={{ width: `${p.score ?? 0}%` }} /></div>
-              <div className="tiny muted">{p.reason}</div>
-            </div>
-          ))}
-          <div className="tiny muted">Súlyok: kereslet 25, build és játékosadat 20, megkülönböztethetőség 15, Arctavia-fit 15, üzleti feltételek 25. Hiányzó adat nem nulla: kimarad, és csökkenti a lefedettséget. Alap: {d.score.basis}.</div>
-        </> : <div className="tiny muted">Még nincs pontszám.</div>}
+      <div className="sec">Publisher Score</div>
+      {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
+      <div className="card row" style={{ gap: 8 }} data-testid="game-score">
+        <PsBadge ps={d.ps ?? null} />
+        {d.ps ? <span className="small">Előszűrés: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></span>
+          : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
       </div>
 
       {qa && <QaSummary gameId={g.id} qa={qa} />}

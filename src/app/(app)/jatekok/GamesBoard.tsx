@@ -4,12 +4,12 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { GameListItem } from '@/lib/games';
-import { STAGE_LABEL, STAGES, VERDICT_LABEL } from '@/lib/games/util';
+import { STAGE_LABEL, STAGES } from '@/lib/games/util';
+import { PsBadge } from '@/components/PsBadge';
 
 type SP = Record<string, string | undefined>;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
 const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
-const VCLS: Record<string, string> = { teszteld: 'b-ok', kerj_adatot: 'b-warn', parkold: 'b-muted' };
 
 export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: GameListItem[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
   sources: { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }[] }) {
@@ -35,11 +35,8 @@ export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: Game
           <option value="aktiv">Aktív folyamatok</option><option value="">Minden állapot</option>
           {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
         </select>
-        <select aria-label="Verdikt" value={sp.v ?? ''} onChange={(e) => router.push(href({ v: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>
-          <option value="">Minden verdikt</option>{Object.entries(VERDICT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>
-          <option value="">Pontszám szerint</option><option value="utolso">Utolsó kapcsolat</option><option value="ertekeles">Steam-értékelések száma</option><option value="uj">Legújabb</option>
+          <option value="">Publisher Score szerint</option><option value="utolso">Utolsó kapcsolat</option><option value="ertekeles">Steam-értékelések száma</option><option value="uj">Legújabb</option>
         </select>
         <Link className={`chip2 ${sp.demo === '1' ? 'on' : ''}`} href={href({ demo: sp.demo === '1' ? undefined : '1' })}>Van demó</Link>
       </div>
@@ -72,12 +69,12 @@ export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: Game
             <Link href={`/jatekok/${g.id}`} className="card small dlink gcard" data-testid="game-card">
               <div className="row" style={{ gap: 8 }}>
                 <b style={{ flex: 1, overflowWrap: 'anywhere' }}>{g.name}</b>
-                {g.score !== null ? <span className="badge" title={`Lefedettség ${g.coverage}%`}>{g.score}/100</span> : <span className="badge b-muted">nincs pont</span>}
+                {g.ps_min !== null && g.ps_prescreen ? <PsBadge ps={{ scoreMin: Number(g.ps_min), scoreMax: Number(g.ps_max), prescreen: g.ps_prescreen, trust: g.ps_trust ?? 0, threadId: g.ps_thread ?? '' }} />
+                  : g.threads ? <PsBadge ps={null} /> : <span className="badge b-muted">nincs pont</span>}
               </div>
               <div className="tiny muted">{[g.platforms.join(', ') || g.platform_group, g.genre, g.developer].filter(Boolean).join(' · ')}</div>
               <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                 <span className="badge b-info">{STAGE_LABEL[g.stage]}</span>
-                {g.verdict && <span className={`badge ${VCLS[g.verdict]}`}>{VERDICT_LABEL[g.verdict as keyof typeof VERDICT_LABEL]}</span>}
                 {g.has_demo && <span className="badge">demó</span>}
                 {g.steam_reviews !== null && <span className="badge b-muted" title="Az értékelés nem eladás">Steam: {g.steam_reviews} értékelés{g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}</span>}
                 <span className="tiny muted">{ORIGIN[g.origin]}{g.threads ? ` · ${g.threads} levélszál` : ''}</span>

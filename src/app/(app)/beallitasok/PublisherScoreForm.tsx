@@ -15,7 +15,7 @@ const AN: [AnchorKey, string, string][] = [
   ['netUsdSteam', 'Megtérülés korai becslés mérce – Steam nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
   ['netUsdQuest', 'Megtérülés korai becslés mérce – Quest nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
   ['f2pNet12mUsd', 'F2P mérce – 12 havi bevétel (USD)', 'saját F2P játék még nincs – te adod meg'],
-  ['wishlist', 'Wishlist mérce (darab)', 'te adod meg'],
+  ['wishlist', 'Wishlist mérce (darab)', 'saját Steam-játékaink kívánságlista-állománya a megjelenéskor, medián'],
   ['profitHuf', 'Prémium profil: egy jó projekt Arctavia-profitja (Ft, 12 hó)', 'te adod meg'],
   ['profitPerHourHuf', 'Automatizált profil: profit / emberóra (Ft)', 'te adod meg'],
 ];

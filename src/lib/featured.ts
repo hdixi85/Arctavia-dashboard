@@ -78,14 +78,21 @@ function toGame(r: Row): FeaturedGame {
   };
 }
 
-/** A legutóbbi pont szálanként (45 napon belül mozgott, nem rejtett levelezés). kiemelt = az előszűrésen elbukottak nélkül. */
-export async function featuredGames(opts: { limit?: number; kiemelt?: boolean } = {}): Promise<FeaturedGame[]> {
+/** Az aktuális lehetőségek: a Ma oldal kiemelt sávja csak az utóbbi RECENT_DAYS napban mozgott levelezésekből választ. */
+export const RECENT_DAYS = 45;
+const recent = (all?: boolean) => (all ? '' : `AND t.last_message_at > now() - interval '${RECENT_DAYS} days'`);
+
+/**
+ * A legutóbbi pont szálanként (nem rejtett levelezés). kiemelt = az előszűrésen elbukottak nélkül.
+ * all = a régebbi játékok is (Dani 2026-12-16: „a régi játékoknál is a Publisher Score jelenjen meg”) – az „Összes játék” oldal így mutat mindent.
+ */
+export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; all?: boolean } = {}): Promise<FeaturedGame[]> {
   const rows = await q<Row>(`SELECT * FROM (
       SELECT DISTINCT ON (s.thread_id) s.thread_id, coalesce(nullif(s.game_name, ''), nullif(t.topic, ''), t.subject) AS name, s.score_min, s.score_max, s.prescreen, s.trust,
              s.pros, s.risks, s.created_at, t.store_check, t.links, t.project_id, p.kind AS project_kind,
              (SELECT e.data->'images' FROM game_evaluations e WHERE e.thread_id = t.id) AS eval_images
         FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id
-       WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days' AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
+       WHERE t.hidden_at IS NULL ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
        ORDER BY s.thread_id, s.created_at DESC) x
      ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at'` : ''}
      ORDER BY x.prescreen = 'nem_ment_at', x.score_min DESC, x.score_max DESC, x.created_at DESC
@@ -93,15 +100,15 @@ export async function featuredGames(opts: { limit?: number; kiemelt?: boolean } 
   return rows.map(toGame);
 }
 
-/** Hány pontozott játék van összesen (az „Összes játék” kártyához) – ugyanaz a szűrés, mint a featuredGames-ben. */
-export async function featuredCount(): Promise<number> {
+/** Hány pontozott játék van összesen (az „Összes játék” kártyához) – ugyanaz a szűrés, mint a featuredGames-ben (all: a régebbiek is). */
+export async function featuredCount(opts: { all?: boolean } = {}): Promise<number> {
   return (await q<{ n: number }>(`SELECT count(DISTINCT s.thread_id)::int AS n FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id
-     WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days' AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))`))[0]?.n ?? 0;
+     WHERE t.hidden_at IS NULL ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))`))[0]?.n ?? 0;
 }
 
 /**
  * A régebben mentett bolti adatokban még nincs trailer-mező: a pontozott (kiemelhető) játékoknál pótoljuk (a worker 5 percenként, egyszerre legfeljebb `limit`,
- * a forrásokat kímélve) – Steam (hivatalos appdetails) és Quest (vrdb.app játékoldal). A „nincs trailer” is mentődik (null), így nem kérdezzük újra.
+ * a forrásokat kímélve; a régebbi játékoknál is, mert az „Összes játék” oldal azokat is mutatja) – Steam (hivatalos appdetails) és Quest (vrdb.app játékoldal). A „nincs trailer” is mentődik (null), így nem kérdezzük újra.
  * Csak a trailer-mező változik, a többi bolti adat nem.
  */
 export async function fillMissingTrailers(limit = 4): Promise<number> {
@@ -109,7 +116,7 @@ export async function fillMissingTrailers(limit = 4): Promise<number> {
          CASE WHEN jsonb_typeof(i.item->'steam') = 'object' THEN 'steam' ELSE 'quest' END AS store,
          CASE WHEN (i.item->'steam'->>'appId') ~ '^[0-9]+$' THEN (i.item->'steam'->>'appId')::int END AS app_id, i.item->'quest'->>'vrdbUrl' AS vrdb_url
        FROM mail_threads t CROSS JOIN LATERAL jsonb_array_elements(t.store_check->'items') WITH ORDINALITY AS i(item, ord)
-      WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days' AND EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = t.id)
+      WHERE t.hidden_at IS NULL AND EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = t.id)
         AND ((jsonb_typeof(i.item->'steam') = 'object' AND (i.item->'steam'->>'appId') ~ '^[0-9]+$' AND NOT (i.item->'steam' ? 'trailer'))
           OR (jsonb_typeof(i.item->'quest') = 'object' AND i.item->'quest' ? 'vrdbUrl' AND NOT (i.item->'quest' ? 'trailer')))
       ORDER BY t.last_message_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
