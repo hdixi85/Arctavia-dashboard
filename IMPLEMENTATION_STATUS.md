@@ -500,6 +500,7 @@ a creator-témánál a kapu a próbakörből nem nyílhatott ki.
 - Önállóság oldal: „ebből próbakör: 0 – ennél a témánál nem kötelező”.
 - Teszt: `tests/autonomy.test.ts` új eset; 3 szándékos hibából 3-at elkap.
 - Teljes futás (2026-12-15 este): vitest 498/498, build OK, e2e 488/488.
+- Élesítés ellenőrizve: web + worker success; `/api/health` 200; `/api/settings/auto-read` belépés nélkül 401; `/beallitasok` 307 (8 bájt).
 - **Kiegészítés (Dani 2026-12-15: „Nem jön elő annyi kérdés… lehessen kérdések nélkül engedélyezni” → „A”):** `GATE_OPTIONAL = ['creator_rutin', 'utankovetes']` –
   admin a kapu teljesülése nélkül is bekapcsolhatja (tudatos eltérés az 5.3-tól). Kritikus hiba után itt is tilt (előbb számlálás-újraindítás kell);
   a megerősítő ablak figyelmeztet („a feltételek még nem teljesültek…”), a napló külön bejegyzést kap (`autonomy_activated_without_gate`).
@@ -563,12 +564,39 @@ A leveleknél a spam levelek leválogatása is fontos, hogy jól működjön.”
 - Teljes futás (2026-12-15 este): vitest 496/496, build OK, e2e 486/486.
 - Élesítés ellenőrizve (2026-12-15 este): web + worker success; `/api/health` 200; `/ma` 307 (8 bájt); `/api/spam/inbox/…` belépés nélkül 401; a pendingben megvan a `spamFolder`.
 
-## 42. Automatikus olvasottság: „Csak ami nem igényel választ” – munkaágon (2026-12-15)
+## 42. Automatikus olvasottság: „Csak ami nem igényel választ” – élesítve (PR #56, 2026-12-15)
 Dani 2026-12-15: „Szeretném, ha a kettő szinkronban lenne… ha nem kell rá válasz, akkor simán tegye olvasottá. Mindenre legyen valami action.” → választása: „Csak ami nem kell”.
 - Három mód (Beállítások → Gmail-kapcsolat, csak admin): **Csak ami nem igényel választ** (hírlevél / tájékoztató, „Nem kell válasz”, „Később”, megválaszolt, törölt → olvasott itt és a Gmailben;
   a válaszra váró olvasatlan marad, amíg a válasz el nem megy – így a Gmailben olvasatlan = teendő van), **Minden feldolgozott** (a régi „bekapcsolva”), **Kikapcsolva** (a V1.8 alapértéke).
 - Migráció 057: a mód „Csak ami nem igényel választ” (tudatos eltérés a V1.8 alapértékétől, Dani döntése; naplózva). Levelet ettől semmi nem küld ki.
 - Teszt: `tests/auto-read.test.ts` új eset, `tests/chat-no-reply.test.ts` (a „nem kell válasz” most olvasott lesz; kikapcsolva nem változik); 3 szándékos hibából 3-at elkap.
+
+## 43. Publisher Score 2. lépés (V1.8 9.) – kész a munkaágon
+Dani 2026-12-16: „Oke menjen majd a publishing score 2. De jól legyen szofisztikálva, hogy minél validabb számok jöjjenek ki”; megtérülés mércéje: „az a és b keveréke”
+(saját eladási adatból javaslat + admin által állítható mérce); „Nekünk csak fizetősek vannak még egyelőre, de lesz F2P”.
+- **Tények adatból (`src/lib/ps-data.ts`):** a chat összehasonlító játékokat ad (Steam appid / Quest-azonosító), a számokat az app a hivatalos boltból kérdezi le (gyorsítótár 7 nap, `ps_store_cache`).
+  - Piac = az összehasonlító játékok értékelésszám-mediánja a saját játékaink szintjéhez mérve (legalább 3 használható; 6 évnél régebbi és – fizetősnél – ingyenes kimarad).
+  - Megjelent játék közönsége = saját értékelésszáma ugyanígy; különben igazolt wishlist-állítás a beállított mércéhez.
+  - Megtérülés: (1) a játék 3 pénzügyi forgatókönyve (Arctavia-profit; automatizált profilban profit / emberóra) a beállított mércéhez; ha nincs,
+    (2) prémiumnál korai becslés: összehasonlító értékelésszám (alsó negyed / medián / felső negyed) × saját eladás / értékelés arányunk (legkisebb / medián / legnagyobb) × ár × realizált hányad,
+    a saját játékaink nettó mediánjához; (3) F2P-nél csak a fejlesztő idézett adataiból (havi aktív × fizetők aránya × havi költés × 12) a beállított F2P-mércéhez. Értékelésszámból F2P-nél nem becslünk.
+  - Minőség kizárólag emberi QA-ból (beküldött / átnézett teljes űrlap mediánja; kritikus hiba → legfeljebb 4); QA nélkül a chat pontja előzetes, legfeljebb 7.
+  - A saját arány: Steam pénzügyi letöltés (mikrotranzakció nélkül) vagy CSV-import ÷ nyilvános értékelésszám; csak legalább 50 értékelésnél; egyetemes szorzó nincs.
+  - Pontozás log skálán: a mércével egyező = 5, kétszeres = 7,5, négyszeres = 10, fele = 2,5, negyede = 0 (induló szabály, pilot után kalibrálandó).
+- **A fejlesztő igazolatlan állítása legfeljebb 7 pont** (8+ csak store / saját adat bizonyítékkal). Számszerű állítás csak akkor számít, ha az idézet szó szerint ott van, a szám benne van, pénznél dollárban.
+- **Adatbizalom:** forrás szerint – saját adat / QA 1 (egyetlen saját játékból kalibrálva 0,8), store 0,85, fejlesztői állítás 0,5; lefedettség 40, minőség 35, frissesség 25.
+- **Végső kapu** (mindig az aktuális adatból): valós QA, benchmark, üzleti adat vagy dokumentált „nincs adat”, 3 pénzügyi forgatókönyv, jogok tisztázva (ember jelöli), teljes pont, pont ≥ 80,
+  adatbizalom ≥ 75; automatizált profilban Automation Score ≥ 85 és legfeljebb 2 emberóra / hó. Állapot: Döntésre kész / Adat kell / Emberi teszt kell / Felfüggesztve / Küszöb alatt.
+- **Döntési kártya (csak admin):** Kell / Nem kell / További adat; „Kell” emberi QA nélkül nem adható (a QA-kapu nem kerülhető meg), más hiánynál csak indokkal (felülbírálás, jelölve).
+  Profil (prémium / automatizált), jogok, dokumentált „nincs adat”; szempont-felülbírálás indokkal (a minőség nem írható felül) – minden új sor, a régi értékelés megmarad, naplózva.
+- **Automation Score:** 6 szempont (20/20/15/15/15/15), a terhelés a tervezett órákból (÷ 12) a havi kapacitáshoz mérve.
+- **Bizalmasság:** a saját kalibráció, a mércék és a becsült darab / bevétel csak adminnak látszik (Csapattagnak nem); a jegyzetekben nincs saját szám.
+- **Beállítások → Publisher Score:** küszöbök (60 / 80 / 75 / 85 / 2) és 8 mérce; üresen a saját adatból számolt javaslat; döntés-statisztika (elfogadási arány a döntésre kész kártyáknál).
+- **Újraszámolás (worker, 5 percenként):** ha a QA, a pénzügyi számítás, a beállítás vagy a saját adat frissebb az utolsó értékelésnél; változás nélkül nem ír új sort. A saját játékok értékelésszáma hetente.
+- A régi (1. lépés szerinti) pontokat az app újra kéri a chattől (visszamenőleg); a chat egyszerre legfeljebb 3 szálat küld.
+- Migráció 058; `src/lib/publisher-score.ts`, `src/lib/ps-data.ts`, `/api/threads/[id]/publisher`, `/api/settings/publisher-score` (mindkettő csak admin).
+- Teszt: `tests/publisher-score-2.test.ts` (új) + `tests/publisher-score.test.ts` (igazítva a 7-es plafonhoz és az új minőségi súlyokhoz); e2e: kapu, döntés, felülbírálás, Beállítások (képernyőkép 115, 116).
+- Mutációs ellenőrzés: 22 szándékos hibából 22-t elkap. Teljes futás (2026-12-16): vitest 518/518, build OK, e2e 502/502.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

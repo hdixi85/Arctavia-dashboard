@@ -18,6 +18,8 @@ import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
+import { rescoreDue } from '../src/lib/publisher-score';
+import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
 import { processOutbox } from '../src/lib/slack/outbox';
@@ -97,6 +99,12 @@ async function tick() {
     const n = await refreshDueCompetitors(8);
     if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
   } catch (e) { jobError('versenytárs-pillanatkép hiba', e); }
+  try {
+    // Publisher Score 2 (V1.8 9.): a saját játékok értékelésszáma hetente (a kalibrációhoz), és újraszámolás, ha változott a QA / pénzügy / beállítás / saját adat
+    const own = await refreshOwnStoreData(3);
+    const n = await rescoreDue(10);
+    if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
+  } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
   try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);

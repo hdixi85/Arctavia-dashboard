@@ -2179,6 +2179,53 @@ try {
     const pend = await (await page.request.get(BASE + '/api/ingest/pending', { headers: auth })).json();
     check('pending: a chat elutasítást kap feladatul', pend.rules?.some((x) => /UDVARIAS ELUTASÍTÁS/.test(x)) && typeof pend.publisherScores?.open === 'number');
     check('Publisher Score: levél nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
+
+    // 33b. Publisher Score 2 (V1.8 9.): végső kapu, döntési kártya (csak admin), felülbírálás indokkal, küszöbök és mércék a Beállításokban
+    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 2 && g.automationDimensions?.length === 6
+      && g.howTo?.some((x) => /peers/.test(x)) && g.howTo?.some((x) => /legfeljebb 7/.test(x)));
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=ps-gate]');
+    check('PS2: végső kapu – játék-adatlap / teszt nélkül „Emberi teszt kell”, 8 kapupont', /Emberi teszt kell/.test(await page.textContent('[data-testid=ps-gate-status]'))
+      && (await page.locator('[data-testid=ps-gate-item]').count()) === 8 && (await page.locator('[data-testid=ps-gate-item][data-ok="0"]:has-text("emberi QA")').count()) === 1);
+    check('PS2: „Kell” emberi teszt nélkül nem adható (a QA-kapu nem kerülhető meg)', await page.isDisabled('[data-testid=ps-decide-kell]'));
+    check('PS2: a szempontok forrása látszik (a fejlesztő állítása)', ((await page.textContent('[data-testid=ps-dim]:has-text("Fejlesztőcsapat")')) ?? '').includes('fejlesztő állítása'));
+    await page.fill('[data-testid=ps-reason]', 'E2E: kérjük a buildet és a wishlist-számot.');
+    await page.click('[data-testid=ps-decide-tovabbi_adat]');
+    await page.waitForSelector('[data-testid=ps-decision]');
+    const dec = await one(`SELECT decision, reason, gate_status FROM publisher_decisions WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [th.id]);
+    check('PS2: „További adat kell” döntés naplózva (indok, kapu állapota)', dec?.decision === 'tovabbi_adat' && /buildet/.test(dec?.reason ?? '') && dec?.gate_status === 'QA', JSON.stringify(dec));
+    const nScores = (await one(`SELECT count(*)::int AS n FROM publisher_scores WHERE thread_id = $1`, [th.id])).n;
+    await page.click('[data-testid=ps-dim]:has-text("Fejlesztőcsapat") [data-testid=ps-override-btn]');
+    await page.fill('[data-testid=ps-override-rating]', '6');
+    await page.click('[data-testid=ps-override-save]');
+    check('PS2: felülbírálás indok nélkül nem megy', ((await page.textContent('[data-testid=ps-msg]').catch(() => '')) ?? '').includes('indok'));
+    await page.fill('[data-testid=ps-override-reason]', 'E2E: ismerjük a csapat korábbi munkáit.');
+    await page.click('[data-testid=ps-override-save]');
+    await page.waitForSelector('[data-testid=ps-overridden]');
+    const ov = await one(`SELECT source, (dims->'csapat'->>'rating')::int AS r FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [th.id]);
+    check('PS2: felülbírálás → új értékelés (ember), a régi megmarad', ov?.source === 'ember' && ov?.r === 6 && (await one(`SELECT count(*)::int AS n FROM publisher_scores WHERE thread_id = $1`, [th.id])).n === nScores + 1);
+    check('PS2: a minőséget nem lehet felülbírálni (csak emberi QA)', (await page.locator('[data-testid=ps-dim]:has-text("Játékminőség") [data-testid=ps-override-btn]').count()) === 0);
+    check('PS2: döntési kártya – nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=ps-card]').scrollIntoViewIfNeeded();
+    await page.locator('[data-testid=publisher-score]').screenshot({ path: `${SHOTS}/115-publisher-dontesi-kartya.png` });
+    check('PS2: döntés API belépés nélkül 401', (await fetch(BASE + `/api/threads/${th.id}/publisher`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"rights","ok":true}' })).status === 401);
+    await page.goto(BASE + '/beallitasok#publisher-score');
+    await page.waitForSelector('[data-testid=ps-settings]');
+    check('PS2: Beállítások – küszöbök (60 / 80 / 75 / 85 / 2) és mércék', await page.inputValue('[data-testid=ps-set-prescreen]') === '60' && await page.inputValue('[data-testid=ps-set-final]') === '80'
+      && await page.inputValue('[data-testid=ps-set-trustMin]') === '75' && await page.inputValue('[data-testid=ps-set-automationMin]') === '85' && await page.inputValue('[data-testid=ps-set-capacityHoursMonth]') === '2'
+      && (await page.locator('[data-testid^=ps-anchor-]').count()) === 8);
+    await page.fill('[data-testid=ps-set-prescreen]', '90');
+    await page.click('[data-testid=ps-settings-save]');
+    await page.waitForSelector('[data-testid=ps-settings] .alert');
+    check('PS2: az előszűrés nem lehet nagyobb a véglegesnél', /nem lehet nagyobb/.test(await page.textContent('[data-testid=ps-settings] .alert')));
+    await page.fill('[data-testid=ps-set-prescreen]', '60');
+    await page.fill('[data-testid=ps-anchor-profitHuf]', '3000000');
+    await page.click('[data-testid=ps-settings-save]');
+    await page.waitForSelector('[data-testid=ps-settings] .alert.ok');
+    check('PS2: mérce mentve (admin), naplózva', (await one(`SELECT value FROM app_settings WHERE key = 'publisher_score.settings'`))?.value?.anchors?.profitHuf === 3000000
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'publisher_score_settings'`)));
+    check('PS2: Beállítások – nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=ps-settings]').screenshot({ path: `${SHOTS}/116-publisher-beallitasok.png` });
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));

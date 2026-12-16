@@ -48,11 +48,12 @@ describe('Publisher Score – számítás (determinisztikus)', () => {
     expect(computeScore(dimsOf({ piac: 10, minoseg: 10, wishlist: 10, csapat: 10, keszultseg: 10, megterules: 10 }), 60)).toMatchObject({ scoreMin: 90, prescreen: 'atment' });
   });
 
-  it('adatbizalom: lefedettség 40 + minőség 35 (store 1, levél 0,6) + frissesség 25 (ellentmondás −10)', () => {
+  it('adatbizalom: lefedettség 40 + minőség 35 (saját adat 1, store 0,85, fejlesztői állítás 0,5) + frissesség 25 (ellentmondás −10)', () => {
     const full = { piac: 5, minoseg: 5, wishlist: 5, csapat: 5, keszultseg: 5, megterules: 5, marketing: 5 };
-    expect(computeTrust(dimsOf(full, 'store'), { storeAgeDays: 3, mailAgeDays: 1, conflicts: 0 })).toBe(100);
-    expect(computeTrust(dimsOf(full, 'level'), { storeAgeDays: null, mailAgeDays: 1, conflicts: 0 })).toBe(Math.round(40 + 21 + 12));
-    expect(computeTrust(dimsOf(full, 'store'), { storeAgeDays: 3, mailAgeDays: 1, conflicts: 2 })).toBe(90);
+    expect(computeTrust(dimsOf(full, 'adat'), { storeAgeDays: 3, mailAgeDays: 1, conflicts: 0 })).toBe(100);
+    expect(computeTrust(dimsOf(full, 'store'), { storeAgeDays: 3, mailAgeDays: 1, conflicts: 0 })).toBe(Math.round(40 + 35 * 0.85 + 25));
+    expect(computeTrust(dimsOf(full, 'level'), { storeAgeDays: null, mailAgeDays: 1, conflicts: 0 })).toBe(Math.round(40 + 35 * 0.5 + 12));
+    expect(computeTrust(dimsOf(full, 'adat'), { storeAgeDays: 3, mailAgeDays: 1, conflicts: 2 })).toBe(90);
     expect(computeTrust(dimsOf({}), { storeAgeDays: null, mailAgeDays: 400, conflicts: 0 })).toBe(0);
   });
 });
@@ -84,7 +85,9 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: all(5), pros: [], risks: [], conflicts: [] }] }, keyId);
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: all(9), pros: [], risks: [], conflicts: [] }] }, keyId);
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM publisher_scores WHERE thread_id = $1`, [t.threadId]))!.n).toBe(2);
-    expect((await latestScore(t.threadId))!).toMatchObject({ scoreMin: 90, scoreMax: 90, complete: true, prescreen: 'atment' });
+    // 2. lépés: a fejlesztő állítása (levél) független igazolás nélkül legfeljebb 7 pont → 9 helyett 7 minden szempontnál
+    expect((await latestScore(t.threadId))!).toMatchObject({ scoreMin: 70, scoreMax: 70, complete: true, prescreen: 'atment' });
+    expect((await latestScore(t.threadId))!.dims.csapat).toMatchObject({ rating: 7, capped: true });
   });
 
   it('60 alatt (Dani: „A”): a chat elutasító tervezetet kap feladatul; a tervezet soha nem AUTO, prioritás alacsony; a meglévő tervezet újraírásra visszakerül', async () => {
