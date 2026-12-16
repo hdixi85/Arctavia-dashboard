@@ -675,7 +675,7 @@ az elutasítás magától kiment volna. Dani: „Ne utasítsd így el, várjuk m
   felismerés 11 igen / 7 nem példa; chat-betöltés: build nélkül nincs téma, kipróbálatlan buildnél „koszono”, más téma nem; a pending jelzi). Mutáció: 8-ból 7 elkapva,
   a 8. egyenértékű (kiosztott teszthez nincs űrlap, így az állapotfeltétel bővítése nem változtat).
 
-## 49. Publisher Score 4. szabályverzió: részpontok, Platform szempont, háromlépcsős küszöb (Dani 2026-12-16) – munkaágon
+## 49. Publisher Score 4. szabályverzió: részpontok, Platform szempont, háromlépcsős küszöb (Dani 2026-12-16) – élesítve (PR #62)
 Dani: „Ezt a score rendszert kicsit jobban át kéne dolgozni” – túl sok a „nincs adat”, túl korán utasít el, a szempontokat „jobban kibontani és szofisztikálni”;
 „Új szempont: Platform”; „az elején kevesebb pont érhető el, mert még nem jött be build … az elején kevesebb kelljen a továbbmenetelhez, a tárgyalások közepén
 egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, félúti bukásnál **„Magától elutasít”**, súlyok és platformpontok **„Jó így”**.
