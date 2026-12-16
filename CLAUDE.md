@@ -297,6 +297,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    minden szempont részpontokra bomlik (`src/lib/ps-subs.ts`), új Platform szempont (VR 10, PC 6, mobil 3, csak konzol 0 – Dani 2026-12-16: „nem kell adni”), súlyok piac 15 / minőség 20 / közönség 10 / megtérülés 15 /
    platform 10 / csapat 10 / készültség 10 / marketing 10; lépcsők: első szűrés 40 (QA előtt, 83 elérhető pont), félúti ellenőrzés 60 (beküldött QA után, 97), végső kapu 80 (100; a hiányzó részpont 0).
    Új adatforrások: Steam VR-kategória, Early Access, trailer, saját Steam-értékelés, hasonló játékok pozitív aránya és trendje, a fejlesztő korábbi Steam-játékai (a Steamen ellenőrizve),
-   válaszidő a levelezésből, build-említés, illő creatorok. Migráció 063 (40 / 60 a mentett beállításban + újraszámolás; RUBRIC 4 → a chat mindent újrapontoz). Állapot `IMPLEMENTATION_STATUS.md` 49. Munkaágon, összevonás csak Dani engedélyével;
-   utána az ütemezett feladat 3h lépésébe: `platforms`, `developer`, `devGames`, `subs`.
+   válaszidő a levelezésből, build-említés, illő creatorok. Migráció 063 (40 / 60 a mentett beállításban + újraszámolás; RUBRIC 4 → a chat mindent újrapontoz). Állapot `IMPLEMENTATION_STATUS.md` 49.
+   **Összevonva (Dani: „élesítheted”, 2026-12-16): PR #62**; vitest 558/558, e2e 519/519; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/levelek/onallosag` 307, `/api/ingest/scores` rubricVersion 4, küszöbök 40/60/80, 51 szál újrapontozásra vár).
+   Az ütemezett feladat 3h lépése kiegészítve (2026-12-16): `platforms`, `developer`, `devGames`, `subs`, friss + régebbi hasonló játékok.
    Dani 2026-12-16 este: a 41. szabály marad (sáv felső vége ≥ 85); végső kapu = 100 pontból legalább 80; kevesebb korai elutasítás, sok adatot kérő végső kapu és a trend-szabály rendben.
+35. **„Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai** (Dani 2026-12-16 este: „eltűnik tőlünk, és a levelezésünkben olvasott lesz”, „Rejtsd el, ha spam!”): kész a munkaágon
+   (`src/lib/briefing.ts`, `src/lib/chat-thread-actions.ts`, `/api/ingest/thread-actions`, migráció 064; állapot `IMPLEMENTATION_STATUS.md` 50.). A thread-actions végpontot a chat CSAK Dani kifejezett, chatben adott utasítására használja, ütemezett futásban soha.
+   Élesítés után elvégzendő (Dani kérte): JAT AI LAB portfólió és a régi Reeve's Chronicle levelezés → „nem_igenyel”; „Independent game scout referrals” → „spam”.

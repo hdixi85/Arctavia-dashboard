@@ -80,9 +80,11 @@ describe('A chat „nem kell válasz” döntése (külső AI mód)', () => {
     expect((await th('New game pitch – Rustwood')).unread).toBe(unread0);
   });
 
-  it('nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha van élő tervezet; a „kell válasz” ág változatlan', async () => {
+  it('nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha kézzel átírt tervezet van; a „kell válasz” ág változatlan', async () => {
     await makePending('New game pitch – Rustwood');
     await q(`UPDATE mail_threads SET state_overridden = true WHERE subject LIKE 'New game pitch – Rustwood%'`);   // ember kézzel visszasorolta
+    // 2026-12-16 óta a chat saját, érintetlen tervezetét a „nem kell válasz” elveti (tests/chat-thread-actions.test.ts) – a kézzel átírtat nem
+    await q(`UPDATE drafts SET edited = true WHERE status = 'aktiv' AND thread_id = (SELECT id FROM mail_threads WHERE subject LIKE 'Publishing pitch: Lantern%')`);
     const { id: keyId } = await createIngestKey(uid, 'teszt');
     const p = await pendingForChat();
     const rust = p.threads.find((t) => /Rustwood/.test(t.subject))!;

@@ -675,7 +675,7 @@ az elutasítás magától kiment volna. Dani: „Ne utasítsd így el, várjuk m
   felismerés 11 igen / 7 nem példa; chat-betöltés: build nélkül nincs téma, kipróbálatlan buildnél „koszono”, más téma nem; a pending jelzi). Mutáció: 8-ból 7 elkapva,
   a 8. egyenértékű (kiosztott teszthez nincs űrlap, így az állapotfeltétel bővítése nem változtat).
 
-## 49. Publisher Score 4. szabályverzió: részpontok, Platform szempont, háromlépcsős küszöb (Dani 2026-12-16) – munkaágon
+## 49. Publisher Score 4. szabályverzió: részpontok, Platform szempont, háromlépcsős küszöb (Dani 2026-12-16) – élesítve (PR #62)
 Dani: „Ezt a score rendszert kicsit jobban át kéne dolgozni” – túl sok a „nincs adat”, túl korán utasít el, a szempontokat „jobban kibontani és szofisztikálni”;
 „Új szempont: Platform”; „az elején kevesebb pont érhető el, mert még nem jött be build … az elején kevesebb kelljen a továbbmenetelhez, a tárgyalások közepén
 egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, félúti bukásnál **„Magától elutasít”**, súlyok és platformpontok **„Jó így”**.
@@ -702,6 +702,16 @@ egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, f�
 - Tesztek: `tests/publisher-score.test.ts`, `tests/publisher-score-2.test.ts` (részpontos elvárások; teljes kézi számítás a végső kapura: 81,9 pont, adatbizalom 92;
   félúti bukás 16,8–55,8 < 60), új `tests/publisher-score-4.test.ts` (rubrika, bolti adat, platform-idézet, levezetés, korábbi játékok ellenőrzése a Steamen, válaszidő, creatorok, beállítás + migráció).
   A levél oldalán a részpontok szempontonként lenyithatók (alapból csukva, mobilon rövid marad). Dani 2026-12-16 este: csak konzol 0 pont; a 41. szabály marad (sáv felső vége ≥ 85); végső kapu = 100-ból legalább 80. vitest 558/558, e2e 519/519, mutáció 24/24 (szándékos hibát a tesztek mind elkapják).
+
+## 50. „Nem igényel választ” = lezárva + olvasott; Dani chatben adott utasításai (Dani 2026-12-16) – munkaágon
+Dani: „ha nem igényel választ is legyen egy válasz, ami nálunk be van kattintva (eltűnik tőlünk, és a levelezésünkben olvasott lesz)”; „Rejtsd el, ha spam!”; „ugyanúgy viselkedjen, hogy nem igényel választ”.
+- A chat „nem kell válasz” döntése eddig nem zárta le a levelezést, ha már volt hozzá (a chat korábbi) tervezete. Most a chat saját, kézzel nem szerkesztett tervezete (`source = 'ai'`)
+  elvetett lesz, a levelezés „Nem igényel választ”, és az automatikus olvasottság („Csak ami nem kell”) olvasottá teszi itt és a Gmailben. A „Visszasorolom” a tervezetet visszaállítja.
+  Ember írta / átírt tervezethez, emlékeztetőhöz, küldés alatt lévőhöz és kézzel visszanyitott levelezéshez nem nyúl (`src/lib/briefing.ts`).
+- A chat utasítása pontosítva: nem kell válasz, ha a levél csak tájékoztat (pl. „for your reference”, portfólió), vagy ha az ügy egy újabb levelezésben folytatódik. Migráció 064: a régi, el nem küldött tervezetek egyszer újra a chathez kerülnek.
+- `POST /api/ingest/thread-actions` (`src/lib/chat-thread-actions.ts`): Dani chatben adott, kifejezett utasítására a chat lezárhat („nem_igenyel”) vagy spamként elrejthet („spam” → Elrejtett fül) egy levelezést;
+  csak aktív admin kulcsával, indokkal naplózva; ütemezett futásban soha (nincs a pending / howTo listában). Levelet nem küld, a Gmailből semmit nem töröl; az appban visszacsinálható.
+- Tesztek: `tests/chat-thread-actions.test.ts` (5), `tests/chat-no-reply.test.ts` igazítva; mutáció 6/6; vitest 563/563, e2e 519/519.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
