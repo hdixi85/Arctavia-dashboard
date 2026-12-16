@@ -1,5 +1,5 @@
 import { q, q1 } from './db';
-import { expectedScore } from './ps-subs';
+import { shownScore } from './ps-subs';
 import { audit } from './audit';
 import { isValidEmail, normEmail } from './email';
 import { ConflictError } from './errors';
@@ -60,9 +60,10 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
   const rows = await q<{ thread_id: string; project_id: string | null; data: Evaluation; score: number | null; certainty: string; summary: { open?: string[] } | null }>(`
     SELECT e.thread_id, t.project_id, e.data, e.score, e.certainty, t.summary
     FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id LEFT JOIN projects p ON p.id = t.project_id
+    LEFT JOIN LATERAL (SELECT s.score_min, s.score_max FROM publisher_scores s WHERE s.thread_id = e.thread_id ORDER BY s.created_at DESC LIMIT 1) ps ON true
     WHERE e.updated_at > $1 AND t.hidden_at IS NULL AND t.state <> 'nem_igenyel'
       AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
-    ORDER BY e.score DESC NULLS LAST, e.updated_at DESC LIMIT 15`, [since]);
+    ORDER BY (ps.score_min + ps.score_max) DESC NULLS LAST, e.updated_at DESC LIMIT 15`, [since]);
   const items: DigestItem[] = [];
   const psMap = await (await import('./publisher-score')).psBriefs(rows.map((r) => r.thread_id));
   for (const r of rows) {
@@ -77,8 +78,8 @@ export async function collectItems(since: Date): Promise<DigestItem[]> {
     items.push({
       threadId: r.thread_id, projectId: r.project_id, name: d.gameName || 'Névtelen játék', platforms: d.platforms ?? [], genre: d.genre ?? '',
       // a tesztelési prioritás a kijelzett egy számból (várható pont – Dani 2026-12-16); előszűrésen elbukott játék alacsony
-      score: ps ? Math.round(expectedScore(ps.scoreMin, ps.scoreMax)) : null, ps: ps ? { scoreMin: ps.scoreMin, scoreMax: ps.scoreMax, prescreen: ps.prescreen, trust: ps.trust } : null, certainty: r.certainty,
-      priority: ps?.prescreen === 'nem_ment_at' ? 'alacsony' : testPriority(ps ? Math.round(expectedScore(ps.scoreMin, ps.scoreMax)) : null, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
+      score: ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, ps: ps ? { scoreMin: ps.scoreMin, scoreMax: ps.scoreMax, prescreen: ps.prescreen, trust: ps.trust } : null, certainty: r.certainty,
+      priority: ps?.prescreen === 'nem_ment_at' ? 'alacsony' : testPriority(ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, canTest), description: d.description ?? '', devStatus: d.devStatus ?? '',
       fundingNeed: d.fundingNeed ?? '', releaseDate: d.releaseDate ?? '', metrics: (d.metrics ?? []).map((m) => ({ label: m.label, value: m.value, kind: m.kind })),
       links, decks, keys: keys.map((k) => ({ platform: k.platform })), nextStep: d.nextStep ?? '', questions: (r.summary?.open ?? []).slice(0, 2),
     });

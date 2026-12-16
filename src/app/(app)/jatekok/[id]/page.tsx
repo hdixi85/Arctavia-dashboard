@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
-import { gameDetail } from '@/lib/games';
+import { gameDetail, gameWithoutMail } from '@/lib/games';
 import { hasArea, isQaManager } from '@/lib/permissions';
 import { gameQa } from '@/lib/qa';
 import { gameFinanceProps } from '@/lib/games/finance';
@@ -21,7 +21,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (d.game.merged_into) redirect(`/jatekok/${d.game.merged_into}`);
   // levél- / projekt-jog nélkül a kapcsolódó levelek és projektek nem látszanak (a linkjeik sem)
   const u = await requirePageUser();
-  if (!hasArea(u, 'levelek')) d.threads = [];
+  if (!hasArea(u, 'levelek')) Object.assign(d, gameWithoutMail(d));   // „Leveleket csak Admin és Csapattag lát” (2026-12-17)
   if (!hasArea(u, 'projektek')) d.projects = [];
   return (
     <>

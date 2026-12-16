@@ -18,13 +18,14 @@ type GPart = { mimeType?: string; filename?: string; body?: { data?: string; siz
 type GMessage = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: GPart };
 
 function b64urlDecode(s: string): string {
-  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  // a NUL karaktert a PostgreSQL nem tárolja (pl. UTF-16 szövegrész) – egy ilyen levél miatt ne álljon meg a szinkron (2026-12-17)
+  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8').replace(/\u0000/g, '');
 }
 function b64urlEncode(s: string): string {
   return Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function header(p: GPart | undefined, name: string): string {
-  return p?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
+  return (p?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '').replace(/\u0000/g, '');
 }
 function extractText(p: GPart | undefined): string {
   if (!p) return '';

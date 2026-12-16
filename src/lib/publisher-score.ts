@@ -242,6 +242,8 @@ export type DeriveCtx = {
   peers: PeerData[];
   game: { store: Store; reviews: number | null; released: boolean; priceUsd: number | null; positivePct?: number | null } | null;   // a beküldött játék saját bolti adata
   claims: { priceUsd: number | null; wishlist: number | null; mau: number | null; payerPct: number | null; arppuMonthlyUsd: number | null };
+  /** az ellenőrzött állítások saját idézete (2026-12-17: eddig a szempont idézete látszott az állítás mellett) */
+  claimQuotes?: { wishlist?: string; mau?: string; payerPct?: string; arppuMonthlyUsd?: string };
   cal: Calibration;
   anchors: Record<AnchorKey, number | null>;
   qa: { reports: number; scoreMedian: number | null; critical: number } | null;
@@ -374,7 +376,7 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
     facts.wishlist = { derived: 'megjelent', why: '' };
   } else if (ctx.claims.wishlist !== null && ctx.anchors.wishlist !== null) {
     const raw = ratioRating(ctx.claims.wishlist, ctx.anchors.wishlist) ?? 0;
-    S.kozonseg_meret = { ...S.kozonseg_meret, rating: Math.min(SELF_CLAIM_CAP, raw), source: 'level', quote: base.wishlist.quote, capped: raw > SELF_CLAIM_CAP,
+    S.kozonseg_meret = { ...S.kozonseg_meret, rating: Math.min(SELF_CLAIM_CAP, raw), source: 'level', quote: ctx.claimQuotes?.wishlist || base.wishlist.quote, capped: raw > SELF_CLAIM_CAP,
       note: `A fejlesztő szerint ${ctx.claims.wishlist} wishlist (igazolatlan), a wishlist-mércéhez mérve; legfeljebb ${SELF_CLAIM_CAP} pont.` };
     facts.wishlist = { derived: 'allitas', why: '' };
     facts.own.anchors!.wishlist = ctx.anchors.wishlist;
@@ -392,7 +394,7 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
     const hours = f.plannedHours && f.plannedHours > 0 ? f.plannedHours : null;
     const anchor = auto ? ctx.anchors.profitPerHourHuf : ctx.anchors.profitHuf;
     const val = (x: number) => (auto ? (hours ? x / hours : null) : x);
-    const rate = (x: number) => { const v = val(x); return v === null ? null : v <= 0 ? 2 : ratioRating(v, anchor); };
+    const rate = (x: number) => { const v = val(x); return v === null ? null : ratioRating(v, anchor); };   // veszteség → 0 (2026-12-17: eddig 2 volt, így a veszteség több pontot kapott, mint a kis nyereség)
     const ok = !(anchor === null || (auto && !hours));
     const ratings = { pesszimista: ok ? rate(f.pesszimista) : null, alap: ok ? rate(f.alap) : null, optimista: ok ? rate(f.optimista) : null };
     facts.own.finance = { pesszimista: f.pesszimista, alap: f.alap, optimista: f.optimista };
@@ -423,7 +425,7 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
       facts.own.f2pRevenue12Usd = rev;
       facts.own.anchors!.f2pNet12mUsd = ctx.anchors.f2pNet12mUsd;
       if (r !== null) {
-        S.profit = { ...S.profit, rating: Math.min(SELF_CLAIM_CAP, r), quote: base.megterules.quote, source: 'level', capped: r > SELF_CLAIM_CAP,
+        S.profit = { ...S.profit, rating: Math.min(SELF_CLAIM_CAP, r), quote: [ctx.claimQuotes?.mau, ctx.claimQuotes?.payerPct, ctx.claimQuotes?.arppuMonthlyUsd].filter(Boolean).join(' … ') || base.megterules.quote, source: 'level', capped: r > SELF_CLAIM_CAP,
           note: `F2P: havi aktív játékos × fizetők aránya × havi költés × 12, a fejlesztő idézett adataiból (igazolatlan, legfeljebb ${SELF_CLAIM_CAP} pont), a beállított F2P-mércéhez mérve. Értékelésszámból F2P-nél nem becslünk.` };
         facts.megterules = { stage: 'f2p', why: '' };
       } else facts.megterules = { stage: null, why: rev === null ? 'F2P: a fejlesztő adatai hiányoznak (havi aktív játékos, fizetők aránya, havi költés).' : 'F2P: nincs beállított F2P-mérce (Beállítások).' };
@@ -610,6 +612,8 @@ async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[
   const all = [...texts.store, ...texts.mail];
   const claims = { priceUsd: claimOk(it.claims.priceUsd, all, { usd: true }), wishlist: claimOk(it.claims.wishlist, all), mau: claimOk(it.claims.mau, all),
     payerPct: claimOk(it.claims.payerPct, all), arppuMonthlyUsd: claimOk(it.claims.arppuMonthlyUsd, all, { usd: true }) };
+  const qOf = (k: 'wishlist' | 'mau' | 'payerPct' | 'arppuMonthlyUsd') => (claims[k] !== null ? it.claims[k]?.quote.trim() : undefined);
+  const claimQuotes = { wishlist: qOf('wishlist'), mau: qOf('mau'), payerPct: qOf('payerPct'), arppuMonthlyUsd: qOf('arppuMonthlyUsd') };
   const peers: PeerData[] = [];
   for (const p of it.peers) { const d = await storePeer(p.store, p.id, p.name, opts.peerMode); if (d) peers.push(d); }
   const s = await getPsSettings();
@@ -620,7 +624,7 @@ async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[
   const level = chatPlatforms(it.platforms, all);
   const tags = [...new Set([...sf.platforms, ...level])];
   const [dev, reply, creators, buildM] = await Promise.all([verifiedDevGames(it, sf.developers, sf.steamAppId, all, opts.peerMode), replyDelay(threadId), creatorFit(tags), buildMentioned(threadId)]);
-  const der = derive(dims, { model, profile: info.ps_profile, peers, game: gameFromStore(info.store_check), claims, cal, anchors: effectiveAnchors(s, cal), qa,
+  const der = derive(dims, { model, profile: info.ps_profile, peers, game: gameFromStore(info.store_check), claims, claimQuotes, cal, anchors: effectiveAnchors(s, cal), qa,
     finance: fin, capacityHoursMonth: s.capacityHoursMonth, platforms: { store: sf.platforms, level, quote: it.platforms?.quote.trim() ?? '' }, storeState: sf.storeState,
     materials: sf.materials, devGames: dev.games, devWhy: dev.why, reply, creators, buildMentioned: buildM, chatSubs });
   // emberi felülbírálás (a minőség kivétel: azt csak emberi QA adja)
@@ -954,5 +958,5 @@ export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, {
 export async function psBriefForProject(projectId: string) {
   const ids = await q<{ id: string }>(`SELECT id FROM mail_threads WHERE project_id = $1 AND hidden_at IS NULL`, [projectId]);
   const m = await psBriefs(ids.map((r) => r.id));
-  return [...m.values()].sort((a, b) => b.scoreMin - a.scoreMin || b.scoreMax - a.scoreMax)[0] ?? null;
+  return [...m.values()].sort((a, b) => (b.scoreMin + b.scoreMax) - (a.scoreMin + a.scoreMax) || b.scoreMin - a.scoreMin)[0] ?? null;   // a kijelzett (várható) pont szerint, mint a játéknál
 }

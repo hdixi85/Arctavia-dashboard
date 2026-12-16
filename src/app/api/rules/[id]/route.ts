@@ -2,10 +2,12 @@ import { z } from 'zod';
 import { decideSuggestion, restoreRuleVersion, ruleVersions, setRuleStatus, updateRule } from '@/lib/coach';
 import { badId, body, route } from '@/lib/http';
 
-export const GET = route<{ params: Promise<{ id: string }> }>(async (_req, _u, { params }) => {
+export const GET = route<{ params: Promise<{ id: string }> }>(async (_req, u, { params }) => {
   const { id } = await params;
   if (badId(id)) return Response.json({ error: 'Nincs ilyen szabály.' }, { status: 404 });
-  return Response.json({ versions: await ruleVersions(id) });
+  const versions = await ruleVersions(id, u.id);
+  if (!versions) return Response.json({ error: 'Nincs ilyen szabály.' }, { status: 404 });
+  return Response.json({ versions });
 });
 
 const Edit = z.object({ text: z.string().max(500), scope: z.string().max(200), exceptions: z.string().max(300), expectVersion: z.number().int().positive() });

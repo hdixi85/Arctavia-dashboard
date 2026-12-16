@@ -20,6 +20,14 @@ describe('tervezet-címkék', () => {
     for (const t of ['We can offer a 30% revenue share.', 'The price would be 19.99.', 'Our fee is 500 EUR.', 'There is no submission fee.',
       'We could discuss funding later.', 'Az ára 15 euró lenne.', 'Előleget most nem tudunk adni.', 'A minimum guarantee is possible.'])
       expect([t, moneyOffer(t)]).toEqual([t, true]);
+    // 2026-12-17: hétköznapi szavak nem pénzügy (a régi minta a szavak elejére is illeszkedett: feedback, Feel free, in advance…)
+    for (const t of ['Feel free to send us the store link.', 'Thanks for your feedback!', 'Thanks in advance,', 'We will investigate the build.',
+      'The advanced demo looks great.', 'A fundamental question first.', 'Gratulálunk a díjnyertes játékhoz!', 'We will review it and get back to you.',
+      'Could you share a few gameplay clips?', 'Köszönjük, átnézzük és jelentkezünk.', 'Megszámláljuk a visszajelzéseket.'])
+      expect([t, moneyOffer(t), draftTags(t).includes('penzugy')]).toEqual([t, false, false]);
+    for (const t of ['We do not take an upfront fee.', 'We can talk about an advance after the evaluation.', 'Payments are made quarterly.', 'Our investors decide.',
+      'The game is self-funded.', 'Royalties are paid monthly.', 'Küldd el a díjajánlatot.', 'A költségvetést később nézzük.', 'Számlát kérünk.', 'Fundraising is ongoing.'])
+      expect([t, moneyOffer(t)]).toEqual([t, true]);
     // a „Pénzügy” címke nem a válaszból jön (a bejövő levél pénzügyi jelölése, pl. finanszírozást kértek) → ember dönt
     expect(autoMoneyBlocked('Hi,\n\nThank you, could you send us a build?\n\nBest regards,\nThe Arctavia Team', ['penzugy'])).toBe(true);
     expect(autoMoneyBlocked('Hi,\n\nThank you, could you send us a build?\n\nBest regards,\nThe Arctavia Team', [])).toBe(false);

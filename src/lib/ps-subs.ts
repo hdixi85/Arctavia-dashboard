@@ -160,3 +160,8 @@ export function computeStaged(dims: Record<string, DimLike | undefined>, list: r
 export function expectedScore(min: number, max: number): number {
   return Math.round((min + (max - min) / 2) * 10) / 10;
 }
+
+/** A felületen mindenhol ugyanaz az egész szám (2026-12-17: eddig kétszer kerekítettünk – pl. 47,45 → 47,5 → 48 –, és a panel tizedest mutatott). */
+export function shownScore(min: number, max: number): number {
+  return Math.round(min + (max - min) / 2);
+}

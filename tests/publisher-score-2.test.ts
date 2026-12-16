@@ -168,6 +168,8 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     const r = derive(levelDims(null), { ...c, anchors: { ...c.anchors, wishlist: 4000 } });
     expect(sub(r, 'kozonseg_meret')).toMatchObject({ rating: 7, source: 'level', capped: true });   // 2× = 8 → igazolatlan, ezért 7
     expect(r.dims.wishlist.rating).toBe(7);
+    // 2026-12-17: az állítás mellett a saját idézete látszik (nem a szempont általános idézete)
+    expect(sub(derive(levelDims(null), { ...c, anchors: { ...c.anchors, wishlist: 4000 }, claimQuotes: { wishlist: 'We have 8000 wishlists' } }), 'kozonseg_meret').quote).toBe('We have 8000 wishlists');
     expect(sub(derive(levelDims(null), { ...c, claims: { ...c.claims, wishlist: 1000 }, anchors: { ...c.anchors, wishlist: 4000 } }), 'kozonseg_meret').rating).toBe(0);
   });
 
@@ -203,7 +205,7 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     expect(derive(levelDims(null), ctx({ claims: { priceUsd: null, wishlist: 80000, mau: null, payerPct: null, arppuMonthlyUsd: null } })).dims.wishlist.rating).toBeNull();   // nincs mérce
   });
 
-  it('megtérülés: pénzügyi számítás > korai becslés (prémium) > a chat; a pesszimista forgatókönyv külön részpont (végső kapu); veszteséges → 2; mérce nélkül nincs pont', () => {
+  it('megtérülés: pénzügyi számítás > korai becslés (prémium) > a chat; a pesszimista forgatókönyv külön részpont (végső kapu); veszteséges → 0; mérce nélkül nincs pont', () => {
     const peers = [peer('1', 1000), peer('2', 2000), peer('3', 4000)];
     const est = derive(levelDims(null), ctx({ peers, game: { store: 'steam', reviews: null, released: false, priceUsd: 20 } }));
     expect(est.facts.megterules!.stage).toBe('becsles');
@@ -218,8 +220,8 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     expect(sub(derive(levelDims(null), c), 'profit')).toMatchObject({ rating: 8, source: 'adat' });                               // 2× a mércének
     expect(sub(derive(levelDims(null), c), 'lefele')).toMatchObject({ rating: ratioRating(2_000_000, 5_000_000), source: 'adat', stage: 3 });
     const neg = derive(levelDims(null), { ...c, finance: fin(10_000_000, -1_000_000) });
-    expect([sub(neg, 'profit').rating, sub(neg, 'lefele').rating]).toEqual([8, 2]);                                                // veszteséges pesszimista → 2
-    expect(sub(derive(levelDims(null), { ...c, finance: fin(-500_000, -2_000_000) }), 'profit').rating).toBe(2);
+    expect([sub(neg, 'profit').rating, sub(neg, 'lefele').rating]).toEqual([8, 0]);                                                // veszteséges pesszimista → 0 (nem több, mint a kis nyereség)
+    expect(sub(derive(levelDims(null), { ...c, finance: fin(-500_000, -2_000_000) }), 'profit').rating).toBe(0);   // veszteség → 0
     // automatizált profil: profit / emberóra
     const a = ctx({ profile: 'automatizalt', finance: fin(1_200_000, 600_000) });
     a.anchors.profitPerHourHuf = 10_000;

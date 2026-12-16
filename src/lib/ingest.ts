@@ -191,13 +191,15 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // Dani 2026-12-16: kipróbálatlan buildnél nem utasítunk el – ilyenkor a köszönő válasz („kipróbáljuk”) önálló lehet
     const untestedBuild = declined && autoCategory === 'koszono' && !!r.threadId && (await buildUntested([r.threadId])).has(r.threadId);
     const cat = declined ? (autoCategory === 'elutasitas' ? 'elutasitas' : untestedBuild ? 'koszono' : null) : autoCategory === 'elutasitas' ? null : autoCategory;
-    if (r.ok && r.threadId && (autoCategory !== undefined || declined)) await setDraftCategory(r.threadId, cat ?? null);
+    // 2026-12-17: ha a chat szövege nem került a tervezetbe (kézzel átírt tervezet), a chat témája sem kerülhet rá – különben az ember
+    // jóváhagyatlan szövege menne ki magától
+    if (r.ok && r.threadId && !r.draftKept && (autoCategory !== undefined || declined)) await setDraftCategory(r.threadId, cat ?? null);
     // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
     if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
     // Dani 2026-12-16 (B): pénzügyi / feltétel-kérdésre a köszönő levél magától kimehet, de a döntés nem veszhet el – ha a chat nem adott
     // döntési feladat-javaslatot, az app veszi fel (a bejövő levél pénzügyi szavai alapján)
     let tasks2 = tasks;
-    if (r.ok && r.threadId && cat === 'koszono' && !(tasks ?? []).some((x) => x.kind === 'dontes_elokeszites') && await inboundMoney(r.threadId))
+    if (r.ok && r.threadId && !r.draftKept && cat === 'koszono' && !(tasks ?? []).some((x) => x.kind === 'dontes_elokeszites') && await inboundMoney(r.threadId))
       tasks2 = [...(tasks ?? []).slice(0, MAX_PER_THREAD - 1), MONEY_DECISION_TASK];
     // feladat-javaslat: az összefoglalóval együtt (akkor is, ha a választerv nem volt teljes); új levélnél nem
     const taskRes = (r.ok || r.stored) && r.threadId && tasks2 !== undefined ? await storeTaskSuggestions(r.threadId, tasks2) : undefined;

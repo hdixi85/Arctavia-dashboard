@@ -102,6 +102,19 @@ export async function addEvent(gameId: string, e: { at: Date | string; kind: str
     [gameId, e.at, e.kind, e.text.slice(0, 400), e.sourceType ?? 'email', e.sourceRef ?? null, e.dedupe ?? null]);
 }
 
+/** Levél-jog nélküli nézet (2026-12-17, kódátnézés): a levelekből készült bejegyzések (válaszunk / levelük részlete, belső visszajelzés,
+ *  levélből írt AI-indok), a levélből idézett adatok, a partner címei és a szakasz idézete nem látszik. A bolti, kézi és CSV-adat marad. */
+export function gameWithoutMail<T extends { threads: unknown[]; events: { source_type: string }[]; facts: { source_type: string }[]; contacts: unknown[]; game: { stage_quote: string | null } }>(d: T): T {
+  return {
+    ...d,
+    threads: [],
+    events: d.events.filter((e) => ['kezi', 'store', 'scout', 'csv', 'osszevonas', 'valtozas'].includes(e.source_type)),
+    facts: d.facts.filter((f) => ['store', 'kezi', 'csv'].includes(f.source_type)),
+    contacts: [],
+    game: { ...d.game, stage_quote: '' },
+  };
+}
+
 async function suggestMerge(a: string, b: string, reason: string) {
   const [x, y] = a < b ? [a, b] : [b, a];
   await q(`INSERT INTO game_merge_suggestions (game_a, game_b, reason) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [x, y, reason]);

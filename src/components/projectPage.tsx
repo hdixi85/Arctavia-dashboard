@@ -1,7 +1,9 @@
 import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { ProjectView } from '@/components/ProjectView';
-import { financeDefaults, getProject, openSuggestions } from '@/lib/projects';
+import { financeDefaults, getProject, openSuggestions, withoutMail } from '@/lib/projects';
+import { requirePageUser } from '@/lib/auth';
+import { hasArea } from '@/lib/permissions';
 import { listAnalyses } from '@/lib/market';
 import { evaluationForProject } from '@/lib/evaluation';
 import { psBriefForProject } from '@/lib/publisher-score';
@@ -10,11 +12,14 @@ const UUID = /^[0-9a-f-]{36}$/i;
 /** Projekt részletei; a Futó projektek és az Asztalon fül is ezt használja. */
 export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'asztalon' }) {
   if (!UUID.test(id)) notFound();
-  const d = await getProject(id);
-  if (!d) notFound();
+  const raw = await getProject(id);
+  if (!raw) notFound();
+  const mail = hasArea(await requirePageUser(), 'levelek');
+  const d = mail ? raw : withoutMail(raw);
   if (d.project.kind !== tab) redirect(`/${d.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${id}`);
   const back = tab === 'asztalon' ? '/asztalon' : '/projektek';
-  const [suggestions, analyses, evaluation, ps] = await Promise.all([openSuggestions(id), listAnalyses(id), evaluationForProject(id), psBriefForProject(id)]);
+  const [suggestions0, analyses, evaluation, ps] = await Promise.all([openSuggestions(id), listAnalyses(id), evaluationForProject(id), psBriefForProject(id)]);
+  const suggestions = mail ? suggestions0 : [];
   let finance;
   if (d.project.kind === 'asztalon') {
     const { settings, defaults } = await financeDefaults();

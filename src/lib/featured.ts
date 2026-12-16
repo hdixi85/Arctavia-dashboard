@@ -1,5 +1,5 @@
 import { q } from './db';
-import { expectedScore } from './ps-subs';
+import { shownScore } from './ps-subs';
 import { questTrailerFor, steamTrailerFor } from './market/sources';
 import type { StoreCheck } from './inbox';
 
@@ -63,15 +63,17 @@ function toGame(r: Row): FeaturedGame {
     ? { kind: 'store', store: 'steam', hls: st.hls ?? null, mp4: st.mp4, webm: st.webm, poster: st.poster, page: steam.url } : null;
   const questVideo: FeaturedVideo | null = quest && qt?.mp4
     ? { kind: 'store', store: 'quest', hls: null, mp4: qt.mp4, webm: null, poster: qt.poster, page: quest.metaUrl } : null;
-  const linkVideo = (r.links ?? []).map((l) => videoFromUrl(l.url)).find(Boolean) ?? null;
-  const videos = [...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), linkVideo].filter((v): v is FeaturedVideo => !!v);
+  // a levélben linkelt videók (legfeljebb 3, ismétlés nélkül) – ha az egyik nem játszható (pl. a tulajdonos letiltotta a beágyazást), jön a következő
+  const linkVideos = [...new Map((r.links ?? []).map((l) => videoFromUrl(l.url)).filter((v): v is FeaturedVideo => !!v)
+    .map((v) => [v.kind === 'store' ? v.page : `${v.kind}:${v.id}`, v] as const)).values()].slice(0, 3);
+  const videos = [...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), ...linkVideos].filter((v): v is FeaturedVideo => !!v);
   const steamImg = steam?.screenshot ?? steam?.headerImage ?? null, questImg = quest?.image ?? null;
   const seen = new Set<string>();
   const links = (r.links ?? []).filter((l) => LINK(l.label)).map((l) => ({ label: LINK_NAME[l.label] ?? l.label, url: l.url }))
     .filter((l) => (seen.has(l.label) ? false : (seen.add(l.label), true)));
   return {
     threadId: r.thread_id, href: r.project_id ? `/${r.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${r.project_id}` : `/levelek/${r.thread_id}`,
-    name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: Math.round(expectedScore(Number(r.score_min), Number(r.score_max))), prescreen: r.prescreen, trust: r.trust,
+    name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: shownScore(Number(r.score_min), Number(r.score_max)), prescreen: r.prescreen, trust: r.trust,
     image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
     video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
@@ -109,24 +111,31 @@ export async function featuredCount(opts: { all?: boolean } = {}): Promise<numbe
 
 /**
  * A régebben mentett bolti adatokban még nincs trailer-mező: a pontozott (kiemelhető) játékoknál pótoljuk (a worker 5 percenként, egyszerre legfeljebb `limit`,
- * a forrásokat kímélve; a régebbi játékoknál is, mert az „Összes játék” oldal azokat is mutatja) – Steam (hivatalos appdetails) és Quest (vrdb.app játékoldal). A „nincs trailer” is mentődik (null), így nem kérdezzük újra.
- * Csak a trailer-mező változik, a többi bolti adat nem.
+ * a forrásokat kímélve; a régebbi játékoknál is, mert az „Összes játék” oldal azokat is mutatja) – Steam (hivatalos appdetails) és Quest (vrdb.app játékoldal).
+ * A „nincs trailer” is mentődik (null). Hetente újranézzük (`trailerAt`): a fejlesztő közben feltölthet trailert vagy cserélheti – a régi videó-cím ilyenkor
+ * már nem biztos, hogy él (2026-12-17: Dani – „nem mindig indul el”). Előbb a hiányzók, utána a legrégebben nézettek. Csak a trailer-mező változik.
  */
+/** nincs még trailer-mező, vagy 7 napnál régebben néztük (a régi mentéseknél nincs időpont → egyszer újranézzük) */
+const STALE = (store: 'steam' | 'quest') => `(NOT (i.item->'${store}' ? 'trailer')
+  OR coalesce(i.item->'${store}'->>'trailerAt', '') < to_char((now() - interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'))`;
+
 export async function fillMissingTrailers(limit = 4): Promise<number> {
   const rows = await q<{ id: string; idx: number; store: 'steam' | 'quest'; app_id: number | null; vrdb_url: string | null }>(`SELECT t.id, (i.ord - 1)::int AS idx,
          CASE WHEN jsonb_typeof(i.item->'steam') = 'object' THEN 'steam' ELSE 'quest' END AS store,
          CASE WHEN (i.item->'steam'->>'appId') ~ '^[0-9]+$' THEN (i.item->'steam'->>'appId')::int END AS app_id, i.item->'quest'->>'vrdbUrl' AS vrdb_url
        FROM mail_threads t CROSS JOIN LATERAL jsonb_array_elements(t.store_check->'items') WITH ORDINALITY AS i(item, ord)
       WHERE t.hidden_at IS NULL AND EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = t.id)
-        AND ((jsonb_typeof(i.item->'steam') = 'object' AND (i.item->'steam'->>'appId') ~ '^[0-9]+$' AND NOT (i.item->'steam' ? 'trailer'))
-          OR (jsonb_typeof(i.item->'quest') = 'object' AND i.item->'quest' ? 'vrdbUrl' AND NOT (i.item->'quest' ? 'trailer')))
-      ORDER BY t.last_message_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
+        AND ((jsonb_typeof(i.item->'steam') = 'object' AND (i.item->'steam'->>'appId') ~ '^[0-9]+$' AND ${STALE('steam')})
+          OR (jsonb_typeof(i.item->'quest') = 'object' AND i.item->'quest' ? 'vrdbUrl' AND ${STALE('quest')}))
+      ORDER BY (i.item->(CASE WHEN jsonb_typeof(i.item->'steam') = 'object' THEN 'steam' ELSE 'quest' END)) ? 'trailer',
+        coalesce(i.item->(CASE WHEN jsonb_typeof(i.item->'steam') = 'object' THEN 'steam' ELSE 'quest' END)->>'trailerAt', ''), t.last_message_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
   let n = 0;
   for (const r of rows) {
     const got = r.store === 'steam' ? await steamTrailerFor(r.app_id!) : await questTrailerFor(r.vrdb_url ?? '');
     if (!got) continue;                                       // a forrás nem válaszolt – legközelebb újra
-    await q(`UPDATE mail_threads SET store_check = jsonb_set(store_check, ARRAY['items', $2::text, $3::text, 'trailer'], $4::jsonb)
-              WHERE id = $1 AND jsonb_typeof(store_check->'items'->$2::int->$3::text) = 'object'`, [r.id, String(r.idx), r.store, JSON.stringify(got.trailer)]);
+    await q(`UPDATE mail_threads SET store_check = jsonb_set(jsonb_set(store_check, ARRAY['items', $2::text, $3::text, 'trailer'], $4::jsonb),
+                ARRAY['items', $2::text, $3::text, 'trailerAt'], to_jsonb($5::text))
+              WHERE id = $1 AND jsonb_typeof(store_check->'items'->$2::int->$3::text) = 'object'`, [r.id, String(r.idx), r.store, JSON.stringify(got.trailer), new Date().toISOString()]);
     n++;
   }
   return n;

@@ -392,7 +392,7 @@ export async function setDraftCategory(threadId: string, category: Category | nu
 const AUTO_CAT = `d.auto_category`;
 /** A várakozó tervezetek köre (válaszra váró levelezés vagy emlékeztető). Hogy közülük melyik mehet ki magától, azt az autoBlockReasons dönti el. */
 const SCOPE = `d.status = 'aktiv' AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
-  AND (t.state = 'valaszra_var' OR d.source = 'utankovetes')`;
+  AND (t.state = 'valaszra_var' OR (d.source = 'utankovetes' AND t.state NOT IN ('kesobbre', 'nem_igenyel')))`;   // későbbre tett / lezárt levelezés emlékeztetője sem (2026-12-17)
 
 /** Ok-kódok: miért nem megy ki magától egy tervezet (ugyanaz dönt a küldésről és a kijelzésről – „Miért nem ment ki magától?”). */
 export const AUTO_BLOCK_LABEL = {
@@ -402,7 +402,7 @@ export const AUTO_BLOCK_LABEL = {
   penzugy: 'Pénzügyi tartalom (összeg, díj, előleg, finanszírozás…) vagy pénzügyi kérés a levélben.',
   hatarido: 'Döntési határidő van benne.',
   ai_hiba: 'Tartalék szöveg (AI-hiba).',
-  kezi: 'Kézi tervezet.',
+  kezi: 'Kézi vagy kézzel átírt tervezet – csak ember küldheti el.',
   nem_kell_valasz: '„Nem igényel választ” javaslat.',
   ai_var: 'AI-feldolgozásra vár.',
   futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
@@ -416,7 +416,7 @@ export const AUTO_BLOCK_LABEL = {
 } as const;
 export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
 
-type Candidate = { id: string; version: number; thread_id: string; subject: string; provider_thread_id: string; cat: Category | null; body: string; to_addrs: string[];
+type Candidate = { id: string; version: number; edited?: boolean; thread_id: string; subject: string; provider_thread_id: string; cat: Category | null; body: string; to_addrs: string[];
   last_message_id: string | null; risk_flags: string[]; tags: string[]; decision_deadline: string | null; ai_fallback: boolean; source: string; updated_at: string;
   no_reply_suggested: boolean; ai_pending: boolean; spam: boolean; futo: boolean; coach_open: boolean; tried_status: string | null; tried_message: string | null; sending: boolean;
   /** a játék legutóbbi Publisher Score-ja szerint az előszűrés nem ment át (az elutasítás téma feltétele) */
@@ -426,7 +426,7 @@ type Candidate = { id: string; version: number; thread_id: string; subject: stri
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
-    `SELECT d.id, d.version, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
+    `SELECT d.id, d.version, d.edited, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
             d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending, (t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL) AS spam,
             EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo') AS futo,
             EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var') AS coach_open,
@@ -457,7 +457,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.decision_deadline) r.push('hatarido');
   if (d.ai_fallback) r.push('ai_hiba');
-  if (d.source === 'kezi') r.push('kezi');
+  if (d.source === 'kezi' || d.edited) r.push('kezi');                // ember írta vagy átírta: soha nem megy ki magától (2026-12-17)
   if (d.no_reply_suggested) r.push('nem_kell_valasz');
   if (d.ai_pending) r.push('ai_var');
   if (d.futo) r.push('futo_projekt');
@@ -504,6 +504,8 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     const r = await approveAndSend({ userId: cat.changed_by, draftId: d.id, version: d.version, expectedLastMessageId: d.last_message_id ?? '',
       idempotencyKey: 'auto' + d.id.replace(/-/g, '') + 'v' + d.version, mode: 'koteg', auto: d.cat! });
     if (r.code === 'STOPPED') break;
+    // átmeneti hiba (pl. a Gmail-kapcsolat épp nem elérhető): nem rögzítjük „megpróbálta”-ként – a következő körben újra próbálja (2026-12-17)
+    if (r.code === 'CONFIG') break;
     const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
              ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, status, r.jobId ?? null, r.message.slice(0, 300), d.body, d.to_addrs, sample && status !== 'elutasitva']);
