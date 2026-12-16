@@ -76,11 +76,12 @@ export function pctRating(pct: number | null): number | null {
   return pct >= 95 ? 9 : pct >= 80 ? 7 : pct >= 70 ? 5 : pct >= 40 ? 3 : 1;
 }
 export type PlatformTag = 'vr' | 'pc' | 'mobil' | 'konzol';
-/** Platform (Dani 2026-12-16): VR (Quest / PC VR / PS VR2) 10, csak PC 6, csak mobil 3. Konzolra még nincs szabály → null. Több platformnál a legjobb számít. */
+/** Platform (Dani 2026-12-16): VR (Quest / PC VR / PS VR2) 10, csak PC 6, csak mobil 3, csak konzol 0 („nem kell adni”). Több platformnál a legjobb számít; ismeretlen → null. */
 export function platformRating(tags: Set<PlatformTag>): number | null {
   if (tags.has('vr')) return 10;
   if (tags.has('pc')) return 6;
   if (tags.has('mobil')) return 3;
+  if (tags.has('konzol')) return 0;
   return null;
 }
 /** A fejlesztő válaszideje (órában, medián) → pont: 1 nap 9, 3 nap 7, 1 hét 5, 2 hét 3, lassabb 1. */

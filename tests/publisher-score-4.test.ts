@@ -64,11 +64,13 @@ const steamSc = (o: Record<string, unknown> = {}): StoreCheck => ({ key: 'k', at
   items: [{ store: 'steam', url: 'u', steam: { appId: 4242, name: 'G', url: 'u', fetchedAt: '', price: null, free: false, releaseDate: 'Coming soon', comingSoon: true, genres: [], vr: false, reviews: null, ...o } as never }] });
 
 describe('rögzített szabályok (rubrika)', () => {
-  it('platform (Dani: VR 10, csak PC 6, csak mobil 3; konzolra nincs szabály); pozitív arány a Steam-sávok szerint; válaszidő; creatorok; bolti állapot; anyagok; dátum', () => {
+  it('platform (Dani: VR 10, csak PC 6, csak mobil 3, csak konzol 0); pozitív arány a Steam-sávok szerint; válaszidő; creatorok; bolti állapot; anyagok; dátum', () => {
     expect(platformRating(new Set(['vr', 'pc']))).toBe(10);
     expect(platformRating(new Set(['pc', 'mobil']))).toBe(6);
     expect(platformRating(new Set(['mobil']))).toBe(3);
-    expect(platformRating(new Set(['konzol']))).toBeNull();
+    expect(platformRating(new Set(['konzol']))).toBe(0);
+    expect(platformRating(new Set(['konzol', 'pc']))).toBe(6);
+    expect(platformRating(new Set())).toBeNull();
     expect(platformRating(new Set())).toBeNull();
     expect([95, 94.9, 80, 79, 70, 40, 39, null].map((x) => pctRating(x))).toEqual([9, 7, 7, 5, 5, 3, 1, null]);
     expect([24, 25, 72, 168, 336, 337, null, -1].map((x) => replyRating(x))).toEqual([9, 7, 7, 5, 3, 1, null, null]);
@@ -104,14 +106,14 @@ describe('rögzített szabályok (rubrika)', () => {
 });
 
 describe('levezetés részpontokra', () => {
-  it('platform: a bolti adat elsőbbséget kap; a fejlesztő állítása is számít (nincs 7-es plafon – tény, nem minőségi vélemény); csak konzol → nincs pont, jelezve', () => {
+  it('platform: a bolti adat elsőbbséget kap; a fejlesztő állítása is számít (nincs 7-es plafon – tény, nem minőségi vélemény); csak konzol → 0 pont (ismert adat, nem „nincs adat”)', () => {
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['vr'], level: [], quote: '' } })), 'platform')).toMatchObject({ rating: 10, source: 'store' });
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['pc'], level: ['vr'], quote: 'Quest version' } })), 'platform')).toMatchObject({ rating: 10, source: 'level', quote: 'Quest version' });
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['vr'], level: ['pc'], quote: 'x' } })), 'platform')).toMatchObject({ rating: 10, source: 'store', quote: '' });
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: [], level: ['mobil'], quote: 'x' } })), 'platform').rating).toBe(3);
     const k = sub(derive(levelDims(null), ctx({ platforms: { store: [], level: ['konzol'], quote: 'x' } })), 'platform');
-    expect(k.rating).toBeNull();
-    expect(k.note).toMatch(/konzol/);
+    expect(k).toMatchObject({ rating: 0, source: 'level', quote: 'x' });
+    expect(k.note).toMatch(/konzol 0/);
     expect(derive(levelDims(null), ctx()).dims.platform.rating).toBeNull();
   });
 

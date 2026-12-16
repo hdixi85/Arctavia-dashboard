@@ -318,15 +318,15 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
   const storeName = store === 'steam' ? 'Steam' : 'Quest';
   facts.own = { store, ownGames: cal?.games.length ?? 0, ratioMin: cal?.ratioMin ?? null, ratioMed: cal?.ratioMed ?? null, ratioMax: cal?.ratioMax ?? null, anchors: {} };
 
-  // ── Platform (Dani: VR 10, csak PC 6, csak mobil 3) ──
+  // ── Platform (Dani: VR 10, csak PC 6, csak mobil 3, csak konzol 0) ──
   const pStore = new Set(ctx.platforms?.store ?? []), pAll = new Set([...(ctx.platforms?.store ?? []), ...(ctx.platforms?.level ?? [])]);
   const pr = platformRating(pAll);
   if (pr !== null) {
     const fromStore = platformRating(pStore) === pr;
     const names = [...pAll].map((t) => PLATFORM_NAME[t]).join(', ');
     S.platform = { ...S.platform, rating: pr, source: fromStore ? 'store' : 'level', quote: fromStore ? '' : ctx.platforms!.quote,
-      note: `${names} – ${fromStore ? 'a bolti adat szerint' : 'a fejlesztő szerint'}. Szabály: VR 10, csak PC 6, csak mobil 3.` };
-  } else S.platform.note = pAll.has('konzol') ? 'Csak konzol – erre még nincs pontozási szabály (te döntöd el).' : 'Nem tudjuk, milyen platformra készül.';
+      note: `${names} – ${fromStore ? 'a bolti adat szerint' : 'a fejlesztő szerint'}. Szabály: VR 10, csak PC 6, csak mobil 3, csak konzol 0.` };
+  } else S.platform.note = 'Nem tudjuk, milyen platformra készül.';
 
   // ── Piac ──
   const peerMed = median(same.map((p) => p.reviews!));

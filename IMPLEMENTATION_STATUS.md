@@ -683,7 +683,7 @@ egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, f�
 - **Súlyok (100):** piac 15, minőség 20, közönség 10, megtérülés 15, **platform 10**, csapat 10, készültség 10, marketing 10. Minden szempont részpontokra bomlik
   (`src/lib/ps-subs.ts` → `SUB_DEFS`; a szempont súlya = a részpontok összege; a szempont kijelzett pontja a részpontok pontértékkel súlyozott átlaga).
 - **Részpontok és forrásuk** (adatból 10-ig; a fejlesztő állítása – levél, deck, bolti leírás – legfeljebb 7):
-  platform (Steam VR-kategória / Quest-oldal, vagy a chat idézett állítása; VR 10, csak PC 6, csak mobil 3, csak konzol → nincs szabály);
+  platform (Steam VR-kategória / Quest-oldal, vagy a chat idézett állítása; VR 10, csak PC 6, csak mobil 3, csak konzol 0 – Dani 2026-12-16: „nem kell adni”);
   piac: hasonló játékok értékelésszáma (7), pozitív arányuk a Steam-sávok szerint (4), trend: friss (½–2 éves) vs régebbi hasonló játékok évi értékelésszáma (4; a régebbieknél az első 2 évre vetítve – óvatos irány, induló szabály);
   minőség: első benyomás (6; a játék saját Steam-értékelése ≥ 10 értékelésnél, különben a chat előzetes véleménye), emberi QA (14, csak a félúti ellenőrzéstől);
   közönség: méret (6; megjelent játéknál értékelésszám, különben igazolt wishlist), wishlist-ütem (2, chat), közösség (2, chat);
@@ -701,7 +701,7 @@ egy checkpoint magasabb, a végén is magasabb” → **„40 / 60 / 80”**, f�
 - A chat új mezői: `platforms`, `developer`, `devGames`, `subs` (ütem, közösség, pénzügyi kockázat); a régi bemenet is olvasható (az app azonnal újraszámol belőle).
 - Tesztek: `tests/publisher-score.test.ts`, `tests/publisher-score-2.test.ts` (részpontos elvárások; teljes kézi számítás a végső kapura: 81,9 pont, adatbizalom 92;
   félúti bukás 16,8–55,8 < 60), új `tests/publisher-score-4.test.ts` (rubrika, bolti adat, platform-idézet, levezetés, korábbi játékok ellenőrzése a Steamen, válaszidő, creatorok, beállítás + migráció).
-  A levél oldalán a részpontok szempontonként lenyithatók (alapból csukva, mobilon rövid marad). vitest 558/558, e2e 519/519, mutáció 24/24 (szándékos hibát a tesztek mind elkapják).
+  A levél oldalán a részpontok szempontonként lenyithatók (alapból csukva, mobilon rövid marad). Dani 2026-12-16 este: csak konzol 0 pont; a 41. szabály marad (sáv felső vége ≥ 85); végső kapu = 100-ból legalább 80. vitest 558/558, e2e 519/519, mutáció 24/24 (szándékos hibát a tesztek mind elkapják).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
