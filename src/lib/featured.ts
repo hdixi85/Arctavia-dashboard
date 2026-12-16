@@ -1,5 +1,5 @@
 import { q } from './db';
-import { steamTrailerFor } from './market/sources';
+import { questTrailerFor, steamTrailerFor } from './market/sources';
 import type { StoreCheck } from './inbox';
 
 /**
@@ -7,12 +7,14 @@ import type { StoreCheck } from './inbox';
  * a legjobb 5 + „Összes játék” (a leírás 4.1 szerint a Ma oldal ne listázza az összes pitch-et; a teljes lista külön oldalon),
  * és ha van videó (Steam-trailer vagy YouTube / Vimeo link a levélből), az hang nélkül magától indul.
  */
-export type FeaturedVideo = { kind: 'steam'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
+export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
   | { kind: 'youtube' | 'vimeo'; src: string; id: string };
 export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
-  image: string | null; video: FeaturedVideo | null; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
+  image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
   pros: string[]; risks: string[]; links: { label: string; url: string }[]; scoredAt: string;
+  /** a fő platform (a levélben előbb linkelt bolt; ha nem dönthető el: VR-játéknál a Quest) – ennek a videója indul elsőként */
+  mainStore: 'steam' | 'quest' | null;
 };
 
 /** YouTube / Vimeo azonosító egy linkből (csak ezek a hivatalos beágyazható lejátszók). */
@@ -39,23 +41,40 @@ type Row = { thread_id: string; name: string; score_min: string; score_max: stri
 const LINK = (label: string) => /^(Steam|Quest store|Build|itch\.io|Videó|Deck|Google Drive|Dropbox)$/.test(label);
 const LINK_NAME: Record<string, string> = { Steam: 'Steam', 'Quest store': 'Quest', Build: 'Demó', 'itch.io': 'Demó', Videó: 'Trailer', Deck: 'Pitch deck', 'Google Drive': 'Pitch deck', Dropbox: 'Pitch deck' };
 
+/**
+ * Fő platform (Dani 2026-12-16: „először a main platformjának a videója, ha meg lehet állapítani”): amelyik bolt linkje előbb szerepel a levélben;
+ * ha csak az egyik van, az; ha a levélből nem dönthető el, VR-játéknál a Quest (Dani: a VR a legnagyobb prioritás), egyébként a Steam.
+ */
+export function mainStoreOf(links: { label: string; url: string }[], hasSteam: boolean, hasQuest: boolean, vr: boolean): 'steam' | 'quest' | null {
+  if (hasSteam !== hasQuest) return hasSteam ? 'steam' : 'quest';
+  if (!hasSteam) return null;
+  const first = links.find((l) => l.label === 'Steam' || l.label === 'Quest store');
+  if (first) return first.label === 'Steam' ? 'steam' : 'quest';
+  return vr ? 'quest' : 'steam';
+}
+
 function toGame(r: Row): FeaturedGame {
   const items = r.store_check?.items ?? [];
   const steam = items.find((i) => i.steam)?.steam ?? null, quest = items.find((i) => i.quest)?.quest ?? null;
-  const trailer = steam?.trailer ?? null;
+  const main = mainStoreOf(r.links ?? [], !!steam, !!quest, !!steam?.vr || !!quest);
+  const st = steam?.trailer, qt = quest?.trailer;
+  const steamVideo: FeaturedVideo | null = steam && st && (st.hls || st.mp4 || st.webm)
+    ? { kind: 'store', store: 'steam', hls: st.hls ?? null, mp4: st.mp4, webm: st.webm, poster: st.poster, page: steam.url } : null;
+  const questVideo: FeaturedVideo | null = quest && qt?.mp4
+    ? { kind: 'store', store: 'quest', hls: null, mp4: qt.mp4, webm: null, poster: qt.poster, page: quest.metaUrl } : null;
   const linkVideo = (r.links ?? []).map((l) => videoFromUrl(l.url)).find(Boolean) ?? null;
-  const video: FeaturedVideo | null = trailer && steam && (trailer.hls || trailer.mp4 || trailer.webm)
-    ? { kind: 'steam', hls: trailer.hls ?? null, mp4: trailer.mp4, webm: trailer.webm, poster: trailer.poster, page: steam.url } : linkVideo;
+  const videos = [...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), linkVideo].filter((v): v is FeaturedVideo => !!v);
+  const steamImg = steam?.screenshot ?? steam?.headerImage ?? null, questImg = quest?.image ?? null;
   const seen = new Set<string>();
   const links = (r.links ?? []).filter((l) => LINK(l.label)).map((l) => ({ label: LINK_NAME[l.label] ?? l.label, url: l.url }))
     .filter((l) => (seen.has(l.label) ? false : (seen.add(l.label), true)));
   return {
     threadId: r.thread_id, href: r.project_id ? `/${r.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${r.project_id}` : `/levelek/${r.thread_id}`,
     name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), prescreen: r.prescreen, trust: r.trust,
-    image: steam?.screenshot ?? steam?.headerImage ?? (quest as { image?: string | null } | null)?.image ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
-    video, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr,
+    image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
+    video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
-    pros: (r.pros ?? []).slice(0, 2), risks: (r.risks ?? []).slice(0, 2), links, scoredAt: r.created_at,
+    pros: (r.pros ?? []).slice(0, 2), risks: (r.risks ?? []).slice(0, 2), links, scoredAt: r.created_at, mainStore: main,
   };
 }
 
@@ -82,20 +101,24 @@ export async function featuredCount(): Promise<number> {
 
 /**
  * A régebben mentett bolti adatokban még nincs trailer-mező: a pontozott (kiemelhető) játékoknál pótoljuk (a worker 5 percenként, egyszerre legfeljebb `limit`,
- * a Steamet kímélve). A „nincs trailer” is mentődik (null), így nem kérdezzük újra. Csak a trailer-mező változik, a többi bolti adat nem.
+ * a forrásokat kímélve) – Steam (hivatalos appdetails) és Quest (vrdb.app játékoldal). A „nincs trailer” is mentődik (null), így nem kérdezzük újra.
+ * Csak a trailer-mező változik, a többi bolti adat nem.
  */
 export async function fillMissingTrailers(limit = 4): Promise<number> {
-  const rows = await q<{ id: string; idx: number; app_id: number }>(`SELECT t.id, (i.ord - 1)::int AS idx, (i.item->'steam'->>'appId')::int AS app_id
+  const rows = await q<{ id: string; idx: number; store: 'steam' | 'quest'; app_id: number | null; vrdb_url: string | null }>(`SELECT t.id, (i.ord - 1)::int AS idx,
+         CASE WHEN jsonb_typeof(i.item->'steam') = 'object' THEN 'steam' ELSE 'quest' END AS store,
+         CASE WHEN (i.item->'steam'->>'appId') ~ '^[0-9]+$' THEN (i.item->'steam'->>'appId')::int END AS app_id, i.item->'quest'->>'vrdbUrl' AS vrdb_url
        FROM mail_threads t CROSS JOIN LATERAL jsonb_array_elements(t.store_check->'items') WITH ORDINALITY AS i(item, ord)
       WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days' AND EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = t.id)
-        AND jsonb_typeof(i.item->'steam') = 'object' AND (i.item->'steam'->>'appId') ~ '^[0-9]+$' AND NOT (i.item->'steam' ? 'trailer')
+        AND ((jsonb_typeof(i.item->'steam') = 'object' AND (i.item->'steam'->>'appId') ~ '^[0-9]+$' AND NOT (i.item->'steam' ? 'trailer'))
+          OR (jsonb_typeof(i.item->'quest') = 'object' AND i.item->'quest' ? 'vrdbUrl' AND NOT (i.item->'quest' ? 'trailer')))
       ORDER BY t.last_message_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
   let n = 0;
   for (const r of rows) {
-    const got = await steamTrailerFor(r.app_id);
-    if (!got) continue;                                       // a Steam nem válaszolt – legközelebb újra
-    await q(`UPDATE mail_threads SET store_check = jsonb_set(store_check, ARRAY['items', $2::text, 'steam', 'trailer'], $3::jsonb)
-              WHERE id = $1 AND (store_check->'items'->$2::int->'steam'->>'appId')::int = $4`, [r.id, String(r.idx), JSON.stringify(got.trailer), r.app_id]);
+    const got = r.store === 'steam' ? await steamTrailerFor(r.app_id!) : await questTrailerFor(r.vrdb_url ?? '');
+    if (!got) continue;                                       // a forrás nem válaszolt – legközelebb újra
+    await q(`UPDATE mail_threads SET store_check = jsonb_set(store_check, ARRAY['items', $2::text, $3::text, 'trailer'], $4::jsonb)
+              WHERE id = $1 AND jsonb_typeof(store_check->'items'->$2::int->$3::text) = 'object'`, [r.id, String(r.idx), r.store, JSON.stringify(got.trailer)]);
     n++;
   }
   return n;

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
-import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
+import { createIngestKey, ingestBriefing, pendingForChat, stripOtherPublisher } from '@/lib/ingest';
 import { computeScore, computeTrust, DIMS, ingestScores, latestScore, scoresForChat, type Dim, type DimKey } from '@/lib/publisher-score';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -138,5 +138,28 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
       needsReply: true, waitingFor: 'Ránk.', reply: 'Hi Theo,\n\nThank you for sharing Rustwood Tactics. It is not a fit for our portfolio right now. Best of luck!\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: true, metrics: [], warnings: [],
       autoCategory: 'elutasitas' }] }, keyId);
     expect((await q1<{ auto_category: string | null }>(`SELECT auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!.auto_category).toBeNull();
+  });
+
+  it('41. szabály (Dani 2026-12-16: „B”): „Más kiadóval is tárgyal.” csak ha a sáv felső vége ≥ 85', async () => {
+    const ai = { suggestedAction: 'Kérd be az anyagot. Más kiadóval is tárgyal.', warnings: [{ text: 'Más kiadóval is tárgyal', quote: 'x' }, { text: 'Határidő', quote: 'y' }] };
+    expect(stripOtherPublisher(ai, 85)).toEqual(ai);
+    expect(stripOtherPublisher(ai, 84.9)).toEqual({ suggestedAction: 'Kérd be az anyagot.', warnings: [{ text: 'Határidő', quote: 'y' }] });
+    expect(stripOtherPublisher(ai, null).suggestedAction).toBe('Kérd be az anyagot.');
+    expect(stripOtherPublisher({ suggestedAction: '„Más kiadóval is tárgyal.”', warnings: [] }, 10).suggestedAction).toBe('');
+
+    const t = await rust();
+    const send = async () => {
+      const th: { lastInboundMessageId: string | null } = (await pendingForChat()).threads.find((x) => x.providerThreadId === t.providerThreadId)
+        ?? (await q1<{ m: string }>(`SELECT provider_message_id AS m FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC LIMIT 1`, [t.threadId]).then((r) => ({ lastInboundMessageId: r!.m })));
+      await ingestBriefing({ items: [{ providerThreadId: t.providerThreadId, lastInboundMessageId: th.lastInboundMessageId!, priority: 'kozepes', summary: 'Új pitch.', suggestedAction: 'Kérd be az anyagot. Más kiadóval is tárgyal.',
+        needsReply: true, waitingFor: 'Ránk.', reply: 'Hi Theo,\n\nThank you for sharing Rustwood Tactics. Could you send us the store link?\n\nBest regards,\nThe Arctavia Team', replyLang: 'en', isNewGame: true, metrics: [], warnings: [] }] }, keyId);
+      return (await q1<{ data: { suggestedAction: string } }>(`SELECT data FROM briefing_items WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [t.threadId]))!.data.suggestedAction;
+    };
+    expect(await send()).toBe('Kérd be az anyagot.');                                              // nincs pontszám
+    await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: all(9), pros: [], risks: [], conflicts: [] }] }, keyId);
+    expect(await send()).toBe('Kérd be az anyagot.');                                              // 70 (a fejlesztő állítása legfeljebb 7)
+    await q(`UPDATE publisher_scores SET score_max = 85 WHERE thread_id = $1`, [t.threadId]);
+    expect(await send()).toBe('Kérd be az anyagot. Más kiadóval is tárgyal.');
+    expect((await pendingForChat()).rules.some((r) => /Más kiadóval is tárgyal.*scoreMax ≥ 85/.test(r))).toBe(true);
   });
 });

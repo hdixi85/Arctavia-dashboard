@@ -616,6 +616,26 @@ try {
     const allCard = (await page.textContent('[data-testid=featured-all]').catch(() => '')) ?? '';
     check('Ma: „Összes játék (N)” kártya a sáv végén', allCard.includes(`Összes játék (${failThread ? 2 : 1})`), allCard);
     check('mobilon nincs vízszintes túlcsordulás (kiemelt kártyák)', await noOverflow());
+    // Dani 2026-12-16: a Meta (Quest) videó is induljon; elöl a fő platformé (a levélben előbb linkelt bolt)
+    const sc0 = await one(`SELECT store_check, links FROM mail_threads WHERE id = $1`, [evThread.id]);
+    const steamI = { store: 'steam', url: 'https://store.steampowered.com/app/1/', steam: { appId: 1, name: 'E2E', url: 'https://store.steampowered.com/app/1/', genres: [], vr: true, screenshot: null,
+      trailer: { hls: 'https://video.akamai.steamstatic.com/e2e/hls.m3u8', mp4: null, webm: null, poster: null } } };
+    const questI = { store: 'quest', url: 'https://www.meta.com/experiences/123456789/', quest: { metaId: '123456789', vrdbUrl: 'https://vrdb.app/game/e2e/123456789', metaUrl: 'https://www.meta.com/experiences/123456789/',
+      trailer: { mp4: 'https://static2.vrdb.app/videos/e2e.mp4', poster: null } } };
+    await db.query(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [evThread.id, JSON.stringify({ key: 'e2e', at: '', verdict: 'erdemes', reason: '', similar: [], items: [steamI, questI] }),
+      JSON.stringify([{ label: 'Quest store', url: questI.url }, { label: 'Steam', url: steamI.url }])]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=featured-media]', { timeout: 10000 }).catch(() => null);
+    const fm = page.locator('[data-testid=featured-media] >> nth=0');
+    check('Ma: kiemelt videó – Quest-trailer elöl, ha a levél a Quest-boltot linkeli előbb', (await fm.getAttribute('data-video')) === 'quest' && (await fm.getAttribute('data-main')) === 'quest',
+      `${await fm.getAttribute('data-video')} / ${await fm.getAttribute('data-main')}`);
+    await db.query(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [evThread.id, JSON.stringify([{ label: 'Steam', url: steamI.url }, { label: 'Quest store', url: questI.url }])]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=featured-media]', { timeout: 10000 }).catch(() => null);
+    check('Ma: kiemelt videó – Steam-trailer elöl, ha a Steam a fő platform', (await fm.getAttribute('data-video')) === 'steam' && (await fm.getAttribute('data-main')) === 'steam');
+    await db.query(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [evThread.id, sc0.store_check === null ? null : JSON.stringify(sc0.store_check), JSON.stringify(sc0.links ?? [])]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);
     await page.locator('[data-testid=featured]').screenshot({ path: `${SHOTS}/p12-kiemelt.png` });
     await page.click('[data-testid=featured-all]');
     await page.waitForSelector('[data-testid=opp-row]', { timeout: 10000 }).catch(() => null);
