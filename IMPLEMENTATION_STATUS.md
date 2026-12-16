@@ -571,7 +571,7 @@ Dani 2026-12-15: „Szeretném, ha a kettő szinkronban lenne… ha nem kell rá
 - Migráció 057: a mód „Csak ami nem igényel választ” (tudatos eltérés a V1.8 alapértékétől, Dani döntése; naplózva). Levelet ettől semmi nem küld ki.
 - Teszt: `tests/auto-read.test.ts` új eset, `tests/chat-no-reply.test.ts` (a „nem kell válasz” most olvasott lesz; kikapcsolva nem változik); 3 szándékos hibából 3-at elkap.
 
-## 43. Publisher Score 2. lépés (V1.8 9.) – kész a munkaágon
+## 43. Publisher Score 2. lépés (V1.8 9.) – élesítve (PR #57, 2026-12-16)
 Dani 2026-12-16: „Oke menjen majd a publishing score 2. De jól legyen szofisztikálva, hogy minél validabb számok jöjjenek ki”; megtérülés mércéje: „az a és b keveréke”
 (saját eladási adatból javaslat + admin által állítható mérce); „Nekünk csak fizetősek vannak még egyelőre, de lesz F2P”.
 - **Tények adatból (`src/lib/ps-data.ts`):** a chat összehasonlító játékokat ad (Steam appid / Quest-azonosító), a számokat az app a hivatalos boltból kérdezi le (gyorsítótár 7 nap, `ps_store_cache`).
