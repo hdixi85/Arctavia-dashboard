@@ -713,7 +713,7 @@ Dani: „ha nem igényel választ is legyen egy válasz, ami nálunk be van katt
   csak aktív admin kulcsával, indokkal naplózva; ütemezett futásban soha (nincs a pending / howTo listában). Levelet nem küld, a Gmailből semmit nem töröl; az appban visszacsinálható.
 - Tesztek: `tests/chat-thread-actions.test.ts` (5), `tests/chat-no-reply.test.ts` igazítva; mutáció 6/6; vitest 563/563, e2e 519/519.
 
-## 51. Publisher Score: egy szám a sáv helyett (Dani 2026-12-16) – munkaágon
+## 51. Publisher Score: egy szám a sáv helyett (Dani 2026-12-16) – élesítve (PR #64)
 Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor alsó–felső nem jó.” → választása: **„Várható pont”**.
 - A kijelzett szám = az ismert részpontok + a hiányzó részpontok fele, vagyis a hiányzó adat átlagosnak (5/10) számít (`expectedScore` a `src/lib/ps-subs.ts`-ben).
   Mindenhol egy szám: levél oldala (fejléc, lépcső-sor, döntések), Ma (levélkártya, kiemelt játékok, vezetői összefoglaló), Lehetőségek, Játékok, napi játék-összefoglaló.

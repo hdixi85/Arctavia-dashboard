@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -305,4 +305,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (`src/lib/briefing.ts`, `src/lib/chat-thread-actions.ts`, `/api/ingest/thread-actions`, migráció 064; állapot `IMPLEMENTATION_STATUS.md` 50.). A thread-actions végpontot a chat CSAK Dani kifejezett, chatben adott utasítására használja, ütemezett futásban soha.
    Elvégezve élesben (2026-12-16 este): JAT AI LAB portfólió és a régi Reeve's Chronicle levelezés → „nem_igenyel”; „Independent game scout referrals” → „spam” (markedRead 3).
 36. **Publisher Score egy számként** (Dani 2026-12-16: „ne tól–ig legyen, hanem egy szám” → „Várható pont”): a hiányzó részpont átlagosnak (5/10) számít (`expectedScore`); a döntések
-   a belső alsó–felső határ szerint maradnak. Kész a munkaágon (állapot `IMPLEMENTATION_STATUS.md` 51.). Összevonás csak Dani engedélyével.
+   a belső alsó–felső határ szerint maradnak (állapot `IMPLEMENTATION_STATUS.md` 51.). **Összevonva (Dani: „Elesitheted!”, 2026-12-16): PR #64**; vitest 564/564, e2e 519/519; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/jatekok` 307 (8 bájt), `/api/ingest/scores` rubricVersion 4, küszöbök 40/60/80).
+   Dani 2026-12-16: az önálló küldéssel még nem elégedett – konkrét esetet hoz, ha valami nem tetszik.
