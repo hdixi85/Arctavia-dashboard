@@ -23,18 +23,21 @@ export type GameRow = {
   release_state: string; has_demo: boolean; region: string; languages: string[]; origin: string; stage: Stage; stage_by: 'ai' | 'kezi'; stage_reason: string;
   stage_quote: string; stage_at: string | null; ball: string; next_step: string; first_contact_at: string | null; last_contact_at: string | null;
   rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
+  /** felderített Quest-játék (migráció 067): VR-jelleg, kiadó (külön a fejlesztőtől), a chat profilja (fejlesztő / stúdió forrással), „Érdekel / Nem érdekel” (módosítható) */
+  scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; meta_check?: unknown; meta_checked_at?: string | null; publisher?: string; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null;
+  scout_decided_at?: string | null; scout_decided_by?: string | null;
 };
 
 const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|gmx|mail|yandex|aol|freemail|citromail)\./i;
 const domainOf = (e: string) => (FREE_MAIL.test(e) ? null : normEmail(e).split('@')[1] ?? null);
 
-export async function createGame(g: { name: string; origin: 'pitch' | 'scout' | 'kezi' | 'csv' | 'versenytars'; developer?: string; platforms?: string[]; vr?: boolean; genre?: string;
+export async function createGame(g: { name: string; origin: 'pitch' | 'scout' | 'kezi' | 'csv' | 'versenytars'; developer?: string; publisher?: string; platforms?: string[]; vr?: boolean; genre?: string;
   releaseState?: string; hasDemo?: boolean; stage?: Stage; aliases?: string[] }): Promise<string> {
   const platforms = g.platforms ?? [];
-  const r = await q1<{ id: string }>(`INSERT INTO games (name, norm_name, aliases, developer, platforms, platform_group, genre, release_state, has_demo, origin, stage)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-  [g.name.trim().slice(0, 120), normName(g.name), g.aliases ?? [], g.developer ?? '', platforms, platformGroup(platforms, g.vr), g.genre ?? '', g.releaseState ?? '',
-    !!g.hasDemo, g.origin, g.stage ?? (g.origin === 'scout' || g.origin === 'versenytars' ? 'felderitve' : 'uj_megkereses')]);
+  const r = await q1<{ id: string }>(`INSERT INTO games (name, norm_name, aliases, developer, platforms, platform_group, genre, release_state, has_demo, origin, stage, publisher)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+  [g.name.trim().slice(0, 120), normName(g.name), g.aliases ?? [], (g.developer ?? '').slice(0, 200), platforms, platformGroup(platforms, g.vr), g.genre ?? '', g.releaseState ?? '',
+    !!g.hasDemo, g.origin, g.stage ?? (g.origin === 'scout' || g.origin === 'versenytars' ? 'felderitve' : 'uj_megkereses'), (g.publisher ?? '').slice(0, 200)]);
   return r!.id;
 }
 
@@ -115,7 +118,7 @@ export function gameWithoutMail<T extends { threads: unknown[]; events: { source
   };
 }
 
-async function suggestMerge(a: string, b: string, reason: string) {
+export async function suggestMerge(a: string, b: string, reason: string) {
   const [x, y] = a < b ? [a, b] : [b, a];
   await q(`INSERT INTO game_merge_suggestions (game_a, game_b, reason) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [x, y, reason]);
 }
@@ -372,6 +375,21 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     const aliases = [...new Set([...keep.aliases, ...drop.aliases, ...(drop.norm_name !== keep.norm_name ? [drop.name] : [])])].slice(0, 10);
     await c.query(`UPDATE games SET aliases = $2, developer = CASE WHEN developer = '' THEN $3 ELSE developer END, genre = CASE WHEN genre = '' THEN $4 ELSE genre END,
       has_demo = has_demo OR $5, rebuilt_key = NULL, updated_at = now() WHERE id = $1`, [keepId, aliases, drop.developer, drop.genre, drop.has_demo]);
+    // felderített Quest-játék: platformok, kiadó, bolti adat, profil és a csapat döntése (eltérő döntésnél az „Érdekel” marad – Dani 2026-12-17), a döntés-történet és a pont átkerül
+    const decision = keep.scout_decision === 'erdekel' || drop.scout_decision === 'erdekel' ? 'erdekel' : keep.scout_decision ?? drop.scout_decision ?? null;
+    const fromDrop = decision !== (keep.scout_decision ?? null);
+    await c.query(`UPDATE games SET platforms = ARRAY(SELECT DISTINCT x FROM unnest(platforms || $2::text[]) x), platform_group = CASE WHEN $3 = 'vr' THEN 'vr' ELSE platform_group END,
+        publisher = CASE WHEN publisher = '' THEN $4 ELSE publisher END, store_check = coalesce(store_check, $5::jsonb), scout_vr = coalesce(scout_vr, $6),
+        scout_profile = coalesce(scout_profile, $7::jsonb), scout_profile_at = coalesce(scout_profile_at, $8),
+        scout_decision = $9, scout_decided_at = CASE WHEN $10 THEN $11 ELSE scout_decided_at END, scout_decided_by = CASE WHEN $10 THEN $12::uuid ELSE scout_decided_by END,
+        meta_check = coalesce(meta_check, $13::jsonb), meta_checked_at = CASE WHEN meta_check IS NULL THEN $14::timestamptz ELSE meta_checked_at END
+      WHERE id = $1`, [keepId, drop.platforms, drop.platform_group, drop.publisher ?? '', drop.store_check ? JSON.stringify(drop.store_check) : null, drop.scout_vr ?? null,
+      drop.scout_profile ? JSON.stringify(drop.scout_profile) : null, (drop as { scout_profile_at?: string | null }).scout_profile_at ?? null,
+      decision, fromDrop, drop.scout_decided_at ?? null, drop.scout_decided_by ?? null, drop.meta_check ? JSON.stringify(drop.meta_check) : null, drop.meta_checked_at ?? null]);
+    await c.query(`UPDATE game_scout_decisions SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    if (keep.scout_decision && drop.scout_decision && keep.scout_decision !== drop.scout_decision)
+      await c.query(`INSERT INTO game_scout_decisions (game_id, decision, previous, decided_by) VALUES ($1, 'erdekel', $2, $3)`, [keepId, keep.scout_decision, userId]);
+    await c.query(`UPDATE publisher_scores SET game_id = $1 WHERE game_id = $2 AND thread_id IS NULL`, [keepId, dropId]);
     await c.query(`UPDATE games SET merged_into = $1, updated_at = now() WHERE id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_merge_suggestions SET status = 'osszevonva', decided_by = $3 WHERE (game_a = $1 AND game_b = $2) OR (game_a = $2 AND game_b = $1)`, [keepId, dropId, userId]);
     await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, 'kezi')`, [keepId, `Összevonva ezzel: „${drop.name}”`]);
@@ -390,7 +408,14 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
   /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
   ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
 
-export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number }): Promise<GameListItem[]> {
+/** Az „Új vizsgált játékok” köre (Dani 2026-12-17): Quest VR-játék (felderítés / kézi link / CSV), levelezés nélkül – a csapat döntésétől függetlenül. */
+export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND 'Quest' = ANY(g.platforms)
+  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
+/** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
+export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
+export type ScoutFilter = 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
+export const scoutWhere = (f: ScoutFilter) => (f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
+export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
@@ -399,6 +424,7 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
   else if (f.stage) add(`g.stage = $?`, f.stage);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
+  if (f.scout) where.push(scoutWhere(f.scout));
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
@@ -410,9 +436,14 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
       (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
     FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true
-    LEFT JOIN LATERAL (SELECT x.* FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
-        FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
-      ORDER BY (x.score_min + x.score_max) DESC, x.score_min DESC LIMIT 1) ps ON true
+    LEFT JOIN LATERAL (SELECT y.* FROM (
+        SELECT x.thread_id, x.score_min, x.score_max, x.prescreen, x.trust, 0 AS pri FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
+          FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
+        UNION ALL
+        -- levelezés nélküli (felderített) játék pontja – csak ha nincs levelezésből származó
+        SELECT NULL::uuid, s3.score_min, s3.score_max, s3.prescreen, s3.trust, 1 FROM (SELECT score_min, score_max, prescreen, trust FROM publisher_scores
+          WHERE thread_id IS NULL AND game_id = g.id ORDER BY created_at DESC LIMIT 1) s3) y
+      ORDER BY y.pri, (y.score_min + y.score_max) DESC, y.score_min DESC LIMIT 1) ps ON true
     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${p.length}`, p);
 }
 

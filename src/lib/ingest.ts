@@ -19,6 +19,7 @@ import { setSpamSuggestion, SpamSuggestion, spamFolderOpen } from './spam';
 import { moneyOffer } from './draft-tags';
 import { buildUntested } from './build-detect';
 import { threadMedia } from './featured';
+import { scoutPending } from './scout-vr';
 
 /**
  * Külső AI mód – betöltési kulcs és a chat (Claude) felőli végpontok.
@@ -105,6 +106,7 @@ export async function pendingForChat() {
   const scores = await latestScores(threads.map((t) => t.id));
   const untested = await buildUntested(threads.map((t) => t.id));
   const scoreOpen = (await threadsToScore(10)).length;
+  const scout = await scoutPending();
   const spamOpen = await spamFolderOpen();
   return {
     threads: threads.map((t) => ({ providerThreadId: t.provider_thread_id, subject: t.subject, lastInboundMessageId: t.last_inbound, lastMessageAt: t.last_at, game: t.game, unread: t.unread, draftEditedByHand: !!t.draft_edited, waitingForCompleteReply: !!t.ai_pending,
@@ -130,6 +132,8 @@ export async function pendingForChat() {
     taskSuggestions: { assignees: people, checks: taskChecks, submit: '/api/ingest/tasks', maxPerThread: MAX_PER_THREAD },
     // V1.8 9.: Publisher Score – a játékbeküldések pontozása (a chat pontoz bizonyítékkal, az app számol)
     publisherScores: { open: scoreOpen, fetch: '/api/ingest/scores', submit: '/api/ingest/scores' },
+    // Új vizsgált VR-játékok (Dani 2026-12-17): levelezés nélküli VR-játékok pontozása + a fejlesztő / stúdió kutatása forrással; „Érdekel” után levélterv (nem megy ki)
+    scoutGames: { open: scout.open, fetch: '/api/ingest/scout', submit: '/api/ingest/scout' },
     // spam (Dani 2026-12-15): a Gmail Spam mappájának chatre váró levelei (csak javaslat; áthelyezni ember dönt)
     spamFolder: { open: spamOpen, fetch: '/api/ingest/spam', submit: '/api/ingest/spam' },
     monthlyReports: monthly.map((x) => ({ id: x.id, month: x.month, kind: x.kind, requestedAt: x.requested_at, fetch: `/api/ingest/monthly/${x.id}`, submit: '/api/ingest/monthly' })),
@@ -150,6 +154,7 @@ export async function pendingForChat() {
       `Feladat-javaslat (taskSuggestions): minden levélszál elemében add meg a tasks tömböt (max. ${MAX_PER_THREAD}; üres tömb, ha nincs teendő): ha a levelezésből az Arctavia oldalán valakinek tennie kell valamit, ami NEM maga a válasz elküldése (pl. üzleti döntés, játék kipróbálása, adat összeállítása, kulcs kiadása, rendezvényről döntés) → {title (rövid, magyar, felszólító), reason (1–2 mondat, miért), kind: feladat|adatbekeres|qa|dontes_elokeszites, priority: magas|kozepes|alacsony, owner: a taskSuggestions.assignees egyik neve pontosan, vagy null ha nem egyértelmű; due: YYYY-MM-DD CSAK ha a levélben szó szerint szerepel határidő – ekkor dueQuote = a szó szerinti idézet, különben due = null}. A szál openTasks listájában lévőt ne javasold újra. Ha a suggestedAction „te döntesz” jellegű, abból legyen feladat a döntéshez. Ez csak javaslat: feladat csak akkor lesz belőle, ha Dani vagy Márk elfogadja.`,
       `Régi levelezések (taskSuggestions.checks): ugyanígy nézd át őket (összefoglaló, javasolt teendő, utolsó levelek), és küldd a /api/ingest/tasks címre: {checks:[{providerThreadId, lastMessageId (változatlanul), tasks:[...]}]} – üres tasks, ha nincs teendő (attól is átnézettnek számít).`,
       `„Más kiadóval is tárgyal.” jelzés (a replyRules szerinti suggestedAction-jelzés): CSAK akkor add, ha a szál publisherScore mezőjében scoreMax ≥ ${OTHER_PUBLISHER_MIN} (Dani döntése, 2026-12-16); ha nincs publisherScore, vagy alatta van, ne írd bele (a levél többi szabálya változatlan). Ez felülírja a replyRules „mindig” szövegét.`,
+      'Új vizsgált Quest VR-játékok (scoutGames): ha open > 0, kérd le a fetch címen, és a howTo szerint pontozd a játékokat (amire nincs nyilvános adat, maradjon értékeletlen), nézz utána a fejlesztőnek / stúdiónak és a kiadónak a nyílt weben (csak forrással: URL + szó szerinti idézet; Meta / Oculus, SideQuest, közösségi oldalak és SteamDB nem). Futásonként legfeljebb 3 kérés (egyenként max. 4 játék). Levelet NE írj és ne küldj – az „Érdekel” / „Nem érdekel” a csapat döntése, abba ne szólj bele.',
       'Publisher Score (publisherScores): ha open > 0, kérd le a fetch címen a pontozandó játékbeküldéseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
       'Előszűrés (a szál publisherScore mezője): ha prescreen = "nem_ment_at" (a játék a legjobb esetben sem éri el az aktuális lépcső küszöbét: első szűrés, vagy emberi teszt után a félúti ellenőrzés), a választerv UDVARIAS ELUTASÍTÁS legyen: köszönd meg a beküldést, írd meg, hogy most nem illik a kiadói portfóliónkba, és sok sikert kívánj – anyagot, adatot ne kérj be, okot vagy pontszámot ne írj, ígéretet ne tégy. Ez erősebb a replyRules anyagbekérési szabályainál. autoCategory = "elutasitas" – akkor is, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: elutasításkor semmit nem vállalunk; a válaszban pénzügyi szó ne legyen); null csak „ember dönt” szabály szerinti helyzetben (rendezvény, kiadói együttműködés, mobiljáték) vagy spam-gyanúnál. priority = "alacsony". KIVÉTEL (Dani 2026-12-16): ha a szálnál buildUntested = true (a fejlesztő játszható buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el – köszönd meg, írd meg, hogy kipróbáljuk (ha még csak ígérte: várjuk), és jelentkezünk; autoCategory = "koszono", és adj feladat-javaslatot: „Build kipróbálása” (kind = "qa", priority = "kozepes"). Ha prescreen = "adat_kell", a szokásos módon kérd be a hiányzó anyagot.',
       'Videó a játékról (a szál hasVideo mezője, Dani 2026-12-17): ha hasVideo = false (a játéknak nincs bolti trailere a Steamen / Meta Questen, és a levelezésben sincs videólink), és a választerv amúgy is írunk a fejlesztőnek (nem elutasítás, nem spam), egy rövid mondatban kérj egy gameplay-videó- vagy trailer-linket (pl. YouTube, Vimeo vagy a store-oldal). Ha hasVideo = true, ne kérj videót. Emiatt külön levelet soha ne írj, és ez önmagában nem ok a null autoCategory-ra.',

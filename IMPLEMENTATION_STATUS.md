@@ -762,7 +762,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   A Gmailből semmi nem törlődik.
 - Teszt: `tests/decisions-1217.test.ts` (12 teszt; 7 szándékos hibából 7-et elkap), `tests/ai.test.ts`. vitest 585/585, e2e 519/519.
 
-## 54. Játékok fül: minden játék kártya videóval, „Mit tudunk róla”, teljes levelezés (Dani 2026-12-17: „ugy jelenne meg a jatek ahogy a ma fulon a kiemelt lehetosegeknel”; „Mindenki kártyát kap”) – munkaágon
+## 54. Játékok fül: minden játék kártya videóval, „Mit tudunk róla”, teljes levelezés (Dani 2026-12-17: „ugy jelenne meg a jatek ahogy a ma fulon a kiemelt lehetosegeknel”; „Mindenki kártyát kap”) – élesítve (PR #67)
 - **Kártya minden játéknak** (a felderítettnek is): kép / videó hang nélkül (ugyanaz a lejátszó, mint a Ma kiemelt sávban: csak a félig látható kártya tölt és játszik),
   név, Publisher Score + lépés, előszűrés, demó, Steam-értékelés, eredet (`src/lib/game-cards.ts`, `src/app/(app)/jatekok/GameCards.tsx`).
 - **„Mit tudunk róla”:** összefoglaló („Eddig” vagy a chat összefoglalója), levélváltás száma (tőlük / tőlünk, hány levelezésben, utolsó dátum), hol tartunk (szakasz, kinél a labda,
@@ -774,7 +774,49 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   Ha a Steam nem válaszol, nem ment semmit (később újra próbálja).
 - **Videó kérése a fejlesztőtől (Dani: „elég a Steam … nem menjen ki külön levél”):** a pendingben minden szálnál `hasVideo`; ha nincs bolti trailer és a levelezésben sincs videólink, a chat
   a válaszlevélben egy mondatban kér gameplay-videót / trailert. Külön levél soha; elutasításban és spamre nem. A régi tervezetek emiatt nem íródnak újra (szándékosan nincs új `chat_rules_changed_at`).
-- Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet.
+- Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet. vitest 593/593, e2e 522/522.
+
+## 55. Új vizsgált Quest VR-játékok (Dani 2026-12-17: „csak VR … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; v2: „a steam csak vr coming soon jatekokat nezze … a meta storepagre … comming soonat … a side questen … minden”; a Meta / SideQuest engedély szóban, Dani 2026-12-17) – munkaágon
+- **Források** (Játékok → Új vizsgált játékok → Források; csak admin kapcsolja):
+  - **Meta Quest – hamarosan megjelenők** és **SideQuest – minden játék**: a SideQuest nyilvános adatszolgáltatásából (`api.sidequestvr.com/v3/apps`, ellenőrizve 2026-12-17: 817 hamarosan megjelenő, 22 601 megjelent tétel).
+    A Meta-bolti tételeknél a SideQuest a Meta-adatlap linkjét is adja – ez a Meta-kártya forrása. A meta.com-ot az app nem kéri le (az oldal adatai csak JavaScripttel jelennek meg).
+    **Alapból KI**; bekapcsolni csak engedély-megjegyzéssel lehet (kitől, mikor – naplózva, ki kapcsolta be). Az app nyíltan megnevezi magát (`ArctaviaDesk/1.0 …`), kérésenként 3 mp szünet,
+    naponta egyszer (a worker 20 óránként), és ha a SideQuest elutasítja (401 / 403 / 429), mindkét forrás magától kikapcsol („LETILTVA”). Nincs álcázás, IP-váltás, captcha-megkerülés.
+  - **Steam – hamarosan megjelenő VR**: a Steam bolt keresője csak „Coming soon” + VR szűrővel; új játékot a Steam magában nem hoz be, csak ha Questen is megvan
+    (a SideQuest-adatból ismert Steam-link alapján) – a többi „nincs Quest-változat” indokkal a Kizárva listára kerül.
+- **Szűrés:** csak Quest-játék. Kizárva (külön „Kizárva” lista indokkal): csak PC-s VR (a Steamen jelölt Quest-headset Link-es PC-játékot jelent, nem számít), Quest nélküli (pl. csak PICO),
+  2D app / eszköz (app-címke játék-műfaj nélkül), mod / port / emulátor. Demó, Early Access, bejelentett játék bekerülhet. A Meta-boltban már megjelent játék nem kerül be (a kérés: hamarosan megjelenők).
+- **Egy játék = egy kártya:** egyezés linkkel (SideQuest / Meta / Steam), vagy azonos név + egyező fejlesztő / kiadó; azonos név más fejlesztővel → külön adatlap + „lehet, hogy ugyanaz” javaslat (ember dönt).
+  Levelezésben lévő (pitch) játékot a felderítés nem ír át, csak linket ad hozzá. Az ismételt átnézés a bolti adatot frissíti; tartalmi változásnál (nem az értékelésszám ingadozásánál) a chat újrapontoz.
+- **Kártya:** cím, forráslinkek (Meta Quest / SideQuest / Steam; „adat: SideQuest” jelzéssel), videó hang nélkül (a SideQuest-trailer, MP4) vagy „Nincs nyilvános videó”, pont, 1–2 mondatos magyar potenciál,
+  „Egyéni fejlesztő” / „Stúdió · név” / „Fejlesztői háttér nem igazolt”, Kiadó (külön mező, bolti adat). Lenyitva (minden állítás forráslinkkel, szó szerinti idézettel ellenőrizve):
+  hivatalos weboldal, korábbi VR-játékok, kiadói kapcsolatok, üzleti kapcsolat, a döntések története.
+- **Pont: „szerzett / 60”.** A Publisher Score első szűrésének részpontjai közül a levelezés nélkül nem megszerezhetők (válaszidő, előleg-igény, build, ütemterv – 13 pont) kimaradnak: 70 elérhető pont,
+  arányosan 60-ra; **a hiányzó adat 0** (a kártyán „értékeletlen: N pont”). 45-től „ajánlott”, alatta „nem ajánlott” – ez csak ajánlás, a döntést nem állítja.
+  Megjegyzés: hamarosan megjelenő játékról sokszor kevés a nyilvános adat, ezért gyakran 45 alatt marad; a teljes (100 pontos) skála a levelezés után jön, 80 felett érdekes.
+- **Érdekel / Nem érdekel** (Admin és Csapattag): elmentve, szűrhető (Nyitott / Érdekel / Nem érdekel / Összes / Kizárva), bármikor módosítható vagy visszavonható; a története megmarad
+  (`game_scout_decisions`), frissítéskor nem változik. **Egyik sem ír vagy küld levelet, levéltervet, és feladatot sem hoz létre**; a játék állapota nem változik. A „Nem érdekel” játékot a chat nem pontozza újra.
+  Összevonásnál eltérő döntés esetén az „Érdekel” marad.
+- Chat: `GET/POST /api/ingest/scout` (betöltési kulccsal); pendingben `scoutGames {open, fetch, submit}`. A chat pontoz és kutat, levelet nem ír, döntést nem állít.
+- Migráció 067 és 068 (még nem futott élesben): `publisher_scores.game_id`; `games.publisher`, `scout_*`; `game_scout_decisions`; `scout_excluded`; `scout_sources` engedély-mezői; források `steam_vr` (BE), `sq_meta`, `sq_native` (KI).
+- VRDB API (Meta Quest lista hivatalos kulccsal) ebben a körben nem kell; ha később kell, `VRDB_API_KEY`.
+- **Meta-oldal napi ellenőrzés** (Dani 2026-12-17: „Igen, építsd” – a Meta-próba után). Előzmény (próba, 2026-12-17): belépés nélkül a Metán nincs böngészhető „Coming soon” lista
+  (kezdőlap, Games, 25 lista átnézve); a SideQuest hamarosan-listájából 166 tételnek van Meta-linkje; a SideQuest-dátum sokszor helykitöltő (év / negyedév vége) vagy elavult
+  (18 elmúlt dátumú „hamarosan”; a Paramount+ a Meta szerint 2026-12-16-án megjelent). Megoldás:
+  - forrás `meta_pages` (migráció 068) – **alapból KI**, csak admin kapcsolja be engedély-megjegyzéssel (a szerver is ellenőrzi); 401 / 403 / 429-nél magától leáll („LETILTVA”);
+  - **böngésző nélkül**: a Meta-bolti oldal HTML-jében lévő szabványos schema.org adatblokkból (`application/ld+json`) – állapot (PreOrder → előrendelhető, InStock → kapható,
+    nincs ajánlat → még nem kapható), ár, eszközök, kategória (Games / Apps), kiadó, készítő (`src/lib/market/meta-page.ts`). **A megjelenési dátum nincs benne** (JavaScripttel töltődik) –
+    ezért a dátum a SideQuestből jön, a kártyán „SideQuest szerint”, elmúlt dátumnál „már elmúlt, nem friss”; ha a Meta szerint kapható, „Megjelent (Meta-oldal szerint)”;
+  - **csak a hamarosan megjelenőket nézi** (Dani 2026-12-17: „a metán elég lenne, ha csak a coming soont nézné”): a SideQuest / Steam bolti adata vagy a játék állapota szerint „hamarosan”,
+    és a Meta még nem írta, hogy kapható (`META_SOON_SQL`); amint a Meta szerint megjelent, egyszer bejegyzi, utána többet nem nézi;
+  - nyílt User-Agent, csak `https://www.meta.com/experiences/<szám>/`, átirányítás csak a meta.com-on belül, 3 mp szünet; játékonként naponta egyszer, a worker 5 percenként legfeljebb 20 oldalt néz
+    (166 oldal kb. 45 perc alatt), a „Nem érdekel” jelölésűt nem; átmeneti hiba nem írja felül a korábbi adatot; a levett oldal („Error | Meta Store”) „nem érhető el” jelzést kap;
+  - eredmény: `games.meta_check` + `meta_checked_at`; üres kiadó / fejlesztő a Meta adatából; „kapható” → `release_state = megjelent`; állapotváltozás → bejegyzés a játék történetében;
+    a kártyán „Meta-oldal:” sor; a chat a Meta-adatot is megkapja (`meta.store.*` a `<data>`-ban, idézhető), és ha a Meta-állapot változik, újrapontoz (Meta-ellenőrzés nélkül a kulcs változatlan).
+  - A döntést (Érdekel / Nem érdekel) nem érinti, levelet / levéltervet / feladatot nem hoz létre. A Publisher Score szabályai nem változtak (a „bolti állapot” részpont továbbra is a Steam / vrdb adatból).
+  - Teszt: `tests/meta-page.test.ts` (12 teszt; 18 szándékos hibából 18-at elkap), e2e 15c: Meta-sor a kártyán, a `meta_pages` alapból KI, megjegyzés nélkül 400.
+- Teszt: `tests/scout-vr.test.ts` (18 teszt; 17 szándékos hibából 17-et elkap), e2e 15c: SideQuest-link → külön nézet → Érdekel / Nem érdekel / módosítás / visszavonás / szűrők, forráskapcsoló engedély-megjegyzéssel.
+  vitest 623/623, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -64,14 +64,9 @@ export function validate(e: EvaluationAI, storeText: string, emailText: string):
 export const basisKeyOf = (lastMessageId: string | null, store: Pick<StoreCheck, 'key' | 'at'> | null, deckNames: string[]) =>
   createHash('sha1').update(`${lastMessageId}|${store?.key ?? ''}|${store?.at ?? ''}|${deckNames.join(',')}`).digest('hex').slice(0, 16);
 
-/** Kontextus: levelek, store-adat (közvetlenül a boltból), linkek, a projekt adatai és a korábbi döntéseink. */
-export async function evaluationContext(threadId: string) {
-  const t = await q1<{ subject: string; topic: string | null; store_check: StoreCheck | null; links: { label: string; url: string }[]; last_message_id: string | null; project_id: string | null }>(
-    `SELECT subject, topic, store_check, links, last_message_id, project_id FROM mail_threads WHERE id = $1`, [threadId]);
-  if (!t) return null;
-  const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
-  const p = t.project_id ? await q1<{ name: string; genre: string; platforms: string[]; business_model: string; description: string }>(`SELECT name, genre, platforms, business_model, description FROM projects WHERE id = $1`, [t.project_id]) : null;
-  const store = (t.store_check?.items ?? []).map((i) => {
+/** A bolti adat szövegként (<data> rész): ezt kapja a chat, és ebben keresi az app a „store” idézeteket. */
+export function storeLinesOf(sc: StoreCheck | null): string {
+  return (sc?.items ?? []).map((i) => {
     const s = i.steam, qd = i.quest;
     const parts: string[] = [];
     if (s) parts.push(`store=Steam; name=${s.name}; price=${s.price ?? 'n/a'}; release=${s.comingSoon ? 'coming soon' : s.releaseDate ?? 'n/a'}; genres=${s.genres.join('/')}; vr=${s.vr}`,
@@ -79,8 +74,24 @@ export async function evaluationContext(threadId: string) {
       i.charts?.last30 ? `steamPlayersLast30DaysAvg=${i.charts.last30.avg ?? 'n/a'}; peak=${i.charts.last30.peak ?? 'n/a'}` : '',
       s.shortDescription ? `storeDescription=${s.shortDescription}` : '', s.developers?.length ? `developers=${s.developers.join(', ')}` : '');
     if (qd) parts.push(`store=Meta Quest (vrdb.app); rating=${qd.rating ?? 'n/a'}; ratings=${qd.ratingCount ?? 'n/a'}; release=${qd.releaseDate ?? 'n/a'}`);
+    const sq = i.sq;
+    if (sq) parts.push(`store=${sq.meta ? 'Meta Quest' : 'SideQuest'} (data: SideQuest listing); name=${sq.name}; status=${sq.comingSoon ? 'coming soon' : 'released'}; release=${sq.releaseDate ? `${sq.releaseDate} (SideQuest listing date – often a placeholder or outdated, do not rely on it)` : 'n/a'}; earlyAccess=${sq.earlyAccess}`,
+      `genres=${sq.genres.join('/') || 'n/a'}; ratings=${sq.ratingCount ?? 'n/a'}; rating=${sq.rating ?? 'n/a'}; trailer=${sq.trailer ? 'yes' : 'no'}`,
+      sq.developers.length ? `developers=${sq.developers.join(', ')}` : '', sq.publishers.length ? `publishers=${sq.publishers.join(', ')}` : '',
+      sq.website ? `website=${sq.website}` : '', [sq.metaUrl && 'Meta Quest store', sq.native && 'SideQuest', sq.steamUrl && 'Steam'].filter(Boolean).length ? `stores=${[sq.metaUrl && 'Meta Quest', sq.native && 'SideQuest (sideload)', sq.steamUrl && 'Steam'].filter(Boolean).join(', ')}` : '',
+      sq.description ? `storeDescription=${sq.description.replace(/\s+/g, ' ')}` : '');
     return parts.filter(Boolean).join('; ');
   }).filter(Boolean).join('\n');
+}
+
+/** Kontextus: levelek, store-adat (közvetlenül a boltból), linkek, a projekt adatai és a korábbi döntéseink. */
+export async function evaluationContext(threadId: string) {
+  const t = await q1<{ subject: string; topic: string | null; store_check: StoreCheck | null; links: { label: string; url: string }[]; last_message_id: string | null; project_id: string | null }>(
+    `SELECT subject, topic, store_check, links, last_message_id, project_id FROM mail_threads WHERE id = $1`, [threadId]);
+  if (!t) return null;
+  const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
+  const p = t.project_id ? await q1<{ name: string; genre: string; platforms: string[]; business_model: string; description: string }>(`SELECT name, genre, platforms, business_model, description FROM projects WHERE id = $1`, [t.project_id]) : null;
+  const store = storeLinesOf(t.store_check);
   const emails = msgs.slice(-8).map((m) => `<email direction="${m.direction === 'in' ? 'inbound' : 'sent by Arctavia'}" from="${m.from_addr.replace(/[<>"]/g, '')}">\n${m.body_text.slice(0, 4000).replace(/<\/?(email|data)[^>]*>/gi, '')}\n</email>`).join('\n');
   const decks = await deckTextsFor(threadId);
   const deckXml = decks.map((d) => `<deck file="${d.name.replace(/[<>"]/g, '')}" pages="${d.pages ?? '?'}" note="pitch deck written by the developer – claims, not verified">\n${d.text.slice(0, 12000).replace(/<\/?(email|data|deck)[^>]*>/gi, '')}\n</deck>`).join('\n');

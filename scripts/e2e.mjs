@@ -1084,6 +1084,80 @@ try {
   const csvMsg = (await page.textContent('[data-testid=games-msg]').catch(() => '')) ?? '';
   check('CSV-import: a meglévő nem duplikálódik', csvMsg.includes('1 új') && csvMsg.includes('1 már megvolt'), csvMsg);
 
+  // 15c) Új vizsgált Quest VR-játékok (Dani 2026-12-17): SideQuest-link kézzel → külön nézet, „x / 60” helye, Érdekel / Nem érdekel módosítható, szűrhető; levél és feladat nincs
+  for (const [u, n] of [['https://sidequestvr.com/app/990001/e2e-scout-alpha', 'E2E Scout Alpha'], ['https://sidequestvr.com/app/990002/e2e-scout-beta', 'E2E Scout Beta']]) {
+    await page.fill('[data-testid=add-url]', u); await page.fill('input[aria-label="Játék neve"]', n); await page.click('[data-testid=add-game]');
+    await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(400);
+  }
+  const scoutBefore = await one(`SELECT (SELECT count(*)::int FROM todos) AS todos, (SELECT count(*)::int FROM drafts) AS drafts, (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`);
+  // a Meta-oldal napi ellenőrzésének eredménye (a worker írja; itt a megjelenítést nézzük)
+  await one(`UPDATE games SET meta_check = $1::jsonb, meta_checked_at = now() WHERE name = 'E2E Scout Alpha' RETURNING id`, [JSON.stringify({ ok: true, metaId: '1234567', url: 'https://www.meta.com/experiences/1234567/',
+    name: 'E2E Scout Alpha', status: 'elorendelheto', availability: 'PreOrder', price: 9.99, currency: 'USD', category: 'Games', subCategories: ['Action'], devices: ['Quest 3'],
+    publisher: 'E2E Pub', creator: 'E2E Dev', ratingCount: null, fetchedAt: '2026-12-17T08:00:00.000Z' })]);
+  await page.goto(BASE + '/jatekok');
+  check('Új vizsgált játékok: külön fül számmal; a fő listán nincsenek ott', /Új vizsgált játékok \(\d+\)/.test((await page.textContent('[data-testid=gview-new]')) ?? '')
+    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
+  await page.click('[data-testid=gview-new]');
+  await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
+  const sa = page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha")').first();
+  const devTxt = (await sa.locator('[data-testid=scout-dev]').textContent().catch(() => '')) ?? '';
+  check('vizsgált játék kártyája: pont-hely, potenciál, fejlesztő-sor, kiadó, forrás, „Nincs nyilvános videó”, Érdekel / Nem érdekel; levelezés nincs',
+    await sa.locator('[data-testid=scout-score]').isVisible() && await sa.locator('[data-testid=scout-potential]').isVisible() && devTxt.includes('Fejlesztői háttér nem igazolt')
+    && await sa.locator('[data-testid=scout-publisher]').isVisible() && (await sa.locator('[data-testid=scout-source]').allTextContents()).includes('SideQuest')
+    && await sa.locator('[data-testid=scout-novideo]').isVisible() && await sa.locator('[data-testid=scout-yes]').isVisible() && await sa.locator('[data-testid=scout-no]').isVisible()
+    && await sa.locator('[data-testid=game-mail-toggle]').count() === 0, devTxt);
+  check('szűrők: Nyitott / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest, SideQuest és a Meta-oldalak ellenőrzése alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
+    && /KI/.test((await page.textContent('[data-testid=scout-src-sq_meta]')) ?? '') && /KI/.test((await page.textContent('[data-testid=scout-src-sq_native]')) ?? '')
+    && /KI/.test((await page.textContent('[data-testid=scout-src-meta_pages]')) ?? ''));
+  const metaTxt = (await sa.locator('[data-testid=scout-meta]').textContent().catch(() => '')) ?? '';
+  check('Meta-oldal sor a kártyán: állapot, ár, ellenőrzés napja', metaTxt.includes('Előrendelhető a Metán · 9.99 USD (Meta-oldal, ellenőrizve: 2026-12-17)'), metaTxt);
+  await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
+  await sa.locator('[data-testid=scout-yes]').click();
+  await page.waitForSelector('[data-testid=scout-msg]', { timeout: 10000 }).catch(() => null);
+  await page.waitForTimeout(800);
+  const alpha = await one(`SELECT scout_decision, stage FROM games WHERE name = 'E2E Scout Alpha'`);
+  check('Érdekel → elmentve, a Nyitott listáról lekerül; az állapot nem változik', alpha.scout_decision === 'erdekel' && alpha.stage === 'felderitve'
+    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')), JSON.stringify(alpha));
+  await page.locator('[data-testid=game-card]:has-text("E2E Scout Beta") [data-testid=scout-no]').first().click();
+  await page.waitForTimeout(1200);
+  const beta = await one(`SELECT scout_decision, stage FROM games WHERE name = 'E2E Scout Beta'`);
+  check('Nem érdekel → elmentve, eltűnik a Nyitottak közül', beta.scout_decision === 'nem_erdekel' && beta.stage === 'felderitve' && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Beta")')), JSON.stringify(beta));
+  await page.click('[data-testid=scout-f-erdekel]');
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
+  const saE = page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha")').first();
+  check('Érdekel szűrő: ott a játék, döntés-jelvény + Visszavonás', /Érdekel/.test((await saE.locator('[data-testid=scout-decision]').textContent().catch(() => '')) ?? '') && await saE.locator('[data-testid=scout-reset]').isVisible()
+    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Beta")')));
+  // módosítás: Érdekel → Nem érdekel, majd visszavonás
+  await saE.locator('[data-testid=scout-no]').click();
+  await page.waitForTimeout(1200);
+  await page.click('[data-testid=scout-f-nem_erdekel]');
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
+  check('módosítható: Érdekel → Nem érdekel', (await one(`SELECT scout_decision FROM games WHERE name = 'E2E Scout Alpha'`)).scout_decision === 'nem_erdekel'
+    && await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")') && await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Beta")'));
+  await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-reset]').first().click();
+  await page.waitForTimeout(1200);
+  await page.click('[data-testid=scout-f-nyitott]');
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
+  const hist = await one(`SELECT count(*)::int AS n FROM game_scout_decisions d JOIN games g ON g.id = d.game_id WHERE g.name = 'E2E Scout Alpha'`);
+  check('visszavonás → újra Nyitott; a döntések története megmarad (3 bejegyzés)', (await one(`SELECT scout_decision FROM games WHERE name = 'E2E Scout Alpha'`)).scout_decision === null
+    && hist.n === 3 && await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'), JSON.stringify(hist));
+  check('a döntések nem írtak levelet, levéltervet, feladatot', JSON.stringify(await one(`SELECT (SELECT count(*)::int FROM todos) AS todos, (SELECT count(*)::int FROM drafts) AS drafts,
+    (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`)) === JSON.stringify(scoutBefore));
+  // forráskapcsoló: engedély-megjegyzés nélkül nem kapcsolható be (szerver is ellenőrzi), megjegyzéssel igen, utána vissza KI
+  const noNote = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'sq_native', active: true, note: '' }) })).status);
+  const metaNoNote = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'meta_pages', active: true, note: '' }) })).status);
+  check('Meta-oldalak ellenőrzése: engedély-megjegyzés nélkül nem kapcsolható be (400), KI marad', metaNoNote === 400 && (await one(`SELECT active FROM scout_sources WHERE key = 'meta_pages'`)).active === false, String(metaNoNote));
+  await page.fill('[data-testid=scout-permission]', 'SideQuest, szóban, e2e-teszt');
+  await page.click('[data-testid=scout-toggle-sq_native]');
+  await page.waitForTimeout(1200);
+  const srcOn = await one(`SELECT active, permission_note, enabled_by IS NOT NULL AS by FROM scout_sources WHERE key = 'sq_native'`);
+  check('SideQuest-forrás: megjegyzés nélkül 400, megjegyzéssel BE (naplózva, ki kapcsolta)', noNote === 400 && srcOn.active === true && srcOn.permission_note === 'SideQuest, szóban, e2e-teszt' && srcOn.by === true
+    && /BE/.test((await page.textContent('[data-testid=scout-src-sq_native]')) ?? ''), `${noNote} ${JSON.stringify(srcOn)}`);
+  await page.screenshot({ path: `${SHOTS}/p15c-forrasok.png`, fullPage: false });
+  await page.click('[data-testid=scout-toggle-sq_native]');
+  await page.waitForTimeout(1200);
+  check('SideQuest-forrás visszakapcsolva KI', (await one(`SELECT active FROM scout_sources WHERE key = 'sq_native'`)).active === false);
+
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
   const tabs = await page.locator('nav.tabbar a').allTextContents();

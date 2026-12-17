@@ -17,7 +17,7 @@ import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
-import { scoutSteamLists } from '../src/lib/games/scout';
+import { checkMetaPages, scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
@@ -95,6 +95,17 @@ async function tick() {
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { jobError('felderítés hiba', e); }
+  try {
+    // Új vizsgált Quest-játékok (Dani 2026-12-17): naponta egyszer – Meta Quest „Coming soon” + SideQuest (a SideQuest adatszolgáltatásából, csak ha az admin bekapcsolta),
+    // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
+    const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources WHERE key IN ('steam_vr', 'sq_meta', 'sq_native')`);
+    if (vr?.due) console.log(new Date().toISOString(), 'Quest-felderítés:', JSON.stringify(await scoutQuestAll()));
+  } catch (e) { jobError('VR-felderítés hiba', e); }
+  try {
+    // A felderített Quest-játékok Meta-oldala (Dani 2026-12-17): csak ha az admin bekapcsolta; játékonként naponta egyszer, 5 percenként legfeljebb 20 oldal (3 mp szünettel)
+    const r = await checkMetaPages(20);
+    if (r.checked || r.blocked) console.log(new Date().toISOString(), 'Meta-oldalak:', r.note);
+  } catch (e) { jobError('Meta-oldal ellenőrzés hiba', e); }
   try {
     // Versenytársak (7.1): naponta egy nyilvános bolti pillanatkép (5 percenként legfeljebb 8 játék, a forrásokat kímélve)
     const n = await refreshDueCompetitors(8);

@@ -1,7 +1,7 @@
 import { shownScore, stageMini, stageText, type StageBrief } from '@/lib/ps-subs';
 
 /** Publisher Score jelvény (a régi szabályalapú „üzleti pontszám” helyett – Dani 2026-12-16). Egy szám: a várható pont (a hiányzó részpont átlagos). */
-export type PsBrief = { scoreMin: number; scoreMax: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number; threadId: string; stage?: StageBrief | null };
+export type PsBrief = { scoreMin: number; scoreMax: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number; threadId: string | null; stage?: StageBrief | null };
 
 const PRE: Record<PsBrief['prescreen'], string> = { atment: 'átment', nem_ment_at: 'nem ment át', adat_kell: 'adat kell' };
 

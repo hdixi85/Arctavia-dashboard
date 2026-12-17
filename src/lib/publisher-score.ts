@@ -14,7 +14,7 @@ import {
 import { quoteFound } from './tracking';
 import {
   computeStaged, creatorRating, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
-  type PlatformTag, type Stage, type StoreState, type Sub,
+  type PlatformTag, type Stage, type StoreState, type Sub, type ScoutPoints,
 } from './ps-subs';
 import { buildMentioned } from './build-detect';
 
@@ -207,6 +207,8 @@ export const ScoreItem = z.object({
 });
 export const ScoreIngest = z.object({ scores: z.array(ScoreItem).min(1).max(15) });
 type ScoreIn = z.infer<typeof ScoreItem>;
+/** A pontozás tartalma szál-azonosító nélkül (a levelezés nélküli játéknál nincs szál). */
+export type ScoreBody = Omit<ScoreIn, 'providerThreadId'>;
 
 /** Szám (szó szerint idézve) csak akkor maradhat a szövegben, ha az idézetben is benne van – különben a szöveges indoklásból kivesszük a számokat. */
 const stripNumbers = (s: string, quote: string) => s.replace(/\d[\d.,\s]*\d|\d/g, (m) => (quote.includes(m.trim()) ? m : '…'));
@@ -484,6 +486,13 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
 // Tárolás
 // ---------------------------------------------------------------------------------------------
 type ThreadInfo = { game_id: string | null; store_check: StoreCheck | null; ps_profile: Profile; store_days: number | null; mail_days: number | null };
+/** A pont tárgya: levelezés (szál), vagy levelezés nélküli játék (felderített VR-játék, Dani 2026-12-17). */
+export type ScoreTarget = { threadId: string } | { gameId: string };
+const targetIds = (t: ScoreTarget) => ('threadId' in t ? { thread: t.threadId, game: null } : { thread: null, game: t.gameId });
+async function gameInfo(gameId: string) {
+  return q1<ThreadInfo>(`SELECT id AS game_id, store_check, 'premium' AS ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
+      NULL::float AS mail_days FROM games WHERE id = $1 AND merged_into IS NULL AND deleted_at IS NULL`, [gameId]);
+}
 async function threadInfo(threadId: string) {
   return q1<ThreadInfo>(`SELECT game_id, store_check, ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
       extract(epoch FROM now() - last_message_at) / 86400 AS mail_days FROM mail_threads WHERE id = $1`, [threadId]);
@@ -560,7 +569,7 @@ export async function creatorFit(tags: PlatformTag[]) {
   return { total: r?.total ?? 0, match: r?.match ?? 0 };
 }
 /** A fejlesztő korábbi Steam-játékai: csak az számít, amelynek Steam-adatlapján ugyanaz a fejlesztő szerepel (a beküldött játék kivételével). */
-async function verifiedDevGames(it: ScoreIn, devs: string[] | null, steamAppId: number | null, texts: string[], mode: 'normal' | 'cache') {
+async function verifiedDevGames(it: ScoreBody, devs: string[] | null, steamAppId: number | null, texts: string[], mode: 'normal' | 'cache') {
   const names = (devs?.length ? devs : it.developer && quoteFound(it.developer.quote, texts) && it.developer.quote.toLowerCase().includes(it.developer.name.toLowerCase()) ? [it.developer.name] : []).map(normName).filter(Boolean);
   if (!it.devGames.length) return { games: [], why: 'A chat nem adott meg korábbi játékot.' };
   if (!names.length) return { games: [], why: 'Nem tudjuk a fejlesztő nevét (se a Steam-adatlapon, se idézettel) – a korábbi játékok nem ellenőrizhetők.' };
@@ -595,8 +604,9 @@ export async function financeFor(gameId: string | null) {
   return { pesszimista: s.pesszimista.marginHuf, alap: s.alap.marginHuf, optimista: s.optimista.marginHuf, plannedHours: f.inputs.plannedHours ?? null, at: f.created_at };
 }
 
-async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[]; mail: string[] }, opts: { peerMode: 'normal' | 'cache'; overrides: Record<string, Dim['overridden'] & { rating: number }> }) {
-  const info = await threadInfo(threadId);
+async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: string[]; mail: string[] }, opts: { peerMode: 'normal' | 'cache'; overrides: Record<string, Dim['overridden'] & { rating: number }> }) {
+  const ids = targetIds(target);
+  const info = ids.thread ? await threadInfo(ids.thread) : await gameInfo(ids.game!);
   if (!info) return null;
   let dropped = 0;
   // a chat pontja csak szó szerinti, megtalált idézettel számít (store vagy levél)
@@ -623,7 +633,8 @@ async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[
   const sf = storeFacts(info.store_check);
   const level = chatPlatforms(it.platforms, all);
   const tags = [...new Set([...sf.platforms, ...level])];
-  const [dev, reply, creators, buildM] = await Promise.all([verifiedDevGames(it, sf.developers, sf.steamAppId, all, opts.peerMode), replyDelay(threadId), creatorFit(tags), buildMentioned(threadId)]);
+  const [dev, reply, creators, buildM] = await Promise.all([verifiedDevGames(it, sf.developers, sf.steamAppId, all, opts.peerMode),
+    ids.thread ? replyDelay(ids.thread) : Promise.resolve({ hours: null, n: 0 }), creatorFit(tags), ids.thread ? buildMentioned(ids.thread) : Promise.resolve(false)]);
   const der = derive(dims, { model, profile: info.ps_profile, peers, game: gameFromStore(info.store_check), claims, claimQuotes, cal, anchors: effectiveAnchors(s, cal), qa,
     finance: fin, capacityHoursMonth: s.capacityHoursMonth, platforms: { store: sf.platforms, level, quote: it.platforms?.quote.trim() ?? '' }, storeState: sf.storeState,
     materials: sf.materials, devGames: dev.games, devWhy: dev.why, reply, creators, buildMentioned: buildM, chatSubs });
@@ -659,15 +670,16 @@ async function buildScore(threadId: string, it: ScoreIn, texts: { store: string[
   return { dims: der.dims, facts: der.facts, automation, au, sc, trust, conflicts, pros: clean(it.pros), risks: clean(it.risks), dropped, profile: info.ps_profile };
 }
 
-async function insertRow(threadId: string, basisKey: string, it: ScoreIn, b: NonNullable<Awaited<ReturnType<typeof buildScore>>>, by: { source: 'chat' | 'ember' | 'app'; userId?: string | null; reason?: string },
+async function insertRow(target: ScoreTarget, basisKey: string, it: ScoreBody, b: NonNullable<Awaited<ReturnType<typeof buildScore>>>, by: { source: 'chat' | 'ember' | 'app'; userId?: string | null; reason?: string },
   overrides: Record<string, unknown>, rubric = RUBRIC_VERSION) {
+  const ids = targetIds(target);
   const row = await q1<{ id: string }>(`INSERT INTO publisher_scores (thread_id, basis_key, rubric_version, game_name, dims, score_min, score_max, trust, prescreen, pros, risks, conflicts, source, created_by,
-      facts, ai_input, overrides, automation, automation_min, automation_max, profile, reason)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
-    [threadId, basisKey, rubric, it.gameName.trim().slice(0, 120), JSON.stringify(b.dims), b.sc.scoreMin, b.sc.scoreMax, b.trust, b.sc.prescreen,
+      facts, ai_input, overrides, automation, automation_min, automation_max, profile, reason, game_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
+    [ids.thread, basisKey, rubric, it.gameName.trim().slice(0, 120), JSON.stringify(b.dims), b.sc.scoreMin, b.sc.scoreMax, b.trust, b.sc.prescreen,
       JSON.stringify(b.pros), JSON.stringify(b.risks), JSON.stringify(b.conflicts), by.source, by.userId ?? null,
-      JSON.stringify(b.facts), JSON.stringify(it), JSON.stringify(overrides), b.automation ? JSON.stringify(b.automation) : null, b.au?.scoreMin ?? null, b.au?.scoreMax ?? null, b.profile, (by.reason ?? '').slice(0, 500)]);
-  await audit({ userId: by.userId ?? null, action: 'publisher_score', entityType: 'thread', entityId: threadId,
+      JSON.stringify(b.facts), JSON.stringify(it), JSON.stringify(overrides), b.automation ? JSON.stringify(b.automation) : null, b.au?.scoreMin ?? null, b.au?.scoreMax ?? null, b.profile, (by.reason ?? '').slice(0, 500), ids.game]);
+  await audit({ userId: by.userId ?? null, action: 'publisher_score', entityType: ids.thread ? 'thread' : 'game', entityId: ids.thread ?? ids.game,
     details: { min: b.sc.scoreMin, max: b.sc.scoreMax, trust: b.trust, prescreen: b.sc.prescreen, dropped: b.dropped, source: by.source, rubric, reason: by.reason ?? null } });
   return row!.id;
 }
@@ -678,10 +690,23 @@ export async function storeScore(threadId: string, it: ScoreIn, by: { source: 'c
   if (it.basisKey !== ctx.basisKey) return { ok: false as const, reason: 'Közben új levél vagy store-adat jött – kérd le újra.' };
   // a korábbi emberi felülbírálás új chat-értékelésnél is megmarad (ember írta felül, nem az AI)
   const prev = await q1<{ overrides: Record<string, Dim['overridden'] & { rating: number }> }>(`SELECT overrides FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [threadId]);
-  const b = await buildScore(threadId, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'normal', overrides: prev?.overrides ?? {} });
+  const b = await buildScore({ threadId }, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'normal', overrides: prev?.overrides ?? {} });
   if (!b) return { ok: false as const, reason: 'A szál nem olvasható.' };
-  const id = await insertRow(threadId, ctx.basisKey, it, b, by, prev?.overrides ?? {});
+  const id = await insertRow({ threadId }, ctx.basisKey, it, b, by, prev?.overrides ?? {});
   return { ok: true as const, id, ...b.sc, trust: b.trust, dropped: b.dropped };
+}
+
+/**
+ * Levelezés nélküli játék pontja (felderített VR-játék, Dani 2026-12-17): ugyanaz a számítás, csak bolti adatból (levél, válaszidő, build-említés nincs).
+ * A chat idézetei csak a bolti szövegben (storeText) számítanak. A basisKey a bolti adat lekérési ideje – ha közben frissült, újra kell kérni.
+ */
+export async function storeGameScore(gameId: string, basisKey: string, it: ScoreBody, storeText: string, currentBasis: string, by: { source: 'chat' | 'ember'; userId?: string | null }) {
+  if (basisKey !== currentBasis) return { ok: false as const, reason: 'Közben frissült a bolti adat – kérd le újra.' };
+  const prev = await q1<{ overrides: Record<string, Dim['overridden'] & { rating: number }> }>(`SELECT overrides FROM publisher_scores WHERE game_id = $1 AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
+  const b = await buildScore({ gameId }, it, { store: storeText ? [storeText] : [], mail: [] }, { peerMode: 'normal', overrides: prev?.overrides ?? {} });
+  if (!b) return { ok: false as const, reason: 'Nincs ilyen játék.' };
+  const id = await insertRow({ gameId }, basisKey, it, b, by, prev?.overrides ?? {});
+  return { ok: true as const, id, ...b.sc, trust: b.trust, dropped: b.dropped, facts: b.facts, dims: b.dims };
 }
 
 /**
@@ -696,7 +721,7 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
   if (!ctx) return { changed: false, reason: 'A szál nem olvasható.' };
   const ov = overrides ?? last.overrides ?? {};
   const it = ScoreItem.parse(last.ai_input);
-  const b = await buildScore(threadId, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'cache', overrides: ov });
+  const b = await buildScore({ threadId }, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'cache', overrides: ov });
   if (!b) return { changed: false, reason: 'A szál nem olvasható.' };
   const same = Number(last.score_min) === b.sc.scoreMin && Number(last.score_max) === b.sc.scoreMax && last.trust === b.trust && last.profile === b.profile
     && (last.automation_min === null ? null : Number(last.automation_min)) === (b.au?.scoreMin ?? null)
@@ -706,7 +731,7 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
   if (same) return { changed: false, id: last.id };
   // az app újraszámolása a chat régi bemenetéből történik – a pontozási szabály verziója marad, így a chat a régi szabállyal adott pontokat újra megkapja
-  const id = await insertRow(threadId, last.basis_key, it, b, by, ov, last.rubric_version);
+  const id = await insertRow({ threadId }, last.basis_key, it, b, by, ov, last.rubric_version);
   return { changed: true, id };
 }
 
@@ -937,6 +962,12 @@ export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.score
 
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
 type PsBriefRow = { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string; stage: StageBrief | null };
+/** scout: a felderítési szakasz pontja („szerzett / 60”, Dani 2026-12-17) – csak a levelezés nélküli, játékhoz kötött pontnál. */
+export type GamePsBrief = Omit<PsBriefRow, 'threadId'> & { threadId: string | null; scout?: ScoutPoints | null };
+const scoutOf = (x: unknown): ScoutPoints | null => {
+  const o = x as Partial<ScoutPoints> | null;
+  return o && typeof o.shown === 'number' && typeof o.of === 'number' && typeof o.max === 'number' && typeof o.missingShown === 'number' ? o as ScoutPoints : null;
+};
 const stageOf = (x: unknown): StageBrief | null => {
   const o = x as Partial<StageBrief> | null;
   return o && typeof o.stageMin === 'number' && typeof o.stageMax === 'number' && typeof o.available === 'number' && typeof o.threshold === 'number' && typeof o.stage === 'number'
@@ -950,14 +981,22 @@ export async function psBriefs(threadIds: string[]): Promise<Map<string, PsBrief
 }
 
 /** Játékonként a legjobb (legfrissebb értékelésű szálak közül a legmagasabb alsó határú) Publisher Score – a Játékok listához és adatlaphoz. */
-export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, PsBriefRow>> {
+export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, GamePsBrief>> {
   if (!gameIds.length) return new Map();
   const rows = await q<{ game_id: string; thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown }>(
     `SELECT DISTINCT ON (x.game_id) x.* FROM (
         SELECT DISTINCT ON (s.thread_id) t.game_id, s.thread_id, s.score_min, s.score_max, s.prescreen, s.trust, s.facts->'stage' AS stage
           FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY s.thread_id, s.created_at DESC) x
       ORDER BY x.game_id, (x.score_min + x.score_max) DESC, x.score_min DESC`, [gameIds]);
-  return new Map(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id, stage: stageOf(r.stage) }]));
+  const out = new Map<string, GamePsBrief>(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id as string | null, stage: stageOf(r.stage) }]));
+  // levelezés nélküli játék: a játékhoz kötött (felderítési) pont – csak ha nincs levelezésből származó
+  const rest = gameIds.filter((g) => !out.has(g));
+  if (rest.length) {
+    const g = await q<{ game_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown; scout: unknown }>(
+      `SELECT DISTINCT ON (game_id) game_id, score_min, score_max, prescreen, trust, facts->'stage' AS stage, facts->'scout' AS scout FROM publisher_scores WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [rest]);
+    for (const r of g) out.set(r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: null, stage: stageOf(r.stage), scout: scoutOf(r.scout) });
+  }
+  return out;
 }
 
 /** Projekt: a hozzá kötött levelezések közül a legjobb legutóbbi Publisher Score (a régi szabályalapú értékelés helyett). */

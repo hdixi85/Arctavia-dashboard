@@ -8,7 +8,7 @@ import type { StoreCheck } from './inbox';
  * a legjobb 5 + „Összes játék” (a leírás 4.1 szerint a Ma oldal ne listázza az összes pitch-et; a teljes lista külön oldalon),
  * és ha van videó (Steam-trailer vagy YouTube / Vimeo link a levélből), az hang nélkül magától indul.
  */
-export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
+export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
   | { kind: 'youtube' | 'vimeo'; src: string; id: string };
 export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
@@ -75,9 +75,15 @@ export function threadMedia(storeCheck: StoreCheck | null, threadLinks: { label:
   // a levélben linkelt videók (legfeljebb 3, ismétlés nélkül) – ha az egyik nem játszható (pl. a tulajdonos letiltotta a beágyazást), jön a következő
   const linkVideos = [...new Map((threadLinks ?? []).map((l) => videoFromUrl(l.url)).filter((v): v is FeaturedVideo => !!v)
     .map((v) => [videoKey(v), v] as const)).values()].slice(0, 3);
-  const videos = [...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), ...linkVideos].filter((v): v is FeaturedVideo => !!v);
-  const steamImg = steam?.screenshot ?? steam?.headerImage ?? null, questImg = quest?.image ?? null;
-  return { steam, quest, main, videos, image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) };
+  // felderített Quest-játék: a SideQuest-adatlap trailere (a SideQuest saját tárhelyéről, MP4) – a Meta-bolti játéknál ez a Quest-oldal trailere
+  // több SideQuest-tétel is lehet (Meta-bolti + SideQuest-saját): az első, amelyiknek van trailere / képe
+  const sqs = items.flatMap((i) => (i.sq ? [i.sq] : []));
+  const sq = sqs.find((x) => x.trailer) ?? sqs[0] ?? null;
+  const sqImage = sqs.find((x) => x.image)?.image ?? null;
+  const sqVideo: FeaturedVideo | null = sq?.trailer ? { kind: 'store', store: 'sidequest', hls: null, mp4: sq.trailer.mp4, webm: null, poster: sq.trailer.poster, page: sq.url } : null;
+  const videos = [...(sq ? [sqVideo] : []), ...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), ...linkVideos].filter((v): v is FeaturedVideo => !!v);
+  const steamImg = steam?.screenshot ?? steam?.headerImage ?? null, questImg = quest?.image ?? sqImage;
+  return { steam, quest, main: main ?? (sq ? 'quest' as const : null), videos, image: (main === 'quest' || (!main && sq) ? questImg ?? steamImg : steamImg ?? questImg) };
 }
 
 function toGame(r: Row): FeaturedGame {

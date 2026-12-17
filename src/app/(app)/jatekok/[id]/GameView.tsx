@@ -63,7 +63,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts }: {
       {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
       <div className="card row" style={{ gap: 8 }} data-testid="game-score">
         <PsBadge ps={d.ps ?? null} />
-        {d.ps ? <span className="small">Előszűrés: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></span>
+        {d.ps ? <span className="small">Előszűrés: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
           : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
       </div>
 

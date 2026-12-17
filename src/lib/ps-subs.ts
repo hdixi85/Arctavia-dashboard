@@ -182,3 +182,39 @@ export function stageMini(st: StageBrief | null | undefined): string {
   if (!st) return '';
   return `${st.stage === 1 ? 'szűrés' : st.stage === 2 ? 'félút' : 'kapu'} ${shownScore(st.stageMin, st.stageMax)}/${Math.round(st.available)}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Felderítési szakasz (Dani 2026-12-17): levelezés nélküli, boltban talált Quest-játék – a kártyán „szerzett / 60”
+// ---------------------------------------------------------------------------------------------
+/**
+ * Az első szűrés részpontjai közül ezek levelezés nélkül nem szerezhetők meg (válaszidő, előleg-igény, küldött / kipróbált build, ütemterv – 13 pont),
+ * ezért a felderítési szakaszból kimaradnak: így 83 helyett 70 pont a nyilvános adatból elérhető maximum, és ezt számoljuk át arányosan 60-ra
+ * (Dani 2026-12-17: „korai szakasz max. 60, 45 alatt ne ajánlja”). A hiányzó részpont 0 – értékeletlen marad, nem átlag.
+ */
+export const SCOUT_NO_PUBLIC: ReadonlySet<string> = new Set(['megbizhatosag', 'penzugyi_kockazat', 'build', 'utemterv']);
+export const SCOUT_SCALE = 60;
+export const SCOUT_RECOMMEND = 45;
+export type ScoutPoints = { earned: number; missing: number; max: number; shown: number; missingShown: number; of: number; recommend: boolean; unrated: number };
+export function scoutPoints(dims: Record<string, DimLike | undefined>, list: readonly { key: string; weight: number }[]): ScoutPoints {
+  let earned = 0, missing = 0, max = 0, unrated = 0;
+  for (const m of list) {
+    const d = dims[m.key];
+    if (d?.overridden && d.rating !== null || !d?.subs?.length) {
+      // felülbírált vagy részpont nélküli szempont: a felderítési szakaszba eső arányával (a részpont-definíciók szerint)
+      const defs = SUB_DEFS[m.key as keyof typeof SUB_DEFS] ?? [];
+      const all = defs.reduce((a, s) => a + s.points, 0) || m.weight;
+      const part = defs.filter((s) => s.stage === 1 && !SCOUT_NO_PUBLIC.has(s.key)).reduce((a, s) => a + s.points, 0) / all * m.weight;
+      max += part;
+      if (d?.rating === null || d?.rating === undefined) { missing += part; unrated++; } else earned += (d.rating / 10) * part;
+      continue;
+    }
+    for (const s of d.subs) {
+      if (s.stage !== 1 || SCOUT_NO_PUBLIC.has(s.key)) continue;
+      max += s.points;
+      if (s.rating === null) { missing += s.points; unrated++; } else earned += (s.rating / 10) * s.points;
+    }
+  }
+  const scale = max > 0 ? SCOUT_SCALE / max : 0;
+  const shown = Math.round(earned * scale);
+  return { earned: round1(earned), missing: round1(missing), max: round1(max), shown, missingShown: Math.round(missing * scale), of: SCOUT_SCALE, recommend: shown >= SCOUT_RECOMMEND, unrated };
+}

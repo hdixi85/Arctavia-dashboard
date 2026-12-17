@@ -66,6 +66,8 @@ export function metaIdFromUrl(u: string | null | undefined): string | null {
 export type SteamData = {
   appId: number; name: string; url: string; fetchedAt: string;
   price: string | null; free: boolean; releaseDate: string | null; comingSoon: boolean; genres: string[]; vr: boolean;
+  /** a Steam „VR Only” kategóriája (csak VR-ban játszható); a „VR Supported” játék lapos képernyőn is megy */
+  vrOnly?: boolean;
   headerImage?: string | null; screenshot?: string | null; shortDescription?: string | null; developers?: string[];
   reviews: { total: number; positive: number; negative: number; pct: number | null; desc: string | null; scope: string } | null;
   /** Lista- és aktuális ár külön (a bolt pénznemében, cc=us → USD). Ingyenes vagy ismeretlen ár: null. */
@@ -173,6 +175,7 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       price, free: !!e.data.is_free, releaseDate: e.data.release_date?.date || null, comingSoon: !!e.data.release_date?.coming_soon,
       genres: (e.data.genres ?? []).map((g) => g.description).slice(0, 6),
       vr: (e.data.categories ?? []).some((c) => /\bVR\b/i.test(c.description)),
+      vrOnly: (e.data.categories ?? []).some((c) => /^VR Only$/i.test((c.description ?? '').trim())),
       // képek a Steam saját CDN-jéről (a bolt adja vissza); csak https
       headerImage: /^https:\/\//.test(e.data.header_image ?? '') ? e.data.header_image! : null,
       // a kisebb (600×338) változat – mobilon a teljes 1920×1080-as kép felesleges adatforgalom
