@@ -852,7 +852,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - A v2 nem ismeri a „hamarosan megjelenő” állapotot → ilyenkor a Meta Quest hamarosan megjelenők kimaradnak, és ezt a futás eredménye kiírja (Források). A megjelent SideQuest-saját Quest-játékok jönnek; fejlesztőt, kiadót, műfajt, dátumot üresen hagy (a feltöltő fiók neve nem feltétlenül a fejlesztő – nem írjuk be).
   - Elutasításnál (401 / 403 / 429) NEM vált: a felderítés leáll és kikapcsol, mint eddig. Átmeneti hibánál (5xx, hálózat) sem vált, legközelebb újra próbál.
 - **Első szűrés 45 (migráció 072):** a mentett beállításban 40 → 45 (ahol a régi alapérték 40 volt vagy hiányzott; kézzel beállított más értéket nem bánt), alapérték 45; a félúti ellenőrzés (60) és a végső kapu (80) marad. A worker a meglévő pontokat a chat korábbi bemenetéből újraszámolja (szabályverzió nem változik, a chat nem pontoz újra). Ami eddig 40–45 között „átment”, most „adat kell” vagy „nem ment át” lehet – az utóbbinál elutasító tervezet készül (kipróbálatlan buildnél továbbra sem).
-- Tesztek: `tests/scout-vr.test.ts` (+5: v2-értelmezés, 404 → v2, más alakú válasz → v2, 403 / 429 / 500 → nincs váltás, működő v3 mellett nincs v2-kérés), `tests/publisher-score-4.test.ts` (alap 45, 072 átír 40 → 45, más értéket nem bánt).
+- Tesztek: `tests/scout-vr.test.ts` (+5: v2-értelmezés, 404 → v2, más alakú válasz → v2, 403 / 429 / 500 → nincs váltás, működő v3 mellett nincs v2-kérés), `tests/publisher-score-4.test.ts` (alap 45, 072 átír 40 → 45, más értéket nem bánt). vitest 650/650, e2e 554/554.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
