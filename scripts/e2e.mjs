@@ -563,9 +563,10 @@ try {
   check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
   // Dani 2026-12-16: a vezetői összefoglaló az adatbázisból számol (tegnap / ma, rád vár, magától kiment), lenyitható részletekkel
   const vvNow = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE hidden_at IS NULL AND category = 'normal' AND state = 'valaszra_var'`)).n;
-  const exHuman = Number(/Most (\d+) levél vár a döntésedre/.exec(ex)?.[1] ?? 0), exSoon = Number(/; (\d+) hamarosan magától kimegy/.exec(ex)?.[1] ?? 0);
-  check('vezetői összefoglaló: tegnapi számok; rád vár + hamarosan kimegy = a válaszra várók száma', ex.includes('Tegnap') && ex.includes('Ma eddig')
-    && (vvNow === 0 ? ex.includes('Most egy levél sem vár') : exHuman + exSoon === vvNow), `${exHuman}+${exSoon} / ${vvNow}: ${ex.slice(0, 260)}`);
+  const exHuman = Number(/Most (\d+) levél vár a döntésedre/.exec(ex)?.[1] ?? 0), exSoon = Number(/; (\d+) hamarosan magától kimegy/.exec(ex)?.[1] ?? 0),
+    exWriting = Number(/; (\d+) levélre a Claude még ír választ/.exec(ex)?.[1] ?? 0);
+  check('vezetői összefoglaló: tegnapi számok; rád vár + a Claude még ír + hamarosan kimegy = a válaszra várók száma', ex.includes('Tegnap') && ex.includes('Ma eddig')
+    && (vvNow === 0 ? ex.includes('Most egy levél sem vár') : exHuman + exWriting + exSoon === vvNow), `${exHuman}+${exWriting}+${exSoon} / ${vvNow}: ${ex.slice(0, 260)}`);
   check('vezetői összefoglaló: alapból becsukva', !(await page.isVisible('[data-testid=exec-table]')));
   await page.click('[data-testid=exec-more] > summary');
   check('lenyitva: tegnap / ma táblázat, „Rád vár” lista okokkal, „Magától kiment”', await page.isVisible('[data-testid=exec-table]')
@@ -768,7 +769,37 @@ try {
     check('Játékok-kártya: kattintásra lenyílik a teljes levelezés', (await gc.locator('[data-testid=game-mail-msg]').count()) > 0 && ((await gc.locator('[data-testid=game-mail-msg]').first().textContent()) ?? '').length > 20);
   }
   check('kulcskérés / kérdés nem lesz játék', !(await one(`SELECT 1 AS x FROM games WHERE name ILIKE '%steam key%' OR name ILIKE 'Question about%'`)));
-  check('összevonási javaslat azonos névnél, más feladónál (nem automatikus)', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")'));
+  // Dani 2026-12-17: a Claude dönt – a még át nem nézett javaslat összecsukva („a Claude a következő feldolgozáskor eldönti”), kézzel is eldönthető
+  check('összevonási javaslat azonos névnél, más feladónál: összecsukva, a Claude-ra vár', await page.isVisible('[data-testid=merge-waiting] > summary:has-text("a Claude a következő feldolgozáskor eldönti")')
+    && !(await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")')));
+  await page.click('[data-testid=merge-waiting] > summary');
+  check('összevonási javaslat: lenyitva kézzel is eldönthető', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run") [data-testid=merge-yes]'));
+  {
+    // a Claude „bizonytalan” döntése → elöl, „te döntesz”, a Claude indoklásával (a valódi betöltési végponton, betöltési kulccsal)
+    const meM = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const mk = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meM.id}', 'e2e-merge')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const mg = await (await page.request.get(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` } })).json();
+    const gm = (mg.items ?? []).find((i) => i.a.name.includes('Glacier Run') || i.b.name.includes('Glacier Run'));
+    check('chat: a nyitott pár mindkét adatlappal lekérhető', !!gm && gm.a.links && gm.b.threads && (mg.howTo ?? []).length >= 4, JSON.stringify(mg).slice(0, 200));
+    const fake = await page.request.post(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` }, data: { items: [{ id: gm.id, verdict: 'ugyanaz', reason: 'Kitalált bizonyíték próbája – ezt el kell utasítani.', evidence: 'this text does not appear anywhere' }] } });
+    check('chat: kitalált bizonyítékkal nincs összevonás', (await fake.json()).results?.[0]?.ok === false);
+    const pr = await page.request.post(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` }, data: { items: [{ id: gm.id, verdict: 'bizonytalan', reason: 'Azonos név, de más feladó – a levelekből nem dönthető el.' }] } });
+    check('chat: „bizonytalan” döntés elfogadva', (await pr.json()).results?.[0]?.outcome === 'emberre_var');
+    await page.reload();
+    await page.waitForSelector('[data-testid=games]');
+    check('„bizonytalan” pár elöl, a Claude indoklásával – te döntesz', await page.isVisible('[data-testid=merge-suggestions] >> text=a Claude nem tudta eldönteni, te döntesz')
+      && await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run") [data-testid=merge-ai-reason]:has-text("nem dönthető el")'));
+  }
+  {
+    // Dani 2026-12-17: a 10 legjobb játék elöl, a többi lenyílóban
+    const outside = await page.evaluate(() => [...document.querySelectorAll('[data-testid=game-card]')].filter((e) => !e.closest('[data-testid=games-more]')).length);
+    const more = await page.locator('[data-testid=games-more]').count();
+    check('Játékok: legfeljebb 10 kártya elöl, a többi „A többi játék” lenyílóban', outside <= 10 && (more === 0 || outside === 10), `${outside} elöl, lenyíló: ${more}`);
+    if (more) {
+      await page.click('[data-testid=games-more] > summary');
+      check('„A többi játék” lenyitva mutatja a többit', await page.locator('[data-testid=games-more] [data-testid=game-card]').first().isVisible());
+    }
+  }
   await page.click('[data-testid=gp-vr]');
   await page.waitForURL('**p=vr**');
   const vrCards = await page.locator('[data-testid=game-card]').allTextContents();
@@ -1932,6 +1963,41 @@ try {
       if (kind === 'valaszra') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-valaszra.png` }); }
     }
     check('Ma: minden csempe kattintható, a lista hossza = a csempe száma', allEq, det.join(' · '));
+    // döntési kártya (Dani 2026-12-17): a „Döntésre vár” mindent mutat, ami nem megy ki magától; levelenként Miért te? + Javaslatom + Elküldöm / Átírom
+    {
+      await page.goto(BASE + '/ma/lista/dontes');
+      await page.waitForSelector('[data-testid=kpi-list][data-kind=dontes]');
+      const cards = page.locator('[data-testid=kpi-row][data-decision="1"]');
+      const nCards = await cards.count();
+      const whys = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-why]').allTextContents();
+      const props = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-proposal]').allTextContents();
+      check('Döntésre vár: a nem magától kimenő levelek is benne vannak, mindegyiken „Miért te?” és „Javaslatom”', nCards > 0 && whys.length === nCards && props.length === nCards
+        && whys.every((w) => w.startsWith('Miért te?') && w.length > 12) && props.every((x) => x.startsWith('Javaslatom:')), `${nCards} · ${whys[0] ?? ''} · ${props[0] ?? ''}`);
+      check('Döntésre vár: Elküldöm és Átírom gomb minden levélkártyán', (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-send]').count()) === nCards
+        && (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-edit]').count()) === nCards);
+      check('Döntésre vár: nincs vízszintes túlcsordulás', await noOverflow());
+      await page.screenshot({ path: `${SHOTS}/120-dontesre-var.png`, fullPage: true });
+      if (nCards) {
+        await cards.first().locator('[data-testid=decision-send]').click();
+        await page.waitForSelector('[role=dialog][aria-label="Küldés jóváhagyása"] [data-testid=pv-to]', { timeout: 10000 }).catch(() => null);
+        const dlg = (await page.textContent('[role=dialog][aria-label="Küldés jóváhagyása"]').catch(() => '')) ?? '';
+        check('Döntésre vár: „Elküldöm” → megerősítő ablak a teljes szöveggel (nem küld azonnal)', dlg.includes('Címzett') && dlg.includes('Elküldendő szöveg'), dlg.slice(0, 120));
+        await page.screenshot({ path: `${SHOTS}/121-dontes-elkuldom.png` });
+        await page.locator('[role=dialog][aria-label="Küldés jóváhagyása"] button:has-text("Bezár")').click();
+        const href = await cards.first().locator('[data-testid=decision-edit]').getAttribute('href');
+        check('Döntésre vár: „Átírom” a levél oldalára visz', /^\/levelek\/[0-9a-f-]{36}$/.test(href ?? ''), href ?? '');
+      }
+      await page.goto(BASE + '/ma/lista/valaszra');
+      await page.waitForSelector('[data-testid=kpi-list][data-kind=valaszra]');
+      check('Válaszra vár lista: a nálad lévő levélen is ott a döntési kártya', (await page.locator('[data-testid=kpi-row][data-decision="1"]').count()) > 0);
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector('[data-testid=ov-item]');
+      const lines = await page.locator('[data-testid=ov-item] [data-testid=decision-lines]').count();
+      check('Ma: a nálad lévő levélkártya egyszerű (Miért te? + Javaslatom, Elküldöm / Átírom)', lines > 0
+        && (await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-rewrite]').count()) === lines
+        && ((await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-ok]').first().textContent()) ?? '') === 'Elküldöm', String(lines));
+      await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines])').first().screenshot({ path: `${SHOTS}/122-ma-dontesi-kartya.png` });
+    }
     await page.goto(BASE + '/levelek/' + lt.id);
     check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
   }

@@ -7,6 +7,7 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { GameFacts } from '@/components/GameFacts';
 import { SendSheet } from '@/components/SendSheet';
+import { DecisionLines } from '@/components/DecisionCard';
 import { EvaluationPanel } from '@/components/EvaluationPanel';
 import { PsBadge } from '@/components/PsBadge';
 import { FeaturedGames } from '@/components/FeaturedGames';
@@ -194,9 +195,12 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
       <RecapLine c={c} />
-      <GameFacts c={c} compact />
-      {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
-      {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
+      {/* döntési kártya (Dani 2026-12-17): ha nálad van, csak „Miért te?” + „Javaslatom”; a részletek lenyitva */}
+      {c.decision ? <DecisionLines d={c.decision} /> : <>
+        <GameFacts c={c} compact />
+        {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
+        {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
+      </>}
       {(c.ai_pending || c.draft_ai_fallback) && <div className="row tiny">
         {c.ai_pending && <span className="badge b-muted" data-testid="ai-pending-badge">AI-feldolgozásra vár</span>}
         {c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge">Tartalék válasz</span>}</div>}
@@ -205,6 +209,11 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 
       {open && (
         <div className="stack" style={{ gap: 8, borderTop: '1px dashed var(--line)', paddingTop: 8 }} data-testid="ov-expanded">
+          {c.decision && <>
+            <GameFacts c={c} compact />
+            {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
+            {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
+          </>}
           {c.evaluation ? <EvaluationPanel e={c.evaluation} threadId={c.id} /> : c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
           {c.summary && c.summary.points.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{c.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
           <div className="small"><b>Levél ({c.from_name || c.from_addr}):</b></div>
@@ -221,8 +230,9 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       )}
 
       <div className="row" style={{ gap: 6 }}>
-        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">OK</button>}
-        <button className="tbtn sub" onClick={() => setOpen(true)}>Szerkesztés</button>
+        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.decision ? 'Elküldöm' : 'OK'}</button>}
+        {c.decision ? <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
+          : <button className="tbtn sub" onClick={() => setOpen(true)}>Szerkesztés</button>}
         <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'kesobbre', until: tomorrow9() }, 'Holnap 9:00-kor visszakerül.')}>Később</button>
         <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more">⋯</button>
       </div>
@@ -250,7 +260,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 function ExecBox({ data }: { data: Overview }) {
   const e = data.exec;
   if (!e) return <div className="exec" data-testid="exec-summary"><b>Vezetői összefoglaló:</b> nincs adat</div>;
-  const human = e.waiting.lines.filter((l) => l.note !== 'hamarosan magától kimegy');
+  const human = e.waiting.lines.filter((l) => (l.kind ? l.kind === 'human' : l.note !== 'hamarosan magától kimegy'));
   const at = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' }).format(new Date(e.at));
   return (
     <div className="exec" data-testid="exec-summary">
@@ -267,7 +277,7 @@ function ExecBox({ data }: { data: Overview }) {
         </table>
         <div className="tiny muted" style={{ marginTop: 4 }}>Tegnap {e.yesterday.pitches} új játékbeküldés és {e.yesterday.informational} hírlevél / értesítés is jött. Az „elküldött” minden kimenő levelet számol (a Gmailből küldöttet is).</div>
 
-        <div style={{ marginTop: 8 }}><b>Rád vár ({human.length})</b>{e.waiting.soon ? <span className="tiny muted"> · {e.waiting.soon} hamarosan magától kimegy</span> : null}</div>
+        <div style={{ marginTop: 8 }}><b>Rád vár ({human.length})</b>{e.waiting.writing ? <span className="tiny muted"> · {e.waiting.writing} levélre a Claude még ír választ</span> : null}{e.waiting.soon ? <span className="tiny muted"> · {e.waiting.soon} hamarosan magától kimegy</span> : null}</div>
         {e.waiting.byReason.length > 0 && <div className="tiny muted" data-testid="exec-reasons">{e.waiting.byReason.map((r) => `${r.n} – ${r.label}`).join(' · ')}</div>}
         <ul style={{ margin: '4px 0 0', paddingLeft: 18 }} data-testid="exec-waiting">
           {human.slice(0, 30).map((l) => <li key={l.threadId}><Link className="lnk" href={`/levelek/${l.threadId}`}>{l.title}</Link> <span className="tiny muted">– {l.note}</span></li>)}

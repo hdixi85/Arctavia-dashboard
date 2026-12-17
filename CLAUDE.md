@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #67, 2026-12-17: Játékok fül kártyákkal; előtte PR #66, 2026-12-17: Dani döntései 1A–8A + spam; előtte PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #68, 2026-12-17: új vizsgált Quest VR-játékok v2 + Meta-oldal ellenőrzés; előtte PR #67, 2026-12-17: Játékok fül kártyákkal; előtte PR #66, 2026-12-17: Dani döntései 1A–8A + spam; előtte PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -324,10 +324,19 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/api/games/scout/sources`; állapot `IMPLEMENTATION_STATUS.md` 55.). Meta Quest hamarosan megjelenők + SideQuest minden: a SideQuest adatszolgáltatásából (a meta.com-ot az app nem kéri le);
    **alapból KI**, csak admin kapcsolja be engedély-megjegyzéssel; nyílt User-Agent, 3 mp szünet, naponta egyszer, 401/403/429-nél magától leáll. Steam: csak hamarosan megjelenő VR, és csak ha Questen is megvan.
    Kizárva (külön lista): csak PC-s VR, Quest nélküli, 2D app / eszköz, mod / port. Egy játék = egy kártya több forráslinkkel. Pont „szerzett / 60” (a hiányzó adat 0, 45-től ajánlott – csak ajánlás).
-   Érdekel / Nem érdekel: módosítható, szűrhető, története megmarad; levelet, levéltervet, feladatot NEM hoz létre. VRDB-kulcs ebben a körben nem kell. Összevonás csak Dani engedélyével;
-   utána az ütemezett feladat promptjába új lépés kell (3j, `scoutGames`): pontozás + stúdió-kutatás forrással, levél / levélterv és döntés nélkül (a prompt ma még nem tartalmaz felderítést).
+   Érdekel / Nem érdekel: módosítható, szűrhető, története megmarad; levelet, levéltervet, feladatot NEM hoz létre. VRDB-kulcs ebben a körben nem kell.
+   Az ütemezett feladat promptja kiegészítve (3j, `scoutGames`, 2026-12-17): pontozás + stúdió-kutatás forrással, levél / levélterv és döntés nélkül.
    vitest 611/611, e2e 533/533.
    **Meta-oldal napi ellenőrzés** (Dani 2026-12-17: „Igen, építsd”, a Meta-próba után – belépés nélkül nincs „Coming soon” lista; a SideQuest-dátum sokszor helykitöltő / elavult): forrás `meta_pages`
    (migráció 068, alapból KI, admin + engedély-megjegyzés); böngésző nélkül a Meta-oldal schema.org adatblokkjából (állapot, ár, eszközök, kategória, kiadó, készítő – dátum NINCS benne);
    csak a hamarosan megjelenőket nézi (Dani: „elég, ha csak a coming soont nézné”; a Meta szerint megjelentet utána nem); kártyán „Meta-oldal:” sor + „SideQuest szerint” dátum; worker 5 percenként ≤ 20 oldal, játékonként naponta 1×; 401/403/429 → leáll (`src/lib/market/meta-page.ts`, `checkMetaPages`, `tests/meta-page.test.ts`).
    vitest 623/623, e2e 535/535. Képernyőképek: `kepernyokepek-12/`.
+   **Összevonva (Dani: „Igen, élesítheted”, 2026-12-17): PR #68**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/jatekok`, `/ma` 307 (8 bájt), `POST /api/games/scout/sources` és `/api/games/…/scout` belépés nélkül 401, `/api/ingest/scout` él, a pendingben `scoutGames` – open 0, mert a források alapból KI). Dani kapcsolja be: Játékok → Új vizsgált játékok → Források (engedély-megjegyzéssel).
+41. **Duplikált játék-adatlapok: a Claude dönt; Játékok fül: 10 legjobb elöl** (Dani 2026-12-17: „ezt nem nekem kellene megállapítani, hanem az agentnek”; „a 10 legjobb … utána legördülő”; terv: „mehet”): kész a munkaágon
+   (migráció 069, `src/lib/game-merge-ai.ts`, `/api/ingest/game-merges`, pendingben `gameMerges`; állapot `IMPLEMENTATION_STATUS.md` 56.). `ugyanaz` csak szó szerinti bizonyítékkal (az app ellenőrzi; az összevonás nem vonható vissza),
+   `kulon` → lezárva, `bizonytalan` → az embernél, a Claude indoklásával. Az „azonos bolti link → magától összevonás” szándékosan NINCS (a levélben említett másik játék linkje téves összevonást okozna) – ezt is a Claude dönti el.
+   vitest 629/629, e2e 541/541, mutáció 6/6. Képernyőképek: `kepernyokepek-13/`. Összevonás csak Dani engedélyével; utána az ütemezett feladat promptjába 3k lépés (`gameMerges`).
+42. **Döntési kártya** (Dani 2026-12-17: „a döntésre várnál csak 1 van, a válaszra várnál 4”, „miért nekem kell válaszolni, és 1-2 szóban mit válaszolnál”; terv: „mehet így”): kész a munkaágon
+   (migráció 070, `src/lib/decisions.ts`, `src/components/DecisionCard.tsx`; állapot `IMPLEMENTATION_STATUS.md` 57.). Döntésre vár = minden levelezés, amelynek tervezete nem megy ki magától (`autoBlockReasons`), + projekt-döntések;
+   kártya: Miért te? · Javaslatom · Elküldöm / Átírom. Új Claude-mező a briefingben: `proposal {action, why, humanReason}` (csak a mostani bejövő levélre; idegen szám → „…”). A 41.-gyel együtt élesítendő, Dani engedélyével;
+   utána az ütemezett feladat 2. lépésébe a `proposal` mező. A vezetői összefoglaló „vár a döntésedre” száma is ehhez igazítva. vitest 636/636, e2e 548/548, mutáció 7/7. Képernyőképek: `kepernyokepek-14/`.
