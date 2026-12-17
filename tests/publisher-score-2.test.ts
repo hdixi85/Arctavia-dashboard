@@ -434,7 +434,7 @@ describe('végső kapu, döntési kártya, felülbírálás, újraszámolás', (
     expect(subOf(s, 'anyagok')).toMatchObject({ rating: 8, source: 'store' });
     expect(subOf(s, 'bolti_allapot')).toMatchObject({ rating: 10, source: 'store' });
     expect(subOf(s, 'build').rating).toBeNull();                                                       // nem ígért buildet, QA még nincs
-    expect(s.facts.stage).toMatchObject({ stage: 1, threshold: 40 });
+    expect(s.facts.stage).toMatchObject({ stage: 1, threshold: 45 });
     const gid = await linkGame(t.threadId);
     await qaReport(gid, 9);
     const before = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM publisher_scores WHERE thread_id = $1`, [t.threadId]))!.n;

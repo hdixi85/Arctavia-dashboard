@@ -6,7 +6,7 @@ import { addGameByLink, appIdsFromSearch, mergeStoreItem, scoutQuestAll, scoutSi
 import { listGames, mergeGames } from '@/lib/games';
 import { gameCards } from '@/lib/game-cards';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
-import { classifySq, parseSq, setSideQuestFetchForTests, SQ_UA, type SqData } from '@/lib/market/sidequest';
+import { classifySq, parseSq, parseSqV2, setSideQuestFetchForTests, sqList, SQ_API_V2, SQ_UA, V2_NOTE_COMING, type SqData } from '@/lib/market/sidequest';
 import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
 import { CHAT_DIM_KEYS, DIMS } from '@/lib/publisher-score';
 import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
@@ -442,4 +442,80 @@ describe('pontozás és döntés', () => {
 it('Steam-keresés azonosítói a képből', () => {
   expect(appIdsFromSearch({ items: [{ name: 'A', logo: 'https://x/apps/7001/c.jpg' }, { name: 'A', logo: 'https://x/apps/7001/c.jpg' }, { name: 'B', logo: 'https://x/apps/7002/c.jpg' }] }))
     .toEqual([{ id: 7001, name: 'A' }, { id: 7002, name: 'B' }]);
+});
+
+describe('SideQuest-tartalék: v3 → dokumentált v2 (Dani 2026-12-17: „b”)', () => {
+  // a dokumentált GET /v2/apps válaszának alakja (élő mintából, 2026-12-17)
+  const v2 = (id: number, name: string, o: Record<string, unknown> = {}) => ({ apps_id: id, listing_type: 'app', name, summary: `${name} is a VR game you play with your hands in a strange world.`,
+    image_url: `https://cdn.sidequestvr.com/file/${id}/icon.png`, video_url: 'https://www.youtube.com/watch?v=x', website: null, supports_quest: true, supports_link: false,
+    supports_pico: false, supports_go: false, early_access: false, oculus_url: '', user_name: 'Uploader Account', created: 1797477301405, ...o });
+  const V2 = [v2(65739, 'Violet VR', { early_access: true }), v2(65800, 'Pico Thing', { supports_quest: false, supports_pico: true }), v2(65801, 'Some PC Mod', { listing_type: 'pc_mod' })];
+  const install = (v3: (u: string) => Response) => {
+    sqUrls = [];
+    setSideQuestFetchForTests((async (u: string) => {
+      sqUrls.push(u);
+      if (u.startsWith(SQ_API_V2)) return new Response(JSON.stringify(/skip=0\b/.test(u) ? V2 : []));
+      return v3(u);
+    }) as unknown as typeof fetch, 0);
+  };
+
+  it('parseSqV2: nem talál ki fejlesztőt / dátumot / műfajt; pc_mod kimarad; a Quest a supports_quest szerint', () => {
+    const d = parseSqV2(V2[0])!;
+    expect(d).toMatchObject({ appsId: '65739', name: 'Violet VR', native: true, quest: true, comingSoon: false, releaseDate: null, earlyAccess: true,
+      developers: [], publishers: [], genres: [], trailer: null, image: 'https://cdn.sidequestvr.com/file/65739/icon.png', url: 'https://sidequestvr.com/app/65739' });
+    expect(parseSqV2(V2[1])).toMatchObject({ quest: false, hardware: ['Pico'] });
+    expect(parseSqV2(V2[2])).toBeNull();
+    expect(parseSqV2({ apps_id: 'x', name: 'Bad' })).toBeNull();
+    expect(parseSqV2(v2(1, 'Q', { oculus_url: 'https://www.oculus.com/experiences/quest/1234567890/' }))).toMatchObject({ meta: true, metaUrl: 'https://www.meta.com/experiences/1234567890/' });
+  });
+
+  it('a v3 eltűnt (404): a hamarosan megjelenők kimaradnak (jelezve), a megjelent SideQuest-játékok a v2-ből jönnek; a v3-at a futásban nem kéri újra', async () => {
+    install(() => new Response('gone', { status: 404 }));
+    await enable(['sq_meta', 'sq_native']);
+    const r = await scoutSideQuest();
+    expect(r.blocked).toBe(false);
+    expect(r.note).toContain(V2_NOTE_COMING);
+    expect(sqUrls.filter((u) => u.includes('/v3/apps'))).toHaveLength(1);
+    const v2u = sqUrls.filter((u) => u.startsWith(SQ_API_V2));
+    expect(v2u.length).toBeGreaterThanOrEqual(1);
+    expect(v2u.every((u) => u.includes('supports_quest=true') && u.includes('listing_type=app') && u.includes('sortOn=created'))).toBe(true);
+    expect(await gameByName('Violet VR')).toHaveLength(1);
+    expect((await gameByName('Violet VR'))[0].developer ?? '').toBe('');   // a feltöltő fiók neve nem kerül be fejlesztőként
+    expect((await q1<{ reason: string }>(`SELECT reason FROM scout_excluded WHERE name = 'Pico Thing'`))!.reason).toBe('nincs_quest');
+    expect(await q1(`SELECT 1 FROM games WHERE name = 'Some PC Mod'`)).toBeNull();
+    expect((await q1<{ last_result: string }>(`SELECT last_result FROM scout_sources WHERE key = 'sq_native'`))!.last_result).toContain('v2');
+    // csak a Meta-forrás bekapcsolva → a v2 nem ad semmit, de nem áll le
+    await q(`UPDATE scout_sources SET active = false WHERE key = 'sq_native'`);
+    expect((await scoutSideQuest()).note).toContain(V2_NOTE_COMING);
+  });
+
+  it('a v3 más alakú választ ad (nincs „hits”): ugyanúgy a v2-re vált', async () => {
+    install(() => new Response(JSON.stringify({ items: [] })));
+    const p = await sqList('RELEASED', 0);
+    expect(p).toMatchObject({ ok: true, via: 'v2', raw: 3 });
+    expect(p.ok && p.items.map((x) => x.name)).toEqual(['Violet VR', 'Pico Thing']);
+  });
+
+  it('elutasításnál (403 / 429) NEM vált a v2-re, hanem leáll; átmeneti hibánál (500) sem vált, legközelebb újra próbál', async () => {
+    for (const st of [403, 429]) {
+      install(() => new Response('no', { status: st }));
+      expect(await sqList('RELEASED', 0)).toEqual({ ok: false, blocked: true, status: st });
+      expect(sqUrls.some((u) => u.startsWith(SQ_API_V2))).toBe(false);
+    }
+    install(() => new Response('oops', { status: 500 }));
+    expect(await sqList('RELEASED', 0)).toEqual({ ok: false, blocked: false, status: 500 });
+    expect(sqUrls.some((u) => u.startsWith(SQ_API_V2))).toBe(false);
+    // a v2 is elutasít → leáll, kikapcsol
+    setSideQuestFetchForTests((async (u: string) => new Response('x', { status: u.startsWith(SQ_API_V2) ? 403 : 404 })) as unknown as typeof fetch, 0);
+    await enable(['sq_native']);
+    const r = await scoutSideQuest();
+    expect(r.blocked).toBe(true);
+    expect((await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'sq_native'`))!.active).toBe(false);
+  });
+
+  it('működő v3 mellett a v2-t nem kéri', async () => {
+    await enable(['sq_meta', 'sq_native']);
+    await scoutSideQuest();
+    expect(sqUrls.some((u) => u.startsWith(SQ_API_V2))).toBe(false);
+  });
 });
