@@ -34,7 +34,7 @@ export function classifyLink(url: string, label = ''): { kind: 'steam' | 'quest'
   if (steam) return { kind: 'steam', externalId: String(steam) };
   const quest = metaIdFromUrl(url);
   if (quest) return { kind: 'quest', externalId: quest };
-  if (/(play\.google\.com\/store|apps\.apple\.com|store\.epicgames\.com|store\.playstation\.com|xbox\.com\/[a-z-]+\/games\/store|nintendo\.com\/[a-z-]+\/store)/i.test(url)) return { kind: 'store', externalId: normUrl(url) };
+  if (/(sidequestvr\.com\/app\/|play\.google\.com\/store|apps\.apple\.com|store\.epicgames\.com|store\.playstation\.com|xbox\.com\/[a-z-]+\/games\/store|nintendo\.com\/[a-z-]+\/store)/i.test(url)) return { kind: 'store', externalId: normUrl(url) };
   if (/(itch\.io|\.apk|\.zip|testflight|\/build|playtest|drive\.google\.com\/.*(build|demo))/i.test(url) || /^(Build|itch\.io)$/.test(label)) return { kind: 'demo', externalId: null };
   if (/(youtube\.com|youtu\.be|vimeo\.com)/i.test(url)) return { kind: 'trailer', externalId: null };
   if (/(pitch|deck|presentation|\.pdf)/i.test(url) || label === 'Deck') return { kind: 'deck', externalId: null };

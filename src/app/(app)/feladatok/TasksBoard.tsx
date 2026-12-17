@@ -13,7 +13,7 @@ type Ev = { id: number; kind: string; from_value: string | null; to_value: strin
 const STATUS: [string, string][] = [['uj', 'Új'], ['folyamatban', 'Folyamatban'], ['review', 'Átnézésre'], ['blokkolt', 'Blokkolt'], ['kesz', 'Kész'], ['elutasitott', 'Elutasítva']];
 const PRIO: [string, string][] = [['magas', 'Magas'], ['kozepes', 'Közepes'], ['alacsony', 'Alacsony']];
 const KIND: [string, string][] = [['feladat', 'Feladat'], ['adatbekeres', 'Adatbekérés'], ['qa', 'QA'], ['bug', 'Hiba (bug)'], ['fejlesztesi_javaslat', 'Fejlesztési javaslat'], ['dontes_elokeszites', 'Döntés-előkészítés']];
-const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat' };
+const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat', jatek: 'játék' };
 const EV: Record<string, string> = { letrehozva: 'Létrehozva', statusz: 'Státusz', felelos: 'Felelős', hatarido: 'Határidő', prioritas: 'Prioritás', megjegyzes: 'Megjegyzés',
   ora: 'Tényleges óra', becsles: 'Becsült óra', fugges: 'Függés', cim: 'Cím', indok: 'Indok módosítva', tipus: 'Típus', elakadas: 'Elakadás oka', torolve: 'Törölve' };
 const lbl = (list: [string, string][], v: string | null) => list.find((x) => x[0] === v)?.[1] ?? v ?? '—';
@@ -96,7 +96,7 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
           </div>
           <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
             {lbl(STATUS, t.status)} · {t.owner_name ?? (t.owner_text || 'nincs felelős')}{t.due_at ? ` · határidő ${day(t.due_at)}` : ''} · {lbl(KIND, t.kind)}
-            {t.project_name && <> · <a href={`/projektek/${t.project_id}`}>{t.project_name}</a></>}{t.source !== 'kezi' ? ` · forrás: ${SRC[t.source] ?? t.source}` : ''}{t.source === 'level' && t.source_ref ? <> · <a href={`/levelek/${t.source_ref}`} data-testid="task-thread-link">levelezés</a></> : null}
+            {t.project_name && <> · <a href={`/projektek/${t.project_id}`}>{t.project_name}</a></>}{t.source !== 'kezi' ? ` · forrás: ${SRC[t.source] ?? t.source}` : ''}{t.source === 'level' && t.source_ref ? <> · <a href={`/levelek/${t.source_ref}`} data-testid="task-thread-link">levelezés</a></> : null}{t.source === 'jatek' && t.source_ref ? <> · <a href={`/jatekok/${t.source_ref}`} data-testid="task-game-link">játék</a></> : null}
           </div>
           {t.status === 'blokkolt' && t.blocked_reason && <div className="tiny b-bad">Elakadás: {t.blocked_reason}</div>}
           {open === t.id && (

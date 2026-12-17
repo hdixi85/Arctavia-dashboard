@@ -17,7 +17,7 @@ import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
-import { scoutSteamLists } from '../src/lib/games/scout';
+import { scoutSteamLists, scoutSteamVr } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
@@ -95,6 +95,11 @@ async function tick() {
     const last = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AND active AS due FROM scout_sources WHERE key = 'steam_lists'`);
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { jobError('felderítés hiba', e); }
+  try {
+    // Steam VR-felderítés (Dani 2026-12-17: csak VR, minden VR-játék): 3 óránként legfeljebb 30 új játék, a Steam terhelését kímélve
+    const vr = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '3 hours') AND active AS due FROM scout_sources WHERE key = 'steam_vr'`);
+    if (vr?.due) console.log(new Date().toISOString(), 'Steam VR-felderítés:', JSON.stringify(await scoutSteamVr(30)));
+  } catch (e) { jobError('VR-felderítés hiba', e); }
   try {
     // Versenytársak (7.1): naponta egy nyilvános bolti pillanatkép (5 percenként legfeljebb 8 játék, a forrásokat kímélve)
     const n = await refreshDueCompetitors(8);

@@ -57,6 +57,86 @@ export async function scoutSteamLists(limit = 15): Promise<{ added: number; seen
   return { added, seen };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Steam VR-felderítés (Dani 2026-12-17: csak VR, minden VR-játék, a legújabbakkal kezdve)
+// ---------------------------------------------------------------------------------------------
+/** A Steam bolt nyilvános keresője (vrsupport=402: „VR Supported”, ebben a „VR Only” is benne van; ellenőrizve 2026-12-17). */
+type SearchJson = { items?: { name?: string; logo?: string }[] };
+const VR_SEARCH = (extra: string, start: number) =>
+  `https://store.steampowered.com/search/results/?json=1&vrsupport=402&category1=998&count=50&start=${Math.max(0, Math.floor(start))}${extra}&cc=us&l=english`;
+/** A találatok Steam-azonosítója a kép URL-jéből (…/apps/<appid>/…) – a keresés JSON-ja azonosítót külön nem ad. */
+export function appIdsFromSearch(j: SearchJson | null): { id: number; name: string }[] {
+  const out: { id: number; name: string }[] = [];
+  for (const it of j?.items ?? []) {
+    const m = /\/apps\/(\d{1,10})\//.exec(it.logo ?? '');
+    if (m && !out.some((x) => x.id === Number(m[1]))) out.push({ id: Number(m[1]), name: (it.name ?? '').slice(0, 200) });
+  }
+  return out;
+}
+/** A felderített játék bolti adata a pontozáshoz (ugyanolyan alakú, mint a levelezés store-ellenőrzése). */
+export const scoutStoreCheck = (sd: SteamData) => ({ key: `steam:${sd.appId}`, at: sd.fetchedAt, verdict: 'bizonytalan' as const, reason: '', similar: [],
+  items: [{ store: 'steam', url: sd.url, steam: sd }] });
+async function saveScoutSteam(gameId: string, sd: SteamData) {
+  const t = sd.trailer ? { store: 'steam', hls: sd.trailer.hls, mp4: sd.trailer.mp4, webm: sd.trailer.webm, poster: sd.trailer.poster, page: sd.url } : null;
+  await q(`UPDATE games SET store_check = $2, scout_vr = $3, trailer = coalesce($4, trailer), trailer_at = CASE WHEN $4::jsonb IS NULL THEN trailer_at ELSE now() END WHERE id = $1`,
+    [gameId, JSON.stringify(scoutStoreCheck(sd)), sd.vrOnly ? 'vr_only' : 'vr_supported', t ? JSON.stringify(t) : null]);
+}
+
+/**
+ * Futásonként legfeljebb `limit` új VR-játék: a hamarosan megjelenők és a legújabbak első oldala, utána a régebbiek lapozva (a hely a scout_sources.cursor-ban).
+ * Már ismert játékot (pitchből, kézzel vagy korábbról) nem vesz fel újra. A régebbi, bolti adat nélküli felderített VR-játékoknak pótolja a bolti adatot.
+ */
+export async function scoutSteamVr(limit = 30): Promise<{ added: number; seen: number; cursor: number; backfilled: number }> {
+  const src = await q1<{ cursor: number }>(`SELECT cursor FROM scout_sources WHERE key = 'steam_vr'`);
+  let cursor = src?.cursor ?? 0, added = 0, seen = 0, backfilled = 0;
+  const done = new Set<number>();
+  const handle = async (it: { id: number; name: string }, origin: string): Promise<'ismert' | 'uj' | 'kihagyva' | 'limit'> => {
+    if (done.has(it.id)) return 'ismert';
+    done.add(it.id); seen++;
+    const url = `https://store.steampowered.com/app/${it.id}/`;
+    if (await findGameByLink(url)) { await q(`UPDATE game_links SET checked_at = now() WHERE kind = 'steam' AND external_id = $1`, [String(it.id)]); return 'ismert'; }
+    if (added >= limit) return 'limit';
+    const sd = (await steamData(it.id, null)).data;
+    if (!sd || !sd.vr) return 'kihagyva';
+    const gid = await gameFromSteam(sd, 'scout');
+    await saveScoutSteam(gid, sd);
+    await addEvent(gid, { at: new Date(), kind: 'felderites', text: `Felderítve: Steam ${it.id} (${origin})`, sourceType: 'scout', sourceRef: url, dedupe: 'felderites' });
+    await scoreGame(gid);
+    added++;
+    return 'uj';
+  };
+  const soon = await getJson<SearchJson>(VR_SEARCH('&filter=comingsoon', 0));
+  const fresh = await getJson<SearchJson>(VR_SEARCH('&sort_by=Released_DESC', 0));
+  if (!soon && !fresh) {
+    await q(`UPDATE scout_sources SET last_run_at = now(), last_result = 'A Steam VR-lista most nem érhető el.' WHERE key = 'steam_vr'`);
+    return { added: 0, seen: 0, cursor, backfilled: 0 };
+  }
+  for (const it of appIdsFromSearch(soon)) await handle(it, 'hamarosan megjelenő VR-játék');
+  for (const it of appIdsFromSearch(fresh)) await handle(it, 'új VR-megjelenés');
+  // régebbiek: legfeljebb 3 oldal futásonként; csak akkor lép tovább, ha az oldal minden játéka már ismert
+  for (let p = 0; p < 3 && added < limit; p++) {
+    const page = await getJson<SearchJson>(VR_SEARCH('&sort_by=Released_DESC', cursor));
+    if (!page) break;
+    const items = appIdsFromSearch(page);
+    if (!items.length) { cursor = 0; break; }           // a lista végére értünk – legközelebb elölről (az új megjelenéseket a fenti oldal hozza)
+    const res: string[] = [];
+    for (const it of items) res.push(await handle(it, 'Steam VR-katalógus'));
+    if (res.includes('limit')) break;
+    cursor += 50;
+  }
+  // bolti adat pótlása a régebben (a régi Steam-listáról) felderített VR-játékoknál
+  const old = await q<{ id: string; ext: string }>(
+    `SELECT g.id, l.external_id AS ext FROM games g JOIN game_links l ON l.game_id = g.id AND l.kind = 'steam' AND l.external_id ~ '^[0-9]+$'
+      WHERE g.origin = 'scout' AND g.platform_group = 'vr' AND g.store_check IS NULL AND g.merged_into IS NULL AND g.deleted_at IS NULL LIMIT 5`);
+  for (const o of old) {
+    const sd = (await steamData(Number(o.ext), null)).data;
+    if (sd) { await saveScoutSteam(o.id, sd); await storeSteamFacts(o.id, sd); backfilled++; }
+  }
+  await q(`UPDATE scout_sources SET last_run_at = now(), cursor = $2, last_result = $1 WHERE key = 'steam_vr'`,
+    [`${seen} VR-játékot néztem meg, ${added} új adatlap${backfilled ? `, ${backfilled} régebbi bolti adata pótolva` : ''}.`, cursor]);
+  return { added, seen, cursor, backfilled };
+}
+
 /** Kézi felvitel store-linkkel. Ha már van ilyen játék (pl. pitchből), azt adja vissza – nem duplikál. */
 export async function addGameByLink(url: string, name: string, userId: string | null, origin: 'kezi' | 'csv' | 'versenytars' = 'kezi', extra: { developer?: string; platforms?: string[]; genre?: string } = {}): Promise<{ id: string; existed: boolean; note?: string }> {
   const existing = await findGameByLink(url);
@@ -69,7 +149,11 @@ export async function addGameByLink(url: string, name: string, userId: string | 
   if (!name.trim()) throw new Error('Ehhez a linkhez add meg a játék nevét is (nem Steam-link, vagy a Steam nem adott adatot).');
   // azonos nevű játék már van → nem hozunk létre újat, csak a linket tesszük hozzá
   const same = await q1<{ id: string }>(`SELECT id FROM games WHERE norm_name = $1 AND merged_into IS NULL AND deleted_at IS NULL LIMIT 1`, [normName(name)]);
-  const id = same?.id ?? await createGame({ name, origin, developer: extra.developer, platforms: extra.platforms, genre: extra.genre, vr: /meta\.com|oculus\.com/.test(url) });
+  // Meta Quest / SideQuest link kézzel (Dani 2026-12-17: amit böngészés közben találtok): VR-játék, az „Új vizsgált játékok” közé kerül. A SideQuest oldalát az app NEM kéri le
+  // (a SideQuest feltételei tiltják a gépi lekérést) – csak a linket menti; a chat a nyílt weben néz utána a fejlesztőnek.
+  const vrStore = /(^|\.)(meta\.com|oculus\.com|sidequestvr\.com)\//i.test(url.replace(/^https?:\/\/(www\.)?/i, '.'));
+  const id = same?.id ?? await createGame({ name, origin, developer: extra.developer, platforms: extra.platforms?.length ? extra.platforms : vrStore ? ['Quest'] : extra.platforms, genre: extra.genre,
+    vr: vrStore, stage: vrStore && origin === 'kezi' ? 'felderitve' : undefined });
   const r = await addLink(id, url, { sourceType: origin === 'versenytars' ? 'kezi' : origin, sourceRef: url, sourceAt: new Date() });
   if (r.conflictGameId) return { id: r.conflictGameId, existed: true };
   const metaId = metaIdFromUrl(url);
@@ -80,6 +164,11 @@ export async function addGameByLink(url: string, name: string, userId: string | 
       if (qd.data.rating !== null || qd.data.ratingCount !== null) await recordMetrics(id, 'quest', { rating: qd.data.rating, rating_count: qd.data.ratingCount }, qd.data.fetchedAt, { filter: 'vrdb.app (a Meta Quest store másolata)', sourceUrl: qd.data.vrdbUrl });
       if (qd.data.price) await addFact(id, { field: 'ar', value: qd.data.price, kind: 'teny', sourceType: 'store', sourceRef: qd.data.vrdbUrl, sourceAt: qd.data.fetchedAt });
       await q(`UPDATE game_links SET checked_at = now() WHERE game_id = $1 AND kind = 'quest'`, [id]);
+      // felderített Quest-játék: a vrdb.app-adat a pontozás bolti adata, a Quest-trailer a kártya videója (a Meta oldalát az app nem nyitja meg)
+      const sc = { key: `quest:${metaId}`, at: qd.data.fetchedAt, verdict: 'bizonytalan', reason: '', similar: [], items: [{ store: 'quest', url, quest: qd.data }] };
+      const tr = qd.data.trailer ? { store: 'quest', hls: null, mp4: qd.data.trailer.mp4, webm: null, poster: qd.data.trailer.poster, page: qd.data.metaUrl } : null;
+      await q(`UPDATE games SET store_check = coalesce(store_check, $2), trailer = coalesce(trailer, $3), trailer_at = CASE WHEN trailer IS NULL AND $3::jsonb IS NOT NULL THEN now() ELSE trailer_at END
+        WHERE id = $1 AND platform_group = 'vr'`, [id, JSON.stringify(sc), tr ? JSON.stringify(tr) : null]);
     } else note = qd.note;
   }
   await scoreGame(id);

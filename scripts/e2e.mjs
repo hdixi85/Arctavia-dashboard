@@ -1084,6 +1084,34 @@ try {
   const csvMsg = (await page.textContent('[data-testid=games-msg]').catch(() => '')) ?? '';
   check('CSV-import: a meglévő nem duplikálódik', csvMsg.includes('1 új') && csvMsg.includes('1 már megvolt'), csvMsg);
 
+  // 15c) Új vizsgált VR-játékok (Dani 2026-12-17): SideQuest-link kézzel → külön nézet, Publisher Score helye, Érdekel / Nem érdekel
+  for (const [u, n] of [['https://sidequestvr.com/app/990001/e2e-scout-alpha', 'E2E Scout Alpha'], ['https://sidequestvr.com/app/990002/e2e-scout-beta', 'E2E Scout Beta']]) {
+    await page.fill('[data-testid=add-url]', u); await page.fill('input[aria-label="Játék neve"]', n); await page.click('[data-testid=add-game]');
+    await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(400);
+  }
+  await page.goto(BASE + '/jatekok');
+  check('Új vizsgált játékok: külön fül számmal; a fő listán nincsenek ott', /Új vizsgált játékok \(\d+\)/.test((await page.textContent('[data-testid=gview-new]')) ?? '')
+    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
+  await page.click('[data-testid=gview-new]');
+  await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
+  const sa = page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha")').first();
+  check('vizsgált játék kártyája: potenciál, ki fejleszti, Érdekel / Nem érdekel; levelezés nincs', await sa.locator('[data-testid=scout-potential]').isVisible()
+    && await sa.locator('[data-testid=scout-dev]').isVisible() && await sa.locator('[data-testid=scout-yes]').isVisible() && await sa.locator('[data-testid=scout-no]').isVisible()
+    && await sa.locator('[data-testid=game-mail-toggle]').count() === 0);
+  await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
+  await sa.locator('[data-testid=scout-yes]').click();
+  await page.waitForSelector('[data-testid=scout-msg]', { timeout: 10000 }).catch(() => null);
+  await page.waitForTimeout(800);
+  const alpha = await one(`SELECT g.id, g.scout_decision, g.stage, (SELECT count(*)::int FROM todos t WHERE t.source = 'jatek' AND t.source_ref = g.id::text AND t.title = 'Fejlesztő megkeresése: E2E Scout Alpha') AS tasks FROM games g WHERE g.name = 'E2E Scout Alpha'`);
+  check('Érdekel → feladat, a játék lekerül az új vizsgáltak közül', alpha.scout_decision === 'erdekel' && alpha.stage === 'uj_megkereses' && alpha.tasks === 1
+    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')), JSON.stringify(alpha));
+  await page.locator('[data-testid=game-card]:has-text("E2E Scout Beta") [data-testid=scout-no]').first().click();
+  await page.waitForTimeout(1200);
+  const beta = await one(`SELECT scout_decision, stage FROM games WHERE name = 'E2E Scout Beta'`);
+  check('Nem érdekel → elutasítva, eltűnik', beta.scout_decision === 'nem_erdekel' && beta.stage === 'elutasitott' && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Beta")')), JSON.stringify(beta));
+  await page.goto(BASE + '/feladatok');
+  check('a feladat a Feladatok között, link a játékra', await page.isVisible('text=Fejlesztő megkeresése: E2E Scout Alpha') && await page.isVisible('[data-testid=task-game-link]'));
+
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
   const tabs = await page.locator('nav.tabbar a').allTextContents();

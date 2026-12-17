@@ -8,6 +8,7 @@ import { maskKeys } from './keys';
 import { steamTrailerFor } from './market/sources';
 import type { GameListItem } from './games';
 import type { StoreCheck } from './inbox';
+import { potentialOf, type DevType, type Potential, type ScoutFact, type ScoutOutreach, type ScoutProfile } from './scout-vr';
 
 /**
  * Játékok fül (Dani 2026-12-17): minden játék kártya, mint a Ma oldal kiemelt lehetőségei – videó (bolti trailer: Steam vagy Meta, ill. a levélben
@@ -23,9 +24,15 @@ export type GameCard = {
   score: number | null; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
   image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null;
   verdict: Verdict;
+  /** felderített VR-játék (levelezés nélkül, Dani 2026-12-17): potenciál, ki fejleszti (forrással), döntés, levélterv */
+  scout: ScoutCard | null;
   /** csak Admin / Csapattag (különben null) */
   mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
 };
+
+export type ScoutCard = { vr: 'vr_only' | 'vr_supported' | null; potential: Potential | null; potentialText: string; devType: DevType; devName: string;
+  typeEvidence: ScoutFact | null; facts: ScoutFact[]; contact: { email: string | null; url: string } | null; researched: boolean;
+  decision: 'erdekel' | 'nem_erdekel' | null; open: boolean; outreach: ScoutOutreach | null };
 
 /**
  * „Menjünk tovább?” – csak a Publisher Score-ból és az emberi döntésből (nem kitalált szöveg). Az emberi döntés mindig előbbre való.
@@ -75,7 +82,8 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const ps = briefs.get(g.id) ?? null;
     // a legjobb pontú levelezés elöl (annak a videója indul), utána a többi a legutóbbi szerint
     const ordered = ps ? [...ts.filter((t) => t.id === ps.threadId), ...ts.filter((t) => t.id !== ps.threadId)] : ts;
-    const media = ordered.map((t) => threadMedia(t.store_check, t.links));
+    // a játék saját bolti adata (felderített játék: Steam / vrdb.app) a levelezések után – kép és trailer akkor is, ha nincs levelezés
+    const media = [...ordered.map((t) => threadMedia(t.store_check, t.links)), ...(g.store_check ? [threadMedia(g.store_check, [])] : [])];
     const e = ex.get(g.id);
     const own: FeaturedVideo | null = e?.trailer && (e.trailer.hls || e.trailer.mp4 || e.trailer.webm)
       ? { kind: 'store', store: e.trailer.store, hls: e.trailer.hls, mp4: e.trailer.mp4, webm: e.trailer.webm, poster: e.trailer.poster, page: e.trailer.page } : null;
@@ -88,6 +96,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const decision = dec.get(g.id) ?? null;
     const main = media.find((m) => m.main)?.main ?? (own ? own.store : null);
     const latest = ts[0];
+    const scout = scoutCard(g, ts.length, ps, mailView);
     const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
     return {
       id: g.id, name: g.name,
@@ -99,6 +108,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       score: ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
       image, videos, mainStore: main,
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
+      scout,
       mail: mailView && ts.length ? {
         summary: summary ? maskKeys(summary).slice(0, 700) : null,
         waitingFor: (latest?.brief?.waitingFor ?? '').trim() || null,
@@ -107,6 +117,21 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       } : null,
     };
   });
+}
+
+/** Felderített VR-játék része a kártyán: csak levelezés nélküli VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
+function scoutCard(g: GameListItem, threads: number, ps: { scoreMin: number; scoreMax: number } | null, mailView: boolean): ScoutCard | null {
+  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin);
+  if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
+  const p = (g.scout_profile ?? null) as ScoutProfile | null;
+  const open = !g.scout_decision && g.stage === 'felderitve';
+  return {
+    vr: g.scout_vr ?? null, potential: ps ? potentialOf(ps.scoreMin, ps.scoreMax) : null, potentialText: p?.potential ?? '',
+    devType: p?.developerType ?? 'ismeretlen', devName: p?.developerName || g.developer || '', typeEvidence: p?.typeEvidence ?? null, facts: p?.studioFacts ?? [],
+    contact: p?.contact ?? null, researched: !!p, decision: g.scout_decision ?? null, open,
+    // a levélterv levél – csak Admin / Csapattag látja
+    outreach: mailView ? ((g.scout_outreach ?? null) as ScoutOutreach | null) : null,
+  };
 }
 
 /** A játék teljes levelezése időrendben (csak Admin / Csapattag hívhatja; a kulcsok kitakarva). */

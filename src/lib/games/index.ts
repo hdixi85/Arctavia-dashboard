@@ -23,6 +23,8 @@ export type GameRow = {
   release_state: string; has_demo: boolean; region: string; languages: string[]; origin: string; stage: Stage; stage_by: 'ai' | 'kezi'; stage_reason: string;
   stage_quote: string; stage_at: string | null; ball: string; next_step: string; first_contact_at: string | null; last_contact_at: string | null;
   rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
+  /** felderített VR-játék (migráció 067): VR-jelleg, a chat profilja (fejlesztő / stúdió forrással), „Érdekel / Nem érdekel”, levélterv */
+  scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null; scout_outreach?: unknown;
 };
 
 const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|gmx|mail|yandex|aol|freemail|citromail)\./i;
@@ -390,7 +392,10 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
   /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
   ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
 
-export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number }): Promise<GameListItem[]> {
+/** Az „Új vizsgált játékok” (Dani 2026-12-17): VR, levelezés nélkül, még nem döntöttünk róla. */
+export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND g.stage = 'felderitve'
+  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
+export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: boolean }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
@@ -399,6 +404,7 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
   else if (f.stage) add(`g.stage = $?`, f.stage);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
+  if (f.scout) where.push(SCOUT_NEW_SQL);
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
@@ -410,9 +416,14 @@ export async function listGames(f: { platform?: string; stage?: string; verdict?
       (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
     FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true
-    LEFT JOIN LATERAL (SELECT x.* FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
-        FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
-      ORDER BY (x.score_min + x.score_max) DESC, x.score_min DESC LIMIT 1) ps ON true
+    LEFT JOIN LATERAL (SELECT y.* FROM (
+        SELECT x.thread_id, x.score_min, x.score_max, x.prescreen, x.trust, 0 AS pri FROM (SELECT DISTINCT ON (s2.thread_id) s2.thread_id, s2.score_min, s2.score_max, s2.prescreen, s2.trust
+          FROM publisher_scores s2 JOIN mail_threads t2 ON t2.id = s2.thread_id WHERE t2.game_id = g.id AND t2.hidden_at IS NULL ORDER BY s2.thread_id, s2.created_at DESC) x
+        UNION ALL
+        -- levelezés nélküli (felderített) játék pontja – csak ha nincs levelezésből származó
+        SELECT NULL::uuid, s3.score_min, s3.score_max, s3.prescreen, s3.trust, 1 FROM (SELECT score_min, score_max, prescreen, trust FROM publisher_scores
+          WHERE thread_id IS NULL AND game_id = g.id ORDER BY created_at DESC LIMIT 1) s3) y
+      ORDER BY y.pri, (y.score_min + y.score_max) DESC, y.score_min DESC LIMIT 1) ps ON true
     WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${p.length}`, p);
 }
 

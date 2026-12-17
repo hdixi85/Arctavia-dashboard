@@ -11,7 +11,7 @@ import type { GameCard } from '@/lib/game-cards';
 type SP = Record<string, string | undefined>;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
 
-export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
+export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutCount: number; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
   sources: { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -27,6 +27,17 @@ export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; game
   return (
     <div className="stack" data-testid="games">
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
+      <div className="chips2" role="tablist" aria-label="Nézet">
+        <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
+        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Új vizsgált játékok ({scoutCount})</Link>
+      </div>
+      {scoutView && (
+        <div className="card small tiny muted" data-testid="scout-intro">
+          VR-játékok, amelyekkel még nem levelezünk: Steam (VR Only és VR Supported) automatikusan, Meta Quest és SideQuest a lenti „Játék felvétele” linkjéből.
+          Publisher Score csak bolti / nyilvános adatból; a fejlesztőről csak forrással igazolt állítás látszik. „Érdekel” → feladat + levélterv (az app nem küldi el), „Nem érdekel” → lekerül.
+        </div>
+      )}
+      {!scoutView && <>
       <div className="chips2" role="group" aria-label="Platform">
         {PLATFORM.map(([k, l]) => <Link key={k} href={href({ p: k || undefined })} className={`chip2 ${((sp.p ?? '') === k) ? 'on' : ''}`} data-testid={`gp-${k || 'mind'}`}>{l}</Link>)}
       </div>
@@ -40,12 +51,19 @@ export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; game
         </select>
         <Link className={`chip2 ${sp.demo === '1' ? 'on' : ''}`} href={href({ demo: sp.demo === '1' ? undefined : '1' })}>Van demó</Link>
       </div>
+      </>}
+      {scoutView && (
+        <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }} data-testid="scout-sort">
+          <option value="">Publisher Score szerint</option><option value="uj">Legújabb</option><option value="ertekeles">Steam-értékelések száma</option>
+        </select>
+      )}
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
+        {scoutView && <input type="hidden" name="nezet" value="uj" />}
         <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
         <button className="btn ghost">Keresés</button>
       </form>
 
-      {merges.length > 0 && (
+      {!scoutView && merges.length > 0 && (
         <section className="stack" style={{ gap: 6 }} data-testid="merge-suggestions">
           <div className="sec">Lehet, hogy ugyanaz a játék – te döntesz ({merges.length})</div>
           {merges.map((m) => (
@@ -61,13 +79,13 @@ export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; game
         </section>
       )}
 
-      <div className="sec">Játékok ({games.length}{games.length >= 60 ? '+' : ''})</div>
-      {games.length === 0 && <p className="empty">Nincs a szűrésnek megfelelő játék.</p>}
-      <GameCards cards={cards} />
+      <div className="sec">{scoutView ? 'Új vizsgált játékok' : 'Játékok'} ({games.length}{games.length >= 60 ? '+' : ''})</div>
+      {games.length === 0 && <p className="empty">{scoutView ? 'Most nincs új vizsgált VR-játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
+      <GameCards cards={cards} canDecide={canDecide} />
 
       <div className="sec">Játék felvétele</div>
       <form className="card stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
-        <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
+        <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, SideQuest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam-linknél nem kell)" aria-label="Játék neve" />
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <button className="btn" disabled={busy} data-testid="add-game">Felvétel</button>
@@ -79,7 +97,7 @@ export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; game
       <details className="card small"><summary>Források ({sources.filter((s) => s.active).length} aktív)</summary>
         <div className="stack" style={{ gap: 4, marginTop: 6 }}>
           {sources.map((s) => <div key={s.key} className="tiny"><b className={s.active ? '' : 'muted'}>{s.active ? '●' : '○'} {s.label}</b>{s.last_run_at ? ` – ${new Date(s.last_run_at).toLocaleString('hu-HU')}: ${s.last_result}` : ''}</div>)}
-          <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `Steam: ${d.seen} játék a listákon, ${d.added} új adatlap.`)} data-testid="scout-now">Steam-listák átnézése most</button>
+          <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `Steam VR: ${d.seen} játék átnézve, ${d.added} új adatlap.`)} data-testid="scout-now">Steam VR-játékok átnézése most</button>
         </div>
       </details>
     </div>

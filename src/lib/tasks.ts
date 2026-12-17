@@ -17,7 +17,7 @@ export const PRIORITY_LABEL: Record<TaskPriority, string> = { magas: 'Magas', ko
 export const KINDS = ['feladat', 'adatbekeres', 'qa', 'bug', 'fejlesztesi_javaslat', 'dontes_elokeszites'] as const;
 export type TaskKind = (typeof KINDS)[number];
 export const KIND_LABEL: Record<TaskKind, string> = { feladat: 'Feladat', adatbekeres: 'Adatbekérés', qa: 'QA', bug: 'Hiba (bug)', fejlesztesi_javaslat: 'Fejlesztési javaslat', dontes_elokeszites: 'Döntés-előkészítés' };
-export const SOURCE_LABEL: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat' };
+export const SOURCE_LABEL: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat', jatek: 'játék' };
 export const VIEWS = ['nekem', 'csapat', 'elakadt'] as const;
 export type TaskView = (typeof VIEWS)[number];
 
