@@ -762,6 +762,20 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   A Gmailből semmi nem törlődik.
 - Teszt: `tests/decisions-1217.test.ts` (12 teszt; 7 szándékos hibából 7-et elkap), `tests/ai.test.ts`. vitest 585/585, e2e 519/519.
 
+## 54. Játékok fül: minden játék kártya videóval, „Mit tudunk róla”, teljes levelezés (Dani 2026-12-17: „ugy jelenne meg a jatek ahogy a ma fulon a kiemelt lehetosegeknel”; „Mindenki kártyát kap”) – munkaágon
+- **Kártya minden játéknak** (a felderítettnek is): kép / videó hang nélkül (ugyanaz a lejátszó, mint a Ma kiemelt sávban: csak a félig látható kártya tölt és játszik),
+  név, Publisher Score + lépés, előszűrés, demó, Steam-értékelés, eredet (`src/lib/game-cards.ts`, `src/app/(app)/jatekok/GameCards.tsx`).
+- **„Mit tudunk róla”:** összefoglaló („Eddig” vagy a chat összefoglalója), levélváltás száma (tőlük / tőlünk, hány levelezésben, utolsó dátum), hol tartunk (szakasz, kinél a labda,
+  következő lépés vagy mire várunk), „Menjünk tovább?” javaslat a Publisher Score lépése és az emberi döntés szerint (a „Kell” / „Nem kell” döntés mindig felülírja).
+- **Teljes levelezés:** kattintásra lenyílik, időrendben, a kulcsok kitakarva (`GET /api/games/[id]/mail`). Csak Admin és Csapattag – Közreműködőnél a kártyán nincs levélszám, összefoglaló,
+  gomb, és az API 403.
+- **Videó:** sorrend: a fő platform bolti trailere (Steam / Meta Quest), a másik bolté, a játék saját trailere, végül a levelezésben linkelt YouTube / Vimeo (legfeljebb 5, ismétlés nélkül).
+  A levelezés nélküli (felderített) játékok Steam-trailerét a worker tölti le (`fillGameTrailers`, futásonként 3, hetente frissít; migráció 066: `games.trailer`, `games.trailer_at`).
+  Ha a Steam nem válaszol, nem ment semmit (később újra próbálja).
+- **Videó kérése a fejlesztőtől (Dani: „elég a Steam … nem menjen ki külön levél”):** a pendingben minden szálnál `hasVideo`; ha nincs bolti trailer és a levelezésben sincs videólink, a chat
+  a válaszlevélben egy mondatban kér gameplay-videót / trailert. Külön levél soha; elutasításban és spamre nem. A régi tervezetek emiatt nem íródnak újra (szándékosan nincs új `chat_rules_changed_at`).
+- Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

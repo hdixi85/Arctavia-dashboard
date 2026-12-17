@@ -56,27 +56,39 @@ export function mainStoreOf(links: { label: string; url: string }[], hasSteam: b
   return vr ? 'quest' : 'steam';
 }
 
-function toGame(r: Row): FeaturedGame {
-  const items = r.store_check?.items ?? [];
+/** Egy videó azonosítója (ismétlés kiszűréséhez). */
+export const videoKey = (v: FeaturedVideo) => (v.kind === 'store' ? `${v.store}:${v.hls ?? v.mp4 ?? v.webm}` : `${v.kind}:${v.id}`);
+
+/**
+ * Egy levelezés videói és képe a bolti adatokból és a levélben linkelt videókból: a fő platform bolti trailere, a másik bolté,
+ * végül a levélben linkelt YouTube / Vimeo (legfeljebb 3, ismétlés nélkül). A Ma kiemelt sávja és a Játékok fül kártyái is ezt használják.
+ */
+export function threadMedia(storeCheck: StoreCheck | null, threadLinks: { label: string; url: string }[] | null) {
+  const items = storeCheck?.items ?? [];
   const steam = items.find((i) => i.steam)?.steam ?? null, quest = items.find((i) => i.quest)?.quest ?? null;
-  const main = mainStoreOf(r.links ?? [], !!steam, !!quest, !!steam?.vr || !!quest);
+  const main = mainStoreOf(threadLinks ?? [], !!steam, !!quest, !!steam?.vr || !!quest);
   const st = steam?.trailer, qt = quest?.trailer;
   const steamVideo: FeaturedVideo | null = steam && st && (st.hls || st.mp4 || st.webm)
     ? { kind: 'store', store: 'steam', hls: st.hls ?? null, mp4: st.mp4, webm: st.webm, poster: st.poster, page: steam.url } : null;
   const questVideo: FeaturedVideo | null = quest && qt?.mp4
     ? { kind: 'store', store: 'quest', hls: null, mp4: qt.mp4, webm: null, poster: qt.poster, page: quest.metaUrl } : null;
   // a levélben linkelt videók (legfeljebb 3, ismétlés nélkül) – ha az egyik nem játszható (pl. a tulajdonos letiltotta a beágyazást), jön a következő
-  const linkVideos = [...new Map((r.links ?? []).map((l) => videoFromUrl(l.url)).filter((v): v is FeaturedVideo => !!v)
-    .map((v) => [v.kind === 'store' ? v.page : `${v.kind}:${v.id}`, v] as const)).values()].slice(0, 3);
+  const linkVideos = [...new Map((threadLinks ?? []).map((l) => videoFromUrl(l.url)).filter((v): v is FeaturedVideo => !!v)
+    .map((v) => [videoKey(v), v] as const)).values()].slice(0, 3);
   const videos = [...(main === 'quest' ? [questVideo, steamVideo] : [steamVideo, questVideo]), ...linkVideos].filter((v): v is FeaturedVideo => !!v);
   const steamImg = steam?.screenshot ?? steam?.headerImage ?? null, questImg = quest?.image ?? null;
+  return { steam, quest, main, videos, image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) };
+}
+
+function toGame(r: Row): FeaturedGame {
+  const { steam, quest, main, videos, image } = threadMedia(r.store_check, r.links);
   const seen = new Set<string>();
   const links = (r.links ?? []).filter((l) => LINK(l.label)).map((l) => ({ label: LINK_NAME[l.label] ?? l.label, url: l.url }))
     .filter((l) => (seen.has(l.label) ? false : (seen.add(l.label), true)));
   return {
     threadId: r.thread_id, href: r.project_id ? `/${r.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${r.project_id}` : `/levelek/${r.thread_id}`,
     name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: shownScore(Number(r.score_min), Number(r.score_max)), prescreen: r.prescreen, trust: r.trust,
-    image: (main === 'quest' ? questImg ?? steamImg : steamImg ?? questImg) ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
+    image: image ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
     video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
     pros: (r.pros ?? []).slice(0, 2), risks: (r.risks ?? []).slice(0, 2), links, scoredAt: r.created_at, mainStore: main,

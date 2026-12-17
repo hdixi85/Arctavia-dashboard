@@ -5,13 +5,13 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import type { GameListItem } from '@/lib/games';
 import { STAGE_LABEL, STAGES } from '@/lib/games/util';
-import { PsBadge } from '@/components/PsBadge';
+import { GameCards } from './GameCards';
+import type { GameCard } from '@/lib/game-cards';
 
 type SP = Record<string, string | undefined>;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
-const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
 
-export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: GameListItem[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
+export function GamesBoard({ sp, games, cards, merges, sources }: { sp: SP; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
   sources: { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -63,26 +63,7 @@ export function GamesBoard({ sp, games, merges, sources }: { sp: SP; games: Game
 
       <div className="sec">Játékok ({games.length}{games.length >= 60 ? '+' : ''})</div>
       {games.length === 0 && <p className="empty">Nincs a szűrésnek megfelelő játék.</p>}
-      <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {games.map((g) => (
-          <li key={g.id}>
-            <Link href={`/jatekok/${g.id}`} className="card small dlink gcard" data-testid="game-card">
-              <div className="row" style={{ gap: 8 }}>
-                <b style={{ flex: 1, overflowWrap: 'anywhere' }}>{g.name}</b>
-                {g.ps_min !== null && g.ps_prescreen ? <PsBadge ps={{ scoreMin: Number(g.ps_min), scoreMax: Number(g.ps_max), prescreen: g.ps_prescreen, trust: g.ps_trust ?? 0, threadId: g.ps_thread ?? '' }} />
-                  : g.threads ? <PsBadge ps={null} /> : <span className="badge b-muted">nincs pont</span>}
-              </div>
-              <div className="tiny muted">{[g.platforms.join(', ') || g.platform_group, g.genre, g.developer].filter(Boolean).join(' · ')}</div>
-              <div className="row tiny" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                <span className="badge b-info">{STAGE_LABEL[g.stage]}</span>
-                {g.has_demo && <span className="badge">demó</span>}
-                {g.steam_reviews !== null && <span className="badge b-muted" title="Az értékelés nem eladás">Steam: {g.steam_reviews} értékelés{g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}</span>}
-                <span className="tiny muted">{ORIGIN[g.origin]}{g.threads ? ` · ${g.threads} levélszál` : ''}</span>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <GameCards cards={cards} />
 
       <div className="sec">Játék felvétele</div>
       <form className="card stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>

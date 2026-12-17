@@ -256,3 +256,12 @@ a.chip2 { text-decoration: none; color: var(--fg); padding: 6px 12px; font-size:
 /* „Van új?” összefoglaló */
 .brief td { vertical-align: top; } .brief td:first-child { min-width: 90px; }
 .bmetrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; } .bmetrics b { font-size: 20px; }
+/* Játékok fül (2026-12-17): minden játék kártya, egymás alatt; széles képernyőn több oszlop */
+.gfeat { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 760px) { .gfeat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1180px) { .gfeat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.gfcard { max-width: none; }
+.gfcard .fimg { height: 190px; }
+.ginfo { border-top: 1px solid var(--line); padding-top: 6px; }
+.gmsg-out { background: var(--bg); }
+.gverdict { display: block; width: fit-content; max-width: 100%; margin-top: 3px; white-space: normal; border-radius: 8px; line-height: 1.4; padding: 3px 8px; }

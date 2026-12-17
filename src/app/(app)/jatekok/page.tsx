@@ -5,6 +5,7 @@ import { q } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
 import { listGames, openMergeSuggestions } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
+import { gameCards } from '@/lib/game-cards';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,10 +19,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }>(`SELECT key, label, active, last_run_at, last_result FROM scout_sources ORDER BY active DESC, key`),
     currentUser(),
   ]);
+  const cards = await gameCards(games, !!user && hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
   return (
     <>
       <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
-      <GamesBoard sp={sp} games={JSON.parse(JSON.stringify(games))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
+      <GamesBoard sp={sp} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
     </>
   );
 }

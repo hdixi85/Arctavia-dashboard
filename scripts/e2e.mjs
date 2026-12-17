@@ -759,6 +759,14 @@ try {
   await page.goto(BASE + '/jatekok');
   await page.waitForSelector('[data-testid=games]');
   check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
+  {
+    const gc = page.locator('[data-testid=game-card]:has-text("Glacier Run")').first();
+    check('Játékok-kártya: kép / videó, „Mit tudunk róla”, levélváltás száma, hol tartunk, menjünk-e tovább', await gc.locator('.fimg').count() === 1 && await gc.locator('[data-testid=game-card-info]').isVisible()
+      && /Levélváltás: \d+ levél/.test((await gc.locator('[data-testid=game-card-mailcount]').textContent()) ?? '') && await gc.locator('[data-testid=game-card-where]').isVisible() && await gc.locator('[data-testid=game-card-verdict]').isVisible());
+    await gc.locator('[data-testid=game-mail-toggle]').click();
+    await gc.locator('[data-testid=game-mail-msg]').first().waitFor({ timeout: 10000 }).catch(() => null);
+    check('Játékok-kártya: kattintásra lenyílik a teljes levelezés', (await gc.locator('[data-testid=game-mail-msg]').count()) > 0 && ((await gc.locator('[data-testid=game-mail-msg]').first().textContent()) ?? '').length > 20);
+  }
   check('kulcskérés / kérdés nem lesz játék', !(await one(`SELECT 1 AS x FROM games WHERE name ILIKE '%steam key%' OR name ILIKE 'Question about%'`)));
   check('összevonási javaslat azonos névnél, más feladónál (nem automatikus)', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")'));
   await page.click('[data-testid=gp-vr]');
@@ -1399,6 +1407,15 @@ try {
     const leak = [];
     for (const pth of ['/levelek', '/ma', '/projektek', '/asztalon']) { const t = await (await p2.request.get(BASE + pth, { maxRedirects: 0 })).text(); if (/Agreement draft|legal@stonepine|Publishing pitch/.test(t)) leak.push(pth); }
     check('Közreműködő: a tiltott oldalak válaszában sincs adat (nem csak átirányít)', leak.length === 0, leak.join(', '));
+  }
+  {
+    const anyGame = (await one(`SELECT game_id FROM mail_threads WHERE subject = 'Publishing pitch: Glacier Run (VR runner)'`)).game_id;
+    await p2.goto(BASE + '/jatekok');
+    await p2.waitForSelector('[data-testid=games]', { timeout: 15000 }).catch(() => null);
+    const html = await (await p2.request.get(BASE + '/jatekok', { maxRedirects: 0 })).text();
+    const gm = await p2.evaluate(async (g) => (await fetch(`/api/games/${g}/mail`)).status, anyGame);
+    check('Közreműködő: Játékok-kártyán nincs levelezés (sem gomb, sem levélszám, sem összefoglaló), a levél-API 403', (await p2.locator('[data-testid=game-card]').count()) > 0
+      && !(await p2.isVisible('[data-testid=game-mail-toggle]')) && !(await p2.isVisible('[data-testid=game-card-mailcount]')) && !/Publishing pitch|Levélváltás:/.test(html) && gm === 403, String(gm));
   }
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());

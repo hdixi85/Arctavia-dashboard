@@ -132,7 +132,9 @@ function EmbedFrame({ v, title, onFail }: { v: Extract<FeaturedVideo, { kind: 'y
 
 const vidKey = (v: FeaturedVideo) => (v.kind === 'store' ? `${v.store}:${v.hls ?? v.mp4 ?? v.webm}` : `${v.kind}:${v.id}`);
 
-function Media({ g }: { g: FeaturedGame }) {
+/** A kártya médiarésze (Ma kiemelt sáv és Játékok fül): bolti trailer / YouTube / Vimeo, kép, pont. */
+export type MediaGame = Pick<FeaturedGame, 'name' | 'image' | 'videos' | 'mainStore'> & { score: number | null };
+export function Media({ g }: { g: MediaGame }) {
   const [ref, vis] = useVisible<HTMLDivElement>();
   // Sorrend: a fő platform bolti trailere, a másik bolté, végül a levélben linkelt YouTube / Vimeo. Ami itt nem játszható vagy hibát jelez, azt átugorjuk.
   // Csak betöltés után döntünk (a szerver nem tudja, milyen böngésző).
@@ -161,7 +163,7 @@ function Media({ g }: { g: FeaturedGame }) {
       {pick && pick.v.kind !== 'store' && vis && <EmbedFrame key={vidKey(pick.v)} v={pick.v} title={`${g.name} – videó`} onFail={failPick} />}
       {link && <a className="ftrailer tiny" href={link.href} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {link.label}</a>}
       {!first && !g.image && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
-      <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (várható pont – a hiányzó adat átlagosnak számít)">{scoreBand(g)}/100</span></span>
+      {g.score !== null && <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (várható pont – a hiányzó adat átlagosnak számít)">{g.score}/100</span></span>}
     </div>
   );
 }
