@@ -17,10 +17,11 @@ const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', 
 
 const DEC = { erdekel: 'Érdekel', nem_erdekel: 'Nem érdekel' } as const;
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'forrás'; } };
+const fmtN = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const Src = ({ f }: { f: { url: string; quote: string } }) => <> (<a className="lnk" href={f.url} target="_blank" rel="noopener noreferrer" title={f.quote}>{host(f.url)}</a>)</>;
 
 /**
- * Felderített Quest-játék (Dani 2026-12-17): „szerzett / 60” (a hiányzó adat értékeletlen), potenciál-mondat, fejlesztő és kiadó külön,
+ * Projektkereső (Dani 2026-12-17): Projekt-pont (100; külön pontozás, a hiányzó adat 0), alatta a Publisher Score első szűrése („szerzett / 60”), potenciál-mondat, fejlesztő és kiadó külön,
  * forrás-linkek; Érdekel / Nem érdekel – módosítható, levelet nem ír és nem küld. Minden állítás forrással (az app szó szerint ellenőrizte).
  */
 function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDecide: boolean }) {
@@ -36,11 +37,29 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
     router.refresh();
   };
   const p = s.points;
+  const pr = s.project;
   const details = s.website || s.prevGames.length || s.publishers.length || s.facts.length || s.contact || s.history.length;
   return (
     <div className="stack" style={{ gap: 4 }} data-testid="scout-info">
+      <div className="tiny" data-testid="proj-score">
+        <b>Projekt-pont:</b>{' '}
+        <span className={`badge ${pr.recommend ? 'b-ok' : 'b-muted'}`} data-testid="proj-points">{pr.total}/{pr.of}</span>
+        {' '}{pr.recommend ? `ajánlott (${pr.threshold} vagy felette)` : `${pr.threshold} alatt – nem ajánlott`}
+        {pr.missing > 0 && <span className="muted"> · nincs adat: {pr.missing} pontnyi szempont</span>}
+      </div>
+      <details className="tiny" data-testid="proj-breakdown"><summary>Miből jön a Projekt-pont?</summary>
+        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+          {pr.criteria.map((c) => <li key={c.key} data-testid={`proj-c-${c.key}`}><b>{c.label}</b>: {c.points}/{c.weight}{c.rating !== null ? <span className="muted"> ({c.rating}/10 – {c.note})</span> : <span className="muted"> – {c.note}</span>}</li>)}
+        </ul>
+      </details>
+      {s.leads.length > 0 && (
+        <div className="tiny" data-testid="proj-leads"><b>Ahol feltűnt:</b>{' '}
+          {s.leads.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a className="lnk" href={l.url} target="_blank" rel="noopener noreferrer" title={l.title}>{l.label}{l.channel ? `: ${l.channel}` : ''}</a>
+            {l.views !== null ? <span className="muted"> ({fmtN(l.views)} megtekintés)</span> : null}{l.unverified ? <span className="muted"> – keresőből, nem ellenőrzött</span> : null}</span>)}
+        </div>
+      )}
       <div className="tiny" data-testid="scout-score">
-        <b>Publisher Score:</b>{' '}
+        <b>Publisher Score (első szűrés):</b>{' '}
         {p ? <>
           <span className={`badge ${p.recommend ? 'b-ok' : 'b-bad'}`} data-testid="scout-points">{p.shown}/{p.of}</span>
           {' '}{p.recommend ? 'ajánlott továbbvizsgálatra (45 vagy felette)' : '45 alatt – nem ajánlott'}

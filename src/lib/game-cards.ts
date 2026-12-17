@@ -9,6 +9,9 @@ import { maskKeys } from './keys';
 import { steamTrailerFor } from './market/sources';
 import type { GameListItem } from './games';
 import type { StoreCheck } from './inbox';
+import { leadsForGames, type GameLead, LEAD_LABEL } from './project-leads';
+import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSettings } from './project-score';
+import { getProjSettings } from './project-score-db';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
@@ -22,7 +25,7 @@ export type GameTrailer = { store: 'steam' | 'quest' | 'sidequest'; hls: string 
 export type GameCard = {
   id: string; name: string; meta: string; origin: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
   steam: string | null;
-  score: number | null; scoreOf: number; noImage?: string; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
+  score: number | null; scoreOf: number; noImage?: string; scoreTitle?: string; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
   image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null;
   verdict: Verdict;
   /** felderített VR-játék (levelezés nélkül, Dani 2026-12-17): potenciál, ki fejleszti (forrással), döntés, levélterv */
@@ -40,6 +43,10 @@ export type ScoutCard = {
   /** forrás-linkek: Meta Quest / SideQuest / Steam (egy játék = egy kártya, több forrás) + az adatforrás feltüntetése */
   sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; metaLine: string; noVideo: boolean;
   decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
+  /** Projekt-pont (100; Dani 2026-12-17: külön pontozás a projektkeresőhöz) – a kártya fő pontja; a Publisher Score felderítési pontja (x / 60) mellette marad */
+  project: ProjScore;
+  /** a játékot azonosító YouTube-videók / Reddit- és TikTok-találatok (projektkereső) */
+  leads: (GameLead & { label: string; unverified: boolean })[];
 };
 
 /**
@@ -83,6 +90,13 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
        FROM games g WHERE g.id = ANY($1)`, [ids]),
   ]);
   const hist = await decisionHistory(games.filter((g) => g.scout_decision || g.store_check).map((g) => g.id));
+  // projektkereső: a felderített (levelezés nélküli) játékok Projekt-pontjához a videók / találatok, a legutóbbi felderítési Publisher Score szempontjai és a beállítás
+  const scoutIds = games.filter((g) => !(g.threads > 0)).map((g) => g.id);
+  const [leads, psDims, projSettings] = await Promise.all([leadsForGames(scoutIds),
+    scoutIds.length ? q<{ game_id: string; dims: Record<string, { rating?: number | null } | undefined> | null }>(`SELECT DISTINCT ON (game_id) game_id, dims FROM publisher_scores
+      WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [scoutIds]) : Promise.resolve([]),
+    getProjSettings()]);
+  const dimsOf = new Map(psDims.map((r) => [r.game_id, r.dims ?? {}]));
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -106,7 +120,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const decision = dec.get(g.id) ?? null;
     const main = media.find((m) => m.main)?.main ?? (own ? (own.store === 'steam' ? 'steam' as const : 'quest' as const) : null);
     const latest = ts[0];
-    const scout = scoutCard(g, ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? []);
+    const scout = scoutCard(g, ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? [], leads.get(g.id) ?? [], dimsOf.get(g.id) ?? {}, projSettings);
     const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
     return {
       id: g.id, name: g.name,
@@ -115,8 +129,9 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
       nextStep: g.next_step, hasDemo: g.has_demo,
       steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
-      // felderített Quest-játéknál a kép sarkában is a „szerzett / 60” (nem a 100-as várható pont)
-      score: scout ? scout.points?.shown ?? null : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: scout ? 60 : 100, noImage: scout ? 'nincs kép' : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
+      // felderített Quest-játéknál a kép sarkában a Projekt-pont (100; projektkereső), nem a levelezéses játékok várható Publisher Score-ja
+      score: scout ? scout.project.total : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: 100, noImage: scout ? 'nincs kép' : undefined,
+      scoreTitle: scout ? 'Projekt-pont (projektkereső): csak mért és nyilvános adatból, a hiányzó adat 0' : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
       image, videos, mainStore: main,
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
       scout,
@@ -132,7 +147,8 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
 
 const SQ_URL = /sidequestvr\.com\/app\//i;
 /** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
-function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[]): ScoutCard | null {
+function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
+  leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): ScoutCard | null {
   const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && g.platforms.includes('Quest');
   if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
   const p = (g.scout_profile ?? null) as Partial<ScoutProfile> | null;
@@ -142,6 +158,7 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
     ...links.filter((l) => l.kind === 'quest').map((l) => ({ label: 'Meta Quest', url: l.url })),
     ...links.filter((l) => l.kind === 'store' && SQ_URL.test(l.url)).map((l) => ({ label: 'SideQuest', url: l.url })),
     ...links.filter((l) => l.kind === 'steam').map((l) => ({ label: 'Steam', url: l.url })),
+    ...leads.map((l) => ({ label: LEAD_LABEL[l.source], url: l.url })),
   ].filter((x) => (seen.has(x.label) ? false : (seen.add(x.label), true)));
   // a Meta-bolti adat a SideQuest adatszolgáltatásából jön – ezt feltüntetjük (a SideQuest-adatlap linkjével)
   const mirror = sqs.find((x) => !x.native);
@@ -156,6 +173,30 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, metaLine: metaStatusLine(meta), noVideo,
     decision: g.scout_decision ?? null, decidedAt: g.scout_decided_at ? fmtDate(g.scout_decided_at) : null, history,
+    project: projectScore(projInputOf(g, links, sqs, meta, leads, dims), settings ?? DEFAULT_PROJ),
+    leads: leads.map((l) => ({ ...l, label: LEAD_LABEL[l.source], unverified: l.source !== 'youtube' })),
+  };
+}
+
+type SqLite = { native: boolean; meta: boolean; ratingCount: number | null };
+/** A Projekt-pont bemenete a kártya adataiból: csak mért / bolti adat és a Publisher Score idézettel alátámasztott szempontjai (a hiányzó adat null → 0 pont). */
+export function projInputOf(g: Pick<GameListItem, 'developer' | 'publisher' | 'store_check' | 'steam_reviews'>, links: { kind: string; url: string }[], sqs: SqLite[], meta: MetaCheck | null,
+  leads: GameLead[], dims: Record<string, { rating?: number | null } | undefined>): ProjInput {
+  const metaStore = links.some((l) => l.kind === 'quest') || sqs.some((x) => x.meta) || !!meta?.ok;
+  const sideQuest = sqs.some((x) => x.native) || links.some((l) => l.kind === 'store' && SQ_URL.test(l.url));
+  const questItems = (g.store_check?.items ?? []).map((i) => i.quest).filter((x): x is NonNullable<typeof x> => !!x);
+  const metaRatings = [meta?.ok ? meta.ratingCount : null, ...questItems.map((x) => x.ratingCount)].filter((x): x is number => typeof x === 'number');
+  const sqRatings = sqs.filter((x) => x.native).map((x) => x.ratingCount).filter((x): x is number => typeof x === 'number');
+  const views = leads.filter((l) => l.source === 'youtube').map((l) => l.views).filter((x): x is number => typeof x === 'number');
+  const r = (k: string) => { const v = dims[k]?.rating; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+  return {
+    quest: metaStore ? 'meta_store' : sideQuest ? 'sidequest' : leads.length ? 'lead' : null,
+    // a Meta-oldal ellenőrzése (ha volt) is megadja a kiadót / készítőt – ha az adatlapon még üres
+    developer: g.developer || (meta?.ok ? meta.creator ?? '' : ''), publisher: g.publisher || (meta?.ok ? meta.publisher ?? '' : ''),
+    hasStoreData: !!g.store_check || !!meta?.ok,
+    signals: { youtubeViews: views.length ? Math.max(...views) : null, sqRatings: sqRatings.length ? Math.max(...sqRatings) : null,
+      metaRatings: metaRatings.length ? Math.max(...metaRatings) : null, steamReviews: g.steam_reviews === null || g.steam_reviews === undefined ? null : Number(g.steam_reviews) },
+    dims: { piac: r('piac'), wishlist: r('wishlist'), keszultseg: r('keszultseg'), csapat: r('csapat') },
   };
 }
 

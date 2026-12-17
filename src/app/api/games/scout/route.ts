@@ -1,11 +1,14 @@
 import { scoutQuestAll } from '@/lib/games/scout';
 import { route } from '@/lib/http';
+import { scanYoutubeProjects } from '@/lib/project-leads';
 
-/** Új vizsgált Quest-játékok: a bekapcsolt források átnézése most (különben a worker naponta egyszer) – Meta Quest / SideQuest, utána Steam. */
+/** Projektkereső: a bekapcsolt források átnézése most (különben a worker naponta egyszer) – Meta Quest / SideQuest, utána Steam, végül a YouTube. */
 export const POST = route(async (_req, u) => {
   if (u.role !== 'admin' && u.role !== 'csapattag') return Response.json({ error: 'Csak Admin vagy Csapattag indíthatja.' }, { status: 403 });
   try {
     const r = await scoutQuestAll();
-    return Response.json({ ok: true, sidequest: r.sidequest.note, steam: r.steam?.note ?? 'A Steam-forrás ki van kapcsolva.', added: r.sidequest.added, blocked: r.sidequest.blocked });
+    // projektkereső: a YouTube-keresés is (ha be van kapcsolva; naponta egyszer – a kézi indítás sem lépi túl a napi keretet)
+    const yt = await scanYoutubeProjects();
+    return Response.json({ ok: true, sidequest: r.sidequest.note, steam: r.steam?.note ?? 'A Steam-forrás ki van kapcsolva.', youtube: yt.note, added: r.sidequest.added, blocked: r.sidequest.blocked });
   } catch (e) { return Response.json({ error: 'A felderítés most nem sikerült: ' + (e as Error).message.slice(0, 160) }, { status: 502 }); }
 });

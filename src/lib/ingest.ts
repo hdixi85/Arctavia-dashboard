@@ -20,6 +20,7 @@ import { moneyOffer } from './draft-tags';
 import { buildUntested } from './build-detect';
 import { threadMedia } from './featured';
 import { scoutPending } from './scout-vr';
+import { leadPending, WEB_MAX_SEARCHES } from './project-leads';
 import { mergeOpenCount } from './game-merge-ai';
 import { PROPOSAL_ACTIONS, storeProposal } from './decisions';
 
@@ -109,6 +110,7 @@ export async function pendingForChat() {
   const untested = await buildUntested(threads.map((t) => t.id));
   const scoreOpen = (await threadsToScore(10)).length;
   const scout = await scoutPending();
+  const leads = await leadPending();
   const spamOpen = await spamFolderOpen();
   const mergeOpen = await mergeOpenCount();
   return {
@@ -137,6 +139,8 @@ export async function pendingForChat() {
     publisherScores: { open: scoreOpen, fetch: '/api/ingest/scores', submit: '/api/ingest/scores' },
     // Új vizsgált VR-játékok (Dani 2026-12-17): levelezés nélküli VR-játékok pontozása + a fejlesztő / stúdió kutatása forrással; „Érdekel” után levélterv (nem megy ki)
     scoutGames: { open: scout.open, fetch: '/api/ingest/scout', submit: '/api/ingest/scout' },
+    // Projektkereső (Dani 2026-12-17): YouTube-videók (az app gyűjti, hivatalos API) + Reddit / TikTok webkereséssel (a chat keres; az app ezeket az oldalakat nem kéri le)
+    projectLeads: { open: leads.open, webSearch: leads.webSearch, fetch: '/api/ingest/project-leads', submit: '/api/ingest/project-leads' },
     // duplikált játék-adatlapok (Dani 2026-12-17): a Claude dönt – ugyanaz (bizonyítékkal) → összevonás, külön → lezárva, bizonytalan → ember
     gameMerges: { open: mergeOpen, fetch: '/api/ingest/game-merges', submit: '/api/ingest/game-merges' },
     // spam (Dani 2026-12-15): a Gmail Spam mappájának chatre váró levelei (csak javaslat; áthelyezni ember dönt)
@@ -162,6 +166,7 @@ export async function pendingForChat() {
       'Döntési javaslat (proposal mező, minden levélszál elemében, amelyre válasz kell): {action: "elutasit" | "folytat" | "infot_ker" | "koszon" | "egyeb", why: 1 rövid magyar mondat (3–120 karakter), hogy miért ezt tennéd (pl. „nem VR, PC-s stratégiai játék”, „van benne potenciál, buildet kérnék”), humanReason: ha a válasz NEM mehet ki magától (autoCategory = null, pénzügy, jogi rész, tárgyalás…), 1 rövid magyar mondat (max. 140), hogy miért kell embernek döntenie (pl. „Felvásárlási ajánlat – üzleti döntés”); különben üres}. Az action feleljen meg a választervnek. Számot csak a levelekből idézve írj. Ha needsReply = false, proposal = null. Ez Dani döntési kártyáján jelenik meg (a Ma oldalon) – rövid, egyértelmű legyen.',
       'Duplikált játék-adatlapok (gameMerges): ha open > 0, kérd le a fetch címen, és a howTo szerint döntsd el minden párról: "ugyanaz" (csak szó szerinti bizonyítékkal a kapott adatokból – az app összevonja, nem vonható vissza), "kulon" (két külön játék) vagy "bizonytalan" (az ember dönt). Levelet ebből nem írsz.',
       'Új vizsgált Quest VR-játékok (scoutGames): ha open > 0, kérd le a fetch címen, és a howTo szerint pontozd a játékokat (amire nincs nyilvános adat, maradjon értékeletlen), nézz utána a fejlesztőnek / stúdiónak és a kiadónak a nyílt weben (csak forrással: URL + szó szerinti idézet; Meta / Oculus, SideQuest, közösségi oldalak és SteamDB nem). Futásonként legfeljebb 3 kérés (egyenként max. 4 játék). Levelet NE írj és ne küldj – az „Érdekel” / „Nem érdekel” a csapat döntése, abba ne szólj bele.',
+      `Projektkereső (projectLeads): ha open > 0 vagy webSearch = true, kérd le a fetch címen, és a howTo szerint azonosítsd a játékokat (minden állítás szó szerinti idézettel a videó / találat címéből vagy leírásából). Reddit / TikTok csak ha webSearch = true: webkeresővel, futásonként legfeljebb ${WEB_MAX_SEARCHES} keresés, a Reddit- és TikTok-oldalakat NE nyisd meg (csak a kereső találatát használd). Levelet NE írj, senkit ne keress meg, döntést ne hozz.`,
       'Publisher Score (publisherScores): ha open > 0, kérd le a fetch címen a pontozandó játékbeküldéseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
       'Előszűrés (a szál publisherScore mezője): ha prescreen = "nem_ment_at" (a játék a legjobb esetben sem éri el az aktuális lépcső küszöbét: első szűrés, vagy emberi teszt után a félúti ellenőrzés), a választerv UDVARIAS ELUTASÍTÁS legyen: köszönd meg a beküldést, írd meg, hogy most nem illik a kiadói portfóliónkba, és sok sikert kívánj – anyagot, adatot ne kérj be, okot vagy pontszámot ne írj, ígéretet ne tégy. Ez erősebb a replyRules anyagbekérési szabályainál. autoCategory = "elutasitas" – akkor is, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: elutasításkor semmit nem vállalunk; a válaszban pénzügyi szó ne legyen); null csak „ember dönt” szabály szerinti helyzetben (rendezvény, kiadói együttműködés, mobiljáték) vagy spam-gyanúnál. priority = "alacsony". KIVÉTEL (Dani 2026-12-16): ha a szálnál buildUntested = true (a fejlesztő játszható buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el – köszönd meg, írd meg, hogy kipróbáljuk (ha még csak ígérte: várjuk), és jelentkezünk; autoCategory = "koszono", és adj feladat-javaslatot: „Build kipróbálása” (kind = "qa", priority = "kozepes"). Ha prescreen = "adat_kell", a szokásos módon kérd be a hiányzó anyagot.',
       'Videó a játékról (a szál hasVideo mezője, Dani 2026-12-17): ha hasVideo = false (a játéknak nincs bolti trailere a Steamen / Meta Questen, és a levelezésben sincs videólink), és a választerv amúgy is írunk a fejlesztőnek (nem elutasítás, nem spam), egy rövid mondatban kérj egy gameplay-videó- vagy trailer-linket (pl. YouTube, Vimeo vagy a store-oldal). Ha hasVideo = true, ne kérj videót. Emiatt külön levelet soha ne írj, és ez önmagában nem ok a null autoCategory-ra.',

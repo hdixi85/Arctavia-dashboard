@@ -199,7 +199,9 @@ describe('felderítés: Meta Quest + SideQuest + Steam', () => {
     expect(bc.scout!.noVideo).toBe(true);
     expect(bc.scout!.release).toMatch(/^Hamarosan · 2027-03-01/);
     expect(bc.scout!.devLine).toBe('Fejlesztői háttér nem igazolt');   // a chat még nem nézett utána
-    expect([bc.score, bc.scoreOf, bc.noImage]).toEqual([null, 60, 'nincs kép']);
+    // a kép sarkában a Projekt-pont (projektkereső, 100): Meta-bolt 25, már van kiadója (Big Pub ≠ Edge Labs) 0, a többi nincs adat
+    expect([bc.score, bc.scoreOf, bc.noImage]).toEqual([25, 100, 'nincs kép']);
+    expect(bc.scout!.project.criteria.find((c) => c.key === 'kiado')).toMatchObject({ rating: 0 });
   });
 
   it('kézi SideQuest-link (névvel a végén) és a felderítés ugyanarra a játékra mutat – nincs duplikátum', async () => {
@@ -362,8 +364,9 @@ describe('pontozás és döntés', () => {
 
     const card = (await gameCards(await listGames({ scout: 'nyitott', stage: '' }), true)).find((c) => c.id === gid)!;
     expect(card.scout!.points).toMatchObject({ shown: row!.scout.shown, of: 60 });
-    // a kép sarkában is a „szerzett / 60” – nem a 100-as várható pont
-    expect([card.score, card.scoreOf]).toEqual([row!.scout.shown, 60]);
+    // a kép sarkában a Projekt-pont (100; projektkereső): Meta-bolt 25 + saját kiadás 15; a Publisher Score „szerzett / 60” a kártyán marad (points)
+    expect([card.score, card.scoreOf]).toEqual([40, 100]);
+    expect(card.score).toBe(card.scout!.project.total);
     expect(card.scout!.devLine).toBe('Stúdió · Nova Forge Studio');
     expect(card.scout!.publisher).toBe('Nova Forge Studio');
     expect(card.scout!.potentialText).toBe('Erős VR-hook.');

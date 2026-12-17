@@ -6,6 +6,7 @@ import { hasArea } from '@/lib/permissions';
 import { listGames, openMergeSuggestions, scoutWhere, type ScoutFilter } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
+import { getProjSettings } from '@/lib/project-score-db';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const scoutView = sp.nezet === 'uj';
   const dontes = sp.dontes === 'kizart' ? 'kizart' : (FILTERS as readonly string[]).includes(sp.dontes ?? '') ? sp.dontes as ScoutFilter : 'nyitott';
   const [games, merges, sources, user, counts, excluded] = await Promise.all([
-    scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, stage: '', q: sp.q, sort: sp.sort, limit: 60 }))
+    scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, stage: '', q: sp.q, sort: sp.sort, limit: 300 }))
       : listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
@@ -33,11 +34,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       ? q<{ source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string }>(`SELECT source, ext_id, name, url, reason, detail, seen_at FROM scout_excluded ORDER BY seen_at DESC, name LIMIT 200`)
       : Promise.resolve([]),
   ]);
-  const cards = await gameCards(games, !!user && hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
+  const cards0 = await gameCards(games, !!user && hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
+  // Projektkereső: alapból a Projekt-pont szerint (a legjobb elöl); a kifejezetten kért rendezés (legújabb stb.) marad
+  const cards = scoutView && !sp.sort ? [...cards0].sort((a, b) => (b.scout?.project.total ?? -1) - (a.scout?.project.total ?? -1)) : cards0;
+  const projSettings = scoutView && user?.role === 'admin' ? await getProjSettings() : null;
   return (
     <>
       <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
-      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
+      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
     </>
   );
 }
