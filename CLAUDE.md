@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #66, 2026-12-17: Dani döntései 1A–8A + spam; előtte PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -313,4 +313,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 38. **Dani döntései a kódátnézés kérdéseire** (2026-12-17: „1. A … 8. A 9. B”) + spam a chattel: kész a munkaágon (migráció 065, `tests/decisions-1217.test.ts`; állapot `IMPLEMENTATION_STATUS.md` 53.).
    Kézzel átírt tervezetű levelezést a 7 napos lezárás nem zár le; elutasítás / köszönő után nincs emlékeztető; új válasz újranyitja a kézzel lezártat; a pont mellett a lépés („Első szűrés: 33 / 83, küszöb 40”);
    szerződés / NDA / kizárólagosság → ember dönt; „Kell” döntésnél nincs elutasítás; a kézi „olvasatlan” megmarad; a „kiemelt lehetőség” csempe a Publisher Score szerint.
-   `GET/POST /api/ingest/thread-actions` spam-része: CSAK Dani kifejezett utasítására. vitest 585/585, e2e 519/519. Nyitott: küszöb 40 → 45? (Dani kérdése). Összevonás csak Dani engedélyével.
+   `GET/POST /api/ingest/thread-actions` spam-része: CSAK Dani kifejezett utasítására. vitest 585/585, e2e 519/519. **Összevonva (Dani: „Elesitheted!”, 2026-12-17): PR #66**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/jatekok` 307 (8 bájt), `/api/autonomy` 401). Küszöb: marad 40 (Dani a 45-re nem válaszolt – kérdezd meg, ha szóba kerül).
+   Spam élesben (Dani utasítására, 2026-12-17): a Spam mappa 20 levele eldöntve – 11 valódi visszahelyezve (9 játékbeküldés, Strange Picnic futó levelezés, „Contact verification” biztonsági figyelmeztetés: valaki Dani nevében gmail-címről ír fejlesztőknek), 9 spam (szolgáltatás-ajánlat, GTA VI-kérés, díjas „scout”); utána az ütemezett feldolgozás kézzel elindítva.

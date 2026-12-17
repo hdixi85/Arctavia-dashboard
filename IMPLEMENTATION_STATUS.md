@@ -743,7 +743,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   kijelzett pont ↔ küszöb, kockázat-jelölés külső módban, „Kell” döntés ↔ elutasító tervezet, automatikus olvasottság ↔ kézi „olvasatlan”, „kiemelt lehetőség” csempe ↔ kiemelt sáv, játék-pénzügy láthatósága).
 - vitest 573/573, e2e 519/519.
 
-## 53. Dani döntései a kódátnézés kérdéseire (2026-12-17: „1. A 2. A 3. A 4. A … 5. A 6. A 7. A 8. A 9. B”) + spam a chattel – munkaágon
+## 53. Dani döntései a kódátnézés kérdéseire (2026-12-17: „1. A 2. A 3. A 4. A … 5. A 6. A 7. A 8. A 9. B”) + spam a chattel – élesítve (PR #66)
 - **1A – 7 napos automatikus lezárás:** a kézzel átírt vagy kézi tervezetű levelezést nem zárja le, és a tervezetét nem teszi elavulttá (`src/lib/maintenance.ts`).
 - **2A – nincs emlékeztető elutasítás / köszönő levél után:** ha a mi utolsó levelünk „Pitch elutasítása” vagy „Köszönő / átnézzük” témájú volt, nem készül utánkövetés (`src/lib/followup.ts`).
   Akkor is így van, ha a levelet ember hagyta jóvá ezzel a témával.
