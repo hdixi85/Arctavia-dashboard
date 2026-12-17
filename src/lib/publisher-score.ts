@@ -87,9 +87,9 @@ export type PublisherScore = {
 // ---------------------------------------------------------------------------------------------
 export const ANCHOR_KEYS = ['reviewsSteam', 'reviewsQuest', 'netUsdSteam', 'netUsdQuest', 'f2pNet12mUsd', 'wishlist', 'profitHuf', 'profitPerHourHuf'] as const;
 export type AnchorKey = (typeof ANCHOR_KEYS)[number];
-/** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu. */
+/** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”; 2026-12-17: első szűrés 45 – „legyen 45 pont”, migráció 072): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu. */
 export type PsSettings = { prescreen: number; midpoint: number; final: number; trustMin: number; automationMin: number; capacityHoursMonth: number; anchors: Record<AnchorKey, number | null> };
-export const DEFAULT_SETTINGS: PsSettings = { prescreen: 40, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2,
+export const DEFAULT_SETTINGS: PsSettings = { prescreen: 45, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2,
   anchors: Object.fromEntries(ANCHOR_KEYS.map((k) => [k, null])) as Record<AnchorKey, number | null> };
 export const DEFAULT_THRESHOLDS = { prescreen: DEFAULT_SETTINGS.prescreen, midpoint: DEFAULT_SETTINGS.midpoint, final: DEFAULT_SETTINGS.final };
 export type Thresholds = typeof DEFAULT_THRESHOLDS;

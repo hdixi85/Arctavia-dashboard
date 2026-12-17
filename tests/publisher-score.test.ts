@@ -102,7 +102,7 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     expect(s.dims.piac).toMatchObject({ rating: 6, source: 'level' });
     expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: 6, source: 'level', quote: QUOTE });
     expect(JSON.stringify(s.dims.piac)).not.toContain('25000');
-    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 4.2, stageMax: 83 - 7 + 4.2, available: 83, threshold: 40 });
+    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 4.2, stageMax: 83 - 7 + 4.2, available: 83, threshold: 45 });
     expect(s.dims.marketing.rating).toBeNull();
     expect(s.final).toBe(false);
     expect(await outCount()).toBe(out0);                                                           // levél nem megy ki
@@ -141,8 +141,8 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     const th = p.threads.find((x) => x.providerThreadId === t.providerThreadId);
     expect(th).toBeTruthy();                                                                         // a régi (anyagbekérő) tervezet újraírásra visszakerül
     // kézzel: chat 43 pont × 0,1 = 4,3; platform PC 6; bolti állapot (dátum nélkül) 4 × 0,3 = 1,2; anyagok (semmi) 2 × 0,4 = 0,8 → 12,3.
-    // Az első lépcsőben nyitott: arány 4 + trend 4 + korábbi játékok 5 + válaszidő 3 + build 4 + creatorok 3 = 23 → legjobb eset 35,3 < 40.
-    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 12.3, stage: 1, stageMin: 12.3, stageMax: 35.3, threshold: 40 });
+    // Az első lépcsőben nyitott: arány 4 + trend 4 + korábbi játékok 5 + válaszidő 3 + build 4 + creatorok 3 = 23 → legjobb eset 35,3 < 45 (Dani 2026-12-17: első szűrés 45).
+    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 12.3, stage: 1, stageMin: 12.3, stageMax: 35.3, threshold: 45 });
     expect((await latestScore(t.threadId))!.dims.platform).toMatchObject({ rating: 6, source: 'store' });
     expect(p.rules.some((r) => /UDVARIAS ELUTASÍTÁS/.test(r))).toBe(true);
     const out0 = await outCount();

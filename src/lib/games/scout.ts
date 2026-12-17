@@ -172,6 +172,7 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
     if (r === 'frissitve' || r === 'ismert') run.updated++;
   };
   let stopped = false;
+  const notes = new Set<string>();   // tartalék (v2) jelzése a futás eredményében
   const stop = async (status: number, blocked: boolean) => {
     stopped = true;
     run.blocked = blocked;
@@ -183,8 +184,9 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
   for (let p = 0; p < 10; p++) {
     const page = await sqList('COMING_SOON', p * 100);
     if (!page.ok) { await stop(page.status, page.blocked); break; }
+    if (page.note) notes.add(page.note);
     for (const d of page.items) await handle(d);
-    if (page.items.length < 100) break;
+    if (page.raw < 100) break;
   }
   // 2) megjelent SideQuest-saját játékok: a legújabb oldal (új megjelenések) + a régebbiek lapozva (a hely a cursor-ban; a végén elölről)
   let cursor = src.find((s) => s.key === 'sq_native')?.cursor ?? 0;
@@ -192,19 +194,22 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
     const first = await sqList('RELEASED', 0);
     if (!first.ok) await stop(first.status, first.blocked);
     else {
+      if (first.note) notes.add(first.note);
       for (const d of first.items) await handle(d);
       let c = Math.max(cursor, 100);
-      for (let i = 0; i < 4 && first.items.length === 100; i++) {
+      for (let i = 0; i < 4 && first.raw === 100; i++) {
         const page = await sqList('RELEASED', c);
         if (!page.ok) { await stop(page.status, page.blocked); break; }
+        if (page.note) notes.add(page.note);
         for (const d of page.items) await handle(d);
-        if (page.items.length < 100) { c = 0; break; }
+        if (page.raw < 100) { c = 0; break; }
         c += 100;
       }
       cursor = c;
     }
   }
-  const result = run.note || `${run.seen} Quest / SideQuest-tételt néztem meg: ${run.added} új adatlap, ${run.updated} frissítve, ${run.excluded} kizárva${run.merges ? `, ${run.merges} összevonási javaslat` : ''}.`;
+  const result = [run.note || `${run.seen} Quest / SideQuest-tételt néztem meg: ${run.added} új adatlap, ${run.updated} frissítve, ${run.excluded} kizárva${run.merges ? `, ${run.merges} összevonási javaslat` : ''}.`,
+    ...notes].join(' ');
   await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1, cursor = CASE WHEN key = 'sq_native' THEN $2 ELSE cursor END WHERE key IN ('sq_meta', 'sq_native') AND (active OR $3)`,
     [result, cursor, run.blocked]);
   return { ...run, note: result };

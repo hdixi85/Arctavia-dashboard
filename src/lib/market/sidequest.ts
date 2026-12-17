@@ -8,13 +8,21 @@ import { metaIdFromUrl, steamAppIdFromUrl } from './sources';
  * Ellenőrizve 2026-12-17: release_status=COMING_SOON | RELEASED szűrő, sortOn=created&descending=true, limit ≤ 100, skip.
  */
 export const SQ_API = 'https://api.sidequestvr.com/v3/apps';
+/**
+ * Tartalék (Dani 2026-12-17: „b”): a v3 nincs a SideQuest nyilvános leírásában (api.sidequestvr.com/docs), a v2 igen (GET /v2/apps, kulcs nélkül).
+ * Ha a v3 eltűnik (404 / 410 / 400) vagy más alakú választ ad, a dokumentált v2-re váltunk. A v2 nem ismeri a „hamarosan megjelenő” állapotot,
+ * a fejlesztőt és a megjelenési dátumot – ezért ilyenkor csak a megjelent SideQuest-saját Quest-játékok jönnek, a Meta Quest hamarosan megjelenők kimaradnak.
+ * Elutasításnál (401 / 403 / 429) NEM váltunk: az a SideQuest döntése, a felderítés megáll.
+ */
+export const SQ_API_V2 = 'https://api.sidequestvr.com/v2/apps';
 export const SQ_UA = 'ArctaviaDesk/1.0 (+https://arctavia.games; game discovery for a VR publisher)';
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 let fetchImpl: Fetch | null = null;
 let gapMs = 3000;
 let last = 0;
-export function setSideQuestFetchForTests(f: Fetch | null, gap = 0) { fetchImpl = f; gapMs = f ? gap : 3000; last = 0; }
+let v3DownUntil = 0;   // ha a v3 eltűnt / megváltozott: 6 óráig nem próbáljuk újra, egyből a v2 megy (kevesebb kérés)
+export function setSideQuestFetchForTests(f: Fetch | null, gap = 0) { fetchImpl = f; gapMs = f ? gap : 3000; last = 0; v3DownUntil = 0; }
 
 export type SqData = {
   appsId: string; name: string; url: string; native: boolean; meta: boolean;
@@ -78,6 +86,32 @@ export function parseSq(h: Hit, fetchedAt = new Date().toISOString()): SqData | 
   };
 }
 
+/**
+ * A dokumentált v2 tétele a mi alakunkban. A v2 csak SideQuest-listázást ad (native); műfaj, fejlesztő, kiadó, dátum, „hamarosan” nincs benne –
+ * ezeket üresen hagyjuk (nem találunk ki semmit; a feltöltő fiók neve nem feltétlenül a fejlesztő, ezért azt sem írjuk be).
+ */
+export function parseSqV2(h: Record<string, unknown>, fetchedAt = new Date().toISOString()): SqData | null {
+  const appsId = String(typeof h.apps_id === 'number' || typeof h.apps_id === 'string' ? h.apps_id : '').trim();
+  const name = str(h.name).slice(0, 200);
+  if (!/^\d{1,12}$/.test(appsId) || !name) return null;
+  if (str(h.listing_type) && str(h.listing_type) !== 'app') return null;   // pc_mod nem kell
+  const metaId = str(h.oculus_url) ? metaIdFromUrl(str(h.oculus_url)) : null;
+  const hw = [h.supports_quest === true && 'Quest', h.supports_link === true && 'PC VR (Link)', h.supports_pico === true && 'Pico',
+    h.supports_go === true && 'Oculus Go', h.supports_magic_leap === true && 'Magic Leap', h.is_webxr === true && 'WebXR'].filter((x): x is string => !!x);
+  const website = str(h.website);
+  const image = cdn(str(h.image_url));
+  return {
+    appsId, name, url: `https://sidequestvr.com/app/${appsId}`, native: true, meta: !!metaId,
+    metaUrl: metaId ? `https://www.meta.com/experiences/${metaId}/` : null, metaId, steamUrl: null, steamAppId: null,
+    releaseStatus: 'RELEASED', comingSoon: false, releaseDate: null, earlyAccess: h.early_access === true, preorder: false,
+    genres: [], developers: [], publishers: [],
+    website: /^https:\/\//i.test(website) ? website.slice(0, 300) : null,
+    description: plainText(str(h.summary)).slice(0, 1500),
+    rating: null, ratingCount: null, trailer: null, image,
+    quest: h.supports_quest === true || !!metaId, hardware: hw, fetchedAt,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Szűrés (Dani 2026-12-17): csak Quest VR-játék; demó, early access, bejelentett jöhet; 2D app, eszköz, mod és csak PC-s VR nem
 // ---------------------------------------------------------------------------------------------
@@ -109,22 +143,48 @@ export function classifySq(d: SqData, opts: { meta: boolean; native: boolean }):
 // ---------------------------------------------------------------------------------------------
 // Lekérés
 // ---------------------------------------------------------------------------------------------
-export type SqPage = { ok: true; total: number; items: SqData[] } | { ok: false; blocked: boolean; status: number };
-export async function sqList(status: 'COMING_SOON' | 'RELEASED', skip: number, limit = 100): Promise<SqPage> {
+export type SqPage = { ok: true; total: number; items: SqData[]; raw: number; via: 'v3' | 'v2'; note?: string } | { ok: false; blocked: boolean; status: number };
+export const V2_NOTE_COMING = 'A SideQuest új listája (v3) most nem elérhető; a dokumentált v2 nem ismeri a „hamarosan megjelenő” állapotot – a Meta Quest hamarosan megjelenők most kimaradnak.';
+export const V2_NOTE_RELEASED = 'A megjelent SideQuest-játékok a dokumentált v2-ből jöttek (műfaj, fejlesztő, dátum nélkül).';
+
+async function getJson(url: string): Promise<{ status: number; json: unknown; parsed: boolean } | null> {
   const wait = last + gapMs - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   last = Date.now();
-  const url = `${SQ_API}?limit=${Math.min(100, Math.max(1, limit))}&skip=${Math.max(0, Math.floor(skip))}&release_status=${status}&sortOn=created&descending=true`;
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 20_000);
   try {
     const r = await (fetchImpl ?? fetch)(url, { headers: { 'User-Agent': SQ_UA, Accept: 'application/json' }, signal: ac.signal });
-    if (!r.ok) return { ok: false, blocked: r.status === 403 || r.status === 429 || r.status === 401, status: r.status };
-    const j = (await r.json()) as { total?: unknown; hits?: unknown };
-    const at = new Date().toISOString();
-    const hits = (Array.isArray(j.hits) ? j.hits : []) as Hit[];
-    return { ok: true, total: Number(j.total) || 0, items: hits.map((h) => parseSq(h, at)).filter((x): x is SqData => !!x) };
+    if (!r.ok) return { status: r.status, json: null, parsed: false };
+    try { return { status: r.status, json: await r.json(), parsed: true }; } catch { return { status: r.status, json: null, parsed: false }; }
   } catch {
-    return { ok: false, blocked: false, status: 0 };
+    return null;   // hálózati hiba / időtúllépés
   } finally { clearTimeout(t); }
+}
+const refused = (status: number) => status === 401 || status === 403 || status === 429;
+
+export async function sqList(status: 'COMING_SOON' | 'RELEASED', skip: number, limit = 100): Promise<SqPage> {
+  const lim = Math.min(100, Math.max(1, limit)), sk = Math.max(0, Math.floor(skip));
+  if (Date.now() >= v3DownUntil) {
+    const r = await getJson(`${SQ_API}?limit=${lim}&skip=${sk}&release_status=${status}&sortOn=created&descending=true`);
+    if (!r) return { ok: false, blocked: false, status: 0 };
+    if (refused(r.status)) return { ok: false, blocked: true, status: r.status };
+    const j = r.json as { total?: unknown; hits?: unknown } | null;
+    if (r.parsed && j && typeof j === 'object' && Array.isArray(j.hits)) {
+      const at = new Date().toISOString();
+      return { ok: true, via: 'v3', total: Number(j.total) || 0, raw: (j.hits as unknown[]).length, items: (j.hits as Hit[]).map((h) => parseSq(h, at)).filter((x): x is SqData => !!x) };
+    }
+    // átmeneti hiba (5xx): nem váltunk, legközelebb újra
+    if (r.status >= 500) return { ok: false, blocked: false, status: r.status };
+    // eltűnt (404 / 410 / 400) vagy más alakú a válasz → tartalék a dokumentált v2-re
+    v3DownUntil = Date.now() + 6 * 3600_000;
+  }
+  if (status === 'COMING_SOON') return { ok: true, via: 'v2', total: 0, raw: 0, items: [], note: V2_NOTE_COMING };
+  const r = await getJson(`${SQ_API_V2}?limit=${lim}&skip=${sk}&supports_quest=true&listing_type=app&sortOn=created&descending=true`);
+  if (!r) return { ok: false, blocked: false, status: 0 };
+  if (refused(r.status)) return { ok: false, blocked: true, status: r.status };
+  if (!r.parsed || !Array.isArray(r.json)) return { ok: false, blocked: false, status: r.status === 200 ? 0 : r.status };
+  const at = new Date().toISOString();
+  const items = (r.json as Record<string, unknown>[]).map((h) => parseSqV2(h, at)).filter((x): x is SqData => !!x);
+  return { ok: true, via: 'v2', total: sk + (r.json as unknown[]).length, raw: (r.json as unknown[]).length, items, note: V2_NOTE_RELEASED };
 }
