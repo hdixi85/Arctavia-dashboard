@@ -7,22 +7,29 @@ import { OverviewBoard } from './OverviewBoard';
 import { taskCounts } from '@/lib/tasks';
 import { suggestionCount } from '@/lib/task-suggestions';
 import { hasArea } from '@/lib/permissions';
+import { recentEveningReports } from '@/lib/evening-report';
+import { EveningReportCard } from '@/components/EveningReportCard';
 
 export const dynamic = 'force-dynamic';
 
 /** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők (legfrissebb levél elöl) – 2–5 perc alatt átnézhető. */
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ esti?: string }> }) {
   const u = await requirePageUser();
   const o = await overview({ admin: u.role === 'admin' });
   const tc = hasArea(u, 'projektek') ? await taskCounts(u.id).catch(() => null) : null;
   const sc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await suggestionCount().catch(() => 0) : 0;
+  // esti jelentés (Dani 2026-12-17): levélcímeket mutat, ezért csak Admin / Csapattag látja
+  const staff = u.role === 'admin' || u.role === 'csapattag';
+  const evening = staff ? await recentEveningReports(7).catch(() => []) : [];
+  const eveningOpen = (await searchParams).esti === '1';
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
       <TopBar title={`Ma · ${day}`}>
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
       </TopBar>
-      <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()} />
+      <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
+        evening={staff ? <EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /> : undefined} />
     </>
   );
 }

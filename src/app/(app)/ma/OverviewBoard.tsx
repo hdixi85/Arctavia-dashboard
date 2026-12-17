@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { BriefingCard } from '@/components/BriefingCard';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { GameFacts } from '@/components/GameFacts';
@@ -21,7 +21,7 @@ import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_A
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
-export function OverviewBoard({ data, briefing, syncState }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus }) {
+export function OverviewBoard({ data, briefing, syncState, evening }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -72,6 +72,7 @@ export function OverviewBoard({ data, briefing, syncState }: { data: Overview; b
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
       <ExecBox data={data} />
+      {evening}
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
