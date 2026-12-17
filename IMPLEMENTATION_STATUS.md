@@ -776,7 +776,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   a válaszlevélben egy mondatban kér gameplay-videót / trailert. Külön levél soha; elutasításban és spamre nem. A régi tervezetek emiatt nem íródnak újra (szándékosan nincs új `chat_rules_changed_at`).
 - Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet. vitest 593/593, e2e 522/522.
 
-## 55. Új vizsgált Quest VR-játékok (Dani 2026-12-17: „csak VR … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; v2: „a steam csak vr coming soon jatekokat nezze … a meta storepagre … comming soonat … a side questen … minden”; a Meta / SideQuest engedély szóban, Dani 2026-12-17) – munkaágon
+## 55. Új vizsgált Quest VR-játékok (Dani 2026-12-17: „csak VR … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; v2: „a steam csak vr coming soon jatekokat nezze … a meta storepagre … comming soonat … a side questen … minden”; a Meta / SideQuest engedély szóban, Dani 2026-12-17) – összevonva, PR #68 (2026-12-17)
 - **Források** (Játékok → Új vizsgált játékok → Források; csak admin kapcsolja):
   - **Meta Quest – hamarosan megjelenők** és **SideQuest – minden játék**: a SideQuest nyilvános adatszolgáltatásából (`api.sidequestvr.com/v3/apps`, ellenőrizve 2026-12-17: 817 hamarosan megjelenő, 22 601 megjelent tétel).
     A Meta-bolti tételeknél a SideQuest a Meta-adatlap linkjét is adja – ez a Meta-kártya forrása. A meta.com-ot az app nem kéri le (az oldal adatai csak JavaScripttel jelennek meg).
@@ -817,6 +817,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - Teszt: `tests/meta-page.test.ts` (12 teszt; 18 szándékos hibából 18-at elkap), e2e 15c: Meta-sor a kártyán, a `meta_pages` alapból KI, megjegyzés nélkül 400.
 - Teszt: `tests/scout-vr.test.ts` (18 teszt; 17 szándékos hibából 17-et elkap), e2e 15c: SideQuest-link → külön nézet → Érdekel / Nem érdekel / módosítás / visszavonás / szűrők, forráskapcsoló engedély-megjegyzéssel.
   vitest 623/623, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
+  Élesítés ellenőrizve (2026-12-17): web + worker success; `/api/ingest/scout` él (067 / 068 lefutott); az ütemezett feladat promptjában új 3j lépés (`scoutGames`).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

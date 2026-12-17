@@ -10,7 +10,7 @@ levelezéséhez, projektekhez, játék-pitchekhez és creatorokhoz. Éles: Rende
 (web + `arctavia-desk-worker` + Postgres). A worker: `scripts/worker.ts` (Gmail-szinkron percenként stb.).
 
 ## Ágak (2026-12-10)
-- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #67, 2026-12-17: Játékok fül kártyákkal; előtte PR #66, 2026-12-17: Dani döntései 1A–8A + spam; előtte PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
+- `main` – élő. Utoljára összevonva: `claude/keen-carson-05w184` (PR #68, 2026-12-17: új vizsgált Quest VR-játékok v2 + Meta-oldal ellenőrzés; előtte PR #67, 2026-12-17: Játékok fül kártyákkal; előtte PR #66, 2026-12-17: Dani döntései 1A–8A + spam; előtte PR #65, 2026-12-17: kódátnézés; előtte PR #64, 2026-12-16: Publisher Score egy számként; korábban PR #52, 2026-12-15: emlékeztető-javítás; előtte PR #51 creator/utánkövetés kapu nélkül). Korábban: `szerepek-meghivo-2` (PR #24, 2026-12-10).
 - **`szerepek-meghivo-2`** – összevonva a `main`-be (PR #24); tartalma:
   1. szerepek + meghívó (Admin / Csapattag / Közreműködő / Olvasó; migráció `024_roles_invites.sql`);
   2. **biztonsági javítás**: `src/proxy.ts` – minden oldal előtt beléptetés + szerep-ellenőrzés
@@ -324,10 +324,11 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/api/games/scout/sources`; állapot `IMPLEMENTATION_STATUS.md` 55.). Meta Quest hamarosan megjelenők + SideQuest minden: a SideQuest adatszolgáltatásából (a meta.com-ot az app nem kéri le);
    **alapból KI**, csak admin kapcsolja be engedély-megjegyzéssel; nyílt User-Agent, 3 mp szünet, naponta egyszer, 401/403/429-nél magától leáll. Steam: csak hamarosan megjelenő VR, és csak ha Questen is megvan.
    Kizárva (külön lista): csak PC-s VR, Quest nélküli, 2D app / eszköz, mod / port. Egy játék = egy kártya több forráslinkkel. Pont „szerzett / 60” (a hiányzó adat 0, 45-től ajánlott – csak ajánlás).
-   Érdekel / Nem érdekel: módosítható, szűrhető, története megmarad; levelet, levéltervet, feladatot NEM hoz létre. VRDB-kulcs ebben a körben nem kell. Összevonás csak Dani engedélyével;
-   utána az ütemezett feladat promptjába új lépés kell (3j, `scoutGames`): pontozás + stúdió-kutatás forrással, levél / levélterv és döntés nélkül (a prompt ma még nem tartalmaz felderítést).
+   Érdekel / Nem érdekel: módosítható, szűrhető, története megmarad; levelet, levéltervet, feladatot NEM hoz létre. VRDB-kulcs ebben a körben nem kell.
+   Az ütemezett feladat promptja kiegészítve (3j, `scoutGames`, 2026-12-17): pontozás + stúdió-kutatás forrással, levél / levélterv és döntés nélkül.
    vitest 611/611, e2e 533/533.
    **Meta-oldal napi ellenőrzés** (Dani 2026-12-17: „Igen, építsd”, a Meta-próba után – belépés nélkül nincs „Coming soon” lista; a SideQuest-dátum sokszor helykitöltő / elavult): forrás `meta_pages`
    (migráció 068, alapból KI, admin + engedély-megjegyzés); böngésző nélkül a Meta-oldal schema.org adatblokkjából (állapot, ár, eszközök, kategória, kiadó, készítő – dátum NINCS benne);
    csak a hamarosan megjelenőket nézi (Dani: „elég, ha csak a coming soont nézné”; a Meta szerint megjelentet utána nem); kártyán „Meta-oldal:” sor + „SideQuest szerint” dátum; worker 5 percenként ≤ 20 oldal, játékonként naponta 1×; 401/403/429 → leáll (`src/lib/market/meta-page.ts`, `checkMetaPages`, `tests/meta-page.test.ts`).
    vitest 623/623, e2e 535/535. Képernyőképek: `kepernyokepek-12/`.
+   **Összevonva (Dani: „Igen, élesítheted”, 2026-12-17): PR #68**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/jatekok`, `/ma` 307 (8 bájt), `POST /api/games/scout/sources` és `/api/games/…/scout` belépés nélkül 401, `/api/ingest/scout` él, a pendingben `scoutGames` – open 0, mert a források alapból KI). Dani kapcsolja be: Játékok → Új vizsgált játékok → Források (engedély-megjegyzéssel).
