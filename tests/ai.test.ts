@@ -245,11 +245,18 @@ describe('csapat válaszai és csendes szálak', () => {
     await q(`UPDATE mail_threads SET last_message_at = now() - interval '10 days' WHERE state = 'valaszra_var'`);
     const keep = (await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE state = 'valaszra_var' LIMIT 1`))!.id;
     await q(`UPDATE mail_threads SET state_overridden = true WHERE id = $1`, [keep]);
+    // Dani 2026-12-17 (1A): kézzel átírt tervezetes levelezés nem zárul le, a tervezet megmarad
+    const ed = await q1<{ thread_id: string; id: string }>(`SELECT d.thread_id, d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
+      WHERE d.status = 'aktiv' AND t.state = 'valaszra_var' AND NOT t.state_overridden AND d.source <> 'utankovetes' LIMIT 1`);
+    expect(ed).not.toBeNull();
+    await q(`UPDATE drafts SET edited = true WHERE id = $1`, [ed!.id]);
     const n = await autoCloseQuiet();
     expect(n).toBeGreaterThan(0);
+    expect((await q1<{ state: string }>('SELECT state FROM mail_threads WHERE id = $1', [ed!.thread_id]))!.state).toBe('valaszra_var');
+    expect((await q1<{ status: string }>('SELECT status FROM drafts WHERE id = $1', [ed!.id]))!.status).toBe('aktiv');
     expect((await q1<{ state: string }>('SELECT state FROM mail_threads WHERE id = $1', [keep]))!.state).toBe('valaszra_var');
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_threads t WHERE state = 'valaszra_var' AND NOT state_overridden AND last_message_at < now() - interval '7 days'
-      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND d.source = 'utankovetes')`))!.n).toBe(0);   // aktív utánkövetés kivétel
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND (d.source IN ('utankovetes', 'kezi') OR d.edited))`))!.n).toBe(0);   // aktív utánkövetés és átírt tervezet kivétel
   });
   it('egyszeri újrasorolás: a korábban „bejövőnek” vett csapatlevél javul, és csak egyszer fut', async () => {
     await inbound('t-old', 'nina@pub.example', 'Nina', 'Publishing offer', 'Interested in our offer?');

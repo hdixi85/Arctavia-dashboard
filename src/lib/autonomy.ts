@@ -10,7 +10,7 @@ import { incompleteParts } from './placeholders';
 import { pushToUsers } from './push';
 import { approveAndSend } from './send';
 import { emailStopped } from './stops';
-import { autoMoneyBlocked, moneyOffer } from './draft-tags';
+import { autoMoneyBlocked, legalTerms, moneyOffer } from './draft-tags';
 import { buildUntested } from './build-detect';
 
 /**
@@ -399,6 +399,7 @@ export const AUTO_BLOCK_LABEL = {
   nincs_tema: 'A Claude nem sorolta rutin témába – ember dönt.',
   tema_ki: 'Ez a téma nincs önállóra kapcsolva.',
   kockazat: 'Kockázati jelölés (pl. jogi, szerződés, vállalás).',
+  jogi: 'Szerződés, NDA vagy kizárólagosság szerepel a levélben – ember dönt.',
   penzugy: 'Pénzügyi tartalom (összeg, díj, előleg, finanszírozás…) vagy pénzügyi kérés a levélben.',
   hatarido: 'Döntési határidő van benne.',
   ai_hiba: 'Tartalék szöveg (AI-hiba).',
@@ -422,7 +423,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** a játék legutóbbi Publisher Score-ja szerint az előszűrés nem ment át (az elutasítás téma feltétele) */
   prescreen_failed?: boolean;
   /** a fejlesztő buildet küldött / ígért, de még nincs emberi QA (Dani 2026-12-16) – elutasítás nem mehet magától */
-  build_untested?: boolean };
+  build_untested?: boolean;
+  /** a bejövő (utolsó) levél szövege – a jogi szavak szerveroldali ellenőrzéséhez (2026-12-17, 5A) */
+  inbound_text?: string };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -433,7 +436,8 @@ async function candidates(): Promise<Candidate[]> {
             s.status AS tried_status, s.message AS tried_message,
             (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
               AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
-            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending
+            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending,
+            coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
@@ -450,6 +454,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
+  if (legalTerms(d.body, d.inbound_text ?? '')) r.push('jogi');
   // elutasításnál és köszönő levélnél csak a mi szövegünkben lévő pénzügyi szó / összeg állít meg (Dani 2026-12-16: A, B) – a bejövő
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
   if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');

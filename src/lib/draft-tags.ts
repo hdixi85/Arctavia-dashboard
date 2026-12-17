@@ -61,3 +61,12 @@ export function autoMoneyBlocked(body: string, tags: string[]): boolean {
 
 /** Első megkeresésnél (még nem írtunk nekik) csak a valóban kockázatos jelölés blokkol; a pénzügyi/vállalási téma csak címke. */
 export const BLOCKING_FIRST_CONTACT = new Set(['jogi', 'tisztazatlan', 'szerzodes']);
+
+/**
+ * Dani 2026-12-17 (5A): szerződés, NDA, kizárólagosság (vagy term sheet / szándéknyilatkozat) a levélben → az önálló küldés megáll, ember dönt.
+ * Szerveroldali ellenőrzés – külső AI módban a chat kockázati jelölésére nem hagyatkozunk. Teljes szóként (a „contractor” vagy az „exclusively on Quest” nem számít).
+ */
+const LEGAL = new RegExp(`${B}(contracts?|agreements?|NDAs?|non[- ]?disclosure|exclusivity|exclusive (deal|rights?|publishing|licen[cs]e|agreement|partnership|contract|distribution)|term[- ]sheets?|letters? of intent|LOI|szerződés\\p{L}*|titoktartás\\p{L}*|kizárólagos\\p{L}*)${E}`, 'iu');
+export function legalTerms(...texts: string[]): boolean {
+  return texts.some((t) => LEGAL.test(t ?? ''));
+}

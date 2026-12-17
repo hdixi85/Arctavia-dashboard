@@ -722,7 +722,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   (a kapu-sor ezt szövegesen jelzi). A 41. szabály marad (a belső felső határ ≥ 85). A chat a `score` mezőt is megkapja.
 - Tesztek: `tests/publisher-score-4.test.ts` (várható pont), `tests/exec-summary.test.ts` (a sorrend a várható pont szerint – az alsó határ szerint más lenne), `tests/featured.test.ts`, `tests/decks-digest.test.ts`, e2e; vitest 564/564, e2e 519/519.
 
-## 52. Kódátnézés: videók, önálló küldés, jogosultság, Publisher Score (Dani 2026-12-17: „nézd át a teljes agent kódot … van-e benne hiba vagy ellentmondás”) – munkaágon
+## 52. Kódátnézés: videók, önálló küldés, jogosultság, Publisher Score (Dani 2026-12-17: „nézd át a teljes agent kódot … van-e benne hiba vagy ellentmondás”) – élesítve (PR #65)
 - **Kiemelt videók:** a Steam-trailer (HLS) asztali Chrome-ban is indul (`hls.js/light`, a kártya méretéhez illő minőség); ha a böngésző nem engedi az automatikus indítást, ▶ gomb;
   hibás / törölt YouTube-videó → a következő videó jön (YouTube-üzenet `onError`); kép nélkül a YouTube-bélyegkép a háttér; a játékonkénti 3 videó-link mind számít;
   a hiányzó vagy 7 napnál régebbi trailert a worker újra lekéri (`trailerAt`). Valódi Chrome-ban kipróbálva (Steam HLS, hibás YouTube → Vimeo, ▶ gomb).
@@ -742,6 +742,25 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Dani döntésére vár (nem változtattam):** lásd a chatben feltett kérdéseket (7 napos automatikus lezárás, utánkövetés önálló elutasítás után, lezárt levelezésbe jött új válasz,
   kijelzett pont ↔ küszöb, kockázat-jelölés külső módban, „Kell” döntés ↔ elutasító tervezet, automatikus olvasottság ↔ kézi „olvasatlan”, „kiemelt lehetőség” csempe ↔ kiemelt sáv, játék-pénzügy láthatósága).
 - vitest 573/573, e2e 519/519.
+
+## 53. Dani döntései a kódátnézés kérdéseire (2026-12-17: „1. A 2. A 3. A 4. A … 5. A 6. A 7. A 8. A 9. B”) + spam a chattel – munkaágon
+- **1A – 7 napos automatikus lezárás:** a kézzel átírt vagy kézi tervezetű levelezést nem zárja le, és a tervezetét nem teszi elavulttá (`src/lib/maintenance.ts`).
+- **2A – nincs emlékeztető elutasítás / köszönő levél után:** ha a mi utolsó levelünk „Pitch elutasítása” vagy „Köszönő / átnézzük” témájú volt, nem készül utánkövetés (`src/lib/followup.ts`).
+  Akkor is így van, ha a levelet ember hagyta jóvá ezzel a témával.
+- **3A – új válasz újranyitja a kézzel lezárt levelezést** (eddig csak sürgős levélnél) (`src/lib/inbox.ts`).
+- **4A – a pont mellett a lépés:** az első két lépésben a szám mellett „Első szűrés: 33 / 83, küszöb 40” (Ma kiemelt sáv; a keskeny jelvényben rövid forma: „53/100 · szűrés 44/83”) – a döntés a lépés pontjaiból
+  (83 / 97 elérhetőből) számol, nem a 100-as várható pontból (`stageText` a `src/lib/ps-subs.ts`-ben). A küszöb nem változott (40 / 60 / 80) – Dani kérdése a 45-ről nyitott.
+- **5A – szerződés / NDA / kizárólagosság → ember dönt:** ha a tervezetben vagy a bejövő levélben ilyen szó van (angol és magyar, teljes szóként), nem megy ki magától
+  („jogi” ok a „Miért nem ment ki magától?” listában) (`legalTerms` a `src/lib/draft-tags.ts`-ben, `src/lib/autonomy.ts`).
+- **6A – „Kell” döntés:** a chat megkapja (`publisherDecision` a pendingben, a döntés után újra írja a választ); elutasítást („elutasitas”) ilyenkor az app nem fogad el:
+  a régi, nem átírt tervezet elavul, a levelezés a chatre vár (`kell_dontes`) (`src/lib/ingest.ts`).
+- **7A – a kézi „olvasatlan” megmarad:** az automatikus olvasottság nem írja felül, amíg nem jön új levél (migráció 065: `mail_threads.manual_unread_msg`; `src/lib/auto-read.ts`).
+- **8A – „kiemelt lehetőség” csempe = Publisher Score:** válaszra váró levelezés, amelynek van Publisher Score-ja és az előszűrésen nem bukott el (ugyanaz az alap, mint a kiemelt sávé) (`src/lib/overview.ts`).
+- **9B:** a játék-pénzügy láthatósága nem változott.
+- **Spam a chattel (Dani utasítására):** `GET /api/ingest/thread-actions` – a Spam mappából még el nem döntött levelek és a beérkezettek spam-gyanúi (kulcs kitakarva); `POST` `spamFolder`
+  [{id, legit, reason}] (valódi levél → vissza a Beérkezőbe; spam → marad) és `actions` `nem_spam` (téves gyanú). Csak admin kulcs, csak Dani kifejezett utasítására, ütemezett futásban soha.
+  A Gmailből semmi nem törlődik.
+- Teszt: `tests/decisions-1217.test.ts` (12 teszt; 7 szándékos hibából 7-et elkap), `tests/ai.test.ts`. vitest 585/585, e2e 519/519.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

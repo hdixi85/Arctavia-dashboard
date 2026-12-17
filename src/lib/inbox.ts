@@ -327,9 +327,9 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     const reason = thread.priority_overridden ? thread.priority_reason : triage.priorityReason;
     const autoProject = triage.projectMatch?.confidence === 'biztos' ? triage.projectMatch.projectId : null;
     const suggestion = triage.projectMatch?.confidence === 'valoszinu' ? triage.projectMatch.projectId : null;
-    // Ha a felhasználó korábban kimondta, hogy erre nem válaszolunk, egy újabb levél (pl. ismételt ajánlat) nem nyitja újra –
-    // kivéve, ha az új levél Magas prioritású.
-    const keepClosed = thread.state === 'nem_igenyel' && thread.state_overridden && triage.priority !== 'surgos';
+    // Dani 2026-12-17 (3A): a kézzel lezárt levelezésbe jött új levél újra megnyitja, ha választ igényel (eddig csak a Magas prioritású nyitotta újra).
+    // Ha az új levél sem igényel választ, a triázs szerint ugyanúgy „Nem igényel választ” marad.
+    const keepClosed = false;
     // előzmény: csak az olvasatlan, választ igénylő marad „válaszra vár” (tervezet nélkül); a többi nem kerül elénk újként
     const state = keepClosed ? 'nem_igenyel' : history ? (thread.unread && triage.needsReply ? 'valaszra_var' : 'nem_igenyel') : triage.needsReply ? 'valaszra_var' : 'nem_igenyel';
     const noReplyReason = history && state === 'nem_igenyel' && triage.needsReply ? HISTORY_REASON : triage.noReplyReason ?? '';
@@ -539,7 +539,7 @@ export async function markThreadUnread(id: string): Promise<void> {
     ORDER BY (direction = 'in') DESC, sent_at DESC LIMIT 1`, [id]);
   if (!m) return;
   await q(`UPDATE mail_messages SET unread = true WHERE id = $1`, [m.id]);
-  await q(`UPDATE mail_threads SET unread = true WHERE id = $1`, [id]);
+  await q(`UPDATE mail_threads SET unread = true, manual_unread_msg = last_message_id WHERE id = $1`, [id]);   // 7A: az automatikus olvasottság nem írja felül
   await mailProvider().markUnread?.(t.provider_thread_id, m.provider_message_id).catch(() => false);
 }
 
