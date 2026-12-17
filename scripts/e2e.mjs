@@ -2254,7 +2254,7 @@ try {
     check('Publisher Score: az első szűrés küszöbe (40) alatt „nem ment át” (a legjobb eset sem éri el)', r.results?.[0]?.ok === true && r.results[0].prescreen === 'nem_ment_at' && r.results[0].scoreMin === 12.1, JSON.stringify(r));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=publisher-score]');
-    check('levél oldala: egy szám (12,1–54,1 → 33,1), előzetes, „Előszűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '33,1/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
+    check('levél oldala: egy szám (12,1–54,1 → 33, egyszer kerekítve), előzetes, „Előszűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '33/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
       && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 8);
     check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Fejlesztőcsapat") :text("nincs adat")'));
     check('PS4: lépcső-sor egy számmal (első szűrés, 12,1–37,1 → 24,6 a 83-ból, küszöb 40) és részpontok (a platform a bolti adatból)', /Első szűrés:.*\b24,6 pont a most elérhető 83-ból, küszöb 40/.test(await page.textContent('[data-testid=ps-stage]')) && !/12,1–/.test(await page.textContent('[data-testid=ps-stage]'))

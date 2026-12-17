@@ -307,3 +307,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 36. **Publisher Score egy számként** (Dani 2026-12-16: „ne tól–ig legyen, hanem egy szám” → „Várható pont”): a hiányzó részpont átlagosnak (5/10) számít (`expectedScore`); a döntések
    a belső alsó–felső határ szerint maradnak (állapot `IMPLEMENTATION_STATUS.md` 51.). **Összevonva (Dani: „Elesitheted!”, 2026-12-16): PR #64**; vitest 564/564, e2e 519/519; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/jatekok` 307 (8 bájt), `/api/ingest/scores` rubricVersion 4, küszöbök 40/60/80).
    Dani 2026-12-16: az önálló küldéssel még nem elégedett – konkrét esetet hoz, ha valami nem tetszik.
+37. **Kódátnézés** (Dani 2026-12-17: „nézd át a teljes agent kódot … hiba vagy ellentmondás”; videók): kész a munkaágon (állapot `IMPLEMENTATION_STATUS.md` 52.).
+   Videók (hls.js, ▶ gomb, hibás YouTube → következő), pénzügyi szavak teljes szóként (a kevés önálló küldés valószínű fő oka), önálló küldés biztonsági javításai,
+   levéltartalom csak Admin / Csapattag (játék- és projektoldal is), Publisher Score apró hibái, worker-átfedés. vitest 573/573, e2e 519/519. Összevonás csak Dani engedélyével.
