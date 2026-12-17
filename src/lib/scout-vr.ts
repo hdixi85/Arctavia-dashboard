@@ -9,6 +9,7 @@ import { DIMS, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from '
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
 import { quoteFound } from './tracking';
 import type { StoreCheck } from './inbox';
+import type { MetaCheck } from './market/meta-page';
 import { BLOCKED_HOSTS, pageText, quoteAtUrl, safeUrl } from './web-verify';
 
 /**
@@ -42,20 +43,32 @@ export type ScoutProfile = {
 // ---------------------------------------------------------------------------------------------
 // Kontextus és alap (basis)
 // ---------------------------------------------------------------------------------------------
-type ScoutRow = { id: string; name: string; developer: string; publisher: string; platforms: string[]; genre: string; store_check: StoreCheck | null; scout_vr: string | null; links: string[] };
+type ScoutRow = { id: string; name: string; developer: string; publisher: string; platforms: string[]; genre: string; store_check: StoreCheck | null; scout_vr: string | null; links: string[];
+  meta_check?: MetaCheck | null };
 
 async function scoutRow(gameId: string): Promise<ScoutRow | null> {
-  return q1<ScoutRow>(`SELECT g.id, g.name, g.developer, g.publisher, g.platforms, g.genre, g.store_check, g.scout_vr,
+  return q1<ScoutRow>(`SELECT g.id, g.name, g.developer, g.publisher, g.platforms, g.genre, g.store_check, g.scout_vr, g.meta_check,
       coalesce((SELECT array_agg(l.url ORDER BY l.url) FROM game_links l WHERE l.game_id = g.id), '{}') AS links
     FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
 }
 
 /** Mire épül a pont: a bolti adat (kulcs + változás ideje) és a linkek. Ha bármelyik változik, újra kell pontozni. */
-export const scoutBasis = (g: { store_check: Pick<StoreCheck, 'key' | 'at'> | null; links: string[] }) =>
-  createHash('sha1').update(`scout|${g.store_check?.key ?? ''}|${g.store_check?.at ?? ''}|${[...g.links].sort().join(',')}`).digest('hex').slice(0, 16);
+/** A Meta-oldal állapota (előrendelhető / kapható / még nem kapható) is része – ha ez változik, újrapontozás; Meta-ellenőrzés nélkül a kulcs ugyanaz, mint eddig. */
+export const scoutBasis = (g: { store_check: Pick<StoreCheck, 'key' | 'at'> | null; links: string[]; meta_check?: { ok: boolean; status?: unknown } | null }) =>
+  createHash('sha1').update(`scout|${g.store_check?.key ?? ''}|${g.store_check?.at ?? ''}|${[...g.links].sort().join(',')}${g.meta_check?.ok && typeof g.meta_check.status === 'string' ? `|meta:${g.meta_check.status}` : ''}`)
+    .digest('hex').slice(0, 16);
 
-const storeTextOf = (g: ScoutRow) => [storeLinesOf(g.store_check), `game=${g.name}`, g.developer ? `developerOnRecord=${g.developer}` : '',
+const storeTextOf = (g: ScoutRow) => [storeLinesOf(g.store_check), metaLinesOf(g.meta_check), `game=${g.name}`, g.developer ? `developerOnRecord=${g.developer}` : '',
   g.publisher ? `publisherOnRecord=${g.publisher}` : ''].filter(Boolean).join('\n');
+/** A Meta-bolti oldal ellenőrzött adatai (ha az admin bekapcsolta a Meta-oldalak ellenőrzését) – a pontozás bolti adata, idézhető. A dátum nincs benne. */
+export function metaLinesOf(m: MetaCheck | null | undefined): string {
+  if (!m?.ok) return '';
+  return [`meta.store.checkedAt=${m.fetchedAt.slice(0, 10)}`, `meta.store.url=${m.url}`, `meta.store.status=${m.status}${m.availability ? ` (${m.availability})` : ''}`,
+    m.price !== null ? `meta.store.price=${m.price} ${m.currency ?? ''}`.trimEnd() : '', m.category ? `meta.store.category=${m.category}` : '',
+    m.subCategories.length ? `meta.store.genres=${m.subCategories.join(', ')}` : '', m.devices.length ? `meta.store.devices=${m.devices.join(', ')}` : '',
+    m.publisher ? `meta.store.publisher=${m.publisher}` : '', m.creator ? `meta.store.developer=${m.creator}` : '',
+    m.ratingCount !== null ? `meta.store.ratingCount=${m.ratingCount}` : ''].filter(Boolean).join('\n');
+}
 
 function contextOf(g: ScoutRow) {
   // egy játéknak több SideQuest-tétele is lehet (pl. a Meta-bolti és a SideQuest-saját) – mindet számba vesszük
@@ -65,7 +78,7 @@ function contextOf(g: ScoutRow) {
   return [`Game: ${g.name}`, `VR: ${vr}`, g.developer ? `Developer on record (store): ${g.developer}` : 'Developer on record: (none)',
     g.publisher ? `Publisher on record (store): ${g.publisher}` : 'Publisher on record: (none)',
     g.platforms.length ? `Platforms on record: ${g.platforms.join(', ')}` : '', g.genre ? `Genre on record: ${g.genre}` : '',
-    `<data>\n${storeLinesOf(g.store_check) || '(no store data – manual link only)'}\n</data>`,
+    `<data>\n${[storeLinesOf(g.store_check), metaLinesOf(g.meta_check)].filter(Boolean).join('\n') || '(no store data – manual link only)'}\n</data>`,
     `Links: ${g.links.join(', ') || 'none'}`].filter(Boolean).join('\n');
 }
 
@@ -80,8 +93,9 @@ export async function scoutToScore(limit = 8): Promise<ScoutRow[]> {
   return out;
 }
 async function scoutDueIds(): Promise<string[]> {
-  const rows = await q<{ id: string; skey: string | null; sat: string | null; links: string[]; last_basis: string | null; last_rubric: number | null; has_profile: boolean }>(
+  const rows = await q<{ id: string; skey: string | null; sat: string | null; links: string[]; last_basis: string | null; last_rubric: number | null; has_profile: boolean; mstat: string | null }>(
     `SELECT g.id, g.store_check->>'key' AS skey, g.store_check->>'at' AS sat, g.scout_profile IS NOT NULL AS has_profile,
+        CASE WHEN g.meta_check->>'ok' = 'true' THEN g.meta_check->>'status' END AS mstat,
         coalesce((SELECT array_agg(l.url ORDER BY l.url) FROM game_links l WHERE l.game_id = g.id), '{}') AS links,
         ls.basis_key AS last_basis, ls.rubric_version AS last_rubric
        FROM games g LEFT JOIN LATERAL (SELECT basis_key, rubric_version FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) ls ON true
@@ -91,7 +105,8 @@ async function scoutDueIds(): Promise<string[]> {
         (coalesce((g.store_check->'items'->0->'sq'->>'comingSoon')::boolean, false) OR coalesce((g.store_check->'items'->0->'steam'->>'comingSoon')::boolean, false)) DESC,
         g.created_at DESC`);
   return rows.filter((r) => !r.has_profile || r.last_rubric !== RUBRIC_VERSION
-    || r.last_basis !== scoutBasis({ store_check: r.skey === null && r.sat === null ? null : { key: r.skey ?? '', at: r.sat ?? '' }, links: r.links })).map((r) => r.id);
+    || r.last_basis !== scoutBasis({ store_check: r.skey === null && r.sat === null ? null : { key: r.skey ?? '', at: r.sat ?? '' }, links: r.links,
+      meta_check: r.mstat ? { ok: true, status: r.mstat } : null })).map((r) => r.id);
 }
 
 export async function scoutForChat() {

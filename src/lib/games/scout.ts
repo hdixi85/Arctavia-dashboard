@@ -3,8 +3,9 @@ import { q, q1 } from '../db';
 import { createHash } from 'node:crypto';
 import type { StoreCheck } from '../inbox';
 import { classifySq, sqList, type SqData } from '../market/sidequest';
+import { fetchMetaPage, metaStatusLine, type MetaCheck } from '../market/meta-page';
 import { getJson, metaIdFromUrl, questData, steamAppIdFromUrl, steamData, type SteamData } from '../market/sources';
-import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, scoreGame, suggestMerge } from './index';
+import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, SCOUT_BASE_SQL, scoreGame, suggestMerge } from './index';
 import { normName, normUrl } from './util';
 
 /**
@@ -250,6 +251,52 @@ export async function scoutQuestAll(): Promise<{ sidequest: ScoutRun; steam: Sco
   const sidequest = await scoutSideQuest(40);
   const steamOn = (await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'steam_vr'`))?.active ?? false;
   return { sidequest, steam: steamOn ? await scoutSteamVr(5) : null };
+}
+
+/**
+ * A felderített Quest-játékok Meta-oldalának ellenőrzése (Dani 2026-12-17) – csak ha az admin bekapcsolta (meta_pages). Játékonként naponta legfeljebb egyszer,
+ * workerfutásonként legfeljebb `limit` oldal (3 mp szünettel, hogy a többi háttérmunka ne álljon). A „Nem érdekel” jelölésűeket nem nézi.
+ * Az átmeneti hiba nem írja felül a korábbi adatot; a „nincs ilyen oldal” mentődik (a kártyán látszik). Elutasító válasznál (401 / 403 / 429) a forrás magától leáll.
+ * A döntést (Érdekel / Nem érdekel) soha nem érinti; levelet nem ír.
+ */
+export async function checkMetaPages(limit = 20): Promise<{ checked: number; released: number; gone: number; failed: number; remaining: number; blocked: boolean; note: string }> {
+  const out = { checked: 0, released: 0, gone: 0, failed: 0, remaining: 0, blocked: false, note: '' };
+  const src = await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'meta_pages'`);
+  if (!src?.active) return { ...out, note: 'A Meta-oldalak ellenőrzése ki van kapcsolva.' };
+  const due = `FROM games g JOIN LATERAL (SELECT external_id FROM game_links WHERE game_id = g.id AND kind = 'quest' AND external_id ~ '^[0-9]{6,20}$' ORDER BY created_at LIMIT 1) l ON true
+    WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
+      AND (g.meta_checked_at IS NULL OR g.meta_checked_at < now() - interval '20 hours')`;
+  const rows = await q<{ id: string; name: string; meta_id: string; prev: MetaCheck | null; rs0: string }>(`SELECT g.id, g.name, l.external_id AS meta_id, g.meta_check AS prev, g.release_state AS rs0 ${due}
+    ORDER BY g.meta_checked_at NULLS FIRST, g.created_at DESC LIMIT $1`, [Math.max(1, Math.min(200, limit))]);
+  if (!rows.length) return { ...out, note: '' };
+  for (const g of rows) {
+    const r = await fetchMetaPage(g.meta_id);
+    if (!r.ok && r.reason === 'letiltva') {
+      out.blocked = true;
+      out.note = `A Meta elutasította a lekérést (HTTP ${r.status}) – a Meta-oldalak ellenőrzése leállt. Admin kapcsolhatja vissza.`;
+      await q(`UPDATE scout_sources SET active = false, blocked_at = now() WHERE key = 'meta_pages'`);
+      break;
+    }
+    out.checked++;
+    if (!r.ok && r.reason !== 'nincs_oldal') { out.failed++; await q(`UPDATE games SET meta_checked_at = now() WHERE id = $1`, [g.id]); continue; }
+    if (!r.ok) out.gone++;
+    const rs = r.ok ? (r.status === 'megjelent' ? 'megjelent' : r.status === 'elorendelheto' ? 'hamarosan' : null) : null;
+    await q(`UPDATE games SET meta_check = $2, meta_checked_at = now(), release_state = coalesce($3, release_state),
+        publisher = CASE WHEN publisher = '' AND $4 <> '' THEN $4 ELSE publisher END, developer = CASE WHEN developer = '' AND $5 <> '' THEN $5 ELSE developer END WHERE id = $1`,
+    [g.id, JSON.stringify(r), rs, r.ok ? r.publisher ?? '' : '', r.ok ? r.creator ?? '' : '']);
+    await q(`UPDATE game_links SET checked_at = now() WHERE game_id = $1 AND kind = 'quest'`, [g.id]);
+    // állapotváltozás → bejegyzés a játék történetébe. Első ellenőrzésnél csak akkor, ha a „hamarosan” jelölésű játék már kapható, vagy az oldalt levették.
+    const prevKey = g.prev ? (g.prev.ok ? g.prev.status : 'nincs_oldal') : null;
+    const key = r.ok ? r.status : 'nincs_oldal';
+    if (key !== prevKey && (prevKey !== null || (key === 'megjelent' && g.rs0 === 'hamarosan') || key === 'nincs_oldal')) {
+      if (key === 'megjelent') out.released++;
+      await addEvent(g.id, { at: new Date(), kind: 'felderites', text: `Meta-oldal: ${metaStatusLine(r as MetaCheck)}`, sourceType: 'scout', sourceRef: r.url, dedupe: `meta:${key}:${r.fetchedAt.slice(0, 10)}` });
+    }
+  }
+  out.remaining = Number((await q1<{ n: number }>(`SELECT count(*)::int AS n ${due}`))?.n ?? 0);
+  const result = out.note || `${out.checked} Meta-oldal ellenőrizve: ${out.released} újonnan kapható, ${out.gone} nem érhető el${out.failed ? `, ${out.failed} most nem sikerült` : ''}; hátra ma: ${out.remaining}.`;
+  await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1 WHERE key = 'meta_pages' AND (active OR $2)`, [result, out.blocked]);
+  return { ...out, note: result };
 }
 
 /** Kézi felvitel store-linkkel. Ha már van ilyen játék (pl. pitchből), azt adja vissza – nem duplikál. */

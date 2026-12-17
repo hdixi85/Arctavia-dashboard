@@ -3,7 +3,8 @@ import { threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featu
 import { psBriefsForGames } from './publisher-score';
 import { shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
-import { fmtDate } from './time';
+import { budapestDay, fmtDate } from './time';
+import { metaStatusLine, type MetaCheck } from './market/meta-page';
 import { maskKeys } from './keys';
 import { steamTrailerFor } from './market/sources';
 import type { GameListItem } from './games';
@@ -37,7 +38,7 @@ export type ScoutCard = {
   typeEvidence: ScoutFact | null; website: ScoutFact | null; prevGames: ScoutFact[]; publishers: ScoutFact[]; facts: ScoutFact[];
   contact: { email: string | null; url: string } | null; researched: boolean;
   /** forrás-linkek: Meta Quest / SideQuest / Steam (egy játék = egy kártya, több forrás) + az adatforrás feltüntetése */
-  sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; noVideo: boolean;
+  sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; metaLine: string; noVideo: boolean;
   decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
 };
 
@@ -145,16 +146,32 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
   // a Meta-bolti adat a SideQuest adatszolgáltatásából jön – ezt feltüntetjük (a SideQuest-adatlap linkjével)
   const mirror = sqs.find((x) => !x.native);
   const dataCredit = mirror && !sources.some((x) => x.label === 'SideQuest') ? { label: 'adat: SideQuest', url: mirror.url } : null;
-  const soon = sqs.find((x) => x.comingSoon), ea = sqs.some((x) => x.earlyAccess);
-  const release = [soon ? `Hamarosan${soon.releaseDate ? ` · ${soon.releaseDate}` : ''}` : sqs.length ? 'Megjelent' : '', ea ? 'Early Access' : ''].filter(Boolean).join(' · ');
+  const ea = sqs.some((x) => x.earlyAccess);
+  const meta = (g.meta_check ?? null) as MetaCheck | null;
+  const release = [releaseText(sqs, meta), ea ? 'Early Access' : ''].filter(Boolean).join(' · ');
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
     points: ps?.scout ?? null, potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
-    contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, noVideo,
+    contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, metaLine: metaStatusLine(meta), noVideo,
     decision: g.scout_decision ?? null, decidedAt: g.scout_decided_at ? fmtDate(g.scout_decided_at) : null, history,
   };
+}
+
+/**
+ * Megjelenés a kártyán (Dani 2026-12-17). A SideQuest dátuma gyakran csak helykitöltő (pl. év vége) vagy elavult, ezért mindig „SideQuest szerint” jelöléssel;
+ * ha már elmúlt, de még „hamarosan”, ezt kiírjuk. Ha a Meta-oldal szerint a játék már kapható, az számít (a Meta-oldal a frissebb).
+ */
+export function releaseText(sqs: { comingSoon: boolean; releaseDate: string | null }[], meta: MetaCheck | null, today = budapestDay(new Date())): string {
+  if (meta?.ok && meta.status === 'megjelent') return 'Megjelent (Meta-oldal szerint)';
+  const soon = sqs.find((x) => x.comingSoon);
+  if (soon) {
+    const d = soon.releaseDate;
+    if (!d) return meta?.ok && meta.status === 'elorendelheto' ? 'Hamarosan (előrendelhető)' : 'Hamarosan';
+    return d < today ? `Hamarosan – a SideQuest dátuma (${d}) már elmúlt, nem friss` : `Hamarosan · ${d} (SideQuest szerint)`;
+  }
+  return sqs.length ? 'Megjelent' : meta?.ok && meta.status === 'elorendelheto' ? 'Hamarosan (előrendelhető)' : '';
 }
 
 /** A játék teljes levelezése időrendben (csak Admin / Csapattag hívhatja; a kulcsok kitakarva). */

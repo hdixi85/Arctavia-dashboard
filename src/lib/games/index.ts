@@ -24,7 +24,7 @@ export type GameRow = {
   stage_quote: string; stage_at: string | null; ball: string; next_step: string; first_contact_at: string | null; last_contact_at: string | null;
   rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
   /** felderített Quest-játék (migráció 067): VR-jelleg, kiadó (külön a fejlesztőtől), a chat profilja (fejlesztő / stúdió forrással), „Érdekel / Nem érdekel” (módosítható) */
-  scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; publisher?: string; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null;
+  scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; meta_check?: unknown; meta_checked_at?: string | null; publisher?: string; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null;
   scout_decided_at?: string | null; scout_decided_by?: string | null;
 };
 
@@ -381,10 +381,11 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     await c.query(`UPDATE games SET platforms = ARRAY(SELECT DISTINCT x FROM unnest(platforms || $2::text[]) x), platform_group = CASE WHEN $3 = 'vr' THEN 'vr' ELSE platform_group END,
         publisher = CASE WHEN publisher = '' THEN $4 ELSE publisher END, store_check = coalesce(store_check, $5::jsonb), scout_vr = coalesce(scout_vr, $6),
         scout_profile = coalesce(scout_profile, $7::jsonb), scout_profile_at = coalesce(scout_profile_at, $8),
-        scout_decision = $9, scout_decided_at = CASE WHEN $10 THEN $11 ELSE scout_decided_at END, scout_decided_by = CASE WHEN $10 THEN $12::uuid ELSE scout_decided_by END
+        scout_decision = $9, scout_decided_at = CASE WHEN $10 THEN $11 ELSE scout_decided_at END, scout_decided_by = CASE WHEN $10 THEN $12::uuid ELSE scout_decided_by END,
+        meta_check = coalesce(meta_check, $13::jsonb), meta_checked_at = CASE WHEN meta_check IS NULL THEN $14::timestamptz ELSE meta_checked_at END
       WHERE id = $1`, [keepId, drop.platforms, drop.platform_group, drop.publisher ?? '', drop.store_check ? JSON.stringify(drop.store_check) : null, drop.scout_vr ?? null,
       drop.scout_profile ? JSON.stringify(drop.scout_profile) : null, (drop as { scout_profile_at?: string | null }).scout_profile_at ?? null,
-      decision, fromDrop, drop.scout_decided_at ?? null, drop.scout_decided_by ?? null]);
+      decision, fromDrop, drop.scout_decided_at ?? null, drop.scout_decided_by ?? null, drop.meta_check ? JSON.stringify(drop.meta_check) : null, drop.meta_checked_at ?? null]);
     await c.query(`UPDATE game_scout_decisions SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
     if (keep.scout_decision && drop.scout_decision && keep.scout_decision !== drop.scout_decision)
       await c.query(`INSERT INTO game_scout_decisions (game_id, decision, previous, decided_by) VALUES ($1, 'erdekel', $2, $3)`, [keepId, keep.scout_decision, userId]);

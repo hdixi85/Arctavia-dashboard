@@ -55,8 +55,9 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
       <div className="tiny" data-testid="scout-sources">
         <b>Forrás:</b> {s.sources.length ? s.sources.map((x, i) => <span key={x.label}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer" data-testid="scout-source">{x.label}</a></span>) : <span className="muted">nincs bolti link</span>}
         {s.dataCredit && <span className="muted"> ({<a className="lnk" href={s.dataCredit.url} target="_blank" rel="noopener noreferrer">{s.dataCredit.label}</a>})</span>}
-        {s.release && <span className="muted"> · {s.release}</span>}
+        {s.release && <span className="muted" data-testid="scout-release"> · {s.release}</span>}
       </div>
+      {s.metaLine && <div className="tiny" data-testid="scout-meta"><b>Meta-oldal:</b> {s.metaLine}</div>}
       {s.noVideo && <div className="tiny b-warn" data-testid="scout-novideo">Nincs nyilvános videó.</div>}
       {details ? (
         <details className="small" data-testid="scout-details"><summary>Részletek – stúdió, korábbi játékok, kiadók (forrással)</summary>

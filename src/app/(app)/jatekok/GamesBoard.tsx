@@ -21,14 +21,16 @@ const fmt = (d: string) => new Date(d).toLocaleString('hu-HU', { timeZone: 'Euro
 function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAdmin: boolean; busy: boolean;
   run: (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => Promise<void> }) {
   const [note, setNote] = useState('');
-  const mine = sources.filter((s) => ['sq_meta', 'sq_native', 'steam_vr'].includes(s.key));
+  const mine = sources.filter((s) => ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].includes(s.key))
+    .sort((a, b) => ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].indexOf(a.key) - ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].indexOf(b.key));
   const toggle = (s: Source) => {
     if (!s.active && s.key !== 'steam_vr' && note.trim().length < 5) { alert('Előbb írd be, kitől és mikor kaptad az engedélyt (pl. „SideQuest, szóban, 2026-12-17, Dani”).'); return; }
     run(() => api('/api/games/scout/sources', 'POST', { key: s.key, active: !s.active, note: note.trim() }), () => (s.active ? `Kikapcsolva: ${s.label}` : `Bekapcsolva: ${s.label}`));
   };
   return (
     <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
-      <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön (engedéllyel; az app nyíltan, lassan kérdez, és ha elutasítják, megáll).</div>
+      <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön; a Meta-oldalak ellenőrzése a játékok Meta-bolti oldalát nézi meg naponta egyszer (állapot, ár, kiadó).
+        Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll.</div>
       {mine.map((s) => (
         <div key={s.key} className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid={`scout-src-${s.key}`}>
           <span className={`badge ${s.active ? 'b-ok' : s.blocked_at ? 'b-bad' : 'b-muted'}`}>{s.active ? 'BE' : s.blocked_at ? 'LETILTVA' : 'KI'}</span>

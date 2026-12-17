@@ -798,10 +798,23 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   (`game_scout_decisions`), frissítéskor nem változik. **Egyik sem ír vagy küld levelet, levéltervet, és feladatot sem hoz létre**; a játék állapota nem változik. A „Nem érdekel” játékot a chat nem pontozza újra.
   Összevonásnál eltérő döntés esetén az „Érdekel” marad.
 - Chat: `GET/POST /api/ingest/scout` (betöltési kulccsal); pendingben `scoutGames {open, fetch, submit}`. A chat pontoz és kutat, levelet nem ír, döntést nem állít.
-- Migráció 067 (még nem futott élesben): `publisher_scores.game_id`; `games.publisher`, `scout_*`; `game_scout_decisions`; `scout_excluded`; `scout_sources` engedély-mezői; források `steam_vr` (BE), `sq_meta`, `sq_native` (KI).
+- Migráció 067 és 068 (még nem futott élesben): `publisher_scores.game_id`; `games.publisher`, `scout_*`; `game_scout_decisions`; `scout_excluded`; `scout_sources` engedély-mezői; források `steam_vr` (BE), `sq_meta`, `sq_native` (KI).
 - VRDB API (Meta Quest lista hivatalos kulccsal) ebben a körben nem kell; ha később kell, `VRDB_API_KEY`.
+- **Meta-oldal napi ellenőrzés** (Dani 2026-12-17: „Igen, építsd” – a Meta-próba után). Előzmény (próba, 2026-12-17): belépés nélkül a Metán nincs böngészhető „Coming soon” lista
+  (kezdőlap, Games, 25 lista átnézve); a SideQuest hamarosan-listájából 166 tételnek van Meta-linkje; a SideQuest-dátum sokszor helykitöltő (év / negyedév vége) vagy elavult
+  (18 elmúlt dátumú „hamarosan”; a Paramount+ a Meta szerint 2026-12-16-án megjelent). Megoldás:
+  - forrás `meta_pages` (migráció 068) – **alapból KI**, csak admin kapcsolja be engedély-megjegyzéssel (a szerver is ellenőrzi); 401 / 403 / 429-nél magától leáll („LETILTVA”);
+  - **böngésző nélkül**: a Meta-bolti oldal HTML-jében lévő szabványos schema.org adatblokkból (`application/ld+json`) – állapot (PreOrder → előrendelhető, InStock → kapható,
+    nincs ajánlat → még nem kapható), ár, eszközök, kategória (Games / Apps), kiadó, készítő (`src/lib/market/meta-page.ts`). **A megjelenési dátum nincs benne** (JavaScripttel töltődik) –
+    ezért a dátum a SideQuestből jön, a kártyán „SideQuest szerint”, elmúlt dátumnál „már elmúlt, nem friss”; ha a Meta szerint kapható, „Megjelent (Meta-oldal szerint)”;
+  - nyílt User-Agent, csak `https://www.meta.com/experiences/<szám>/`, átirányítás csak a meta.com-on belül, 3 mp szünet; játékonként naponta egyszer, a worker 5 percenként legfeljebb 20 oldalt néz
+    (166 oldal kb. 45 perc alatt), a „Nem érdekel” jelölésűt nem; átmeneti hiba nem írja felül a korábbi adatot; a levett oldal („Error | Meta Store”) „nem érhető el” jelzést kap;
+  - eredmény: `games.meta_check` + `meta_checked_at`; üres kiadó / fejlesztő a Meta adatából; „kapható” → `release_state = megjelent`; állapotváltozás → bejegyzés a játék történetében;
+    a kártyán „Meta-oldal:” sor; a chat a Meta-adatot is megkapja (`meta.store.*` a `<data>`-ban, idézhető), és ha a Meta-állapot változik, újrapontoz (Meta-ellenőrzés nélkül a kulcs változatlan).
+  - A döntést (Érdekel / Nem érdekel) nem érinti, levelet / levéltervet / feladatot nem hoz létre. A Publisher Score szabályai nem változtak (a „bolti állapot” részpont továbbra is a Steam / vrdb adatból).
+  - Teszt: `tests/meta-page.test.ts` (11 teszt; 16 szándékos hibából 16-ot elkap), e2e 15c: Meta-sor a kártyán, a `meta_pages` alapból KI, megjegyzés nélkül 400.
 - Teszt: `tests/scout-vr.test.ts` (18 teszt; 17 szándékos hibából 17-et elkap), e2e 15c: SideQuest-link → külön nézet → Érdekel / Nem érdekel / módosítás / visszavonás / szűrők, forráskapcsoló engedély-megjegyzéssel.
-  vitest 611/611, e2e 533/533. Képernyőképek: `kepernyokepek-11/` (demóadattal).
+  vitest 622/622, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

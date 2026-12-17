@@ -1090,6 +1090,10 @@ try {
     await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(400);
   }
   const scoutBefore = await one(`SELECT (SELECT count(*)::int FROM todos) AS todos, (SELECT count(*)::int FROM drafts) AS drafts, (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`);
+  // a Meta-oldal napi ellenőrzésének eredménye (a worker írja; itt a megjelenítést nézzük)
+  await one(`UPDATE games SET meta_check = $1::jsonb, meta_checked_at = now() WHERE name = 'E2E Scout Alpha' RETURNING id`, [JSON.stringify({ ok: true, metaId: '1234567', url: 'https://www.meta.com/experiences/1234567/',
+    name: 'E2E Scout Alpha', status: 'elorendelheto', availability: 'PreOrder', price: 9.99, currency: 'USD', category: 'Games', subCategories: ['Action'], devices: ['Quest 3'],
+    publisher: 'E2E Pub', creator: 'E2E Dev', ratingCount: null, fetchedAt: '2026-12-17T08:00:00.000Z' })]);
   await page.goto(BASE + '/jatekok');
   check('Új vizsgált játékok: külön fül számmal; a fő listán nincsenek ott', /Új vizsgált játékok \(\d+\)/.test((await page.textContent('[data-testid=gview-new]')) ?? '')
     && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
@@ -1102,8 +1106,11 @@ try {
     && await sa.locator('[data-testid=scout-publisher]').isVisible() && (await sa.locator('[data-testid=scout-source]').allTextContents()).includes('SideQuest')
     && await sa.locator('[data-testid=scout-novideo]').isVisible() && await sa.locator('[data-testid=scout-yes]').isVisible() && await sa.locator('[data-testid=scout-no]').isVisible()
     && await sa.locator('[data-testid=game-mail-toggle]').count() === 0, devTxt);
-  check('szűrők: Nyitott / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest és SideQuest alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
-    && /KI/.test((await page.textContent('[data-testid=scout-src-sq_meta]')) ?? '') && /KI/.test((await page.textContent('[data-testid=scout-src-sq_native]')) ?? ''));
+  check('szűrők: Nyitott / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest, SideQuest és a Meta-oldalak ellenőrzése alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
+    && /KI/.test((await page.textContent('[data-testid=scout-src-sq_meta]')) ?? '') && /KI/.test((await page.textContent('[data-testid=scout-src-sq_native]')) ?? '')
+    && /KI/.test((await page.textContent('[data-testid=scout-src-meta_pages]')) ?? ''));
+  const metaTxt = (await sa.locator('[data-testid=scout-meta]').textContent().catch(() => '')) ?? '';
+  check('Meta-oldal sor a kártyán: állapot, ár, ellenőrzés napja', metaTxt.includes('Előrendelhető a Metán · 9.99 USD (Meta-oldal, ellenőrizve: 2026-12-17)'), metaTxt);
   await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
   await sa.locator('[data-testid=scout-yes]').click();
   await page.waitForSelector('[data-testid=scout-msg]', { timeout: 10000 }).catch(() => null);
@@ -1138,6 +1145,8 @@ try {
     (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`)) === JSON.stringify(scoutBefore));
   // forráskapcsoló: engedély-megjegyzés nélkül nem kapcsolható be (szerver is ellenőrzi), megjegyzéssel igen, utána vissza KI
   const noNote = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'sq_native', active: true, note: '' }) })).status);
+  const metaNoNote = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'meta_pages', active: true, note: '' }) })).status);
+  check('Meta-oldalak ellenőrzése: engedély-megjegyzés nélkül nem kapcsolható be (400), KI marad', metaNoNote === 400 && (await one(`SELECT active FROM scout_sources WHERE key = 'meta_pages'`)).active === false, String(metaNoNote));
   await page.fill('[data-testid=scout-permission]', 'SideQuest, szóban, e2e-teszt');
   await page.click('[data-testid=scout-toggle-sq_native]');
   await page.waitForTimeout(1200);
