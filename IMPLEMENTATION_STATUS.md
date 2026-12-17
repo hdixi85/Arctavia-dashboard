@@ -743,7 +743,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   kijelzett pont ↔ küszöb, kockázat-jelölés külső módban, „Kell” döntés ↔ elutasító tervezet, automatikus olvasottság ↔ kézi „olvasatlan”, „kiemelt lehetőség” csempe ↔ kiemelt sáv, játék-pénzügy láthatósága).
 - vitest 573/573, e2e 519/519.
 
-## 53. Dani döntései a kódátnézés kérdéseire (2026-12-17: „1. A 2. A 3. A 4. A … 5. A 6. A 7. A 8. A 9. B”) + spam a chattel – munkaágon
+## 53. Dani döntései a kódátnézés kérdéseire (2026-12-17: „1. A 2. A 3. A 4. A … 5. A 6. A 7. A 8. A 9. B”) + spam a chattel – élesítve (PR #66)
 - **1A – 7 napos automatikus lezárás:** a kézzel átírt vagy kézi tervezetű levelezést nem zárja le, és a tervezetét nem teszi elavulttá (`src/lib/maintenance.ts`).
 - **2A – nincs emlékeztető elutasítás / köszönő levél után:** ha a mi utolsó levelünk „Pitch elutasítása” vagy „Köszönő / átnézzük” témájú volt, nem készül utánkövetés (`src/lib/followup.ts`).
   Akkor is így van, ha a levelet ember hagyta jóvá ezzel a témával.
@@ -761,6 +761,20 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   [{id, legit, reason}] (valódi levél → vissza a Beérkezőbe; spam → marad) és `actions` `nem_spam` (téves gyanú). Csak admin kulcs, csak Dani kifejezett utasítására, ütemezett futásban soha.
   A Gmailből semmi nem törlődik.
 - Teszt: `tests/decisions-1217.test.ts` (12 teszt; 7 szándékos hibából 7-et elkap), `tests/ai.test.ts`. vitest 585/585, e2e 519/519.
+
+## 54. Játékok fül: minden játék kártya videóval, „Mit tudunk róla”, teljes levelezés (Dani 2026-12-17: „ugy jelenne meg a jatek ahogy a ma fulon a kiemelt lehetosegeknel”; „Mindenki kártyát kap”) – munkaágon
+- **Kártya minden játéknak** (a felderítettnek is): kép / videó hang nélkül (ugyanaz a lejátszó, mint a Ma kiemelt sávban: csak a félig látható kártya tölt és játszik),
+  név, Publisher Score + lépés, előszűrés, demó, Steam-értékelés, eredet (`src/lib/game-cards.ts`, `src/app/(app)/jatekok/GameCards.tsx`).
+- **„Mit tudunk róla”:** összefoglaló („Eddig” vagy a chat összefoglalója), levélváltás száma (tőlük / tőlünk, hány levelezésben, utolsó dátum), hol tartunk (szakasz, kinél a labda,
+  következő lépés vagy mire várunk), „Menjünk tovább?” javaslat a Publisher Score lépése és az emberi döntés szerint (a „Kell” / „Nem kell” döntés mindig felülírja).
+- **Teljes levelezés:** kattintásra lenyílik, időrendben, a kulcsok kitakarva (`GET /api/games/[id]/mail`). Csak Admin és Csapattag – Közreműködőnél a kártyán nincs levélszám, összefoglaló,
+  gomb, és az API 403.
+- **Videó:** sorrend: a fő platform bolti trailere (Steam / Meta Quest), a másik bolté, a játék saját trailere, végül a levelezésben linkelt YouTube / Vimeo (legfeljebb 5, ismétlés nélkül).
+  A levelezés nélküli (felderített) játékok Steam-trailerét a worker tölti le (`fillGameTrailers`, futásonként 3, hetente frissít; migráció 066: `games.trailer`, `games.trailer_at`).
+  Ha a Steam nem válaszol, nem ment semmit (később újra próbálja).
+- **Videó kérése a fejlesztőtől (Dani: „elég a Steam … nem menjen ki külön levél”):** a pendingben minden szálnál `hasVideo`; ha nincs bolti trailer és a levelezésben sincs videólink, a chat
+  a válaszlevélben egy mondatban kér gameplay-videót / trailert. Külön levél soha; elutasításban és spamre nem. A régi tervezetek emiatt nem íródnak újra (szándékosan nincs új `chat_rules_changed_at`).
+- Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

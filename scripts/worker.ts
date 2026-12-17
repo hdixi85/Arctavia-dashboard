@@ -1,5 +1,6 @@
 import './env';
 import { fillMissingTrailers } from '../src/lib/featured';
+import { fillGameTrailers } from '../src/lib/game-cards';
 import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib/inbox';
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
@@ -110,6 +111,11 @@ async function tick() {
     const n = await fillMissingTrailers(4);
     if (n) console.log(new Date().toISOString(), 'kiemelt játék trailere pótolva:', n);
   } catch (e) { jobError('trailer-pótlás hiba', e); }
+  try {
+    // Játékok fül: a levelezés nélküli (pl. Steam-listáról felderített) játékok bolti trailere (legfeljebb 3 / kör, hetente újranézve)
+    const n = await fillGameTrailers(3);
+    if (n) console.log(new Date().toISOString(), 'játék-trailer:', n);
+  } catch (e) { jobError('játék-trailer hiba', e); }
   try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);

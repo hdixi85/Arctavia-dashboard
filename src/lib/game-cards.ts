@@ -1,0 +1,140 @@
+import { q } from './db';
+import { threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
+import { psBriefsForGames } from './publisher-score';
+import { shownScore, stageText, type StageBrief } from './ps-subs';
+import { BALL_LABEL, STAGE_LABEL } from './games/util';
+import { fmtDate } from './time';
+import { maskKeys } from './keys';
+import { steamTrailerFor } from './market/sources';
+import type { GameListItem } from './games';
+import type { StoreCheck } from './inbox';
+
+/**
+ * Játékok fül (Dani 2026-12-17): minden játék kártya, mint a Ma oldal kiemelt lehetőségei – videó (bolti trailer: Steam vagy Meta, ill. a levélben
+ * linkelt YouTube / Vimeo), alatta „Mit tudunk róla”: összefoglaló, hány levélváltás volt, hol tartunk, és menjünk-e tovább.
+ * A levelezésből származó rész (összefoglaló, levélszám, levelek) csak Admin / Csapattag kártyáján van („Leveleket csak Admin és Csapattag lát”).
+ */
+export type Verdict = { tone: 'ok' | 'warn' | 'bad' | 'muted'; text: string };
+export type Decision = 'kell' | 'nem_kell' | 'tovabbi_adat';
+export type GameTrailer = { store: 'steam' | 'quest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string };
+export type GameCard = {
+  id: string; name: string; meta: string; origin: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
+  steam: string | null;
+  score: number | null; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
+  image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null;
+  verdict: Verdict;
+  /** csak Admin / Csapattag (különben null) */
+  mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
+};
+
+/**
+ * „Menjünk tovább?” – csak a Publisher Score-ból és az emberi döntésből (nem kitalált szöveg). Az emberi döntés mindig előbbre való.
+ * A lépések (Dani 2026-12-16): első szűrés 40 (QA előtt), félúti ellenőrzés 60 (beküldött QA után), végső kapu 80.
+ */
+const GROUP: Record<string, string> = { pc: 'PC', vr: 'VR / Quest', mobil: 'Mobil', egyeb: 'Egyéb platform' };
+
+export function goFurther(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null } | null, decision: Decision | null): Verdict {
+  if (decision === 'kell') return { tone: 'ok', text: 'Igen – „Kell” döntés született.' };
+  if (decision === 'nem_kell') return { tone: 'bad', text: 'Nem – „Nem kell” döntés született.' };
+  if (decision === 'tovabbi_adat') return { tone: 'warn', text: 'Még nem – további adatot kértünk.' };
+  if (!ps) return { tone: 'muted', text: 'Még nincs Publisher Score – nem dönthető el.' };
+  const st = ps.stage;
+  if (ps.prescreen === 'nem_ment_at') return { tone: 'bad', text: `Javaslat: nem – nem érte el a küszöböt${st ? ` (${stageText(st)})` : ''}.` };
+  if (ps.prescreen === 'adat_kell') return { tone: 'warn', text: `Még nem dönthető el – több adat kell${st ? ` (${stageText(st)})` : ''}.` };
+  if (!st || st.stage === 3) return { tone: 'ok', text: 'Javaslat: igen – a végső kapun átment, a döntés a tiéd („Kell” / „Nem kell”).' };
+  if (st.stage === 2) return { tone: 'ok', text: `Javaslat: igen, tovább – a végső kapuhoz még adat kell (${stageText(st)}).` };
+  return { tone: 'ok', text: `Javaslat: igen, tovább – a félúti ellenőrzéshez a játék kipróbálása (QA) kell (${stageText(st)}).` };
+}
+
+type ThreadRow = { id: string; game_id: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; recap: { text?: string } | null;
+  last_message_at: string | null; brief: { summary?: string; waitingFor?: string } | null; n_in: number; n_out: number };
+
+/** Kártyák a listGames sorrendjében. mailView = a felhasználó láthat-e levelet (Admin / Csapattag). */
+export async function gameCards(games: GameListItem[], mailView: boolean): Promise<GameCard[]> {
+  const ids = games.map((g) => g.id);
+  if (!ids.length) return [];
+  const [threads, briefs, decisions, extra] = await Promise.all([
+    q<ThreadRow>(`SELECT t.id, t.game_id, t.store_check, t.links, t.recap, t.last_message_at,
+        (SELECT b.data FROM briefing_items b WHERE b.thread_id = t.id ORDER BY b.created_at DESC LIMIT 1) AS brief,
+        (SELECT count(*) FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in')::int AS n_in,
+        (SELECT count(*) FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')::int AS n_out
+       FROM mail_threads t WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY t.last_message_at DESC NULLS LAST`, [ids]),
+    psBriefsForGames(ids),
+    q<{ game_id: string; decision: Decision }>(`SELECT DISTINCT ON (t.game_id) t.game_id, d.decision FROM publisher_decisions d JOIN mail_threads t ON t.id = d.thread_id
+       WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY t.game_id, d.created_at DESC`, [ids]),
+    q<{ id: string; trailer: GameTrailer | null; trailer_links: string[] | null }>(`SELECT g.id, g.trailer,
+        (SELECT array_agg(l.url ORDER BY l.created_at) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS trailer_links
+       FROM games g WHERE g.id = ANY($1)`, [ids]),
+  ]);
+  const byGame = new Map<string, ThreadRow[]>();
+  for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
+  const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
+  const ex = new Map(extra.map((e) => [e.id, e]));
+  return games.map((g) => {
+    const ts = byGame.get(g.id) ?? [];
+    const ps = briefs.get(g.id) ?? null;
+    // a legjobb pontú levelezés elöl (annak a videója indul), utána a többi a legutóbbi szerint
+    const ordered = ps ? [...ts.filter((t) => t.id === ps.threadId), ...ts.filter((t) => t.id !== ps.threadId)] : ts;
+    const media = ordered.map((t) => threadMedia(t.store_check, t.links));
+    const e = ex.get(g.id);
+    const own: FeaturedVideo | null = e?.trailer && (e.trailer.hls || e.trailer.mp4 || e.trailer.webm)
+      ? { kind: 'store', store: e.trailer.store, hls: e.trailer.hls, mp4: e.trailer.mp4, webm: e.trailer.webm, poster: e.trailer.poster, page: e.trailer.page } : null;
+    const linkVids = (e?.trailer_links ?? []).map((u) => videoFromUrl(u)).filter((v): v is FeaturedVideo => !!v);
+    const seen = new Set<string>();
+    const videos = [...media.flatMap((m) => m.videos), ...(own ? [own] : []), ...linkVids]
+      .filter((v) => (seen.has(videoKey(v)) ? false : (seen.add(videoKey(v)), true))).slice(0, 5);
+    const first = videos[0];
+    const image = media.find((m) => m.image)?.image ?? g.header_image ?? (first?.kind === 'store' ? first.poster : null) ?? null;
+    const decision = dec.get(g.id) ?? null;
+    const main = media.find((m) => m.main)?.main ?? (own ? own.store : null);
+    const latest = ts[0];
+    const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
+    return {
+      id: g.id, name: g.name,
+      meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
+      origin: g.origin, stageLabel: STAGE_LABEL[g.stage] ?? g.stage,
+      ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
+      nextStep: g.next_step, hasDemo: g.has_demo,
+      steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
+      score: ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
+      image, videos, mainStore: main,
+      verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
+      mail: mailView && ts.length ? {
+        summary: summary ? maskKeys(summary).slice(0, 700) : null,
+        waitingFor: (latest?.brief?.waitingFor ?? '').trim() || null,
+        messages: ts.reduce((n, t) => n + t.n_in + t.n_out, 0), inbound: ts.reduce((n, t) => n + t.n_in, 0), outbound: ts.reduce((n, t) => n + t.n_out, 0),
+        threads: ts.length, lastAt: latest?.last_message_at ? fmtDate(latest.last_message_at) : null,
+      } : null,
+    };
+  });
+}
+
+/** A játék teljes levelezése időrendben (csak Admin / Csapattag hívhatja; a kulcsok kitakarva). */
+export async function gameMail(gameId: string) {
+  const rows = await q<{ thread_id: string; subject: string; id: string; direction: 'in' | 'out'; from_addr: string; from_name: string; sent_at: string; body_text: string }>(
+    `SELECT t.id AS thread_id, t.subject, m.id, m.direction, m.from_addr, m.from_name, m.sent_at, m.body_text
+       FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id
+      WHERE t.game_id = $1 AND t.hidden_at IS NULL ORDER BY m.sent_at, m.created_at LIMIT 300`, [gameId]);
+  return rows.map((r) => ({ threadId: r.thread_id, subject: r.subject, id: r.id, direction: r.direction, from: r.from_name || r.from_addr,
+    at: fmtDate(r.sent_at), body: maskKeys(r.body_text).slice(0, 20000) }));
+}
+
+/**
+ * A levelezés nélküli játékok bolti trailere (a Steam hivatalos appdetails végpontjáról): futásonként legfeljebb `limit` játék,
+ * előbb a még meg nem nézettek, utána a 7 napnál régebben nézettek. A „nincs trailer” is mentődik (null). Csak a trailer mezők változnak.
+ */
+export async function fillGameTrailers(limit = 3): Promise<number> {
+  const rows = await q<{ id: string; app_id: string; url: string }>(`SELECT g.id, l.external_id AS app_id, l.url FROM games g
+      JOIN LATERAL (SELECT external_id, url FROM game_links WHERE game_id = g.id AND kind = 'steam' AND external_id ~ '^[0-9]+$' ORDER BY created_at LIMIT 1) l ON true
+     WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars' AND (g.trailer_at IS NULL OR g.trailer_at < now() - interval '7 days')
+     ORDER BY g.trailer_at NULLS FIRST, g.last_contact_at DESC NULLS LAST, g.created_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
+  let n = 0;
+  for (const r of rows) {
+    const got = await steamTrailerFor(Number(r.app_id));
+    if (!got) continue;                                   // a Steam nem válaszolt – legközelebb újra
+    const t: GameTrailer | null = got.trailer ? { store: 'steam', ...got.trailer, hls: got.trailer.hls ?? null, page: r.url } : null;
+    await q(`UPDATE games SET trailer = $2, trailer_at = now() WHERE id = $1`, [r.id, t ? JSON.stringify(t) : null]);
+    n++;
+  }
+  return n;
+}
