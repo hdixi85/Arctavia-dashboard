@@ -819,6 +819,18 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   vitest 623/623, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
   Élesítés ellenőrizve (2026-12-17): web + worker success; `/api/ingest/scout` él (067 / 068 lefutott); az ütemezett feladat promptjában új 3j lépés (`scoutGames`).
 
+## 56. Duplikált játék-adatlapok: a Claude dönt; Játékok fül: a 10 legjobb elöl (Dani 2026-12-17: „ezt nem nekem kellene megállapítani, hanem az agentnek”, „a 10 legjobb játék legyen megjelenítve, utána legördülő megnyomásával jöjjön a többi”; terv: „mehet”) – munkaágon
+- **Miért volt két adatlap:** minden levelezésből adatlap készül; ha ugyanaz a játék más feladótól (közvetítő, scout), más néven (ugyanattól a cégtől), egy levélben szereplő bolti linkkel vagy a felderítésből is bejön, az app összevonási javaslatot tett, és eddig az ember döntött.
+- **Most a Claude dönt** (`src/lib/game-merge-ai.ts`, `GET/POST /api/ingest/game-merges`, pendingben `gameMerges`, migráció 069): mindkét adatlapot megkapja (név, aliasok, fejlesztő, kiadó, platformok, linkek, feladó-domain, legfeljebb 3 levelezés tárgya + összefoglalója + az első bejövő levél eleje, kulcs kitakarva).
+  - `ugyanaz` → az app összevonja; csak szó szerinti bizonyítékkal, amely a kapott adatokban szerepel (különben elutasítja – az összevonás nem vonható vissza). Megmarad: több levelezés → levelezéses (nem felderített) → régebbi. A játék történetébe: „Összevonva (Claude) … – indok”; audit `games_merged_ai`.
+  - `kulon` → külön maradnak, a javaslat lezárul (többet nem kérdez).
+  - `bizonytalan` → az embernél marad, elöl: „Ugyanaz a játék? – a Claude nem tudta eldönteni, te döntesz”, a Claude indoklásával. A chathez nem kerül vissza.
+  - A még át nem nézett javaslat összecsukva („a Claude a következő feldolgozáskor eldönti”); kézzel továbbra is eldönthető.
+- **Eltérés a jóváhagyott tervtől (jelezve Daninak):** az „azonos bolti link → az app magától összevonja” nem került be, mert a linkek a levél teljes szövegéből jönnek – ha a fejlesztő egy másik játék (pl. versenytárs) linkjét írja a levélbe, az app tévesen vonná össze. Ezt is a Claude dönti el („a játék saját linkje, nem egy említett másik játéké”).
+- **Játékok fül:** az első 10 kártya (a választott rendezés szerint; alapból Publisher Score) elöl, a többi „A többi játék (N)” lenyílóban – mindkét nézetben (Játékok, Új vizsgált játékok).
+- Tesztek: `tests/game-merge-ai.test.ts` (6), e2e (kitalált bizonyíték elutasítva, „bizonytalan” elöl a Claude indoklásával, legfeljebb 10 kártya elöl); szándékos hibák: 6/6 elkapva. vitest 629/629, e2e 541/541. Képernyőképek: `kepernyokepek-13/` (demóadattal: 16 játék → 10 + 6).
+- Összevonás után: az ütemezett feladat promptjába új lépés (3k, `gameMerges`).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

@@ -768,7 +768,37 @@ try {
     check('Játékok-kártya: kattintásra lenyílik a teljes levelezés', (await gc.locator('[data-testid=game-mail-msg]').count()) > 0 && ((await gc.locator('[data-testid=game-mail-msg]').first().textContent()) ?? '').length > 20);
   }
   check('kulcskérés / kérdés nem lesz játék', !(await one(`SELECT 1 AS x FROM games WHERE name ILIKE '%steam key%' OR name ILIKE 'Question about%'`)));
-  check('összevonási javaslat azonos névnél, más feladónál (nem automatikus)', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")'));
+  // Dani 2026-12-17: a Claude dönt – a még át nem nézett javaslat összecsukva („a Claude a következő feldolgozáskor eldönti”), kézzel is eldönthető
+  check('összevonási javaslat azonos névnél, más feladónál: összecsukva, a Claude-ra vár', await page.isVisible('[data-testid=merge-waiting] > summary:has-text("a Claude a következő feldolgozáskor eldönti")')
+    && !(await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run")')));
+  await page.click('[data-testid=merge-waiting] > summary');
+  check('összevonási javaslat: lenyitva kézzel is eldönthető', await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run") [data-testid=merge-yes]'));
+  {
+    // a Claude „bizonytalan” döntése → elöl, „te döntesz”, a Claude indoklásával (a valódi betöltési végponton, betöltési kulccsal)
+    const meM = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const mk = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meM.id}', 'e2e-merge')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const mg = await (await page.request.get(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` } })).json();
+    const gm = (mg.items ?? []).find((i) => i.a.name.includes('Glacier Run') || i.b.name.includes('Glacier Run'));
+    check('chat: a nyitott pár mindkét adatlappal lekérhető', !!gm && gm.a.links && gm.b.threads && (mg.howTo ?? []).length >= 4, JSON.stringify(mg).slice(0, 200));
+    const fake = await page.request.post(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` }, data: { items: [{ id: gm.id, verdict: 'ugyanaz', reason: 'Kitalált bizonyíték próbája – ezt el kell utasítani.', evidence: 'this text does not appear anywhere' }] } });
+    check('chat: kitalált bizonyítékkal nincs összevonás', (await fake.json()).results?.[0]?.ok === false);
+    const pr = await page.request.post(BASE + '/api/ingest/game-merges', { headers: { authorization: `Bearer ${mk}` }, data: { items: [{ id: gm.id, verdict: 'bizonytalan', reason: 'Azonos név, de más feladó – a levelekből nem dönthető el.' }] } });
+    check('chat: „bizonytalan” döntés elfogadva', (await pr.json()).results?.[0]?.outcome === 'emberre_var');
+    await page.reload();
+    await page.waitForSelector('[data-testid=games]');
+    check('„bizonytalan” pár elöl, a Claude indoklásával – te döntesz', await page.isVisible('[data-testid=merge-suggestions] >> text=a Claude nem tudta eldönteni, te döntesz')
+      && await page.isVisible('[data-testid=merge-suggestion]:has-text("Glacier Run") [data-testid=merge-ai-reason]:has-text("nem dönthető el")'));
+  }
+  {
+    // Dani 2026-12-17: a 10 legjobb játék elöl, a többi lenyílóban
+    const outside = await page.evaluate(() => [...document.querySelectorAll('[data-testid=game-card]')].filter((e) => !e.closest('[data-testid=games-more]')).length);
+    const more = await page.locator('[data-testid=games-more]').count();
+    check('Játékok: legfeljebb 10 kártya elöl, a többi „A többi játék” lenyílóban', outside <= 10 && (more === 0 || outside === 10), `${outside} elöl, lenyíló: ${more}`);
+    if (more) {
+      await page.click('[data-testid=games-more] > summary');
+      check('„A többi játék” lenyitva mutatja a többit', await page.locator('[data-testid=games-more] [data-testid=game-card]').first().isVisible());
+    }
+  }
   await page.click('[data-testid=gp-vr]');
   await page.waitForURL('**p=vr**');
   const vrCards = await page.locator('[data-testid=game-card]').allTextContents();

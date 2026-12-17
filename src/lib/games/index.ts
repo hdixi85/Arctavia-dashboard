@@ -332,7 +332,8 @@ export async function setStageManual(gameId: string, stage: Stage, ball: string,
 }
 
 /** Két adatlap összevonása (a „keep” marad); a levelek, linkek, adatok, idővonal és kapcsolattartók átkerülnek. */
-export async function mergeGames(keepId: string, dropId: string, userId: string) {
+/** Két adatlap összevonása. userId = null: a Claude döntött (note = az indoklás; a döntést az audit és a játék története rögzíti). */
+export async function mergeGames(keepId: string, dropId: string, userId: string | null, note?: string) {
   if (keepId === dropId) return;
   await tx(async (c) => {
     const drop = (await c.query<GameRow>(`SELECT * FROM games WHERE id = $1 FOR UPDATE`, [dropId])).rows[0];
@@ -392,9 +393,10 @@ export async function mergeGames(keepId: string, dropId: string, userId: string)
     await c.query(`UPDATE publisher_scores SET game_id = $1 WHERE game_id = $2 AND thread_id IS NULL`, [keepId, dropId]);
     await c.query(`UPDATE games SET merged_into = $1, updated_at = now() WHERE id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_merge_suggestions SET status = 'osszevonva', decided_by = $3 WHERE (game_a = $1 AND game_b = $2) OR (game_a = $2 AND game_b = $1)`, [keepId, dropId, userId]);
-    await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, 'kezi')`, [keepId, `Összevonva ezzel: „${drop.name}”`]);
+    await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, $3)`,
+      [keepId, userId ? `Összevonva ezzel: „${drop.name}”` : `Összevonva (Claude) ezzel: „${drop.name}” – ${(note ?? '').slice(0, 300)}`, userId ? 'kezi' : 'ai']);
   });
-  await audit({ userId, action: 'games_merged', entityType: 'game', entityId: keepId, details: { dropId } });
+  await audit({ userId, action: userId ? 'games_merged' : 'games_merged_ai', entityType: 'game', entityId: keepId, details: { dropId, ...(note ? { note } : {}) } });
 }
 export async function rejectMerge(id: string, userId: string) {
   await q(`UPDATE game_merge_suggestions SET status = 'elutasitva', decided_by = $2 WHERE id = $1 AND status = 'nyitott'`, [id, userId]);
@@ -468,7 +470,8 @@ export async function gameDetail(id: string) {
 }
 
 export async function openMergeSuggestions() {
-  return q<{ id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }>(`SELECT s.id, a.id AS a_id, a.name AS a_name, b.id AS b_id, b.name AS b_name, s.reason
+  return q<{ id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string; ai_verdict: string | null; ai_reason: string }>(`SELECT s.id, a.id AS a_id, a.name AS a_name, b.id AS b_id, b.name AS b_name, s.reason,
+      s.ai_verdict, s.ai_reason
     FROM game_merge_suggestions s JOIN games a ON a.id = s.game_a JOIN games b ON b.id = s.game_b
     WHERE s.status = 'nyitott' AND a.merged_into IS NULL AND b.merged_into IS NULL AND a.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 50`);
 }

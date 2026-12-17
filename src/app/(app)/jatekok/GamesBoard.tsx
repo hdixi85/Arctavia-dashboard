@@ -9,6 +9,9 @@ import { GameCards } from './GameCards';
 import type { GameCard } from '@/lib/game-cards';
 
 type SP = Record<string, string | undefined>;
+type Merge = { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string; ai_verdict: string | null; ai_reason: string };
+/** A Játékok fülön elöl látszó kártyák száma (Dani 2026-12-17: „a 10 legjobb játék legyen megjelenítve, utána legördülő megnyomásával jöjjön a többi”). */
+export const TOP_N = 10;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
 type Counts = { nyitott: number; erdekel: number; nem_erdekel: number; kizart: number };
 type Source = { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null };
@@ -48,8 +51,40 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
   );
 }
 
+type Run = (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => Promise<void>;
+/** Duplikált adatlapok: a Claude dönt; ide csak az kerül elöl, amit a Claude sem tudott eldönteni. A még át nem nézett javaslat összecsukva (kézzel is eldönthető). */
+function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; run: Run }) {
+  const human = merges.filter((m) => m.ai_verdict === 'bizonytalan');
+  const waiting = merges.filter((m) => !m.ai_verdict);
+  const row = (m: Merge) => (
+    <div key={m.id} className="card small stack" style={{ gap: 6 }} data-testid="merge-suggestion">
+      <div><Link href={`/jatekok/${m.a_id}`}><b>{m.a_name}</b></Link> ↔ <Link href={`/jatekok/${m.b_id}`}><b>{m.b_name}</b></Link></div>
+      <div className="tiny muted">{m.reason}</div>
+      {m.ai_reason && <div className="tiny" data-testid="merge-ai-reason">Claude: {m.ai_reason}</div>}
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <button className="btn small" disabled={busy} onClick={() => confirm(`Összevonod? A(z) „${m.b_name}” adatai átkerülnek ide: „${m.a_name}”.`) && run(() => api('/api/games/merge', 'POST', { action: 'merge', keep: m.a_id, drop: m.b_id }), () => 'Összevonva.')} data-testid="merge-yes">Összevonás</button>
+        <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/merge', 'POST', { action: 'reject', id: m.id }), () => 'Külön maradnak.')}>Nem ugyanaz</button>
+      </div>
+    </div>
+  );
+  return (
+    <section className="stack" style={{ gap: 6 }} data-testid="merge-suggestions">
+      {human.length > 0 && <>
+        <div className="sec">Ugyanaz a játék? – a Claude nem tudta eldönteni, te döntesz ({human.length})</div>
+        {human.map(row)}
+      </>}
+      {waiting.length > 0 && (
+        <details className="card small" data-testid="merge-waiting">
+          <summary>Lehet, hogy ugyanaz a játék: {waiting.length} – a Claude a következő feldolgozáskor eldönti</summary>
+          <div className="stack" style={{ gap: 6, marginTop: 6 }}>{waiting.map(row)}</div>
+        </details>
+      )}
+    </section>
+  );
+}
+
 export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
-  excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
+  excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
   sources: Source[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -108,21 +143,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         <button className="btn ghost">Keresés</button>
       </form>
 
-      {!scoutView && merges.length > 0 && (
-        <section className="stack" style={{ gap: 6 }} data-testid="merge-suggestions">
-          <div className="sec">Lehet, hogy ugyanaz a játék – te döntesz ({merges.length})</div>
-          {merges.map((m) => (
-            <div key={m.id} className="card small stack" style={{ gap: 6 }} data-testid="merge-suggestion">
-              <div><Link href={`/jatekok/${m.a_id}`}><b>{m.a_name}</b></Link> ↔ <Link href={`/jatekok/${m.b_id}`}><b>{m.b_name}</b></Link></div>
-              <div className="tiny muted">{m.reason}</div>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <button className="btn small" disabled={busy} onClick={() => confirm(`Összevonod? A(z) „${m.b_name}” adatai átkerülnek ide: „${m.a_name}”.`) && run(() => api('/api/games/merge', 'POST', { action: 'merge', keep: m.a_id, drop: m.b_id }), () => 'Összevonva.')} data-testid="merge-yes">Összevonás</button>
-                <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/merge', 'POST', { action: 'reject', id: m.id }), () => 'Külön maradnak.')}>Nem ugyanaz</button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
+      {!scoutView && merges.length > 0 && <MergeSection merges={merges} busy={busy} run={run} />}
 
       {scoutView && scoutFilter === 'kizart' ? (
         <section className="stack" style={{ gap: 6 }} data-testid="scout-excluded">
@@ -137,7 +158,13 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       ) : <>
         <div className="sec">{scoutView ? 'Új vizsgált játékok' : 'Játékok'} ({games.length}{games.length >= 60 ? '+' : ''})</div>
         {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
-        <GameCards cards={cards} canDecide={canDecide} />
+        <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} />
+        {cards.length > TOP_N && (
+          <details className="card small" data-testid="games-more">
+            <summary>A többi játék ({cards.length - TOP_N})</summary>
+            <div style={{ marginTop: 8 }}><GameCards cards={cards.slice(TOP_N)} canDecide={canDecide} /></div>
+          </details>
+        )}
       </>}
 
       <div className="sec">Játék felvétele</div>
