@@ -254,7 +254,14 @@ export async function scoutQuestAll(): Promise<{ sidequest: ScoutRun; steam: Sco
 }
 
 /**
- * A felderített Quest-játékok Meta-oldalának ellenőrzése (Dani 2026-12-17) – csak ha az admin bekapcsolta (meta_pages). Játékonként naponta legfeljebb egyszer,
+ * Csak a hamarosan megjelenő játékok (Dani 2026-12-17: „a metán elég lenne, ha csak a coming soont nézné”): a bolti adat (SideQuest / Steam) vagy a játék állapota szerint
+ * „hamarosan”, és a Meta-oldal még nem írta, hogy kapható. Amint a Meta szerint megjelent, azt egyszer bejegyzi, utána többet nem nézi.
+ */
+export const META_SOON_SQL = `(g.release_state = 'hamarosan' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.store_check->'items') = 'array' THEN g.store_check->'items' ELSE '[]'::jsonb END) i
+      WHERE i->'sq'->>'comingSoon' = 'true' OR i->'steam'->>'comingSoon' = 'true'))
+    AND coalesce(g.meta_check->>'status', '') <> 'megjelent'`;
+/**
+ * A felderített Quest-játékok Meta-oldalának ellenőrzése (Dani 2026-12-17) – csak ha az admin bekapcsolta (meta_pages), és csak a hamarosan megjelenőket. Játékonként naponta legfeljebb egyszer,
  * workerfutásonként legfeljebb `limit` oldal (3 mp szünettel, hogy a többi háttérmunka ne álljon). A „Nem érdekel” jelölésűeket nem nézi.
  * Az átmeneti hiba nem írja felül a korábbi adatot; a „nincs ilyen oldal” mentődik (a kártyán látszik). Elutasító válasznál (401 / 403 / 429) a forrás magától leáll.
  * A döntést (Érdekel / Nem érdekel) soha nem érinti; levelet nem ír.
@@ -265,6 +272,7 @@ export async function checkMetaPages(limit = 20): Promise<{ checked: number; rel
   if (!src?.active) return { ...out, note: 'A Meta-oldalak ellenőrzése ki van kapcsolva.' };
   const due = `FROM games g JOIN LATERAL (SELECT external_id FROM game_links WHERE game_id = g.id AND kind = 'quest' AND external_id ~ '^[0-9]{6,20}$' ORDER BY created_at LIMIT 1) l ON true
     WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
+      AND ${META_SOON_SQL}
       AND (g.meta_checked_at IS NULL OR g.meta_checked_at < now() - interval '20 hours')`;
   const rows = await q<{ id: string; name: string; meta_id: string; prev: MetaCheck | null; rs0: string }>(`SELECT g.id, g.name, l.external_id AS meta_id, g.meta_check AS prev, g.release_state AS rs0 ${due}
     ORDER BY g.meta_checked_at NULLS FIRST, g.created_at DESC LIMIT $1`, [Math.max(1, Math.min(200, limit))]);

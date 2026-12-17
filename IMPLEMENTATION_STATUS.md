@@ -807,14 +807,16 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - **böngésző nélkül**: a Meta-bolti oldal HTML-jében lévő szabványos schema.org adatblokkból (`application/ld+json`) – állapot (PreOrder → előrendelhető, InStock → kapható,
     nincs ajánlat → még nem kapható), ár, eszközök, kategória (Games / Apps), kiadó, készítő (`src/lib/market/meta-page.ts`). **A megjelenési dátum nincs benne** (JavaScripttel töltődik) –
     ezért a dátum a SideQuestből jön, a kártyán „SideQuest szerint”, elmúlt dátumnál „már elmúlt, nem friss”; ha a Meta szerint kapható, „Megjelent (Meta-oldal szerint)”;
+  - **csak a hamarosan megjelenőket nézi** (Dani 2026-12-17: „a metán elég lenne, ha csak a coming soont nézné”): a SideQuest / Steam bolti adata vagy a játék állapota szerint „hamarosan”,
+    és a Meta még nem írta, hogy kapható (`META_SOON_SQL`); amint a Meta szerint megjelent, egyszer bejegyzi, utána többet nem nézi;
   - nyílt User-Agent, csak `https://www.meta.com/experiences/<szám>/`, átirányítás csak a meta.com-on belül, 3 mp szünet; játékonként naponta egyszer, a worker 5 percenként legfeljebb 20 oldalt néz
     (166 oldal kb. 45 perc alatt), a „Nem érdekel” jelölésűt nem; átmeneti hiba nem írja felül a korábbi adatot; a levett oldal („Error | Meta Store”) „nem érhető el” jelzést kap;
   - eredmény: `games.meta_check` + `meta_checked_at`; üres kiadó / fejlesztő a Meta adatából; „kapható” → `release_state = megjelent`; állapotváltozás → bejegyzés a játék történetében;
     a kártyán „Meta-oldal:” sor; a chat a Meta-adatot is megkapja (`meta.store.*` a `<data>`-ban, idézhető), és ha a Meta-állapot változik, újrapontoz (Meta-ellenőrzés nélkül a kulcs változatlan).
   - A döntést (Érdekel / Nem érdekel) nem érinti, levelet / levéltervet / feladatot nem hoz létre. A Publisher Score szabályai nem változtak (a „bolti állapot” részpont továbbra is a Steam / vrdb adatból).
-  - Teszt: `tests/meta-page.test.ts` (11 teszt; 16 szándékos hibából 16-ot elkap), e2e 15c: Meta-sor a kártyán, a `meta_pages` alapból KI, megjegyzés nélkül 400.
+  - Teszt: `tests/meta-page.test.ts` (12 teszt; 18 szándékos hibából 18-at elkap), e2e 15c: Meta-sor a kártyán, a `meta_pages` alapból KI, megjegyzés nélkül 400.
 - Teszt: `tests/scout-vr.test.ts` (18 teszt; 17 szándékos hibából 17-et elkap), e2e 15c: SideQuest-link → külön nézet → Érdekel / Nem érdekel / módosítás / visszavonás / szűrők, forráskapcsoló engedély-megjegyzéssel.
-  vitest 622/622, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
+  vitest 623/623, e2e 535/535 (a Meta-oldal ellenőrzéssel együtt). Képernyőképek: `kepernyokepek-12/` (demóadattal).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

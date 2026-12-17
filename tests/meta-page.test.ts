@@ -194,6 +194,25 @@ describe('napi Meta-oldal ellenőrzés (worker)', () => {
     expect(orbit.meta_check).toMatchObject({ ok: true, status: 'elorendelheto' });   // a 500-as hiba nem törölte
     const card = (await gameCards(await listGames({ scout: 'osszes', stage: '' }), true)).find((x) => x.name === 'Blade Rush')!.scout!;
     expect(card.release).toBe('Megjelent (Meta-oldal szerint)');
+    // harmadnap: a már megjelent játékot többet nem nézi (csak a hamarosan megjelenőket)
+    await q(`UPDATE games SET meta_checked_at = now() - interval '25 hours'`);
+    metaUrls = [];
+    const r3 = await checkMetaPages(20);
+    expect(r3.checked).toBe(2);
+    expect(metaUrls.some((u) => u.includes('222000222'))).toBe(false);
+  });
+  it('csak a hamarosan megjelenőket nézi: a már megjelent (Meta-linkes) játékot nem', async () => {
+    await seedGames();
+    // kézzel felvett, már megjelent Quest-játék Meta-linkkel (nincs „hamarosan” bolti adata)
+    const { createGame, addLink } = await import('@/lib/games');
+    const id = await createGame({ name: 'Old Released', origin: 'kezi', platforms: ['Quest'], vr: true, releaseState: 'megjelent', stage: 'felderitve' });
+    await addLink(id, 'https://www.meta.com/experiences/444000444/', { sourceType: 'kezi' });
+    pages['444000444'] = { status: 200, body: ld(INSTOCK('444000444')) };
+    await enable(['meta_pages']);
+    const r = await checkMetaPages(20);
+    expect(r).toMatchObject({ checked: 3, remaining: 0 });
+    expect(metaUrls.some((u) => u.includes('444000444'))).toBe(false);
+    expect((await game('Old Released'))!.meta_check).toBeNull();
   });
   it('a „Nem érdekel” jelölésűt nem nézi; futásonként legfeljebb a megadott számú oldal, a többi a következő futásban', async () => {
     await seedGames();

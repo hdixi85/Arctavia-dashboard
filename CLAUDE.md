@@ -329,5 +329,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    vitest 611/611, e2e 533/533.
    **Meta-oldal napi ellenőrzés** (Dani 2026-12-17: „Igen, építsd”, a Meta-próba után – belépés nélkül nincs „Coming soon” lista; a SideQuest-dátum sokszor helykitöltő / elavult): forrás `meta_pages`
    (migráció 068, alapból KI, admin + engedély-megjegyzés); böngésző nélkül a Meta-oldal schema.org adatblokkjából (állapot, ár, eszközök, kategória, kiadó, készítő – dátum NINCS benne);
-   kártyán „Meta-oldal:” sor + „SideQuest szerint” dátum; worker 5 percenként ≤ 20 oldal, játékonként naponta 1×; 401/403/429 → leáll (`src/lib/market/meta-page.ts`, `checkMetaPages`, `tests/meta-page.test.ts`).
-   vitest 622/622, e2e 535/535. Képernyőképek: `kepernyokepek-12/`.
+   csak a hamarosan megjelenőket nézi (Dani: „elég, ha csak a coming soont nézné”; a Meta szerint megjelentet utána nem); kártyán „Meta-oldal:” sor + „SideQuest szerint” dátum; worker 5 percenként ≤ 20 oldal, játékonként naponta 1×; 401/403/429 → leáll (`src/lib/market/meta-page.ts`, `checkMetaPages`, `tests/meta-page.test.ts`).
+   vitest 623/623, e2e 535/535. Képernyőképek: `kepernyokepek-12/`.
