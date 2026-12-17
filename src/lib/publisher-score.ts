@@ -13,7 +13,7 @@ import {
 } from './ps-data';
 import { quoteFound } from './tracking';
 import {
-  computeStaged, creatorRating, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
+  computeStaged, creatorRating, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
   type PlatformTag, type Stage, type StoreState, type Sub,
 } from './ps-subs';
 import { buildMentioned } from './build-detect';
@@ -936,22 +936,28 @@ export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.score
   ...(s.facts?.stage ? { stage: s.facts.stage.stage, stageMin: s.facts.stage.stageMin, stageMax: s.facts.stage.stageMax, threshold: s.facts.stage.threshold } : {}) });
 
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
-export async function psBriefs(threadIds: string[]): Promise<Map<string, { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string }>> {
+type PsBriefRow = { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string; stage: StageBrief | null };
+const stageOf = (x: unknown): StageBrief | null => {
+  const o = x as Partial<StageBrief> | null;
+  return o && typeof o.stageMin === 'number' && typeof o.stageMax === 'number' && typeof o.available === 'number' && typeof o.threshold === 'number' && typeof o.stage === 'number'
+    ? { stage: o.stage, stageMin: o.stageMin, stageMax: o.stageMax, available: o.available, threshold: o.threshold } : null;
+};
+export async function psBriefs(threadIds: string[]): Promise<Map<string, PsBriefRow>> {
   if (!threadIds.length) return new Map();
-  const rows = await q<{ thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number }>(
-    `SELECT DISTINCT ON (thread_id) thread_id, score_min, score_max, prescreen, trust FROM publisher_scores WHERE thread_id = ANY($1) ORDER BY thread_id, created_at DESC`, [threadIds]);
-  return new Map(rows.map((r) => [r.thread_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id }]));
+  const rows = await q<{ thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown }>(
+    `SELECT DISTINCT ON (thread_id) thread_id, score_min, score_max, prescreen, trust, facts->'stage' AS stage FROM publisher_scores WHERE thread_id = ANY($1) ORDER BY thread_id, created_at DESC`, [threadIds]);
+  return new Map(rows.map((r) => [r.thread_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id, stage: stageOf(r.stage) }]));
 }
 
 /** Játékonként a legjobb (legfrissebb értékelésű szálak közül a legmagasabb alsó határú) Publisher Score – a Játékok listához és adatlaphoz. */
-export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string }>> {
+export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, PsBriefRow>> {
   if (!gameIds.length) return new Map();
-  const rows = await q<{ game_id: string; thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number }>(
+  const rows = await q<{ game_id: string; thread_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown }>(
     `SELECT DISTINCT ON (x.game_id) x.* FROM (
-        SELECT DISTINCT ON (s.thread_id) t.game_id, s.thread_id, s.score_min, s.score_max, s.prescreen, s.trust
+        SELECT DISTINCT ON (s.thread_id) t.game_id, s.thread_id, s.score_min, s.score_max, s.prescreen, s.trust, s.facts->'stage' AS stage
           FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY s.thread_id, s.created_at DESC) x
       ORDER BY x.game_id, (x.score_min + x.score_max) DESC, x.score_min DESC`, [gameIds]);
-  return new Map(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id }]));
+  return new Map(rows.map((r) => [r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: r.thread_id, stage: stageOf(r.stage) }]));
 }
 
 /** Projekt: a hozzá kötött levelezések közül a legjobb legutóbbi Publisher Score (a régi szabályalapú értékelés helyett). */

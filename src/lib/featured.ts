@@ -1,5 +1,5 @@
 import { q } from './db';
-import { shownScore } from './ps-subs';
+import { shownScore, type StageBrief } from './ps-subs';
 import { questTrailerFor, steamTrailerFor } from './market/sources';
 import type { StoreCheck } from './inbox';
 
@@ -14,6 +14,8 @@ export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
   image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
   pros: string[]; risks: string[]; links: { label: string; url: string }[]; scoredAt: string;
+  /** az aktuális lépés pontja (Dani 2026-12-17, 4A) – a küszöb ehhez mérődik */
+  stage: StageBrief | null;
   /** a fő platform (a levélben előbb linkelt bolt; ha nem dönthető el: VR-játéknál a Quest) – ennek a videója indul elsőként */
   mainStore: 'steam' | 'quest' | null;
 };
@@ -37,7 +39,7 @@ export function videoFromUrl(url: string): FeaturedVideo | null {
 }
 
 type Row = { thread_id: string; name: string; score_min: string; score_max: string; prescreen: FeaturedGame['prescreen']; trust: number; pros: string[]; risks: string[];
-  created_at: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; project_id: string | null; project_kind: string | null; eval_images: { header: string | null; screenshot: string | null } | null };
+  created_at: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; project_id: string | null; project_kind: string | null; eval_images: { header: string | null; screenshot: string | null } | null; stage?: StageBrief | null };
 
 const LINK = (label: string) => /^(Steam|Quest store|Build|itch\.io|Videó|Deck|Google Drive|Dropbox)$/.test(label);
 const LINK_NAME: Record<string, string> = { Steam: 'Steam', 'Quest store': 'Quest', Build: 'Demó', 'itch.io': 'Demó', Videó: 'Trailer', Deck: 'Pitch deck', 'Google Drive': 'Pitch deck', Dropbox: 'Pitch deck' };
@@ -78,6 +80,7 @@ function toGame(r: Row): FeaturedGame {
     video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
     pros: (r.pros ?? []).slice(0, 2), risks: (r.risks ?? []).slice(0, 2), links, scoredAt: r.created_at, mainStore: main,
+    stage: r.stage && typeof r.stage.stageMin === 'number' && typeof r.stage.available === 'number' ? r.stage : null,
   };
 }
 
@@ -92,7 +95,7 @@ const recent = (all?: boolean) => (all ? '' : `AND t.last_message_at > now() - i
 export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; all?: boolean } = {}): Promise<FeaturedGame[]> {
   const rows = await q<Row>(`SELECT * FROM (
       SELECT DISTINCT ON (s.thread_id) s.thread_id, coalesce(nullif(s.game_name, ''), nullif(t.topic, ''), t.subject) AS name, s.score_min, s.score_max, s.prescreen, s.trust,
-             s.pros, s.risks, s.created_at, t.store_check, t.links, t.project_id, p.kind AS project_kind,
+             s.pros, s.risks, s.created_at, s.facts->'stage' AS stage, t.store_check, t.links, t.project_id, p.kind AS project_kind,
              (SELECT e.data->'images' FROM game_evaluations e WHERE e.thread_id = t.id) AS eval_images
         FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id
        WHERE t.hidden_at IS NULL ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))

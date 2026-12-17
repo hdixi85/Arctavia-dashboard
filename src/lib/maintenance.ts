@@ -18,10 +18,12 @@ export async function autoCloseQuiet(now = new Date()): Promise<number> {
            priority_reason = 'Automatikusan lezárva: ' || $2 || ' napja nincs új levél.'
     WHERE t.state IN ('valaszra_var', 'uj') AND NOT t.state_overridden AND t.last_message_at < $1::timestamptz - ($2 || ' days')::interval
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND d.source = 'utankovetes')
+      -- Dani 2026-12-17 (1A): kézzel írt / átírt tervezetes levelezés nem zárul le magától (a tervezet megmarad)
+      AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND (d.edited OR d.source = 'kezi'))
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = t.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))
     RETURNING t.id`, [now, String(days)]);
   if (r.length) {
-    await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND thread_id = ANY($1)`, [r.map((x) => x.id)]);
+    await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND NOT edited AND source <> 'kezi' AND thread_id = ANY($1)`, [r.map((x) => x.id)]);
     await audit({ action: 'auto_closed', entityType: 'mailbox', details: { count: r.length, days } });
   }
   return r.length;
@@ -74,7 +76,7 @@ export async function retriageV3(): Promise<{ restored: number; retriaged: numbe
     WHERE lc.thread_id = t.id AND t.state = 'valaszra_var'
       AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_id = t.id::text AND a.action = 'thread_visszasorol' AND a.at > lc.at)
     RETURNING t.id`);
-  if (restored.length) await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND thread_id = ANY($1)`, [restored.map((r) => r.id)]);
+  if (restored.length) await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND NOT edited AND source <> 'kezi' AND thread_id = ANY($1)`, [restored.map((r) => r.id)]);
   const retriaged = 0;   // az újrabesorolást a v4 végzi (téma, összefoglaló, linkek is), hogy ne fusson kétszer
   await q(`INSERT INTO app_settings (key, value) VALUES ('migration.retriage_v3', $1) ON CONFLICT (key) DO NOTHING`,
     [JSON.stringify({ at: new Date().toISOString(), restored: restored.length, retriaged })]);

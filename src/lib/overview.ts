@@ -33,7 +33,8 @@ export type Overview = { kpis: Kpis; featured: FeaturedGame[]; featuredTotal: nu
   /** vezetői összefoglaló az adatbázisból (Dani 2026-12-16) */
   exec?: ExecSummary };
 
-const OPPORTUNITY = `(t.store_check->>'verdict' = 'erdemes' OR (t.is_pitch AND t.priority = 'surgos'))`;
+// Dani 2026-12-17 (8A): ugyanaz az alap, mint a „Kiemelt lehetőségek” sávé – van Publisher Score, és az előszűrésen nem bukott el
+const OPPORTUNITY = `coalesce((SELECT ps.prescreen <> 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)`;
 
 /** Egy csempe mögötti lista sora (levelezés, projekt vagy döntés). */
 export type KpiRow = { type: 'level' | 'projekt' | 'dontes'; id: string; href: string; title: string; sub: string; at: string | null; unread: boolean };

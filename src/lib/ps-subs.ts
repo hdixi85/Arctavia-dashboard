@@ -165,3 +165,20 @@ export function expectedScore(min: number, max: number): number {
 export function shownScore(min: number, max: number): number {
   return Math.round(min + (max - min) / 2);
 }
+
+/** Lépés-adat a mentett pontból (facts.stage) – a kijelzéshez. */
+export type StageBrief = { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number };
+export const STAGE_SHORT: Record<number, string> = { 1: 'Első szűrés', 2: 'Félúti ellenőrzés', 3: 'Végső kapu' };
+/**
+ * Dani 2026-12-17 (4A): a 100-as szám mellé az aktuális lépés pontja is kell – az első szűrésnél még nem minden pont szerezhető meg,
+ * a küszöb ehhez a lépés-ponthoz mérődik (pl. „Első szűrés: 33 / 83, küszöb 40”). A lépés-pont is várható pont (a hiányzó részpont fele).
+ */
+export function stageText(st: StageBrief | null | undefined): string {
+  if (!st) return '';
+  return `${STAGE_SHORT[st.stage] ?? 'Lépés'}: ${shownScore(st.stageMin, st.stageMax)} / ${Math.round(st.available)}, küszöb ${st.threshold}`;
+}
+/** Rövid forma a keskeny jelvénybe (a teljes szöveg a jelvény feliratában): pl. „szűrés 33/83”. */
+export function stageMini(st: StageBrief | null | undefined): string {
+  if (!st) return '';
+  return `${st.stage === 1 ? 'szűrés' : st.stage === 2 ? 'félút' : 'kapu'} ${shownScore(st.stageMin, st.stageMax)}/${Math.round(st.available)}`;
+}

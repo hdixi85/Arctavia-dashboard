@@ -42,7 +42,8 @@ export async function setAutoRead(mode: AutoReadMode | boolean, userId: string) 
 export function processedSql(external: boolean, mode: AutoReadMode = 'minden'): string {
   const byDraft = external ? 'false' : `EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND d.reply_to_message_id = t.last_inbound_id
                                                   AND d.source IN ('ai', 'sablon') AND NOT d.ai_fallback)`;
-  return `SELECT t.id FROM mail_threads t WHERE t.unread AND (
+  // Dani 2026-12-17 (7A): kézzel olvasatlanra tett levelezés kimarad, amíg nem jön új levél
+  return `SELECT t.id FROM mail_threads t WHERE t.unread AND t.manual_unread_msg IS DISTINCT FROM t.last_message_id AND (
       t.hidden_at IS NOT NULL
       OR t.category = 'tajekoztato'
       OR t.state IN ('nem_igenyel', 'kesobbre', 'megvalaszolva')

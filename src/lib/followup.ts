@@ -44,6 +44,9 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       -- csak arra, amit a határidő után küldtünk, vagy amit az app már ismert, amikor kiment (az utólag behozott régi levelezésre nem)
       AND (m.sent_at >= $3 OR t.created_at <= m.sent_at + interval '1 hour')
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
+      -- Dani 2026-12-17 (2A): elutasítás vagy köszönő / „átnézzük” levél után nincs emlékeztető (magától vagy kézzel küldve)
+      AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
+                       WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono'))
     ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff()]);
   const cfg = await getSendConfig();
   let created = 0;

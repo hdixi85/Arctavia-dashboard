@@ -13,7 +13,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   projekt: { label: 'projekt-fejlemény', period: '24 óra', title: 'Projekt-fejlemények',
     explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
-    explain: 'Válaszra váró levelezés, amelynél a bolti ellenőrzés szerint „érdemes” megnézni, vagy sürgős játék-megkeresés. Nem 24 órás szám.' },
+    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el (ugyanaz az alap, mint a Kiemelt lehetőségek sávé). Nem 24 órás szám.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
   dontes: { label: 'döntésre vár', title: 'Döntésre vár',
