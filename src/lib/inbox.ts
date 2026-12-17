@@ -64,7 +64,8 @@ export const CLEAR_PENDING = `ai_pending_at = NULL, ai_pending_reason = '', ai_p
 // ---------------------------------------------------------------------------------------------
 // Szinkronizálás: szolgáltató → adatbázis, majd háttérfeldolgozás (rangsor, tervezet, társítás)
 // ---------------------------------------------------------------------------------------------
-export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number; skipped?: number; limited?: boolean; busy?: boolean };
+export type SyncResult = { threads: number; newMessages: number; draftsCreated: number; draftsInvalidated: number; unsnoozed: number; skipped?: number; limited?: boolean; busy?: boolean;
+  /** ennyi levelezést hiba miatt kihagyott (a többi bejött) */ failedThreads?: number };
 
 /** A szinkronból kihagyott (saját összefoglaló) szálak utolsó historyId-je – a worker folyamatában él. */
 const ignoredThreads = new Map<string, string | null>();
@@ -110,6 +111,13 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     const until = await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'mail.rate_limited_until'`);
     if (until && new Date(String(until.value)) > new Date()) { res.limited = true; res.unsnoozed = await wakeSnoozed(); return res; }
     const add = (r: Awaited<ReturnType<typeof ingestThread>>) => { res.newMessages += r.newMessages; res.draftsCreated += r.draftCreated ? 1 : 0; res.draftsInvalidated += r.invalidated; };
+    // 2026-12-17: egy hibás levelezés (pl. nem tárolható karakter) ne állítsa meg az egész szinkront – kihagyjuk, a többi bejön, és a következő változásakor újra próbálja
+    const ingest = async (t: Parameters<typeof ingestThread>[1]) => {
+      try { add(await ingestThread(provider.name, t)); } catch (e) {
+        res.failedThreads = (res.failedThreads ?? 0) + 1;
+        console.error(`[szinkron] levelezés kihagyva (${t.providerThreadId}): ${(e as Error).message.slice(0, 200)}`);
+      }
+    };
     const cursor = provider.changesSince && provider.fetchThread
       ? (await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'mail.history_cursor'`))?.value ?? null : null;
     let done = false;
@@ -121,7 +129,7 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
           res.threads = ch.threadIds.length;
           for (const id of ch.threadIds) {
             const t = await provider.fetchThread!(id);
-            add(await ingestThread(provider.name, t ?? { providerThreadId: id, subject: '', messages: [] }));
+            await ingest(t ?? { providerThreadId: id, subject: '', messages: [] });
           }
           await setSettingValue('mail.history_cursor', ch.cursor);
           done = true;
@@ -134,7 +142,7 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
         for (const [id, h] of ignoredThreads) if (h) known.set(id, h);    // a kihagyott saját leveleket ne töltsük le újra, amíg nem változnak
         const fetched = await provider.fetchThreads({ sinceDays: opts.sinceDays ?? 30, known });
         res.threads = fetched.threads.length; res.skipped = fetched.skipped; res.limited = fetched.limited;
-        for (const t of fetched.threads) add(await ingestThread(provider.name, t));
+        for (const t of fetched.threads) await ingest(t);
         if (!fetched.limited && startCursor) await setSettingValue('mail.history_cursor', startCursor);
       }
     } catch (e) {
@@ -300,7 +308,8 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     // Saját válasz a végén → megválaszolva, a tervezet elavult
     if (last.direction === 'out') {
       if (active) { await c.query(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1`, [active.id]); invalidated++; }
-      await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId]);
+      // a korábbi „Nem igényel választ” javaslat már nem érvényes (különben a később készülő emlékeztető is beragadna – 2026-12-17)
+      await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, no_reply_suggested = false, ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId]);
       if (active) await audit({ action: 'draft_invalidated', entityType: 'draft', entityId: active.id, details: { reason: 'saját válasz érkezett a szálba' } }, c);
       return { draftCreated: false, invalidated };
     }
@@ -642,7 +651,8 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         break;
       case 'visszasorol': {
         // Tájékoztatóból / Nem igényel választ állapotból vissza a normál levelek közé
-        await c.query(`UPDATE mail_threads SET category = 'normal', state = 'valaszra_var', state_overridden = true, snooze_until = NULL, updated_at = now() WHERE id = $1`, [threadId]);
+        // a „Nem igényel választ” javaslat is törlődik – különben a visszaállított tervezet sem a „Minden OK”-ban, sem önállóan nem menne (2026-12-17)
+        await c.query(`UPDATE mail_threads SET category = 'normal', state = 'valaszra_var', state_overridden = true, snooze_until = NULL, no_reply_suggested = false, updated_at = now() WHERE id = $1`, [threadId]);
         const hasActive = (await c.query(`SELECT 1 FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [threadId])).rowCount;
         if (!hasActive && t.last_inbound_id) {
           // elvetett tervezet visszaállítása, ha a szál azóta nem változott; különben kézi tervezet

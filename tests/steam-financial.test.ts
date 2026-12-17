@@ -294,7 +294,8 @@ describe('kívánságlista (GetAppWishlistReporting)', () => {
     expect(r.ok).toBe(true);
     expect((await q<{ appid: string; last_error: string | null }>(`SELECT appid::text, last_error FROM steam_wl_apps ORDER BY appid`)).map((a) => [a.appid, !!a.last_error])).toEqual([['111', true], ['222', false]]);
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days WHERE appid = 222`))?.n).toBe(2);
-    expect(await wishlistDue(new Date(NOW.getTime() + 30 * 60_000))).toBe(false);
+    // ugyanazon a (GMT) napon belül marad – UTC éjfél előtt fél órával különben a „tegnap” is eltolódna (2026-12-17: időfüggő teszthiba)
+    expect(await wishlistDue(new Date(Math.min(NOW.getTime() + 30 * 60_000, Date.parse(`${T}T23:59:59Z`))))).toBe(false);
     calls = [];
     await syncSteamWishlist({ now: NOW });   // a hibás appot 6 óráig a letöltés sem kéri újra
     expect(calls.some((c) => new URL(c).searchParams.get('appid') === '111')).toBe(false);

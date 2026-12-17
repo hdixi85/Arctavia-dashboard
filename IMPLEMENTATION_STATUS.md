@@ -713,7 +713,7 @@ Dani: „ha nem igényel választ is legyen egy válasz, ami nálunk be van katt
   csak aktív admin kulcsával, indokkal naplózva; ütemezett futásban soha (nincs a pending / howTo listában). Levelet nem küld, a Gmailből semmit nem töröl; az appban visszacsinálható.
 - Tesztek: `tests/chat-thread-actions.test.ts` (5), `tests/chat-no-reply.test.ts` igazítva; mutáció 6/6; vitest 563/563, e2e 519/519.
 
-## 51. Publisher Score: egy szám a sáv helyett (Dani 2026-12-16) – munkaágon
+## 51. Publisher Score: egy szám a sáv helyett (Dani 2026-12-16) – élesítve (PR #64)
 Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor alsó–felső nem jó.” → választása: **„Várható pont”**.
 - A kijelzett szám = az ismert részpontok + a hiányzó részpontok fele, vagyis a hiányzó adat átlagosnak (5/10) számít (`expectedScore` a `src/lib/ps-subs.ts`-ben).
   Mindenhol egy szám: levél oldala (fejléc, lépcső-sor, döntések), Ma (levélkártya, kiemelt játékok, vezetői összefoglaló), Lehetőségek, Játékok, napi játék-összefoglaló.
@@ -721,6 +721,27 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - A döntések NEM változnak: első szűrés / félúti ellenőrzés „nem ment át” csak ha a legjobb esetben sem érné el a küszöböt; a végső kapunál a hiányzó részpont továbbra sem ad pontot
   (a kapu-sor ezt szövegesen jelzi). A 41. szabály marad (a belső felső határ ≥ 85). A chat a `score` mezőt is megkapja.
 - Tesztek: `tests/publisher-score-4.test.ts` (várható pont), `tests/exec-summary.test.ts` (a sorrend a várható pont szerint – az alsó határ szerint más lenne), `tests/featured.test.ts`, `tests/decks-digest.test.ts`, e2e; vitest 564/564, e2e 519/519.
+
+## 52. Kódátnézés: videók, önálló küldés, jogosultság, Publisher Score (Dani 2026-12-17: „nézd át a teljes agent kódot … van-e benne hiba vagy ellentmondás”) – munkaágon
+- **Kiemelt videók:** a Steam-trailer (HLS) asztali Chrome-ban is indul (`hls.js/light`, a kártya méretéhez illő minőség); ha a böngésző nem engedi az automatikus indítást, ▶ gomb;
+  hibás / törölt YouTube-videó → a következő videó jön (YouTube-üzenet `onError`); kép nélkül a YouTube-bélyegkép a háttér; a játékonkénti 3 videó-link mind számít;
+  a hiányzó vagy 7 napnál régebbi trailert a worker újra lekéri (`trailerAt`). Valódi Chrome-ban kipróbálva (Steam HLS, hibás YouTube → Vimeo, ▶ gomb).
+- **Önálló küldés – a kevés kiküldés valószínű fő oka:** a pénzügyi szavakat szórészletként is kereste (pl. „feedback” → „fee”, „Thanks in advance”, „advanced”, „díjnyertes”),
+  és a levelet „Pénzügy” miatt megállította. Most csak teljes szó számít (`src/lib/draft-tags.ts`; 11 hamis és 10 valódi példa tesztelve).
+- **Önálló küldés – biztonsági javítások:** kézzel átírt tervezet csak emberrel megy ki, és a chat nem sorolja át témába; átmeneti Gmail- / beállítási hiba nem számít „megpróbálta”-nak;
+  későbbre tett vagy lezárt levelezés emlékeztetője nem megy ki magától; a chat nem nyit újra egy közben megválaszolt levelezést; „Visszasorol” törli a „nem igényel választ” javaslatot;
+  a worker egy feladatának két köre nem fut egymás mellett (`scripts/worker.ts`). Teszt: `tests/auto-safety.test.ts`.
+- **Szinkron:** egy hibás levelezés (NUL-karakter a fejlécben) nem akasztja meg a többit (szálankénti hibakezelés, `failedThreads`).
+- **Jogosultság („Leveleket csak Admin és Csapattag lát”):** a játék- és projektoldal (és a projekt-API) Közreműködőnek / Olvasónak levél, levélrészlet, levélből idézett adat, partnercím
+  és szakasz-idézet nélkül jelenik meg (`withoutMail`, `gameWithoutMail`); a személyes szabály verziótörténetét csak a gazdája kérheti le; a Beállítások naplójában a csak admin döntések
+  (Publisher Score, eladási adat) Csapattagnak nem látszanak. Teszt: `tests/no-mail-view.test.ts`, `tests/coach.test.ts`.
+- **Publisher Score:** veszteséges pénzügyi forgatókönyv 0 pont (eddig 2 – így több pontot kapott, mint egy kis nyereség); a kijelzett szám mindenhol egyszer kerekített egész
+  (`shownScore`; eddig 47,45 → 47,5 → 48 is előfordult, a panel tizedest mutatott); a napi játék-összefoglaló legjobb 15-je, a projekt legjobb levelezése a várható pont szerint;
+  a vezetői összefoglaló legjobb játékaiból kimarad a lezárt / törölt projekt; a fejlesztő számszerű állítása mellett a saját idézete látszik; a Játékok oldal régi „érdemes” szűrője kivéve.
+- **Teszthiba:** `tests/steam-financial.test.ts` UTC éjfél előtti fél órában elbukott (időfüggő) – javítva.
+- **Dani döntésére vár (nem változtattam):** lásd a chatben feltett kérdéseket (7 napos automatikus lezárás, utánkövetés önálló elutasítás után, lezárt levelezésbe jött új válasz,
+  kijelzett pont ↔ küszöb, kockázat-jelölés külső módban, „Kell” döntés ↔ elutasító tervezet, automatikus olvasottság ↔ kézi „olvasatlan”, „kiemelt lehetőség” csempe ↔ kiemelt sáv, játék-pénzügy láthatósága).
+- vitest 573/573, e2e 519/519.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

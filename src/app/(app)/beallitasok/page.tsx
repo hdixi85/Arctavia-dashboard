@@ -85,7 +85,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
   const rules = await q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern');
   const log = await q<{ at: string; action: string; entity_type: string; details: Record<string, unknown>; name: string | null }>(
-    `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 40`);
+    `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id
+     ${user.role === 'admin' ? '' : `WHERE l.action NOT LIKE 'publisher%' AND l.action NOT LIKE 'sales%' AND l.action NOT LIKE 'steam_fin%' AND l.action <> 'finance_settings_changed'`}
+     ORDER BY l.id DESC LIMIT 40`);   // a bizalmas (csak admin) döntések / eladási adat naplója Csapattagnak nem látszik (2026-12-17)
   const jobs = await q<{ id: string; status: string; subject: string; approved_at: string; last_error: string | null; thread_id: string }>(
     `SELECT j.id, j.status, a.subject, a.approved_at, j.last_error, a.thread_id FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
      WHERE j.status IN ('ellenorzes_alatt', 'sikertelen') ORDER BY a.approved_at DESC`);

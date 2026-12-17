@@ -71,8 +71,11 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
       return { draftId: d.id, edited: false };
     }
-    const t = (await c.query<{ subject: string }>(`SELECT subject FROM mail_threads WHERE id = $1`, [threadId])).rows[0];
+    const t = (await c.query<{ subject: string; state: string; state_overridden: boolean; last_message_id: string | null; last_inbound_id: string | null }>(
+      `SELECT subject, state, state_overridden, last_message_id, last_inbound_id FROM mail_threads WHERE id = $1 FOR UPDATE`, [threadId])).rows[0];
     if (!lastIn) return { draftId: null, edited: false };
+    // 2026-12-17: amíg a chat dolgozott, válaszoltunk (pl. a Gmailből), vagy ember lezárta a levelezést → nem nyitjuk újra, nem készül új tervezet
+    if (t.last_message_id !== t.last_inbound_id || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'ai',$9) RETURNING id`, [threadId, lastIn.id, lang, summary.slice(0, 300), /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`, body, r.to, r.cc, draftTags(body)]);
@@ -126,7 +129,9 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
  * Ugyanazok az ellenőrzések, mint az appban: a kulcsszám / figyelmeztetés csak szó szerinti idézettel marad, a kitalált összeg
  * nem kerül tervezetbe (a szál AI-feldolgozásra vár, és a chat újra megkapja), a címzettet a rendszer adja, kézzel szerkesztett tervezetet nem ír felül. Ha közben új levél jött, kihagyja.
  */
-export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean; noReply?: boolean }> {
+export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean; noReply?: boolean;
+  /** a chat szövege NEM került a tervezetbe (kézzel átírt / küldés alatt lévő tervezet, vagy közben válaszoltunk) – ilyenkor a chat témája sem vonatkozhat rá */
+  draftKept?: boolean }> {
   const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
       (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
   if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
@@ -158,7 +163,7 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   }
   if (item.replyIncomplete?.length)
     return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
-  return { ok: true, threadId: t.id };
+  return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}) };
 }
 
 

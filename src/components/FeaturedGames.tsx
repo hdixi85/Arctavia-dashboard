@@ -26,49 +26,139 @@ function useVisible<T extends Element>(): [React.RefObject<T | null>, boolean] {
   return [ref, vis];
 }
 
-/** A böngésző által lejátszható forrás egy bolti videóhoz (MP4 → HLS → WebM), vagy null. */
-function playable(v: FeaturedVideo): string | null {
+/**
+ * Lejátszható forrás egy bolti videóhoz: MP4 → HLS a hls.js-sel (asztali Chrome / Firefox / Android: a kártya méretéhez illő minőség, kb. 360p –
+ * a böngésző saját HLS-lejátszója a legnagyobbat, 1080p-t töltené, ellenőrizve 2026-12-17) → natív HLS (iPhone / Safari) → WebM, vagy null.
+ */
+type Src = { url: string; hlsjs: boolean };
+const H264 = 'video/mp4; codecs="avc1.640029,mp4a.40.2"';
+function playable(v: FeaturedVideo): Src | null {
   if (v.kind !== 'store') return null;
   const t = document.createElement('video');
-  return v.mp4 && t.canPlayType('video/mp4') ? v.mp4 : v.hls && t.canPlayType('application/vnd.apple.mpegurl') ? v.hls : v.webm && t.canPlayType('video/webm') ? v.webm : null;
+  if (v.mp4 && t.canPlayType('video/mp4')) return { url: v.mp4, hlsjs: false };
+  // A Steam 2025 óta csak HLS-t ad (a CDN engedi a böngészős lekérést: Access-Control-Allow-Origin: *, ellenőrizve 2026-12-17)
+  const MS = (window as unknown as { MediaSource?: { isTypeSupported(t: string): boolean } }).MediaSource;
+  if (v.hls && MS?.isTypeSupported(H264)) return { url: v.hls, hlsjs: true };
+  if (v.hls && t.canPlayType('application/vnd.apple.mpegurl')) return { url: v.hls, hlsjs: false };
+  if (v.webm && t.canPlayType('video/webm')) return { url: v.webm, hlsjs: false };
+  return null;
 }
 
-function Media({ g }: { g: FeaturedGame }) {
-  const [ref, vis] = useVisible<HTMLDivElement>();
+/** A videó lejátszó oldala: link, ha a beágyazott lejátszás nem megy. */
+function watchUrl(v: FeaturedVideo): { href: string; label: string } {
+  if (v.kind === 'store') return { href: v.page, label: v.store === 'quest' ? 'a Meta Quest oldalon' : 'a Steamen' };
+  if (v.kind === 'youtube') return { href: `https://www.youtube.com/watch?v=${v.id}`, label: 'a YouTube-on' };
+  return { href: `https://vimeo.com/${v.id}`, label: 'a Vimeón' };
+}
+
+/** Bolti trailer hang nélkül; ha a böngésző nem engedi az automatikus indítást (pl. iPhone energiatakarékos módban), egy ▶ gombbal indítható. */
+function StoreVideo({ src, poster, onFail }: { src: Src; poster: string | undefined; onFail: () => void }) {
   const vref = useRef<HTMLVideoElement | null>(null);
-  // Sorrend: a fő platform bolti trailere, a másik bolté, végül a levélben linkelt YouTube / Vimeo. A Quest-trailer MP4 (mindenhol megy), a Steamé HLS
-  // (iPhone / Safari natívan játssza; asztali Chrome nem) – ami itt nem játszható, azt átugorjuk. Csak betöltés után döntünk (a szerver nem tudja, milyen böngésző).
-  const [pick, setPick] = useState<{ v: FeaturedVideo; src: string | null } | null>(null);
-  const [failed, setFailed] = useState<string[]>([]);
-  useEffect(() => {
-    for (const v of g.videos) {
-      if (v.kind !== 'store') { setPick({ v, src: null }); return; }
-      const src = playable(v);
-      if (src && !failed.includes(src)) { setPick({ v, src }); return; }
-    }
-    setPick(null);
-  }, [g.videos, failed]);
-  const storeSrc = pick?.v.kind === 'store' ? pick.src : null;
-  const showStore = !!storeSrc && vis;
+  const [blocked, setBlocked] = useState(false);
+  const fail = useRef(onFail);
+  fail.current = onFail;
   useEffect(() => {
     const el = vref.current;
     if (!el) return;
-    if (showStore) el.play().catch(() => { /* a böngésző letilthatja az automatikus lejátszást – ilyenkor a kép marad */ });
-    else el.pause();
-  }, [showStore]);
-  const bg = g.image ? { backgroundImage: `url("${g.image.replace(/"/g, '')}")` } : undefined;
+    let gone = false;
+    let hls: { destroy(): void } | null = null;
+    el.muted = true; el.defaultMuted = true; el.setAttribute('muted', '');   // iPhone csak némított videót indít magától
+    const start = () => el.play().then(() => { if (!gone) setBlocked(false); }).catch((e: unknown) => {
+      if (!gone && (e as { name?: string })?.name === 'NotAllowedError') setBlocked(true);
+    });
+    if (src.hlsjs) {
+      import('hls.js/light').then(({ default: Hls }) => {
+        if (gone) return;
+        if (!Hls.isSupported()) { fail.current(); return; }
+        const h = new Hls({ capLevelToPlayerSize: true, maxBufferLength: 12, enableWorker: true });
+        hls = h;
+        h.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal && !gone) fail.current(); });
+        h.on(Hls.Events.MANIFEST_PARSED, () => { if (!gone) start(); });
+        h.loadSource(src.url);
+        h.attachMedia(el);
+      }).catch(() => { if (!gone) fail.current(); });
+    } else {
+      el.src = src.url;
+      start();
+    }
+    return () => { gone = true; hls?.destroy(); el.pause(); };
+  }, [src.url, src.hlsjs]);
+  return (
+    <>
+      <video ref={vref} className="fvid" data-testid="featured-video" data-hlsjs={src.hlsjs ? '1' : '0'} muted loop playsInline autoPlay preload="auto" poster={poster}
+        onError={() => fail.current()} />
+      {blocked && (
+        <button type="button" className="fplay" data-testid="featured-play" aria-label="Videó indítása"
+          onClick={() => { const el = vref.current; if (el) el.play().then(() => setBlocked(false)).catch(() => {}); }}>▶</button>
+      )}
+    </>
+  );
+}
+
+/**
+ * YouTube / Vimeo hivatalos beágyazott lejátszója. A YouTube-nál figyeljük a lejátszó hibajelzését (pl. a tulajdonos letiltotta a beágyazást – 101 / 150):
+ * ilyenkor a következő videóra lépünk, vagy a link marad. (A YouTube beágyazott lejátszójának postMessage-jelzései, külső szkript betöltése nélkül.)
+ */
+function EmbedFrame({ v, title, onFail }: { v: Extract<FeaturedVideo, { kind: 'youtube' | 'vimeo' }>; title: string; onFail: () => void }) {
+  const fref = useRef<HTMLIFrameElement | null>(null);
+  const fail = useRef(onFail);
+  fail.current = onFail;
+  const yt = v.kind === 'youtube';
+  const src = yt && typeof window !== 'undefined' ? `${v.src}&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}` : v.src;
+  useEffect(() => {
+    if (!yt) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== fref.current?.contentWindow || !/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return;
+      try {
+        const d = JSON.parse(typeof e.data === 'string' ? e.data : '') as { event?: string };
+        if (d.event === 'onError') fail.current();
+      } catch { /* nem a lejátszó üzenete */ }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [yt]);
+  const listen = () => {   // a lejátszó csak „feliratkozás” után küld jelzést
+    if (!yt) return;
+    let n = 0;
+    const t = setInterval(() => {
+      fref.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
+      if (++n >= 8) clearInterval(t);
+    }, 500);
+  };
+  return <iframe ref={fref} className="fvid" data-testid="featured-video" src={src} title={title} onLoad={listen}
+    allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />;
+}
+
+const vidKey = (v: FeaturedVideo) => (v.kind === 'store' ? `${v.store}:${v.hls ?? v.mp4 ?? v.webm}` : `${v.kind}:${v.id}`);
+
+function Media({ g }: { g: FeaturedGame }) {
+  const [ref, vis] = useVisible<HTMLDivElement>();
+  // Sorrend: a fő platform bolti trailere, a másik bolté, végül a levélben linkelt YouTube / Vimeo. Ami itt nem játszható vagy hibát jelez, azt átugorjuk.
+  // Csak betöltés után döntünk (a szerver nem tudja, milyen böngésző).
+  const [pick, setPick] = useState<{ v: FeaturedVideo; src: Src | null } | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  useEffect(() => {
+    for (const v of g.videos) {
+      if (failed.includes(vidKey(v))) continue;
+      if (v.kind !== 'store') { setPick({ v, src: null }); return; }
+      const src = playable(v);
+      if (src) { setPick({ v, src }); return; }
+    }
+    setPick(null);
+  }, [g.videos, failed]);
+  const failPick = () => { if (pick) setFailed((f) => (f.includes(vidKey(pick.v)) ? f : [...f, vidKey(pick.v)])); };
+  const yt = g.videos.find((v): v is Extract<FeaturedVideo, { kind: 'youtube' | 'vimeo' }> => v.kind === 'youtube');
+  const img = g.image ?? (yt ? `https://i.ytimg.com/vi/${yt.id}/hqdefault.jpg` : null);
+  const bg = img ? { backgroundImage: `url("${img.replace(/"/g, '')}")` } : undefined;
   const first = g.videos[0];
-  const page = first?.kind === 'store' ? first : null;
+  const link = !pick && first ? watchUrl(first) : null;
   return (
     <div ref={ref} className="fimg" style={bg} data-testid="featured-media" data-video={first ? (first.kind === 'store' ? first.store : first.kind) : 'none'} data-main={g.mainStore ?? ''}>
-      {showStore && (
-        <video key={storeSrc} ref={vref} className="fvid" data-testid="featured-video" src={storeSrc!} muted loop playsInline autoPlay preload="auto"
-          poster={g.image ?? (pick!.v.kind === 'store' ? pick!.v.poster : null) ?? undefined} onError={() => setFailed((f) => [...f, storeSrc!])} />
+      {pick?.src && vis && (
+        <StoreVideo key={vidKey(pick.v)} src={pick.src} poster={g.image ?? (pick.v.kind === 'store' ? pick.v.poster : null) ?? undefined} onFail={failPick} />
       )}
-      {pick && pick.v.kind !== 'store' && vis && (
-        <iframe className="fvid" data-testid="featured-video" src={pick.v.src} title={`${g.name} – videó`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />
-      )}
-      {!pick && page && <a className="ftrailer tiny" href={page.page} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {page.store === 'quest' ? 'a Meta Quest oldalon' : 'a Steamen'}</a>}
+      {pick && pick.v.kind !== 'store' && vis && <EmbedFrame key={vidKey(pick.v)} v={pick.v} title={`${g.name} – videó`} onFail={failPick} />}
+      {link && <a className="ftrailer tiny" href={link.href} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {link.label}</a>}
       {!first && !g.image && <span className="tiny">nincs kép (nincs bolti oldal)</span>}
       <span className="fscore"><span className="badge" data-testid="featured-score" title="Publisher Score (várható pont – a hiányzó adat átlagosnak számít)">{scoreBand(g)}/100</span></span>
     </div>

@@ -90,6 +90,15 @@ export async function getProject(id: string) {
   return { project: p, decisions, todos, events, threads, reminders, finance };
 }
 
+/**
+ * Levél-jog nélkül (Közreműködő / Olvasó) a projektnél sem látszhat levéltartalom (2026-12-17, kódátnézés): a kapcsolt levelek tárgya,
+ * a levelekből készült AI-követés bejegyzései (tárgy, idézet) és a levélből jött javaslatok kimaradnak. „Leveleket csak Admin és Csapattag lát.”
+ */
+export function withoutMail<T extends { threads: unknown[]; events: { data: unknown }[] }>(d: T): T {
+  const fromMail = (data: unknown) => !!data && typeof data === 'object' && ['threadId', 'messageId', 'quote', 'auto'].some((k) => k in (data as Record<string, unknown>));
+  return { ...d, threads: [], events: d.events.filter((e) => !fromMail(e.data)) };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Létrehozás, módosítás, állapotok, kuka
 // ---------------------------------------------------------------------------------------------

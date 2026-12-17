@@ -1,5 +1,5 @@
 import { q, q1 } from './db';
-import { expectedScore } from './ps-subs';
+import { shownScore } from './ps-subs';
 import { autoWaiting, CAT_LABEL, type Category } from './autonomy';
 
 /**
@@ -92,11 +92,11 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
     .map((r) => ({ threadId: r.thread_id, title: r.title, note: CAT_LABEL[r.category] ?? r.category }));
   const topGames = (await q<{ thread_id: string; name: string; score_min: string; score_max: string; prescreen: string }>(`SELECT * FROM (
       SELECT DISTINCT ON (s.thread_id) s.thread_id, coalesce(nullif(s.game_name, ''), nullif(t.topic, ''), t.subject) AS name, s.score_min, s.score_max, s.prescreen, s.created_at
-        FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id
-       WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days'
+        FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id
+       WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '45 days' AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
        ORDER BY s.thread_id, s.created_at DESC) x
      WHERE x.prescreen <> 'nem_ment_at' ORDER BY (x.score_min + x.score_max) DESC, x.score_min DESC LIMIT 3`))
-    .map((r) => ({ threadId: r.thread_id, name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: Math.round(expectedScore(Number(r.score_min), Number(r.score_max))), prescreen: r.prescreen }));
+    .map((r) => ({ threadId: r.thread_id, name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: shownScore(Number(r.score_min), Number(r.score_max)), prescreen: r.prescreen }));
   const sp = (await q1<{ folder: number; inbox: number }>(`SELECT
       (SELECT count(*) FROM spam_candidates WHERE status = 'uj' AND legit)::int AS folder,
       (SELECT count(*) FROM mail_threads t WHERE t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL AND t.hidden_at IS NULL AND t.category = 'normal')::int AS inbox`))!;

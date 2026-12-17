@@ -168,7 +168,7 @@ describe('kiemelt játékok', () => {
     const sc = (appId: number, extra: object = {}) => JSON.stringify({ key: 'k', at: '', verdict: 'erdemes', reason: '', similar: [], items: [{ store: 'web', url: 'https://x.example' }, { store: 'steam', url: `https://store.steampowered.com/app/${appId}/`, steam: { appId, name: 'X', url: '', genres: [], vr: true, ...extra } }] });
     await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [a, sc(111)]);
     await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [b, sc(222)]);                          // nincs pontszám → kimarad
-    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [c, sc(333, { trailer: null })]);       // már megnézve → kimarad
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [c, sc(333, { trailer: null, trailerAt: new Date().toISOString() })]);   // most nézve → kimarad
     const calls: string[] = [];
     vi.stubGlobal('fetch', async (u: string) => {
       calls.push(String(u));
@@ -179,6 +179,7 @@ describe('kiemelt játékok', () => {
     const got = await q1<{ sc: { items: { steam?: { trailer?: unknown; name?: string } }[] } }>(`SELECT store_check AS sc FROM mail_threads WHERE id = $1`, [a]);
     expect(got!.sc.items[1].steam).toMatchObject({ name: 'X', trailer: { hls: 'https://video.akamai.steamstatic.com/t/hls.m3u8', mp4: null, webm: null, poster: null } });
     expect(got!.sc.items[0]).toEqual({ store: 'web', url: 'https://x.example' });
+    expect(Date.now() - Date.parse((got!.sc.items[1].steam as { trailerAt: string }).trailerAt)).toBeLessThan(60_000);   // mikor néztük
     expect(await fillMissingTrailers(5)).toBe(0);                                                          // nem kérdez újra
 
     await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [a, sc(111)]);
@@ -191,5 +192,29 @@ describe('kiemelt játékok', () => {
     expect(await fillMissingTrailers(5)).toBe(1);
     const none = await q1<{ t: unknown }>(`SELECT store_check->'items'->1->'steam'->'trailer' AS t FROM mail_threads WHERE id = $1`, [a]);
     expect(none!.t).toBeNull();
+  });
+
+  it('trailer: hetente újranézi (a fejlesztő cserélhette); előbb a hiányzót, a régi mentést (időpont nélkül) egyszer', async () => {
+    const [a, b, c] = await threads(3);
+    for (const [id, n] of [[a, 'A'], [b, 'B'], [c, 'C']] as const) await ps(id, 70, 80, 'atment', n);
+    const sc = (appId: number, extra: object = {}) => JSON.stringify({ key: 'k', at: '', verdict: 'erdemes', reason: '', similar: [], items: [{ store: 'steam', url: '', steam: { appId, name: 'X', url: '', genres: [], vr: true, ...extra } }] });
+    const old = new Date(Date.now() - 8 * 864e5).toISOString(), fresh = new Date(Date.now() - 6 * 864e5).toISOString();
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [a, sc(111, { trailer: { hls: 'https://video.akamai.steamstatic.com/regi.m3u8', mp4: null, webm: null, poster: null }, trailerAt: old })]);
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [b, sc(222, { trailer: null, trailerAt: fresh })]);      // 6 napja nézve → kimarad
+    await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [c, sc(333)]);                                      // hiányzik → első
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (u: string) => {
+      calls.push(String(u));
+      const id = /appids=(\d+)/.exec(String(u))![1];
+      return new Response(JSON.stringify({ [id]: { success: true, data: { movies: [{ hls_h264: `https://video.akamai.steamstatic.com/uj${id}.m3u8` }] } } }));
+    });
+    expect(await fillMissingTrailers(1)).toBe(1);
+    expect(calls).toEqual(['https://store.steampowered.com/api/appdetails?appids=333&filters=movies']);           // a hiányzó elöl
+    expect(await fillMissingTrailers(5)).toBe(1);
+    expect(calls[1]).toBe('https://store.steampowered.com/api/appdetails?appids=111&filters=movies');              // a 8 napos újranézve
+    const t = await q1<{ t: { hls: string } }>(`SELECT store_check->'items'->0->'steam'->'trailer' AS t FROM mail_threads WHERE id = $1`, [a]);
+    expect(t!.t.hls).toBe('https://video.akamai.steamstatic.com/uj111.m3u8');
+    expect(await fillMissingTrailers(5)).toBe(0);                                                               // most mind friss
+    expect(calls).toHaveLength(2);
   });
 });

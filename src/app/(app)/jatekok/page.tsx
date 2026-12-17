@@ -13,7 +13,7 @@ type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: s
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const [games, merges, sources, user] = await Promise.all([
-    listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', verdict: sp.v, demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
+    listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }>(`SELECT key, label, active, last_run_at, last_result FROM scout_sources ORDER BY active DESC, key`),
     currentUser(),

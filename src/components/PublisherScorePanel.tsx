@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
-import { expectedScore } from '@/lib/ps-subs';
+import { expectedScore, shownScore } from '@/lib/ps-subs';
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
@@ -50,7 +50,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).repla
 const big = (n: number | null | undefined) => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('hu-HU'));
 
 export function scoreText(s: Pick<PublisherScore, 'scoreMin' | 'scoreMax' | 'complete'>) {
-  return `${fmt(expectedScore(s.scoreMin, s.scoreMax))}/100`;
+  return `${shownScore(s.scoreMin, s.scoreMax)}/100`;
 }
 
 function DimRows({ meta, dims, canOverride, onOverride }: { meta: { key: string; label: string; weight: number }[]; dims: Record<string, Dim>; canOverride: boolean; onOverride?: (k: string) => void }) {
@@ -219,7 +219,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
           <div className="tiny" data-testid="ps-decisions"><b>Döntések</b>
             <ul style={{ margin: '2px 0 0 18px' }}>
               {s.decisions.map((d) => <li key={d.id} data-testid="ps-decision">{new Date(d.created_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })} – {d.by_name ?? '?'}: <b>{DEC_LABEL[d.decision]}</b>
-                {d.against_gate && <span className="badge b-warn">kapu nélkül, felülbírálva</span>} <span className="muted">(kapu: {GATE[d.gate_status]?.t ?? d.gate_status}; pont {fmt(expectedScore(d.snapshot.scoreMin, d.snapshot.scoreMax))}, bizalom {d.snapshot.trust})</span>{d.reason && <> – {d.reason}</>}</li>)}
+                {d.against_gate && <span className="badge b-warn">kapu nélkül, felülbírálva</span>} <span className="muted">(kapu: {GATE[d.gate_status]?.t ?? d.gate_status}; pont {shownScore(d.snapshot.scoreMin, d.snapshot.scoreMax)}, bizalom {d.snapshot.trust})</span>{d.reason && <> – {d.reason}</>}</li>)}
             </ul>
           </div>
         )}

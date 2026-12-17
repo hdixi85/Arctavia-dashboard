@@ -12,7 +12,18 @@ const TIME = new RegExp([
   '\\b(january|february|march|april|june|july|august|september|october|november|december|január|február|március|április|május|június|július|augusztus|szeptember|október|november|december)\\b',
   '\\b(call|meeting|hívás|megbeszélés|találkozó)\\b',
 ].join('|'), 'i');
-const MONEY = /(€|\$|£|\b(eur|usd|huf|gbp)\b|\bft\b|\d\s?%|\b(fee|fees|price|pricing|budget|revenue|rev[- ]?share|royalt|funding|fund|invest|payment|invoice|advance|recoup|minimum guarantee|mg\b|díj|ár(ak|at)?\b|költség|költségvetés|bevétel|finansz|befektet|fizetés|számla|előleg))/i;
+/**
+ * Pénzügyi szavak – teljes szóként (2026-12-17 javítva: a régi minta szóvég-határ nélkül a szavak elejére is illeszkedett, így a „feedback”, „Feel free”,
+ * „Thanks in advance”, „investigate”, „fundamental”, „díjnyertes” is „pénzügy” lett, és megállította az önálló küldést). Unicode-betűhatár (a \b az ékezetnél nem jó).
+ */
+const B = '(?<![\\p{L}\\p{N}])', E = '(?![\\p{L}\\p{N}])';
+const EN_FIN = 'fees?|budgets?|budgeting|revenues?|rev(enue)?[- ]?shares?|royalt(y|ies)|funding|funds?|funded|fundraising|invest(s|ing|ed|ments?|ors?)?|payments?|invoices?|invoic(ed|ing)'
+  + '|upfront|advances|(an|the|any|upfront|no) advance|advance (payment|against)|recoup(s|ed|ing|ment)?|minimum guarantees?|mg';
+const HU_FIN = 'díj(?!nyert)\\p{L}*|költség\\p{L}*|bevétel\\p{L}*|finansz\\p{L}*|befektet\\p{L}*|fizetés\\p{L}*|fizetni|fizetünk|fizetne\\p{L}*'
+  + '|számla|számlát|számlája|számláját|számlák|számlázás\\p{L}*|előleg\\p{L}*';
+const CUR = `€|\\$|£|${B}(eur|usd|huf|gbp|ft)${E}|\\d\\s?%`;
+const HU_PRICE = 'ár|ára|árat|árát|áron|árak|árakat|árazás\\p{L}*';
+const MONEY = new RegExp(`(${CUR}|${B}(${EN_FIN}|prices?|priced|pricing|${HU_PRICE}|${HU_FIN})${E})`, 'iu');
 
 /** A [kitöltendő] részeket nem számoljuk tartalomnak (azok úgyis blokkolnak). */
 export function draftTags(body: string): DraftTag[] {
@@ -29,7 +40,7 @@ export function draftTags(body: string): DraftTag[] {
  * kimehet. Önálló küldést továbbra is megállít: összeg, pénznem, százalék, ár mellett szám, és minden pénzügyi kifejezés
  * (díj, költségvetés, bevétel, bevételmegosztás, jogdíj, finanszírozás, befektetés, fizetés, számla, előleg, minimumgarancia).
  */
-const MONEY_STRICT = /(€|\$|£|\b(eur|usd|huf|gbp)\b|\bft\b|\d\s?%|\b(fee|fees|budget|revenue|rev[- ]?share|royalt|funding|fund|invest|payment|invoice|advance|recoup|minimum guarantee|mg\b|díj|költség|költségvetés|bevétel|finansz|befektet|fizetés|számla|előleg)|\b(price|pricing|priced)\b[^.\n]{0,40}\d)/i;
+const MONEY_STRICT = new RegExp(`(${CUR}|${B}(${EN_FIN}|${HU_FIN})${E}|${B}(prices?|priced|pricing)${E}[^.\\n]{0,40}\\d)`, 'iu');
 /** Magyar „ár” + szám (a \b ékezetes betűnél nem működik, ezért Unicode-betűhatár). */
 const HU_PRICE_NUM = /(?<!\p{L})(ár|ára|árat|árát|áron|árak|árakat)(?!\p{L})[^.\n]{0,40}\d/iu;
 

@@ -8,7 +8,7 @@ import {
   CHAT_DIM_KEYS, chatPlatforms, creatorFit, DEFAULT_SETTINGS, derive, getPsSettings, ingestScores, latestScore, replyDelay, savePsSettings, scoresForChat, SettingsIn, storeFacts,
   type ChatDimKey, type DeriveCtx, type Dim, type DimKey,
 } from '@/lib/publisher-score';
-import { creatorRating, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating } from '@/lib/ps-subs';
+import { creatorRating, expectedScore, isDated, shownScore, materialsRating, pctRating, platformRating, replyRating, storeStateRating } from '@/lib/ps-subs';
 import { buildMentioned } from '@/lib/build-detect';
 import { finishCal, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
 import type { StoreCheck } from '@/lib/inbox';
@@ -70,6 +70,8 @@ describe('rögzített szabályok (rubrika)', () => {
     expect(expectedScore(0, 100)).toBe(50);
     expect(expectedScore(66, 82)).toBe(74);
     expect(expectedScore(62.3, 81.4)).toBe(71.9);   // egy tizedesre
+    expect(shownScore(47.4, 47.5)).toBe(47);          // egyszer kerekít (kétszeri kerekítéssel 47,45 → 47,5 → 48 lett volna)
+    expect(shownScore(62.3, 81.4)).toBe(72);
   });
 
   it('platform (Dani: VR 10, csak PC 6, csak mobil 3, csak konzol 0); pozitív arány a Steam-sávok szerint; válaszidő; creatorok; bolti állapot; anyagok; dátum', () => {

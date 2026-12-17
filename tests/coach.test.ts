@@ -229,7 +229,8 @@ describe('Szabálytár – ki mit dönthet', () => {
     await updateRule(own, mark, { text: 'Magázva írj mindenkinek.', scope: '', exceptions: '', expectVersion: 1 });
     await expect(updateRule(own, mark, { text: 'Régi verzióra írt.', scope: '', exceptions: '', expectVersion: 1 })).rejects.toThrow(/közben módosították/);
     await restoreRuleVersion(own, 1, mark);
-    const v = await ruleVersions(own);
+    const v = (await ruleVersions(own, mark.id))!;
+    expect(await ruleVersions(own, dani.id)).toBeNull();                        // más személyes szabályának története sem látszik (2026-12-17)
     expect(v.map((x) => [x.version, x.text])).toEqual([[3, 'Tegezve írj a magyar partnereknek.'], [2, 'Magázva írj mindenkinek.'], [1, 'Tegezve írj a magyar partnereknek.']]);
     // a személyes szabály a saját kérés mellé kerül a chathez, a közös még nem él
     const t = await openThread();

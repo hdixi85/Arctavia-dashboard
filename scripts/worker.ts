@@ -284,7 +284,14 @@ async function steamParts() {
   } catch (e) { jobError('havi elemzés hiba', e); }
 }
 console.log(`Arctavia Desk worker – ${minutes} percenként szinkronizál, percenként kézbesíti az emlékeztetőket.`);
-const every = (name: string, fn: () => Promise<unknown>) => () => { void runJob(name, fn); };
+// 2026-12-17 (kódátnézés): ha egy kör tovább tart, mint az ismétlési idő, a következő nem indul el mellette
+// (pl. az önálló küldés két párhuzamos köre ugyanazt a napi limitet látta volna).
+const busy = new Set<string>();
+const every = (name: string, fn: () => Promise<unknown>) => () => {
+  if (busy.has(name)) return;
+  busy.add(name);
+  void runJob(name, fn).finally(() => busy.delete(name));
+};
 const jobTick = every('Ritkább feladatok (5 percenként)', tick);
 const jobReminders = every('Emlékeztetők, feldolgozás, napi összefoglaló', reminders);
 const jobHistory = every('Előzmény-import', historyImport);

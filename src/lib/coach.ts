@@ -241,7 +241,10 @@ export async function listRules(userId: string): Promise<Rule[]> {
      WHERE r.status <> 'elvetve' AND (r.kind = 'vallalati' OR r.owner_id = $1) ORDER BY (r.status = 'aktiv') DESC, r.kind, r.updated_at DESC`, [userId]);
 }
 
-export async function ruleVersions(id: string) {
+/** Verziótörténet: közös szabálynál bárki, személyesnél csak a gazdája láthatja. */
+export async function ruleVersions(id: string, userId: string) {
+  const ok = await q<{ id: string }>(`SELECT id FROM reply_rules WHERE id = $1 AND (kind = 'vallalati' OR owner_id = $2)`, [id, userId]);
+  if (!ok.length) return null;
   return q<{ version: number; text: string; scope: string; exceptions: string; status: string; changed_by_name: string | null; changed_at: string }>(
     `SELECT v.version, v.text, v.scope, v.exceptions, v.status, u.name AS changed_by_name, v.changed_at FROM reply_rule_versions v LEFT JOIN users u ON u.id = v.changed_by WHERE v.rule_id = $1 ORDER BY v.version DESC`, [id]);
 }
