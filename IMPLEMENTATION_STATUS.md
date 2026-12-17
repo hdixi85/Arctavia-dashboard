@@ -776,28 +776,32 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   a válaszlevélben egy mondatban kér gameplay-videót / trailert. Külön levél soha; elutasításban és spamre nem. A régi tervezetek emiatt nem íródnak újra (szándékosan nincs új `chat_rules_changed_at`).
 - Teszt: `tests/game-cards.test.ts` (8 teszt; 5 szándékos hibából 5-öt elkap), e2e: kártya-tartalom, lenyíló levelezés, Közreműködő nem lát levelet. vitest 593/593, e2e 522/522.
 
-## 55. Új vizsgált VR-játékok (Dani 2026-12-17: „csak VR jatekokat … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; „Minden VR-játék”; „Feladat + levélterv”) – munkaágon
-- **Steam VR, automatikusan:** a Steam bolt nyilvános keresője (`vrsupport=402` = VR Supported, benne a VR Only is; ellenőrizve 2026-12-17), a hamarosan megjelenők és a legújabbak elöl,
-  utána a régebbi katalógus lapozva (`scout_sources.cursor`). A worker 3 óránként legfeljebb 30 új játékot vesz fel (`scoutSteamVr`); a régi „Steam új / hamarosan” lista kikapcsolva (az nem csak VR volt).
-  Csak az kerül be, aminek a Steam-adatlapján VR-kategória van; „VR Only” / „VR Supported” jelölés a kártyán. Ismert játékot (pitchből, kézzel) nem vesz fel újra.
-- **Meta Quest és SideQuest – kézzel:** a Meta feltételei és a meta.com robots.txt tiltja a gépi adatgyűjtést, a SideQuest feltételei a gépi / nem gépi „scrapinget” – ezért az app ezeket nem böngészi.
-  A Játékok → „Játék felvétele” mezőbe illesztett Meta Quest / SideQuest link VR-játékként az új vizsgáltak közé kerül; SideQuest-oldalt az app nem nyit meg, Meta-linknél a vrdb.app (a Quest store másolata)
-  adatát és trailerét menti (ahogy eddig). Automatikus Quest-lista: a VRDB hivatalos API-jával, ha megjön a kulcs (`VRDB_API_KEY`) – még nincs kész, a kulcsra vár.
-- **Külön nézet:** Játékok → „Új vizsgált játékok (N)” (`/jatekok?nezet=uj`): VR, levelezés nélkül, még nem döntöttünk róla. A fő listán (aktív folyamatok) nincsenek ott.
-- **Publisher Score levelezés nélkül** (migráció 067: `publisher_scores.game_id`, `thread_id` lehet üres): ugyanaz a számítás, csak bolti / nyilvános adatból (levél, válaszidő, build-említés nincs);
-  a chat idézetei a bolti adatban vagy a megadott nyilvános forrásoldalon (`sources`, legfeljebb 3) számítanak. Új bolti adat vagy szabályverzió → újrapontozás.
-- **Potenciál** a várható pontból: 65-től „Nagy”, 45–64 „Közepes”, alatta „Kicsi” (az app választása – állítható) + a chat 1–2 mondata (szám csak forrásból).
-- **Ki fejleszti:** „Egyéni fejlesztő” / „Stúdió” / „Nem derült ki”; a chat a nyílt weben néz utána, minden állítás {url, szó szerinti idézet} – az app lekéri az oldalt és ellenőrzi
-  (`src/lib/web-verify.ts`: csak https, nincs belső / IP-cím, átirányítás is ellenőrizve, 1,5 MB, 8 mp; tiltott: Meta / Oculus, SideQuest, közösségi oldalak, SteamDB). Ami nem található, kimarad;
-  típus igazolt forrás nélkül „Nem derült ki”; e-mail cím csak ha az idézetben szerepel.
-- **Érdekel / Nem érdekel** (csak Admin és Csapattag): Érdekel → „Új megkeresés” szakasz, feladat „Fejlesztő megkeresése: …” (a döntőnek), a chat a következő feldolgozáskor angol levéltervet ír
-  (teljes, kitöltendő rész, ár / összeg / százalék nélkül; címzett csak az igazolt nyilvános cím). **Az app nem küldi el** – a kártyán „Másolás” gomb, csak Admin / Csapattag látja.
-  Nem érdekel → elutasítva, lekerül, és nem jön vissza (újabb felderítés sem hozza vissza).
-- Chat: `GET/POST /api/ingest/scout` (betöltési kulccsal); pendingben `scoutGames {open, outreachOpen}` + szabály (futásonként legfeljebb 3 kérés, egyenként max. 4 játék).
-- **Mennyiség:** a Steamen kb. 7 200 VR-játék van (a kereső összesen-száma, 2026-12-17); 3 óránként 30 → kb. egy hónap, mire mind bekerül. A chat futásonként kb. 12 játékot pontoz és kutat,
-  ezért a megjelenés előttiek és a legújabbak kerülnek sorra először; a régebbiek pontozása hónapokig tart.
-- Ismert korlát: a levelezés nélküli pontot az app a beállítások (küszöb, mérce) változásakor nem számolja újra magától – csak új bolti adatnál vagy szabályverziónál.
-- Teszt: `tests/scout-vr.test.ts` (9 teszt; 18 szándékos hibából 18-at elkap), e2e: SideQuest-link → külön nézet → Érdekel (feladat) / Nem érdekel. vitest 602/602, e2e 527/527.
+## 55. Új vizsgált Quest VR-játékok (Dani 2026-12-17: „csak VR … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; v2: „a steam csak vr coming soon jatekokat nezze … a meta storepagre … comming soonat … a side questen … minden”; a Meta / SideQuest engedély szóban, Dani 2026-12-17) – munkaágon
+- **Források** (Játékok → Új vizsgált játékok → Források; csak admin kapcsolja):
+  - **Meta Quest – hamarosan megjelenők** és **SideQuest – minden játék**: a SideQuest nyilvános adatszolgáltatásából (`api.sidequestvr.com/v3/apps`, ellenőrizve 2026-12-17: 817 hamarosan megjelenő, 22 601 megjelent tétel).
+    A Meta-bolti tételeknél a SideQuest a Meta-adatlap linkjét is adja – ez a Meta-kártya forrása. A meta.com-ot az app nem kéri le (az oldal adatai csak JavaScripttel jelennek meg).
+    **Alapból KI**; bekapcsolni csak engedély-megjegyzéssel lehet (kitől, mikor – naplózva, ki kapcsolta be). Az app nyíltan megnevezi magát (`ArctaviaDesk/1.0 …`), kérésenként 3 mp szünet,
+    naponta egyszer (a worker 20 óránként), és ha a SideQuest elutasítja (401 / 403 / 429), mindkét forrás magától kikapcsol („LETILTVA”). Nincs álcázás, IP-váltás, captcha-megkerülés.
+  - **Steam – hamarosan megjelenő VR**: a Steam bolt keresője csak „Coming soon” + VR szűrővel; új játékot a Steam magában nem hoz be, csak ha Questen is megvan
+    (a SideQuest-adatból ismert Steam-link alapján) – a többi „nincs Quest-változat” indokkal a Kizárva listára kerül.
+- **Szűrés:** csak Quest-játék. Kizárva (külön „Kizárva” lista indokkal): csak PC-s VR (a Steamen jelölt Quest-headset Link-es PC-játékot jelent, nem számít), Quest nélküli (pl. csak PICO),
+  2D app / eszköz (app-címke játék-műfaj nélkül), mod / port / emulátor. Demó, Early Access, bejelentett játék bekerülhet. A Meta-boltban már megjelent játék nem kerül be (a kérés: hamarosan megjelenők).
+- **Egy játék = egy kártya:** egyezés linkkel (SideQuest / Meta / Steam), vagy azonos név + egyező fejlesztő / kiadó; azonos név más fejlesztővel → külön adatlap + „lehet, hogy ugyanaz” javaslat (ember dönt).
+  Levelezésben lévő (pitch) játékot a felderítés nem ír át, csak linket ad hozzá. Az ismételt átnézés a bolti adatot frissíti; tartalmi változásnál (nem az értékelésszám ingadozásánál) a chat újrapontoz.
+- **Kártya:** cím, forráslinkek (Meta Quest / SideQuest / Steam; „adat: SideQuest” jelzéssel), videó hang nélkül (a SideQuest-trailer, MP4) vagy „Nincs nyilvános videó”, pont, 1–2 mondatos magyar potenciál,
+  „Egyéni fejlesztő” / „Stúdió · név” / „Fejlesztői háttér nem igazolt”, Kiadó (külön mező, bolti adat). Lenyitva (minden állítás forráslinkkel, szó szerinti idézettel ellenőrizve):
+  hivatalos weboldal, korábbi VR-játékok, kiadói kapcsolatok, üzleti kapcsolat, a döntések története.
+- **Pont: „szerzett / 60”.** A Publisher Score első szűrésének részpontjai közül a levelezés nélkül nem megszerezhetők (válaszidő, előleg-igény, build, ütemterv – 13 pont) kimaradnak: 70 elérhető pont,
+  arányosan 60-ra; **a hiányzó adat 0** (a kártyán „értékeletlen: N pont”). 45-től „ajánlott”, alatta „nem ajánlott” – ez csak ajánlás, a döntést nem állítja.
+  Megjegyzés: hamarosan megjelenő játékról sokszor kevés a nyilvános adat, ezért gyakran 45 alatt marad; a teljes (100 pontos) skála a levelezés után jön, 80 felett érdekes.
+- **Érdekel / Nem érdekel** (Admin és Csapattag): elmentve, szűrhető (Nyitott / Érdekel / Nem érdekel / Összes / Kizárva), bármikor módosítható vagy visszavonható; a története megmarad
+  (`game_scout_decisions`), frissítéskor nem változik. **Egyik sem ír vagy küld levelet, levéltervet, és feladatot sem hoz létre**; a játék állapota nem változik. A „Nem érdekel” játékot a chat nem pontozza újra.
+  Összevonásnál eltérő döntés esetén az „Érdekel” marad.
+- Chat: `GET/POST /api/ingest/scout` (betöltési kulccsal); pendingben `scoutGames {open, fetch, submit}`. A chat pontoz és kutat, levelet nem ír, döntést nem állít.
+- Migráció 067 (még nem futott élesben): `publisher_scores.game_id`; `games.publisher`, `scout_*`; `game_scout_decisions`; `scout_excluded`; `scout_sources` engedély-mezői; források `steam_vr` (BE), `sq_meta`, `sq_native` (KI).
+- VRDB API (Meta Quest lista hivatalos kulccsal) ebben a körben nem kell; ha később kell, `VRDB_API_KEY`.
+- Teszt: `tests/scout-vr.test.ts` (18 teszt; 17 szándékos hibából 17-et elkap), e2e 15c: SideQuest-link → külön nézet → Érdekel / Nem érdekel / módosítás / visszavonás / szűrők, forráskapcsoló engedély-megjegyzéssel.
+  vitest 611/611, e2e 533/533. Képernyőképek: `kepernyokepek-11/` (demóadattal).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -10,9 +10,45 @@ import type { GameCard } from '@/lib/game-cards';
 
 type SP = Record<string, string | undefined>;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
+type Counts = { nyitott: number; erdekel: number; nem_erdekel: number; kizart: number };
+type Source = { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null };
+type Excl = { source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string };
+const SCOUT_F: [string, string][] = [['nyitott', 'Nyitott'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
+const REASON: Record<string, string> = { csak_pc: 'csak PC-s VR', nem_jatek: '2D app / eszköz', mod: 'mod / port', nincs_quest: 'nincs Quest-változat' };
+const fmt = (d: string) => new Date(d).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', dateStyle: 'short', timeStyle: 'short' });
 
-export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutCount: number; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
-  sources: { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }[] }) {
+/** Felderítési források (admin kapcsolja). A Meta Quest- és a SideQuest-forráshoz engedély-megjegyzés kell (kitől, mikor). */
+function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAdmin: boolean; busy: boolean;
+  run: (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => Promise<void> }) {
+  const [note, setNote] = useState('');
+  const mine = sources.filter((s) => ['sq_meta', 'sq_native', 'steam_vr'].includes(s.key));
+  const toggle = (s: Source) => {
+    if (!s.active && s.key !== 'steam_vr' && note.trim().length < 5) { alert('Előbb írd be, kitől és mikor kaptad az engedélyt (pl. „SideQuest, szóban, 2026-12-17, Dani”).'); return; }
+    run(() => api('/api/games/scout/sources', 'POST', { key: s.key, active: !s.active, note: note.trim() }), () => (s.active ? `Kikapcsolva: ${s.label}` : `Bekapcsolva: ${s.label}`));
+  };
+  return (
+    <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
+      <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön (engedéllyel; az app nyíltan, lassan kérdez, és ha elutasítják, megáll).</div>
+      {mine.map((s) => (
+        <div key={s.key} className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid={`scout-src-${s.key}`}>
+          <span className={`badge ${s.active ? 'b-ok' : s.blocked_at ? 'b-bad' : 'b-muted'}`}>{s.active ? 'BE' : s.blocked_at ? 'LETILTVA' : 'KI'}</span>
+          <span className="tiny">{s.label}</span>
+          {isAdmin && <button type="button" className="btn ghost small" disabled={busy} onClick={() => toggle(s)} data-testid={`scout-toggle-${s.key}`}>{s.active ? 'Kikapcsolás' : 'Bekapcsolás'}</button>}
+          {s.permission_note && <span className="tiny muted">Engedély: {s.permission_note}{s.enabled_at ? ` (bekapcsolva: ${fmt(s.enabled_at)})` : ''}</span>}
+          {s.last_run_at && <span className="tiny muted" style={{ flexBasis: '100%' }}>Utoljára: {fmt(s.last_run_at)} – {s.last_result}</span>}
+        </div>
+      ))}
+      {isAdmin && mine.some((s) => !s.active && s.key !== 'steam_vr') && (
+        <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Engedély: kitől, mikor (pl. SideQuest, szóban, 2026-12-17, Dani)" aria-label="Engedély megjegyzés" data-testid="scout-permission" />
+      )}
+      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam}`)} data-testid="scout-now">Átnézés most</button>
+    </div>
+  );
+}
+
+export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
+  excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string }[];
+  sources: Source[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -29,14 +65,20 @@ export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards,
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
       <div className="chips2" role="tablist" aria-label="Nézet">
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
-        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Új vizsgált játékok ({scoutCount})</Link>
+        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Új vizsgált játékok ({scoutCounts.nyitott})</Link>
       </div>
-      {scoutView && (
+      {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">
-          VR-játékok, amelyekkel még nem levelezünk: Steam (VR Only és VR Supported) automatikusan, Meta Quest és SideQuest a lenti „Játék felvétele” linkjéből.
-          Publisher Score csak bolti / nyilvános adatból; a fejlesztőről csak forrással igazolt állítás látszik. „Érdekel” → feladat + levélterv (az app nem küldi el), „Nem érdekel” → lekerül.
+          Quest VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak).
+          2D app, eszköz, mod és csak PC-s VR nem kerül be (lásd „Kizárva”). A pont „szerzett / 60”: csak nyilvános adatból, a hiányzó adat értékeletlen (0); 45 alatt nem ajánlott –
+          de ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
         </div>
-      )}
+        <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
+          {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'nyitott' ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
+            {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
+        </div>
+        <ScoutSources sources={sources} isAdmin={isAdmin} busy={busy} run={run} />
+      </>}
       {!scoutView && <>
       <div className="chips2" role="group" aria-label="Platform">
         {PLATFORM.map(([k, l]) => <Link key={k} href={href({ p: k || undefined })} className={`chip2 ${((sp.p ?? '') === k) ? 'on' : ''}`} data-testid={`gp-${k || 'mind'}`}>{l}</Link>)}
@@ -59,6 +101,7 @@ export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards,
       )}
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
         {scoutView && <input type="hidden" name="nezet" value="uj" />}
+        {scoutView && sp.dontes && <input type="hidden" name="dontes" value={sp.dontes} />}
         <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
         <button className="btn ghost">Keresés</button>
       </form>
@@ -79,9 +122,21 @@ export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards,
         </section>
       )}
 
-      <div className="sec">{scoutView ? 'Új vizsgált játékok' : 'Játékok'} ({games.length}{games.length >= 60 ? '+' : ''})</div>
-      {games.length === 0 && <p className="empty">{scoutView ? 'Most nincs új vizsgált VR-játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
-      <GameCards cards={cards} canDecide={canDecide} />
+      {scoutView && scoutFilter === 'kizart' ? (
+        <section className="stack" style={{ gap: 6 }} data-testid="scout-excluded">
+          <div className="sec">Kizárva ({scoutCounts.kizart}) – nem Quest-játék, 2D app / eszköz vagy mod</div>
+          {excluded.length === 0 && <p className="empty">Még nincs kizárt tétel.</p>}
+          {excluded.map((x) => (
+            <div key={`${x.source}-${x.ext_id}`} className="tiny" data-testid="scout-excluded-row">
+              <a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.name || x.ext_id}</a> – <b>{REASON[x.reason] ?? x.reason}</b>{x.detail ? <span className="muted"> · {x.detail}</span> : null}
+            </div>
+          ))}
+        </section>
+      ) : <>
+        <div className="sec">{scoutView ? 'Új vizsgált játékok' : 'Játékok'} ({games.length}{games.length >= 60 ? '+' : ''})</div>
+        {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
+        <GameCards cards={cards} canDecide={canDecide} />
+      </>}
 
       <div className="sec">Játék felvétele</div>
       <form className="card stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
@@ -97,7 +152,6 @@ export function GamesBoard({ sp, scoutView, scoutCount, canDecide, games, cards,
       <details className="card small"><summary>Források ({sources.filter((s) => s.active).length} aktív)</summary>
         <div className="stack" style={{ gap: 4, marginTop: 6 }}>
           {sources.map((s) => <div key={s.key} className="tiny"><b className={s.active ? '' : 'muted'}>{s.active ? '●' : '○'} {s.label}</b>{s.last_run_at ? ` – ${new Date(s.last_run_at).toLocaleString('hu-HU')}: ${s.last_result}` : ''}</div>)}
-          <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `Steam VR: ${d.seen} játék átnézve, ${d.added} új adatlap.`)} data-testid="scout-now">Steam VR-játékok átnézése most</button>
         </div>
       </details>
     </div>

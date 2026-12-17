@@ -3,31 +3,41 @@ import { hubTabs } from '@/components/HubTabs';
 import { currentUser } from '@/lib/auth';
 import { q, q1 } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
-import { listGames, openMergeSuggestions, SCOUT_NEW_SQL } from '@/lib/games';
+import { listGames, openMergeSuggestions, scoutWhere, type ScoutFilter } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
 
 export const dynamic = 'force-dynamic';
 
-type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: string; sort?: string; nezet?: string };
+type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: string; sort?: string; nezet?: string; dontes?: string };
+const FILTERS = ['nyitott', 'erdekel', 'nem_erdekel', 'osszes'] as const;
 /** Játékadatbázis: minden játék egy adatlapon – pitch, felderítés, kézi és CSV – szűrhetően, pontszám szerint. */
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  // „Új vizsgált játékok” (Dani 2026-12-17): levelezés nélküli, felderített VR-játékok, amelyekről még nem döntöttünk – külön nézet
+  // „Új vizsgált játékok” (Dani 2026-12-17): levelezés nélküli, felderített Quest VR-játékok – külön nézet; a csapat döntése szerint szűrhető, a kizártak külön
   const scoutView = sp.nezet === 'uj';
-  const [games, merges, sources, user, scoutN] = await Promise.all([
-    scoutView ? listGames({ scout: true, stage: '', q: sp.q, sort: sp.sort, limit: 60 })
+  const dontes = sp.dontes === 'kizart' ? 'kizart' : (FILTERS as readonly string[]).includes(sp.dontes ?? '') ? sp.dontes as ScoutFilter : 'nyitott';
+  const [games, merges, sources, user, counts, excluded] = await Promise.all([
+    scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, stage: '', q: sp.q, sort: sp.sort, limit: 60 }))
       : listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
-    q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string }>(`SELECT key, label, active, last_run_at, last_result FROM scout_sources ORDER BY active DESC, key`),
+    q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
+      `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`),
     currentUser(),
-    q1<{ n: number }>(`SELECT count(*)::int AS n FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_NEW_SQL}`),
+    q1<{ nyitott: number; erdekel: number; nem_erdekel: number; kizart: number }>(`SELECT
+        (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('nyitott')}) AS nyitott,
+        (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('erdekel')}) AS erdekel,
+        (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('nem_erdekel')}) AS nem_erdekel,
+        (SELECT count(*)::int FROM scout_excluded) AS kizart`),
+    scoutView && dontes === 'kizart'
+      ? q<{ source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string }>(`SELECT source, ext_id, name, url, reason, detail, seen_at FROM scout_excluded ORDER BY seen_at DESC, name LIMIT 200`)
+      : Promise.resolve([]),
   ]);
   const cards = await gameCards(games, !!user && hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
   return (
     <>
       <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
-      <GamesBoard sp={sp} scoutView={scoutView} scoutCount={scoutN?.n ?? 0} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
+      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} />
     </>
   );
 }

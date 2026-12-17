@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { badId, body, route } from '@/lib/http';
 import { decideScout } from '@/lib/scout-vr';
 
-const B = z.object({ decision: z.enum(['erdekel', 'nem_erdekel']) });
+const B = z.object({ decision: z.enum(['erdekel', 'nem_erdekel']).nullable() });
 /**
- * Felderített VR-játék: „Érdekel” (feladat + a chat levéltervet ír – az app nem küldi el) vagy „Nem érdekel” (lekerül, nem jön vissza).
- * Csak Admin és Csapattag dönthet.
+ * Felderített Quest-játék: „Érdekel” / „Nem érdekel” – módosítható (null = visszavonás), a története megmarad.
+ * Levelet nem ír és nem küld. Csak Admin és Csapattag dönthet.
  */
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   if (u.role !== 'admin' && u.role !== 'csapattag') return Response.json({ error: 'Csak Admin vagy Csapattag dönthet.' }, { status: 403 });

@@ -457,7 +457,7 @@ export type Recap = { text: string; messageId: string; count: number; at: string
 export type ThreadSummary = { points: string[]; open: string[]; learn: string[]; messageId: string; at: string };
 export type StoreCheck = {
   key: string; at: string; verdict: 'erdemes' | 'nem' | 'bizonytalan'; reason: string; similar: { name: string; outcome: string }[];
-  items: { store: string; url: string; steam?: import('./market/sources').SteamData | null; quest?: import('./market/sources').QuestData | null; charts?: import('./market/sources').ChartsData | null }[];
+  items: { store: string; url: string; steam?: import('./market/sources').SteamData | null; quest?: import('./market/sources').QuestData | null; charts?: import('./market/sources').ChartsData | null; sq?: import('./market/sidequest').SqData | null }[];
   feedback?: { up: boolean; by: string; at: string } | null;
 };
 

@@ -1,7 +1,10 @@
 import { audit } from '../audit';
 import { q, q1 } from '../db';
+import { createHash } from 'node:crypto';
+import type { StoreCheck } from '../inbox';
+import { classifySq, sqList, type SqData } from '../market/sidequest';
 import { getJson, metaIdFromUrl, questData, steamAppIdFromUrl, steamData, type SteamData } from '../market/sources';
-import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, scoreGame } from './index';
+import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, scoreGame, suggestMerge } from './index';
 import { normName, normUrl } from './util';
 
 /**
@@ -58,7 +61,8 @@ export async function scoutSteamLists(limit = 15): Promise<{ added: number; seen
 }
 
 // ---------------------------------------------------------------------------------------------
-// Steam VR-felderítés (Dani 2026-12-17: csak VR, minden VR-játék, a legújabbakkal kezdve)
+// Új vizsgált Quest VR-játékok (Dani 2026-12-17): Steam – csak a hamarosan megjelenő VR-játékok; Meta Quest „Coming soon” és SideQuest (minden)
+// a SideQuest adatszolgáltatásából. Csak Quest-játék kerül be; egy játék = egy adatlap (bolti link, ill. név + fejlesztő szerint), a döntés frissítéskor megmarad.
 // ---------------------------------------------------------------------------------------------
 /** A Steam bolt nyilvános keresője (vrsupport=402: „VR Supported”, ebben a „VR Only” is benne van; ellenőrizve 2026-12-17). */
 type SearchJson = { items?: { name?: string; logo?: string }[] };
@@ -73,68 +77,179 @@ export function appIdsFromSearch(j: SearchJson | null): { id: number; name: stri
   }
   return out;
 }
-/** A felderített játék bolti adata a pontozáshoz (ugyanolyan alakú, mint a levelezés store-ellenőrzése). */
-export const scoutStoreCheck = (sd: SteamData) => ({ key: `steam:${sd.appId}`, at: sd.fetchedAt, verdict: 'bizonytalan' as const, reason: '', similar: [],
-  items: [{ store: 'steam', url: sd.url, steam: sd }] });
-async function saveScoutSteam(gameId: string, sd: SteamData) {
-  const t = sd.trailer ? { store: 'steam', hls: sd.trailer.hls, mp4: sd.trailer.mp4, webm: sd.trailer.webm, poster: sd.trailer.poster, page: sd.url } : null;
-  await q(`UPDATE games SET store_check = $2, scout_vr = $3, trailer = coalesce($4, trailer), trailer_at = CASE WHEN $4::jsonb IS NULL THEN trailer_at ELSE now() END WHERE id = $1`,
-    [gameId, JSON.stringify(scoutStoreCheck(sd)), sd.vrOnly ? 'vr_only' : 'vr_supported', t ? JSON.stringify(t) : null]);
+
+type ScoutStoreItem = StoreCheck['items'][number];
+/** A bolti adat változás-ujjlenyomata: csak ha ez változik, akkor kell újrapontozni (az értékelésszám ingadozása nem indít újrapontozást). */
+const sqHash = (d: SqData) => createHash('sha1').update(JSON.stringify([d.name, d.releaseStatus, d.releaseDate, d.earlyAccess, d.genres, d.developers, d.publishers, d.description,
+  d.trailer?.mp4 ?? null, d.metaUrl, d.steamUrl, d.native])).digest('hex').slice(0, 12);
+const itemHash = (i: ScoutStoreItem) => (i.sq ? `sq:${i.sq.appsId}:${sqHash(i.sq)}` : i.steam ? `steam:${i.steam.appId}:${i.steam.comingSoon}:${i.steam.releaseDate ?? ''}:${i.steam.name}` : `${i.store}:${i.url}`);
+/** Bolti tétel beillesztése / cseréje a játék bolti adatában. A változás ideje (at) csak akkor frissül, ha a tartalom tényleg változott. */
+export function mergeStoreItem(sc: StoreCheck | null, item: ScoutStoreItem, at = new Date().toISOString()): StoreCheck {
+  const same = (i: ScoutStoreItem) => (item.sq ? i.sq?.appsId === item.sq.appsId : item.steam ? i.steam?.appId === item.steam.appId : i.url === item.url);
+  const old = (sc?.items ?? []).find(same);
+  const items = [...(sc?.items ?? []).filter((i) => !same(i)), item].sort((a, b) => (a.sq ? 0 : 1) - (b.sq ? 0 : 1));
+  const changed = !old || itemHash(old) !== itemHash(item);
+  const key = items.map((i) => (i.sq ? `sq:${i.sq.appsId}` : i.steam ? `steam:${i.steam.appId}` : i.store)).sort().join('|');
+  return { key, at: changed || !sc ? at : sc.at, verdict: 'bizonytalan', reason: '', similar: [], items };
+}
+
+async function loadStoreCheck(gameId: string): Promise<StoreCheck | null> {
+  return (await q1<{ store_check: StoreCheck | null }>(`SELECT store_check FROM games WHERE id = $1`, [gameId]))?.store_check ?? null;
+}
+const normDev = (s: string) => normName(s.replace(/\b(studios?|games?|entertainment|interactive|llc|ltd|inc|gmbh|kft|s\.?r\.?o|vr)\b/gi, ' '));
+const devOverlap = (a: string[], b: string[]) => { const x = new Set(a.map(normDev).filter((n) => n.length >= 3)); return b.map(normDev).some((n) => n.length >= 3 && x.has(n)); };
+
+export type ScoutRun = { seen: number; added: number; updated: number; excluded: number; merges: number; blocked: boolean; note: string };
+
+/** Egy SideQuest-tétel felvétele / frissítése. Már ismert játéknál csak a bolti adat és a hiányzó linkek frissülnek – a döntés soha. */
+async function upsertSq(d: SqData, canAdd: boolean): Promise<'uj' | 'frissitve' | 'ismert' | 'limit' | 'osszevonasi_javaslat'> {
+  const links = [d.native ? d.url : null, d.metaUrl, d.steamUrl].filter((x): x is string => !!x);
+  let id: string | null = null;
+  for (const u of [d.url, d.metaUrl, d.steamUrl]) { if (u && !id) id = await findGameByLink(u); }
+  let suggestWith: string | null = null;
+  if (!id) {
+    const same = await q<{ id: string; developer: string; publisher: string }>(`SELECT id, developer, publisher FROM games WHERE norm_name = $1 AND merged_into IS NULL AND deleted_at IS NULL
+      AND origin <> 'versenytars' ORDER BY created_at LIMIT 5`, [normName(d.name)]);
+    const hit = same.find((g) => devOverlap([g.developer, g.publisher].filter(Boolean), [...d.developers, ...d.publishers]));
+    if (hit) id = hit.id; else if (same[0]) suggestWith = same[0].id;
+  }
+  if (id) {
+    const g = await q1<{ origin: string; threads: number; developer: string; publisher: string }>(`SELECT origin, developer, publisher,
+        (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = games.id) AS threads FROM games WHERE id = $1`, [id]);
+    for (const u of links) await addLink(id, u, { sourceType: 'scout', sourceRef: d.url, sourceAt: d.fetchedAt });
+    // levelezésben lévő (pitch) játékot nem írunk át – csak a linkek kerülnek hozzá
+    if (!g || g.threads > 0 || !['scout', 'kezi', 'csv'].includes(g.origin)) return 'ismert';
+    const sc = mergeStoreItem(await loadStoreCheck(id), { store: 'sidequest', url: d.url, sq: d });
+    await q(`UPDATE games SET store_check = $2, platforms = CASE WHEN 'Quest' = ANY(platforms) THEN platforms ELSE array_append(platforms, 'Quest') END, platform_group = 'vr',
+        developer = CASE WHEN developer = '' THEN $3 ELSE developer END, publisher = CASE WHEN publisher = '' THEN $4 ELSE publisher END WHERE id = $1`,
+    [id, JSON.stringify(sc), (d.developers[0] ?? '').slice(0, 200), (d.publishers[0] ?? '').slice(0, 200)]);
+    await unexclude(d);
+    return 'frissitve';
+  }
+  if (!canAdd) return 'limit';
+  const gid = await createGame({ name: d.name, origin: 'scout', developer: d.developers[0] ?? '', publisher: d.publishers[0] ?? '', platforms: d.steamUrl ? ['Quest', 'PC VR'] : ['Quest'],
+    vr: true, genre: d.genres.filter((x) => !/early access|free|indie|vr|singleplayer|multiplayer/.test(x)).slice(0, 3).join(', '), releaseState: d.comingSoon ? 'hamarosan' : 'megjelent', stage: 'felderitve' });
+  for (const u of links) await addLink(gid, u, { sourceType: 'scout', sourceRef: d.url, sourceAt: d.fetchedAt });
+  await q(`UPDATE games SET store_check = $2 WHERE id = $1`, [gid, JSON.stringify(mergeStoreItem(null, { store: 'sidequest', url: d.url, sq: d }))]);
+  await unexclude(d);
+  const where = [d.meta && 'Meta Quest', d.native && 'SideQuest'].filter(Boolean).join(' + ');
+  await addEvent(gid, { at: new Date(), kind: 'felderites', text: `Felderítve: ${where}${d.comingSoon ? ' – hamarosan megjelenő' : ''} (SideQuest-adat ${d.appsId})`, sourceType: 'scout', sourceRef: d.url, dedupe: 'felderites' });
+  if (suggestWith) { await suggestMerge(suggestWith, gid, 'Azonos név, de a fejlesztő nem egyezik (vagy nincs adat) – a felderítés talált egy azonos nevű játékot.'); return 'osszevonasi_javaslat'; }
+  return 'uj';
+}
+
+/** Ha a játéknak adatlapja lett (vagy frissült), a korábbi „Kizárva” bejegyzése (SideQuest- vagy Steam-azonosítóval) törlődik. */
+const unexclude = (d: SqData) => q(`DELETE FROM scout_excluded WHERE (source = 'sidequest' AND ext_id = $1) OR (source = 'steam' AND ext_id = $2)`, [d.appsId, d.steamAppId ? String(d.steamAppId) : '']);
+
+async function exclude(source: 'sidequest' | 'steam', extId: string, name: string, url: string, reason: string, detail: string) {
+  await q(`INSERT INTO scout_excluded (source, ext_id, name, url, reason, detail, seen_at) VALUES ($1,$2,$3,$4,$5,$6, now())
+    ON CONFLICT (source, ext_id) DO UPDATE SET name = EXCLUDED.name, reason = EXCLUDED.reason, detail = EXCLUDED.detail, seen_at = now()`, [source, extId, name.slice(0, 200), url.slice(0, 500), reason, detail.slice(0, 300)]);
 }
 
 /**
- * Futásonként legfeljebb `limit` új VR-játék: a hamarosan megjelenők és a legújabbak első oldala, utána a régebbiek lapozva (a hely a scout_sources.cursor-ban).
- * Már ismert játékot (pitchből, kézzel vagy korábbról) nem vesz fel újra. A régebbi, bolti adat nélküli felderített VR-játékoknak pótolja a bolti adatot.
+ * SideQuest adatszolgáltatás – csak ha az admin bekapcsolta (sq_meta: Meta Quest hamarosan megjelenők; sq_native: SideQuest minden). Futásonként legfeljebb
+ * `limit` új adatlap; a hamarosan megjelenők listája egészében (≤ 10 oldal), a megjelent SideQuest-játékok lapozva (≤ 5 oldal, a hely a cursor-ban).
+ * Elutasító válasznál (401 / 403 / 429) mindkét forrás magától kikapcsol, és ezt kiírja.
  */
-export async function scoutSteamVr(limit = 30): Promise<{ added: number; seen: number; cursor: number; backfilled: number }> {
-  const src = await q1<{ cursor: number }>(`SELECT cursor FROM scout_sources WHERE key = 'steam_vr'`);
-  let cursor = src?.cursor ?? 0, added = 0, seen = 0, backfilled = 0;
-  const done = new Set<number>();
-  const handle = async (it: { id: number; name: string }, origin: string): Promise<'ismert' | 'uj' | 'kihagyva' | 'limit'> => {
-    if (done.has(it.id)) return 'ismert';
-    done.add(it.id); seen++;
-    const url = `https://store.steampowered.com/app/${it.id}/`;
-    if (await findGameByLink(url)) { await q(`UPDATE game_links SET checked_at = now() WHERE kind = 'steam' AND external_id = $1`, [String(it.id)]); return 'ismert'; }
-    if (added >= limit) return 'limit';
-    const sd = (await steamData(it.id, null)).data;
-    if (!sd || !sd.vr) return 'kihagyva';
-    const gid = await gameFromSteam(sd, 'scout');
-    await saveScoutSteam(gid, sd);
-    await addEvent(gid, { at: new Date(), kind: 'felderites', text: `Felderítve: Steam ${it.id} (${origin})`, sourceType: 'scout', sourceRef: url, dedupe: 'felderites' });
-    await scoreGame(gid);
-    added++;
-    return 'uj';
+export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
+  const src = await q<{ key: string; active: boolean; cursor: number }>(`SELECT key, active, cursor FROM scout_sources WHERE key IN ('sq_meta', 'sq_native')`);
+  const metaOn = !!src.find((s) => s.key === 'sq_meta')?.active, nativeOn = !!src.find((s) => s.key === 'sq_native')?.active;
+  const run: ScoutRun = { seen: 0, added: 0, updated: 0, excluded: 0, merges: 0, blocked: false, note: '' };
+  if (!metaOn && !nativeOn) return { ...run, note: 'A Meta Quest- és a SideQuest-felderítés ki van kapcsolva.' };
+  const handle = async (d: SqData) => {
+    const v = classifySq(d, { meta: metaOn, native: nativeOn });
+    if (v.kind === 'kivul') return;
+    run.seen++;
+    if (v.kind === 'kizart') {
+      // ha már adatlapja van (pl. kézi linkből), nem zárjuk ki utólag – csak az új tételeket
+      if (!(await findGameByLink(d.url)) && !(d.metaUrl && (await findGameByLink(d.metaUrl)))) { await exclude('sidequest', d.appsId, d.name, d.metaUrl ?? d.steamUrl ?? d.url, v.reason, v.detail); run.excluded++; }
+      return;
+    }
+    const r = await upsertSq(d, run.added < limit);
+    if (r === 'uj' || r === 'osszevonasi_javaslat') run.added++;
+    if (r === 'osszevonasi_javaslat') run.merges++;
+    if (r === 'frissitve' || r === 'ismert') run.updated++;
   };
-  const soon = await getJson<SearchJson>(VR_SEARCH('&filter=comingsoon', 0));
-  const fresh = await getJson<SearchJson>(VR_SEARCH('&sort_by=Released_DESC', 0));
-  if (!soon && !fresh) {
-    await q(`UPDATE scout_sources SET last_run_at = now(), last_result = 'A Steam VR-lista most nem érhető el.' WHERE key = 'steam_vr'`);
-    return { added: 0, seen: 0, cursor, backfilled: 0 };
+  let stopped = false;
+  const stop = async (status: number, blocked: boolean) => {
+    stopped = true;
+    run.blocked = blocked;
+    run.note = blocked ? `A SideQuest elutasította a lekérést (HTTP ${status}) – a Meta Quest- és a SideQuest-felderítés leállt. Admin kapcsolhatja vissza.`
+      : `A SideQuest most nem érhető el${status ? ` (HTTP ${status})` : ''} – legközelebb újra próbálom.`;
+    if (blocked) await q(`UPDATE scout_sources SET active = false, blocked_at = now() WHERE key IN ('sq_meta', 'sq_native')`);
+  };
+  // 1) hamarosan megjelenők (Meta Quest + SideQuest-saját; a Steam-tételek csak a kizártak közé – csak PC-s VR)
+  for (let p = 0; p < 10; p++) {
+    const page = await sqList('COMING_SOON', p * 100);
+    if (!page.ok) { await stop(page.status, page.blocked); break; }
+    for (const d of page.items) await handle(d);
+    if (page.items.length < 100) break;
   }
-  for (const it of appIdsFromSearch(soon)) await handle(it, 'hamarosan megjelenő VR-játék');
-  for (const it of appIdsFromSearch(fresh)) await handle(it, 'új VR-megjelenés');
-  // régebbiek: legfeljebb 3 oldal futásonként; csak akkor lép tovább, ha az oldal minden játéka már ismert
-  for (let p = 0; p < 3 && added < limit; p++) {
-    const page = await getJson<SearchJson>(VR_SEARCH('&sort_by=Released_DESC', cursor));
-    if (!page) break;
+  // 2) megjelent SideQuest-saját játékok: a legújabb oldal (új megjelenések) + a régebbiek lapozva (a hely a cursor-ban; a végén elölről)
+  let cursor = src.find((s) => s.key === 'sq_native')?.cursor ?? 0;
+  if (nativeOn && !stopped) {
+    const first = await sqList('RELEASED', 0);
+    if (!first.ok) await stop(first.status, first.blocked);
+    else {
+      for (const d of first.items) await handle(d);
+      let c = Math.max(cursor, 100);
+      for (let i = 0; i < 4 && first.items.length === 100; i++) {
+        const page = await sqList('RELEASED', c);
+        if (!page.ok) { await stop(page.status, page.blocked); break; }
+        for (const d of page.items) await handle(d);
+        if (page.items.length < 100) { c = 0; break; }
+        c += 100;
+      }
+      cursor = c;
+    }
+  }
+  const result = run.note || `${run.seen} Quest / SideQuest-tételt néztem meg: ${run.added} új adatlap, ${run.updated} frissítve, ${run.excluded} kizárva${run.merges ? `, ${run.merges} összevonási javaslat` : ''}.`;
+  await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1, cursor = CASE WHEN key = 'sq_native' THEN $2 ELSE cursor END WHERE key IN ('sq_meta', 'sq_native') AND (active OR $3)`,
+    [result, cursor, run.blocked]);
+  return { ...run, note: result };
+}
+
+/**
+ * Steam: csak a hamarosan megjelenő VR-játékok (Dani 2026-12-17). A Steam nem mondja meg, van-e Quest-változat – ezért a Steam-tétel csak akkor kerül be,
+ * ha a játék már ismert (a SideQuest / Meta adatból, Meta-linkkel); különben a kizártak közé kerül („Quest-változat nem ismert”).
+ * Az ismert felderített játékoknál a Steam bolti adata is bekerül a pontozáshoz (futásonként legfeljebb `limit`).
+ */
+export async function scoutSteamVr(limit = 5): Promise<ScoutRun> {
+  const run: ScoutRun = { seen: 0, added: 0, updated: 0, excluded: 0, merges: 0, blocked: false, note: '' };
+  let enriched = 0, pages = 0;
+  for (let p = 0; p < 6; p++) {
+    const page = await getJson<SearchJson>(VR_SEARCH('&filter=comingsoon', p * 50));
+    if (!page) { if (!pages) run.note = 'A Steam VR-lista most nem érhető el.'; break; }
+    pages++;
     const items = appIdsFromSearch(page);
-    if (!items.length) { cursor = 0; break; }           // a lista végére értünk – legközelebb elölről (az új megjelenéseket a fenti oldal hozza)
-    const res: string[] = [];
-    for (const it of items) res.push(await handle(it, 'Steam VR-katalógus'));
-    if (res.includes('limit')) break;
-    cursor += 50;
+    for (const it of items) {
+      run.seen++;
+      const url = `https://store.steampowered.com/app/${it.id}/`;
+      const gid = await findGameByLink(url);
+      if (!gid) { await exclude('steam', String(it.id), it.name, url, 'nincs_quest', 'Steamen hamarosan megjelenő VR-játék – Meta Quest-változat nem ismert.'); run.excluded++; continue; }
+      await q(`UPDATE game_links SET checked_at = now() WHERE kind = 'steam' AND external_id = $1`, [String(it.id)]);
+      const g = await q1<{ store_check: StoreCheck | null; scoutish: boolean }>(`SELECT store_check, (platform_group = 'vr' AND origin IN ('scout','kezi','csv') AND 'Quest' = ANY(platforms)
+          AND NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.game_id = games.id)) AS scoutish FROM games WHERE id = $1`, [gid]);
+      run.updated++;
+      if (!g?.scoutish || enriched >= limit || (g.store_check?.items ?? []).some((i) => i.steam?.appId === it.id)) continue;
+      const sd = (await steamData(it.id, null)).data;
+      if (!sd) continue;
+      await q(`UPDATE games SET store_check = $2, scout_vr = $3 WHERE id = $1`, [gid, JSON.stringify(mergeStoreItem(g.store_check, { store: 'steam', url: sd.url, steam: sd })), sd.vrOnly ? 'vr_only' : 'vr_supported']);
+      await storeSteamFacts(gid, sd);
+      enriched++;
+    }
+    if (items.length < 50) break;
   }
-  // bolti adat pótlása a régebben (a régi Steam-listáról) felderített VR-játékoknál
-  const old = await q<{ id: string; ext: string }>(
-    `SELECT g.id, l.external_id AS ext FROM games g JOIN game_links l ON l.game_id = g.id AND l.kind = 'steam' AND l.external_id ~ '^[0-9]+$'
-      WHERE g.origin = 'scout' AND g.platform_group = 'vr' AND g.store_check IS NULL AND g.merged_into IS NULL AND g.deleted_at IS NULL LIMIT 5`);
-  for (const o of old) {
-    const sd = (await steamData(Number(o.ext), null)).data;
-    if (sd) { await saveScoutSteam(o.id, sd); await storeSteamFacts(o.id, sd); backfilled++; }
-  }
-  await q(`UPDATE scout_sources SET last_run_at = now(), cursor = $2, last_result = $1 WHERE key = 'steam_vr'`,
-    [`${seen} VR-játékot néztem meg, ${added} új adatlap${backfilled ? `, ${backfilled} régebbi bolti adata pótolva` : ''}.`, cursor]);
-  return { added, seen, cursor, backfilled };
+  const result = run.note || `${run.seen} hamarosan megjelenő Steam VR-játék: ${run.updated} már ismert játék${enriched ? `, ${enriched} Steam-adata frissítve` : ''}, ${run.excluded} Quest-változat nélkül (kizárva).`;
+  await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1 WHERE key = 'steam_vr'`, [result]);
+  return { ...run, note: result };
+}
+
+/** Az összes bekapcsolt forrás egymás után: előbb a SideQuest (Meta Quest + SideQuest), utána a Steam – így a Steam-tétel már a Quest-változat ismeretében dől el. */
+export async function scoutQuestAll(): Promise<{ sidequest: ScoutRun; steam: ScoutRun | null }> {
+  const sidequest = await scoutSideQuest(40);
+  const steamOn = (await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'steam_vr'`))?.active ?? false;
+  return { sidequest, steam: steamOn ? await scoutSteamVr(5) : null };
 }
 
 /** Kézi felvitel store-linkkel. Ha már van ilyen játék (pl. pitchből), azt adja vissza – nem duplikál. */

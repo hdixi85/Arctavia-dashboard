@@ -2,8 +2,9 @@ import { authIngest } from '@/lib/ingest';
 import { ingestScout, scoutForChat, ScoutIngest } from '@/lib/scout-vr';
 
 /**
- * Új vizsgált VR-játékok – csak betöltési kulccsal (külső AI mód). GET: pontozandó / kutatandó játékok + „Érdekel” utáni levéltervek.
- * POST: Publisher Score + a fejlesztő / stúdió profilja forrással (az app minden idézetet ellenőriz), levélterv. Levelet NEM küld.
+ * Új vizsgált Quest VR-játékok – csak betöltési kulccsal (külső AI mód). GET: pontozandó / kutatandó játékok (levelezés nélkül).
+ * POST: Publisher Score („szerzett / 60”) + a fejlesztő / stúdió profilja forrással (weboldal, korábbi VR-játékok, kiadói kapcsolat, üzleti cím –
+ * az app minden idézetet ellenőriz). Levelet és levéltervet NEM ír, és az Érdekel / Nem érdekel döntést nem állítja (az a csapaté).
  */
 export async function GET(req: Request) {
   const a = await authIngest(req);

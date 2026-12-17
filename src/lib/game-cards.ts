@@ -8,7 +8,7 @@ import { maskKeys } from './keys';
 import { steamTrailerFor } from './market/sources';
 import type { GameListItem } from './games';
 import type { StoreCheck } from './inbox';
-import { potentialOf, type DevType, type Potential, type ScoutFact, type ScoutOutreach, type ScoutProfile } from './scout-vr';
+import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
  * Játékok fül (Dani 2026-12-17): minden játék kártya, mint a Ma oldal kiemelt lehetőségei – videó (bolti trailer: Steam vagy Meta, ill. a levélben
@@ -17,11 +17,11 @@ import { potentialOf, type DevType, type Potential, type ScoutFact, type ScoutOu
  */
 export type Verdict = { tone: 'ok' | 'warn' | 'bad' | 'muted'; text: string };
 export type Decision = 'kell' | 'nem_kell' | 'tovabbi_adat';
-export type GameTrailer = { store: 'steam' | 'quest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string };
+export type GameTrailer = { store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string };
 export type GameCard = {
   id: string; name: string; meta: string; origin: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
   steam: string | null;
-  score: number | null; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
+  score: number | null; scoreOf: number; noImage?: string; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
   image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null;
   verdict: Verdict;
   /** felderített VR-játék (levelezés nélkül, Dani 2026-12-17): potenciál, ki fejleszti (forrással), döntés, levélterv */
@@ -30,9 +30,16 @@ export type GameCard = {
   mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
 };
 
-export type ScoutCard = { vr: 'vr_only' | 'vr_supported' | null; potential: Potential | null; potentialText: string; devType: DevType; devName: string;
-  typeEvidence: ScoutFact | null; facts: ScoutFact[]; contact: { email: string | null; url: string } | null; researched: boolean;
-  decision: 'erdekel' | 'nem_erdekel' | null; open: boolean; outreach: ScoutOutreach | null };
+export type ScoutCard = {
+  /** „szerzett / 60” (a hiányzó részpont 0); null = még nincs pont */
+  points: ScoutPoints | null; potentialText: string;
+  devType: DevType; devName: string; devLine: string; publisher: string;
+  typeEvidence: ScoutFact | null; website: ScoutFact | null; prevGames: ScoutFact[]; publishers: ScoutFact[]; facts: ScoutFact[];
+  contact: { email: string | null; url: string } | null; researched: boolean;
+  /** forrás-linkek: Meta Quest / SideQuest / Steam (egy játék = egy kártya, több forrás) + az adatforrás feltüntetése */
+  sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; noVideo: boolean;
+  decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
+};
 
 /**
  * „Menjünk tovább?” – csak a Publisher Score-ból és az emberi döntésből (nem kitalált szöveg). Az emberi döntés mindig előbbre való.
@@ -69,10 +76,12 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     psBriefsForGames(ids),
     q<{ game_id: string; decision: Decision }>(`SELECT DISTINCT ON (t.game_id) t.game_id, d.decision FROM publisher_decisions d JOIN mail_threads t ON t.id = d.thread_id
        WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL ORDER BY t.game_id, d.created_at DESC`, [ids]),
-    q<{ id: string; trailer: GameTrailer | null; trailer_links: string[] | null }>(`SELECT g.id, g.trailer,
-        (SELECT array_agg(l.url ORDER BY l.created_at) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS trailer_links
+    q<{ id: string; trailer: GameTrailer | null; trailer_links: string[] | null; store_links: { kind: string; url: string }[] | null }>(`SELECT g.id, g.trailer,
+        (SELECT array_agg(l.url ORDER BY l.created_at) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS trailer_links,
+        (SELECT json_agg(json_build_object('kind', l.kind, 'url', l.url) ORDER BY l.created_at) FROM game_links l WHERE l.game_id = g.id AND l.kind IN ('steam', 'quest', 'store')) AS store_links
        FROM games g WHERE g.id = ANY($1)`, [ids]),
   ]);
+  const hist = await decisionHistory(games.filter((g) => g.scout_decision || g.store_check).map((g) => g.id));
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -94,9 +103,9 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const first = videos[0];
     const image = media.find((m) => m.image)?.image ?? g.header_image ?? (first?.kind === 'store' ? first.poster : null) ?? null;
     const decision = dec.get(g.id) ?? null;
-    const main = media.find((m) => m.main)?.main ?? (own ? own.store : null);
+    const main = media.find((m) => m.main)?.main ?? (own ? (own.store === 'steam' ? 'steam' as const : 'quest' as const) : null);
     const latest = ts[0];
-    const scout = scoutCard(g, ts.length, ps, mailView);
+    const scout = scoutCard(g, ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? []);
     const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
     return {
       id: g.id, name: g.name,
@@ -105,7 +114,8 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
       nextStep: g.next_step, hasDemo: g.has_demo,
       steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
-      score: ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
+      // felderített Quest-játéknál a kép sarkában is a „szerzett / 60” (nem a 100-as várható pont)
+      score: scout ? scout.points?.shown ?? null : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: scout ? 60 : 100, noImage: scout ? 'nincs kép' : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
       image, videos, mainStore: main,
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
       scout,
@@ -119,18 +129,31 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   });
 }
 
-/** Felderített VR-játék része a kártyán: csak levelezés nélküli VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
-function scoutCard(g: GameListItem, threads: number, ps: { scoreMin: number; scoreMax: number } | null, mailView: boolean): ScoutCard | null {
-  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin);
+const SQ_URL = /sidequestvr\.com\/app\//i;
+/** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
+function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[]): ScoutCard | null {
+  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && g.platforms.includes('Quest');
   if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
-  const p = (g.scout_profile ?? null) as ScoutProfile | null;
-  const open = !g.scout_decision && g.stage === 'felderitve';
+  const p = (g.scout_profile ?? null) as Partial<ScoutProfile> | null;
+  const sqs = (g.store_check?.items ?? []).map((i) => i.sq).filter((x): x is NonNullable<typeof x> => !!x);
+  const seen = new Set<string>();
+  const sources = [
+    ...links.filter((l) => l.kind === 'quest').map((l) => ({ label: 'Meta Quest', url: l.url })),
+    ...links.filter((l) => l.kind === 'store' && SQ_URL.test(l.url)).map((l) => ({ label: 'SideQuest', url: l.url })),
+    ...links.filter((l) => l.kind === 'steam').map((l) => ({ label: 'Steam', url: l.url })),
+  ].filter((x) => (seen.has(x.label) ? false : (seen.add(x.label), true)));
+  // a Meta-bolti adat a SideQuest adatszolgáltatásából jön – ezt feltüntetjük (a SideQuest-adatlap linkjével)
+  const mirror = sqs.find((x) => !x.native);
+  const dataCredit = mirror && !sources.some((x) => x.label === 'SideQuest') ? { label: 'adat: SideQuest', url: mirror.url } : null;
+  const soon = sqs.find((x) => x.comingSoon), ea = sqs.some((x) => x.earlyAccess);
+  const release = [soon ? `Hamarosan${soon.releaseDate ? ` · ${soon.releaseDate}` : ''}` : sqs.length ? 'Megjelent' : '', ea ? 'Early Access' : ''].filter(Boolean).join(' · ');
+  const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
-    vr: g.scout_vr ?? null, potential: ps ? potentialOf(ps.scoreMin, ps.scoreMax) : null, potentialText: p?.potential ?? '',
-    devType: p?.developerType ?? 'ismeretlen', devName: p?.developerName || g.developer || '', typeEvidence: p?.typeEvidence ?? null, facts: p?.studioFacts ?? [],
-    contact: p?.contact ?? null, researched: !!p, decision: g.scout_decision ?? null, open,
-    // a levélterv levél – csak Admin / Csapattag látja
-    outreach: mailView ? ((g.scout_outreach ?? null) as ScoutOutreach | null) : null,
+    points: ps?.scout ?? null, potentialText: p?.potential ?? '',
+    devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
+    typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
+    contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, noVideo,
+    decision: g.scout_decision ?? null, decidedAt: g.scout_decided_at ? fmtDate(g.scout_decided_at) : null, history,
   };
 }
 

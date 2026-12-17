@@ -17,7 +17,7 @@ import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
-import { scoutSteamLists, scoutSteamVr } from '../src/lib/games/scout';
+import { scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
@@ -96,9 +96,10 @@ async function tick() {
     if (last?.due) console.log(new Date().toISOString(), 'Steam-felderítés:', JSON.stringify(await scoutSteamLists(15)));
   } catch (e) { jobError('felderítés hiba', e); }
   try {
-    // Steam VR-felderítés (Dani 2026-12-17: csak VR, minden VR-játék): 3 óránként legfeljebb 30 új játék, a Steam terhelését kímélve
-    const vr = await q1<{ due: boolean }>(`SELECT (last_run_at IS NULL OR last_run_at < now() - interval '3 hours') AND active AS due FROM scout_sources WHERE key = 'steam_vr'`);
-    if (vr?.due) console.log(new Date().toISOString(), 'Steam VR-felderítés:', JSON.stringify(await scoutSteamVr(30)));
+    // Új vizsgált Quest-játékok (Dani 2026-12-17): naponta egyszer – Meta Quest „Coming soon” + SideQuest (a SideQuest adatszolgáltatásából, csak ha az admin bekapcsolta),
+    // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
+    const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources WHERE key IN ('steam_vr', 'sq_meta', 'sq_native')`);
+    if (vr?.due) console.log(new Date().toISOString(), 'Quest-felderítés:', JSON.stringify(await scoutQuestAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
   try {
     // Versenytársak (7.1): naponta egy nyilvános bolti pillanatkép (5 percenként legfeljebb 8 játék, a forrásokat kímélve)

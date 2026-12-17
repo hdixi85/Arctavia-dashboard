@@ -319,8 +319,11 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `src/lib/game-cards.ts`, `src/app/(app)/jatekok/GameCards.tsx`, `GET /api/games/[id]/mail`; állapot `IMPLEMENTATION_STATUS.md` 54.). Videó hang nélkül (bolti trailer, a felderítetté is: worker `fillGameTrailers`),
    „Mit tudunk róla” (összefoglaló, levélváltás száma, hol tartunk, „Menjünk tovább?”), lenyíló teljes levelezés csak Admin / Csapattag. Videót a chat csak akkor kér, ha nincs (`hasVideo`), a válaszlevélben, külön levél soha.
    vitest 593/593, e2e 522/522. **Összevonva (Dani: „mehet fel a push”, 2026-12-17): PR #67**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/jatekok`, `/ma` 307 (8 bájt), `/api/games/…/mail` belépés nélkül 401, a pendingben a `hasVideo`-szabály).
-40. **Új vizsgált VR-játékok** (Dani 2026-12-17: „csak VR … Metarol es a Side questrol is … kulon … levelezes nelkul videoval de publisher scoreral … erdekel e minket vagy nem”; „Minden VR-játék”; „Feladat + levélterv”): kész a munkaágon (migráció 067,
-   `src/lib/scout-vr.ts`, `src/lib/web-verify.ts`, `scoutSteamVr` a `games/scout.ts`-ben, `/api/ingest/scout`, `/api/games/[id]/scout`, Játékok → „Új vizsgált játékok”; állapot `IMPLEMENTATION_STATUS.md` 55.).
-   Steam VR automatikusan (3 óránként max. 30); Meta Quest / SideQuest csak kézi linkből (a Meta és a SideQuest feltételei tiltják a gépi lekérést – az app nem böngészi őket); Quest-lista automatikusan
-   csak a VRDB hivatalos API-jával, ha Dani megkapja a kulcsot (`VRDB_API_KEY`, web + worker – még nincs bekötve). Stúdió-állítás csak a megadott oldalon szó szerint ellenőrzött idézettel.
-   „Érdekel” → feladat + a chat levéltervet ír, az app NEM küldi el (Másolás gomb); „Nem érdekel” → lekerül, nem jön vissza. Összevonás csak Dani engedélyével.
+40. **Új vizsgált Quest VR-játékok** (Dani 2026-12-17; v2: „a steam csak vr coming soon … a meta … comming soonat … a side questen … minden”; a Meta / SideQuest engedély szóban – Dani: „beszéltem velük és megengedték”, „kezd”):
+   kész a munkaágon (migráció 067 – még nem futott élesben, `src/lib/market/sidequest.ts`, `src/lib/scout-vr.ts`, `src/lib/web-verify.ts`, `src/lib/games/scout.ts`, `/api/ingest/scout`, `/api/games/[id]/scout`,
+   `/api/games/scout/sources`; állapot `IMPLEMENTATION_STATUS.md` 55.). Meta Quest hamarosan megjelenők + SideQuest minden: a SideQuest adatszolgáltatásából (a meta.com-ot az app nem kéri le);
+   **alapból KI**, csak admin kapcsolja be engedély-megjegyzéssel; nyílt User-Agent, 3 mp szünet, naponta egyszer, 401/403/429-nél magától leáll. Steam: csak hamarosan megjelenő VR, és csak ha Questen is megvan.
+   Kizárva (külön lista): csak PC-s VR, Quest nélküli, 2D app / eszköz, mod / port. Egy játék = egy kártya több forráslinkkel. Pont „szerzett / 60” (a hiányzó adat 0, 45-től ajánlott – csak ajánlás).
+   Érdekel / Nem érdekel: módosítható, szűrhető, története megmarad; levelet, levéltervet, feladatot NEM hoz létre. VRDB-kulcs ebben a körben nem kell. Összevonás csak Dani engedélyével;
+   utána az ütemezett feladat promptjába új lépés kell (3j, `scoutGames`): pontozás + stúdió-kutatás forrással, levél / levélterv és döntés nélkül (a prompt ma még nem tartalmaz felderítést).
+   vitest 611/611, e2e 533/533.

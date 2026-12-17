@@ -14,7 +14,7 @@ import {
 import { quoteFound } from './tracking';
 import {
   computeStaged, creatorRating, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
-  type PlatformTag, type Stage, type StoreState, type Sub,
+  type PlatformTag, type Stage, type StoreState, type Sub, type ScoutPoints,
 } from './ps-subs';
 import { buildMentioned } from './build-detect';
 
@@ -962,7 +962,12 @@ export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.score
 
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
 type PsBriefRow = { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string; stage: StageBrief | null };
-export type GamePsBrief = Omit<PsBriefRow, 'threadId'> & { threadId: string | null };
+/** scout: a felderítési szakasz pontja („szerzett / 60”, Dani 2026-12-17) – csak a levelezés nélküli, játékhoz kötött pontnál. */
+export type GamePsBrief = Omit<PsBriefRow, 'threadId'> & { threadId: string | null; scout?: ScoutPoints | null };
+const scoutOf = (x: unknown): ScoutPoints | null => {
+  const o = x as Partial<ScoutPoints> | null;
+  return o && typeof o.shown === 'number' && typeof o.of === 'number' && typeof o.max === 'number' && typeof o.missingShown === 'number' ? o as ScoutPoints : null;
+};
 const stageOf = (x: unknown): StageBrief | null => {
   const o = x as Partial<StageBrief> | null;
   return o && typeof o.stageMin === 'number' && typeof o.stageMax === 'number' && typeof o.available === 'number' && typeof o.threshold === 'number' && typeof o.stage === 'number'
@@ -987,9 +992,9 @@ export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, G
   // levelezés nélküli játék: a játékhoz kötött (felderítési) pont – csak ha nincs levelezésből származó
   const rest = gameIds.filter((g) => !out.has(g));
   if (rest.length) {
-    const g = await q<{ game_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown }>(
-      `SELECT DISTINCT ON (game_id) game_id, score_min, score_max, prescreen, trust, facts->'stage' AS stage FROM publisher_scores WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [rest]);
-    for (const r of g) out.set(r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: null, stage: stageOf(r.stage) });
+    const g = await q<{ game_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown; scout: unknown }>(
+      `SELECT DISTINCT ON (game_id) game_id, score_min, score_max, prescreen, trust, facts->'stage' AS stage, facts->'scout' AS scout FROM publisher_scores WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [rest]);
+    for (const r of g) out.set(r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: null, stage: stageOf(r.stage), scout: scoutOf(r.scout) });
   }
   return out;
 }

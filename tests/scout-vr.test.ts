@@ -2,34 +2,62 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
-import { addGameByLink, appIdsFromSearch, scoutSteamVr } from '@/lib/games/scout';
-import { listGames } from '@/lib/games';
+import { addGameByLink, appIdsFromSearch, mergeStoreItem, scoutQuestAll, scoutSideQuest, scoutSteamVr } from '@/lib/games/scout';
+import { listGames, mergeGames } from '@/lib/games';
 import { gameCards } from '@/lib/game-cards';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
+import { classifySq, parseSq, setSideQuestFetchForTests, SQ_UA, type SqData } from '@/lib/market/sidequest';
 import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
-import { CHAT_DIM_KEYS } from '@/lib/publisher-score';
-import { decideScout, ingestScout, potentialOf, saveOutreach, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
+import { CHAT_DIM_KEYS, DIMS } from '@/lib/publisher-score';
+import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
+import { decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
 import { clearWebVerifyCache, privateIp, safeUrl, setWebVerifyForTests } from '@/lib/web-verify';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
 /**
- * Új vizsgált VR-játékok (Dani 2026-12-17): Steam VR felderítés (VR Only + VR Supported), levelezés nélküli Publisher Score, a fejlesztő / stúdió
- * forrással igazolt leírása, „Érdekel” (feladat + levélterv, nem megy ki) / „Nem érdekel” (lekerül). Meta / SideQuest oldalt az app nem nyit meg.
+ * Új vizsgált Quest VR-játékok (Dani 2026-12-17): Meta Quest „Coming soon” + SideQuest (minden) a SideQuest adatszolgáltatásából (admin kapcsolja be),
+ * Steam csak a hamarosan megjelenők közül és csak ha Questen is megvan; 2D app / eszköz / mod / csak PC-s VR kizárva; egy játék = egy kártya több forráslinkkel;
+ * „szerzett / 60” (a hiányzó adat 0); Érdekel / Nem érdekel módosítható, frissítéskor megmarad, levelet nem ír.
  */
 let uid = '';
 let keyId = '';
-const APPS: Record<string, { name: string; cats: string[]; dev: string; soon?: boolean; desc?: string }> = {
-  '7001': { name: 'Frost Climb VR', cats: ['Single-player', 'VR Only'], dev: 'Icebit Studio', soon: true, desc: 'Climb frozen peaks with your own hands in VR.' },
-  '7002': { name: 'Desk Racer', cats: ['Single-player', 'VR Supported'], dev: 'Solo Dev Anna' },
-  '7003': { name: 'Flat Strategy', cats: ['Single-player'], dev: 'Nobody' },
+
+type HitIn = { id: string; name: string; meta?: string; steam?: string; native?: boolean; status?: 'COMING_SOON' | 'RELEASED'; hw?: string[]; genres?: string[];
+  dev?: string[]; pub?: string[]; trailer?: boolean; desc?: string; questFlag?: boolean };
+const hit = (h: HitIn) => {
+  const platforms: Record<string, Record<string, unknown>> = {};
+  if (h.steam) platforms['1'] = { store_url: `https://store.steampowered.com/app/${h.steam}` };
+  if (h.meta) platforms['2'] = { store_url: `https://www.meta.com/experiences/${h.meta}` };
+  if (h.native) platforms['-1'] = { store_url: `https://sidequestvr.com/app/${h.id}/x` };
+  return {
+    apps_id: h.id, name: h.name, platforms, urls: [], release_status: h.status ?? 'COMING_SOON', release_date: '2027-03-01T00:00:00.000Z', is_early_access: false,
+    genres: h.genres ?? ['action', 'adventure'], tags: [], developer: h.dev ?? [], publisher: h.pub ?? [],
+    resolved_hardware_platforms: (h.hw ?? []).map((d) => ({ display_name: d })), legacy_supports_quest: h.questFlag ?? false,
+    trailer_video_url: h.trailer ? `https://cdn.sidequestvr.com/file/${h.id}/dash_h264.mpd` : null, hero_image_url: `https://cdn.sidequestvr.com/file/${h.id}/hero.jpg`,
+    short_description: h.desc ?? `${h.name} is a virtual reality game where you play with your own hands in a world full of surprises.`, content_website_url: null, rating: null, rating_count: 0,
+  };
 };
-const PAGES: Record<string, string> = {
-  'https://icebit.example/about': '<html><body><h1>About</h1><p>Icebit Studio is a team of 6 developers based in Oslo, founded in 2019.</p><p>Contact us: hello@icebit.example</p></body></html>',
-  'https://icebit.example/games': '<p>Our previous game Snow Drift sold on Steam and Quest.</p>',
-};
-const search = (ids: string[]) => JSON.stringify({ items: ids.map((id) => ({ name: APPS[id].name, logo: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/capsule_sm_120.jpg?t=1` })) });
-let urls: string[] = [];
+const QUEST = ['Meta Quest 3', 'Meta Quest 2'];
+// Meta-bolti hamarosan megjelenő (Meta + SideQuest-saját duplikátum ugyanattól a fejlesztőtől), Meta + Steam, csak Steam (PC), 2D app, port, megjelent Meta-játék (hatókörön kívül)
+const SOON0 = [
+  hit({ id: '501', name: 'Orbit Dash', meta: '111000111', hw: QUEST, dev: ['Nova Forge Studio'], pub: ['Nova Forge Studio'], trailer: true }),
+  hit({ id: '502', name: 'Blade Rush', meta: '222000222', steam: '9001', hw: [...QUEST, 'Valve Index (family)'], dev: ['Edge Labs'], pub: ['Big Pub'] }),
+  hit({ id: '503', name: 'Steam Only Shooter', steam: '9003', hw: ['Valve Index (family)', 'HTC Vive (family)', 'Meta Quest 3'], dev: ['PC Guys'] }),
+];
+const RELEASED0 = [
+  hit({ id: '601', name: 'Orbit Dash', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], dev: ['Nova Forge'], questFlag: true }),
+  hit({ id: '602', name: 'Desk Notes', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], genres: ['utilities', 'productivity'], questFlag: true }),
+  hit({ id: '603', name: 'Doom Port Q', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], genres: ['gameport', 'retro', 'fps'], questFlag: true }),
+  hit({ id: '604', name: 'Old Hit', meta: '333000333', status: 'RELEASED', hw: QUEST, dev: ['Someone'] }),
+  hit({ id: '605', name: 'Pico Only Thing', native: true, status: 'RELEASED', hw: ['PICO (family)'], dev: ['Pico Dev'] }),
+];
+let soon = SOON0;
+let released = RELEASED0;
+let sqUrls: string[] = [];
+let sqAgents: string[] = [];
+let sqStatus = 200;
+let steamUrls: string[] = [];
 
 beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
@@ -39,73 +67,232 @@ beforeEach(async () => {
   setAIProviderForTests(null);
   await setAiMode('kulso');
   keyId = (await createIngestKey(uid, 'teszt')).id;
-  urls = [];
+  sqUrls = []; sqAgents = []; sqStatus = 200; steamUrls = [];
+  soon = SOON0.map((h) => ({ ...h })); released = RELEASED0.map((h) => ({ ...h }));
+  setSideQuestFetchForTests((async (u: string, init?: RequestInit) => {
+    sqUrls.push(u);
+    sqAgents.push(String((init?.headers as Record<string, string>)?.['User-Agent'] ?? ''));
+    if (sqStatus !== 200) return new Response('no', { status: sqStatus });
+    const skip = Number(/skip=(\d+)/.exec(u)?.[1] ?? 0);
+    const list = u.includes('release_status=COMING_SOON') ? soon : released;
+    return new Response(JSON.stringify({ total: list.length, hits: skip === 0 ? list : [] }));
+  }) as unknown as typeof fetch, 0);
   setMarketGapForTests(0);
   setMarketFetchForTests((async (u: string) => {
-    urls.push(u);
+    steamUrls.push(u);
     if (u.includes('/search/results/')) {
-      if (u.includes('filter=comingsoon')) return new Response(search(['7001']));
-      if (/start=0\b/.test(u)) return new Response(search(['7002', '7003']));
+      if (u.includes('filter=comingsoon') && /start=0\b/.test(u)) return new Response(JSON.stringify({ items: [
+        { name: 'Blade Rush', logo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/9001/capsule_sm_120.jpg' },
+        { name: 'PC Only Sim', logo: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/9002/capsule_sm_120.jpg' }] }));
       return new Response(JSON.stringify({ items: [] }));
     }
-    const app = /appids=(\d+)/.exec(u)?.[1];
-    if (app && APPS[app]) return new Response(JSON.stringify({ [app]: { success: true, data: { name: APPS[app].name, is_free: false, developers: [APPS[app].dev], short_description: APPS[app].desc ?? '', header_image: `https://cdn.example/${app}-header.jpg`,
-      release_date: { date: APPS[app].soon ? 'Coming soon' : '1 Dec, 2026', coming_soon: !!APPS[app].soon }, genres: [{ description: 'Action' }], categories: APPS[app].cats.map((d) => ({ description: d })) } } }));
-    if (/appreviews\/(\d+)/.test(u)) return new Response(JSON.stringify({ success: 1, query_summary: { total_reviews: 0, total_positive: 0, total_negative: 0 } }));
+    if (/appids=9001/.test(u)) return new Response(JSON.stringify({ 9001: { success: true, data: { name: 'Blade Rush', is_free: false, developers: ['Edge Labs'], short_description: 'Slice through neon arenas.',
+      header_image: 'https://cdn.example/9001-header.jpg', release_date: { date: 'Coming soon', coming_soon: true }, genres: [{ description: 'Action' }], categories: [{ description: 'VR Only' }] } } }));
+    if (/appreviews\/\d+/.test(u)) return new Response(JSON.stringify({ success: 1, query_summary: { total_reviews: 0, total_positive: 0, total_negative: 0 } }));
     return new Response('', { status: 404 });
   }) as unknown as typeof fetch);
   clearWebVerifyCache();
   setWebVerifyForTests((async (u: string) => {
-    const page = PAGES[u];
-    return page ? new Response(page, { headers: { 'content-type': 'text/html' } }) : new Response('nope', { status: 404, headers: { 'content-type': 'text/html' } });
+    const pages: Record<string, string> = {
+      'https://novaforge.example/about': '<p>Nova Forge Studio is a team of 6 developers based in Oslo, founded in 2019.</p><p>Our previous VR game Snow Drift launched on Quest.</p><p>Snow Drift was published by Big Pub.</p><p>Business: biz@novaforge.example</p>',
+    };
+    return pages[u] ? new Response(pages[u], { headers: { 'content-type': 'text/html' } }) : new Response('nope', { status: 404, headers: { 'content-type': 'text/html' } });
   }) as unknown as typeof fetch, async (host: string) => (host.startsWith('intranet.') ? ['93.184.216.34', '10.0.0.5'] : ['93.184.216.34']));
 }, 30000);
-afterEach(async () => { setMarketFetchForTests(null); setWebVerifyForTests(null); await setAiMode('api').catch(() => {}); });
+afterEach(async () => { setMarketFetchForTests(null); setSideQuestFetchForTests(null); setWebVerifyForTests(null); await setAiMode('api').catch(() => {}); });
 afterAll(closePool);
+
+const enable = (keys: string[]) => q(`UPDATE scout_sources SET active = true, permission_note = 'teszt' WHERE key = ANY($1)`, [keys]);
+const gameByName = async (name: string) => q<{ id: string; platforms: string[]; developer: string; publisher: string; scout_decision: string | null; store_check: { key: string; at: string } }>(
+  `SELECT id, platforms, developer, publisher, scout_decision, store_check FROM games WHERE name = $1 AND merged_into IS NULL`, [name]);
+const linksOf = async (id: string) => (await q<{ kind: string; external_id: string | null }>(`SELECT kind, external_id FROM game_links WHERE game_id = $1 ORDER BY kind, external_id`, [id]))
+  .map((l) => `${l.kind}:${l.external_id}`);
 
 type DimIn = { rating: number | null; quote: string; note: string };
 const dims = (r: number | null, quote = ''): Record<string, DimIn> => Object.fromEntries(CHAT_DIM_KEYS.map((k) => [k, { rating: r, quote, note: '' }]));
-type Prof = { developerType: 'egyeni' | 'studio' | 'ismeretlen' } & Record<string, unknown>;
+const P0 = { developerType: 'ismeretlen' as const, developerName: '', typeEvidence: null, website: null, prevGames: [], publishers: [], studioFacts: [], potential: '', contact: null };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const item = (gameId: string, basisKey: string, profile: Prof, extra: Record<string, unknown> = {}): any => ({ gameId, basisKey, gameName: 'Frost Climb VR', dims: dims(null), profile, ...extra });
+const item = (gameId: string, basisKey: string, profile: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): any =>
+  ({ gameId, basisKey, gameName: 'Orbit Dash', dims: dims(null), profile: { ...P0, ...profile }, ...extra });
 
-describe('Steam VR felderítés', () => {
-  it('csak VR-játék kerül be (VR Only és VR Supported), a VR-jelleggel és bolti adattal; ismertet nem vesz fel újra', async () => {
-    expect(appIdsFromSearch(JSON.parse(search(['7001', '7001', '7002'])))).toEqual([{ id: 7001, name: 'Frost Climb VR' }, { id: 7002, name: 'Desk Racer' }]);
-    const r = await scoutSteamVr(30);
-    expect(r.added).toBe(2);
-    const g = await q<{ name: string; scout_vr: string; origin: string; stage: string; store_check: { key: string } | null }>(`SELECT name, scout_vr, origin, stage, store_check FROM games WHERE origin = 'scout' ORDER BY name`);
-    expect(g.map((x) => [x.name, x.scout_vr, x.stage])).toEqual([['Desk Racer', 'vr_supported', 'felderitve'], ['Frost Climb VR', 'vr_only', 'felderitve']]);
-    expect(g.every((x) => x.store_check?.key.startsWith('steam:'))).toBe(true);
-    expect(await q1(`SELECT 1 FROM games WHERE name = 'Flat Strategy'`)).toBeNull();
-    // csak a VR-szűrős Steam-keresés (vrsupport=402)
-    expect(urls.filter((u) => u.includes('/search/results/')).every((u) => u.includes('vrsupport=402'))).toBe(true);
-    const again = await scoutSteamVr(30);
-    expect(again.added).toBe(0);
-    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM games WHERE origin = 'scout'`))!.n).toBe(2);
+describe('SideQuest-adat: értelmezés és szűrés', () => {
+  const d = (h: HitIn) => parseSq(hit(h) as never)!;
+  it('Meta-bolti hamarosan megjelenő Quest-játék bekerül; a SideQuest-saját mind; a csak PC-s, a 2D app, a mod és a Quest nélküli kimarad', () => {
+    const on = { meta: true, native: true };
+    expect(classifySq(d({ id: '1', name: 'A', meta: '1234567', hw: QUEST }), on)).toEqual({ kind: 'ok' });
+    expect(classifySq(d({ id: '2', name: 'B', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'] }), on)).toEqual({ kind: 'ok' });
+    // a Steamen jelölt Quest-headset PC-s (Link) játékot jelent – nem Quest-játék
+    expect(classifySq(d({ id: '3', name: 'C', steam: '1', hw: ['Valve Index (family)', 'Meta Quest 3'] }), on)).toMatchObject({ kind: 'kizart', reason: 'csak_pc' });
+    expect(classifySq(d({ id: '4', name: 'Desk', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], genres: ['utilities', 'productivity'] }), on)).toMatchObject({ kind: 'kizart', reason: 'nem_jatek' });
+    expect(classifySq(d({ id: '5', name: 'Doom Port Q', native: true, hw: ['Meta Quest (family)'], genres: ['gameport', 'fps'] }), on)).toMatchObject({ kind: 'kizart', reason: 'mod' });
+    expect(classifySq(d({ id: '6', name: 'Pico', native: true, hw: ['PICO (family)'] }), on)).toMatchObject({ kind: 'kizart', reason: 'nincs_quest' });
+    // játék-műfajjal az „eszköz” címke nem zár ki (pl. egy építős játék „tools” címkével)
+    expect(classifySq(d({ id: '7', name: 'Builder', native: true, hw: ['Meta Quest (family)'], genres: ['tools', 'sandbox'] }), on)).toEqual({ kind: 'ok' });
+    // Meta-boltban már megjelent: hatókörön kívül (csak a hamarosan megjelenők) – nem kerül be, és nem is jelöljük kizártnak
+    expect(classifySq(d({ id: '8', name: 'Old', meta: '7654321', status: 'RELEASED', hw: QUEST }), on)).toEqual({ kind: 'kivul' });
+    // kikapcsolt forrás: semmi
+    expect(classifySq(d({ id: '9', name: 'A', meta: '1234567', hw: QUEST }), { meta: false, native: true })).toEqual({ kind: 'kivul' });
+    expect(classifySq(d({ id: '10', name: 'B', native: true, hw: ['Meta Quest (family)'] }), { meta: true, native: false })).toEqual({ kind: 'kivul' });
+  });
+  it('csak https és a SideQuest saját tárhelye; a leírás sima szöveg', () => {
+    const x = parseSq({ ...hit({ id: '11', name: 'X', meta: '1234567', trailer: true }), trailer_video_url: 'http://evil.example/a.mp4', hero_image_url: 'https://evil.example/a.jpg',
+      short_description: '', description: '<p>Hello &amp; <b>welcome</b></p><script>alert(1)</script>' } as never)!;
+    expect(x.trailer).toBeNull();
+    expect(x.image).toBeNull();
+    expect(x.description).toBe('Hello & welcome');
+    expect(x.metaUrl).toBe('https://www.meta.com/experiences/1234567/');
+    expect(parseSq({ apps_id: 'x; drop', name: 'a' } as never)).toBeNull();
+  });
+});
+
+describe('felderítés: Meta Quest + SideQuest + Steam', () => {
+  it('kikapcsolva nem kér le semmit; bekapcsolva: Meta-találat, SideQuest-találat, a duplikátum egy kártya két linkkel, a kizártak külön', async () => {
+    const off = await scoutSideQuest();
+    expect(off.note).toMatch(/ki van kapcsolva/);
+    expect(sqUrls).toHaveLength(0);
+
+    await enable(['sq_meta', 'sq_native']);
+    const r = await scoutSideQuest();
+    expect(r.blocked).toBe(false);
+    // nyíltan megnevezi magát
+    expect(sqAgents.every((a) => a === SQ_UA && /ArctaviaDesk/.test(a))).toBe(true);
+    expect(sqUrls.some((u) => u.includes('release_status=COMING_SOON'))).toBe(true);
+    // Meta-találat
+    const blade = await gameByName('Blade Rush');
+    expect(blade).toHaveLength(1);
+    expect(blade[0].platforms).toEqual(['Quest', 'PC VR']);
+    expect(blade[0].publisher).toBe('Big Pub');            // a kiadó külön a fejlesztőtől
+    expect(blade[0].developer).toBe('Edge Labs');
+    expect(await linksOf(blade[0].id)).toEqual(['quest:222000222', 'steam:9001']);
+    // duplikátum: a Meta-tétel és a SideQuest-saját tétel ugyanaz a játék (azonos név + fejlesztő) → egy adatlap, Meta + SideQuest link
+    const orbit = await gameByName('Orbit Dash');
+    expect(orbit).toHaveLength(1);
+    expect(await linksOf(orbit[0].id)).toEqual(['quest:111000111', 'store:sidequest:601']);
+    // kizártak: 2D app, port, csak PC-s, Quest nélküli; a már megjelent Meta-játék hatókörön kívül (sem adatlap, sem kizárt)
+    const ex = await q<{ name: string; reason: string }>(`SELECT name, reason FROM scout_excluded ORDER BY name`);
+    expect(ex).toEqual([{ name: 'Desk Notes', reason: 'nem_jatek' }, { name: 'Doom Port Q', reason: 'mod' }, { name: 'Pico Only Thing', reason: 'nincs_quest' },
+      { name: 'Steam Only Shooter', reason: 'csak_pc' }]);
+    expect(await gameByName('Desk Notes')).toHaveLength(0);
+    expect(await gameByName('Old Hit')).toHaveLength(0);
+    expect(await q1(`SELECT 1 FROM scout_excluded WHERE name = 'Old Hit'`)).toBeNull();
+
+    // Steam: csak a hamarosan megjelenők; a Questen is meglévő (Blade Rush) bolti adata bekerül, a többi „nincs Quest-változat”
+    const s = await scoutSteamVr();
+    expect(steamUrls.filter((u) => u.includes('/search/results/')).every((u) => u.includes('filter=comingsoon') && u.includes('vrsupport=402'))).toBe(true);
+    expect(s.excluded).toBe(1);
+    expect(await q1(`SELECT 1 FROM games WHERE name = 'PC Only Sim'`)).toBeNull();
+    expect((await q1<{ reason: string }>(`SELECT reason FROM scout_excluded WHERE source = 'steam' AND ext_id = '9002'`))!.reason).toBe('nincs_quest');
+    const sc = (await gameByName('Blade Rush'))[0].store_check as unknown as { items: { sq?: unknown; steam?: unknown }[] };
+    expect(sc.items.some((i) => i.steam) && sc.items.some((i) => i.sq)).toBe(true);
+
+    // a kártyán: egy kártya, két forráslink; videó (SideQuest-trailer) vagy „Nincs nyilvános videó”
+    const games = await listGames({ scout: 'nyitott', stage: '' });
+    expect(games.map((g) => g.name).sort()).toEqual(['Blade Rush', 'Orbit Dash']);
+    const cards = await gameCards(games, true);
+    const oc = cards.find((c) => c.name === 'Orbit Dash')!;
+    expect(oc.scout!.sources.map((x) => x.label)).toEqual(['Meta Quest', 'SideQuest']);
+    expect(oc.scout!.noVideo).toBe(false);
+    expect(oc.videos[0]).toMatchObject({ kind: 'store', store: 'sidequest', mp4: 'https://cdn.sidequestvr.com/file/501/dash_h264.mpd' });
+    const bc = cards.find((c) => c.name === 'Blade Rush')!;
+    expect(bc.scout!.sources.map((x) => x.label)).toEqual(['Meta Quest', 'Steam']);
+    expect(bc.scout!.dataCredit).toMatchObject({ label: 'adat: SideQuest' });
+    expect(bc.scout!.noVideo).toBe(true);
+    expect(bc.scout!.release).toMatch(/^Hamarosan · 2027-03-01/);
+    expect(bc.scout!.devLine).toBe('Fejlesztői háttér nem igazolt');   // a chat még nem nézett utána
+    expect([bc.score, bc.scoreOf, bc.noImage]).toEqual([null, 60, 'nincs kép']);
   });
 
-  it('a régi Steam-lista forrás kikapcsolva, a VR-forrás aktív', async () => {
-    const s = await q<{ key: string; active: boolean }>(`SELECT key, active FROM scout_sources WHERE key IN ('steam_lists', 'steam_vr') ORDER BY key`);
-    expect(s).toEqual([{ key: 'steam_lists', active: false }, { key: 'steam_vr', active: true }]);
+  it('kézi SideQuest-link (névvel a végén) és a felderítés ugyanarra a játékra mutat – nincs duplikátum', async () => {
+    const r = await addGameByLink('https://sidequestvr.com/app/601/orbit-dash-sq', 'Orbit Dash SQ', uid);
+    await enable(['sq_native']);
+    await scoutSideQuest();
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM games WHERE id <> $1 AND norm_name = 'orbit dash'`, [r.id]))!.n).toBe(0);
+    const sc = (await q1<{ store_check: { items: { sq?: { appsId: string } }[] } }>(`SELECT store_check FROM games WHERE id = $1`, [r.id]))!.store_check;
+    expect(sc.items.map((i) => i.sq?.appsId)).toEqual(['601']);
   });
 
-  it('Meta Quest / SideQuest link: felvesszük VR-ként, de az oldalt nem nyitjuk meg', async () => {
-    const r = await addGameByLink('https://sidequestvr.com/app/12345/some-game', 'Some Game', uid);
-    const r2 = await addGameByLink('https://www.meta.com/experiences/1234567890/', 'Quest Game', uid);
-    const g = await q<{ platform_group: string; stage: string }>(`SELECT platform_group, stage FROM games WHERE id = ANY($1)`, [[r.id, r2.id]]);
-    expect(g.every((x) => x.platform_group === 'vr' && x.stage === 'felderitve')).toBe(true);
-    expect(urls.some((u) => /sidequestvr|meta\.com|oculus/.test(u))).toBe(false);
-    expect((await scoutToScore(10)).map((x) => x.id)).toEqual(expect.arrayContaining([r.id, r2.id]));
+  it('a Steamen kizárt („nincs Quest-változat”) játék lekerül a Kizárva listáról, amint Questen is előkerül (meglévő adatlap frissítésekor is)', async () => {
+    const r = await addGameByLink('https://www.meta.com/experiences/222000222/', 'Blade Rush', uid);
+    await q(`UPDATE scout_sources SET active = true WHERE key = 'steam_vr'`);
+    await scoutSteamVr();
+    expect(await q1(`SELECT 1 FROM scout_excluded WHERE source = 'steam' AND ext_id = '9001'`)).not.toBeNull();
+    await enable(['sq_meta']);
+    await scoutSideQuest();
+    expect((await gameByName('Blade Rush')).map((g) => g.id)).toEqual([r.id]);
+    expect(await q1(`SELECT 1 FROM scout_excluded WHERE source = 'steam' AND ext_id = '9001'`)).toBeNull();
+    expect(await q1(`SELECT 1 FROM scout_excluded WHERE source = 'steam' AND ext_id = '9002'`)).not.toBeNull();
+  });
+
+  it('azonos név, de más fejlesztő → külön adatlap + „lehet, hogy ugyanaz” javaslat (ember dönt)', async () => {
+    soon = [hit({ id: '701', name: 'Orbit Dash', meta: '444000444', hw: QUEST, dev: ['Totally Other Team'] })];
+    released = [hit({ id: '601', name: 'Orbit Dash', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], dev: ['Nova Forge'], questFlag: true })];
+    await enable(['sq_meta', 'sq_native']);
+    const r = await scoutSideQuest();
+    expect(await gameByName('Orbit Dash')).toHaveLength(2);
+    expect(r.merges).toBe(1);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM game_merge_suggestions WHERE status = 'nyitott'`))!.n).toBe(1);
+  });
+
+  it('ha a SideQuest elutasítja (429), mindkét forrás leáll, és kiírja', async () => {
+    await enable(['sq_meta', 'sq_native']);
+    sqStatus = 429;
+    const r = await scoutSideQuest();
+    expect(r.blocked).toBe(true);
+    expect(r.note).toMatch(/elutasította.*429/);
+    const s = await q<{ key: string; active: boolean; blocked: boolean; last_result: string }>(`SELECT key, active, blocked_at IS NOT NULL AS blocked, last_result FROM scout_sources WHERE key IN ('sq_meta','sq_native') ORDER BY key`);
+    expect(s.every((x) => !x.active && x.blocked && /elutasította/.test(x.last_result))).toBe(true);
+    expect(sqUrls).toHaveLength(1);   // nem próbálkozik tovább
+  });
+
+  it('több SideQuest-tétel: a trailer a második tételből is megjelenik, és a chat mindkét forrást látja', async () => {
+    soon = [hit({ id: '501', name: 'Orbit Dash', meta: '111000111', hw: QUEST, dev: ['Nova Forge Studio'] })];
+    released = [hit({ id: '601', name: 'Orbit Dash', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], dev: ['Nova Forge'], questFlag: true, trailer: true })];
+    await enable(['sq_meta', 'sq_native']);
+    await scoutSideQuest();
+    const [g] = await gameByName('Orbit Dash');
+    const card = (await gameCards(await listGames({ scout: 'nyitott', stage: '' }), true)).find((c) => c.id === g.id)!;
+    expect(card.videos[0]).toMatchObject({ store: 'sidequest', mp4: 'https://cdn.sidequestvr.com/file/601/dash_h264.mpd' });
+    expect(card.scout!.noVideo).toBe(false);
+    expect((await scoutForChat()).games.find((x) => x.gameId === g.id)!.context).toMatch(/VR: Meta Quest store \+ SideQuest \(sideload\)/);
+  });
+
+  it('a bolti adat változás-ideje csak tartalmi változásnál frissül (az értékelésszám ingadozása nem indít újrapontozást)', () => {
+    const base = parseSq(hit({ id: '1', name: 'A', meta: '1234567', hw: QUEST }) as never)!;
+    const a = mergeStoreItem(null, { store: 'sidequest', url: base.url, sq: base }, '2026-12-01T00:00:00Z');
+    const same = mergeStoreItem(a, { store: 'sidequest', url: base.url, sq: { ...base, ratingCount: 99, fetchedAt: 'x' } as SqData }, '2026-12-02T00:00:00Z');
+    expect(same.at).toBe('2026-12-01T00:00:00Z');
+    const changed = mergeStoreItem(a, { store: 'sidequest', url: base.url, sq: { ...base, releaseStatus: 'RELEASED', comingSoon: false } }, '2026-12-03T00:00:00Z');
+    expect(changed.at).toBe('2026-12-03T00:00:00Z');
+    expect(changed.items).toHaveLength(1);
+  });
+});
+
+describe('pontszám: „szerzett / 60”', () => {
+  const full = (r: number | null, skip: string[] = []) => Object.fromEntries(DIMS.map((d) => [d.key, { rating: null, subs: (SUB_DEFS[d.key] ?? []).map((s) => ({ ...s, rating: skip.includes(s.key) ? null : r, source: (r === null ? null : 'store') as 'store' | null, quote: '', note: '' })) }]));
+  it('csak a nyilvános adatból szerezhető első-szűrés részpontok (70) számítanak, 60-ra arányosítva; a hiányzó 0; 45-től ajánlott', () => {
+    expect(scoutPoints(full(10), DIMS)).toMatchObject({ max: 70, shown: 60, missingShown: 0, recommend: true });
+    expect(scoutPoints(full(null), DIMS)).toMatchObject({ max: 70, shown: 0, missingShown: 60, recommend: false });
+    // a levelezésből jövő részpontok (válaszidő, előleg, build, ütemterv) és a QA nem számítanak bele
+    const onlyMail = full(null);
+    for (const d of Object.values(onlyMail) as { subs: { key: string; rating: number | null }[] }[]) for (const s of d.subs) if (['megbizhatosag', 'penzugyi_kockazat', 'build', 'utemterv', 'qa', 'lefele'].includes(s.key)) s.rating = 10;
+    expect(scoutPoints(onlyMail, DIMS).shown).toBe(0);
+    // határ: 52,5 / 70 → 45 / 60 → ajánlott; 7,5 alatt nem
+    expect(scoutPoints(full(7.5), DIMS)).toMatchObject({ shown: 45, recommend: true });
+    expect(scoutPoints(full(7.4), DIMS)).toMatchObject({ shown: 44, recommend: false });
+  });
+  it('fejlesztő-sor: „Egyéni fejlesztő”, „Stúdió · név”, „Fejlesztői háttér nem igazolt”', () => {
+    expect(devLine('egyeni', 'Anna')).toBe('Egyéni fejlesztő');
+    expect(devLine('studio', 'Nova Forge Studio')).toBe('Stúdió · Nova Forge Studio');
+    expect(devLine('ismeretlen', 'X')).toBe('Fejlesztői háttér nem igazolt');
   });
 });
 
 describe('forrás-ellenőrzés (web-verify)', () => {
   it('tiltott és belső címeket nem nyit meg', async () => {
-    for (const u of ['http://icebit.example/about', 'https://www.facebook.com/x', 'https://sidequestvr.com/app/1', 'https://www.meta.com/x', 'https://steamdb.info/app/1',
-      'https://127.0.0.1/', 'https://user:pw@icebit.example/', 'https://icebit.example:8080/', 'https://box.internal/', 'https://printer.local/', 'https://intranet.example/'])
+    for (const u of ['http://novaforge.example/about', 'https://www.facebook.com/x', 'https://sidequestvr.com/app/1', 'https://www.meta.com/x', 'https://steamdb.info/app/1',
+      'https://127.0.0.1/', 'https://user:pw@novaforge.example/', 'https://novaforge.example:8080/', 'https://box.internal/', 'https://printer.local/', 'https://intranet.example/'])
       expect(await safeUrl(u), u).toBeNull();
-    expect(await safeUrl('https://icebit.example/about')).not.toBeNull();
+    expect(await safeUrl('https://novaforge.example/about')).not.toBeNull();
     expect(await safeUrl('https://cdn.facebook.com.example/x')).not.toBeNull();   // csak a valódi tiltott domain és aldomainjei
     expect(await safeUrl('https://m.facebook.com/x')).toBeNull();
     expect(privateIp('192.168.1.10')).toBe(true);
@@ -113,118 +300,146 @@ describe('forrás-ellenőrzés (web-verify)', () => {
     expect(privateIp('93.184.216.34')).toBe(false);
   });
 
-  it('a stúdió-állítás csak szó szerinti idézettel marad; típus forrás nélkül „ismeretlen”; e-mail csak ha az idézetben van', async () => {
+  it('stúdió-adatlap: weboldal, korábbi VR-játék, kiadói kapcsolat, üzleti cím – mind csak szó szerinti idézettel; típus forrás nélkül „nem igazolt”', async () => {
+    const src = 'https://novaforge.example/about';
     const p = await verifyProfile({
-      developerType: 'studio', developerName: 'Icebit Studio',
-      typeEvidence: { text: 'Stúdió, 6 fős csapat.', url: 'https://icebit.example/about', quote: 'Icebit Studio is a team of 6 developers' },
-      studioFacts: [
-        { text: 'Osló székhelyű, 2019-ben alapították.', url: 'https://icebit.example/about', quote: 'based in Oslo, founded in 2019' },
-        { text: '50 fős stúdió.', url: 'https://icebit.example/about', quote: 'a team of 50 developers' },
-        { text: 'Tiltott forrás.', url: 'https://www.facebook.com/icebit', quote: 'Icebit Studio is a team of 6 developers' },
-      ],
+      ...P0, developerType: 'studio', developerName: 'Nova Forge Studio',
+      typeEvidence: { text: 'Stúdió, 6 fős csapat.', url: src, quote: 'Nova Forge Studio is a team of 6 developers' },
+      website: { text: 'Osló székhelyű VR-stúdió.', url: src, quote: 'based in Oslo, founded in 2019' },
+      prevGames: [{ text: 'Korábbi VR-játék: Snow Drift (Quest).', url: src, quote: 'Our previous VR game Snow Drift launched on Quest' },
+        { text: 'Korábbi VR-játék: Kitalált.', url: src, quote: 'Our previous VR game Invented launched' }],
+      publishers: [{ text: 'A Snow Driftet a Big Pub adta ki.', url: src, quote: 'Snow Drift was published by Big Pub' },
+        { text: 'Tiltott forrás.', url: 'https://www.facebook.com/nova', quote: 'Snow Drift was published by Big Pub' }],
+      studioFacts: [{ text: '50 fős stúdió.', url: src, quote: 'a team of 50 developers' }],
       potential: 'Nagy potenciál, 300 000 eladás várható.',
-      contact: { email: 'hello@icebit.example', url: 'https://icebit.example/about', quote: 'Contact us: hello@icebit.example' },
-    }, 'store=Steam; name=Frost Climb VR');
+      contact: { email: 'biz@novaforge.example', url: src, quote: 'Business: biz@novaforge.example' },
+    }, 'store=Meta Quest; name=Orbit Dash');
     expect(p.developerType).toBe('studio');
-    expect(p.developerName).toBe('Icebit Studio');
-    expect(p.studioFacts.map((f) => f.text)).toEqual(['Osló székhelyű, 2019-ben alapították.']);
-    expect(p.dropped).toBe(2);
+    expect(devLine(p.developerType, p.developerName)).toBe('Stúdió · Nova Forge Studio');
+    expect(p.website?.text).toBe('Osló székhelyű VR-stúdió.');
+    expect(p.prevGames.map((f) => f.text)).toEqual(['Korábbi VR-játék: Snow Drift (Quest).']);
+    expect(p.publishers.map((f) => f.url)).toEqual([src]);
+    expect(p.studioFacts).toEqual([]);
+    expect(p.dropped).toBe(3);
     expect(p.potential).not.toMatch(/300/);
-    expect(p.contact).toEqual({ email: 'hello@icebit.example', url: 'https://icebit.example/about' });
+    expect(p.contact).toEqual({ email: 'biz@novaforge.example', url: src });
 
-    const q2 = await verifyProfile({ developerType: 'egyeni', developerName: 'Kitalált Kft', typeEvidence: { text: 'x', url: 'https://icebit.example/about', quote: 'a solo developer from Oslo' },
-      studioFacts: [], potential: '', contact: { email: 'boss@icebit.example', url: 'https://icebit.example/about', quote: 'Contact us: hello@icebit.example' } }, 'store=Steam');
+    const q2 = await verifyProfile({ ...P0, developerType: 'egyeni', developerName: 'Kitalált Kft', typeEvidence: { text: 'x', url: src, quote: 'a solo developer from Oslo' } }, 'store=Steam');
     expect(q2.developerType).toBe('ismeretlen');
     expect(q2.developerName).toBe('');
-    expect(q2.contact).toEqual({ email: null, url: 'https://icebit.example/about' });
   });
 });
 
 describe('pontozás és döntés', () => {
   async function scouted() {
-    await scoutSteamVr(30);
-    return (await q1<{ id: string }>(`SELECT id FROM games WHERE name = 'Frost Climb VR'`))!.id;
+    await enable(['sq_meta', 'sq_native']);
+    await scoutSideQuest();
+    return (await gameByName('Orbit Dash'))[0].id;
   }
 
-  it('a chat levelezés nélkül pontoz; a pont a kártyán, a profil forrással; utána nem kéri újra', async () => {
+  it('a chat levelezés nélkül pontoz; a kártyán „szerzett / 60”; a pont nem állít döntést; utána nem kéri újra', async () => {
     const gid = await scouted();
     const forChat = await scoutForChat();
     const g = forChat.games.find((x) => x.gameId === gid)!;
-    expect(g.context).toMatch(/VR Only/);
-    expect(g.context).toMatch(/Climb frozen peaks/);
-    expect(forChat.blockedHosts).toContain('sidequestvr.com');
+    expect(g.context).toMatch(/Meta Quest store \+ SideQuest/);
+    expect(g.context).toMatch(/Publisher on record \(store\): Nova Forge Studio/);
+    expect(forChat.scoutStage).toMatchObject({ of: 60, recommend: 45 });
+    expect(JSON.stringify(forChat.howTo)).toMatch(/Levelet ne írj/);
     expect((await pendingForChat()).scoutGames.open).toBeGreaterThanOrEqual(2);
 
-    const bad = await ingestScout({ games: [item(gid, 'rossz-kulcs', { developerType: 'ismeretlen' })] }, keyId);
-    expect(bad.results[0]).toMatchObject({ ok: false });
-
-    const r = await ingestScout({ games: [item(gid, g.basisKey, { developerType: 'studio', developerName: 'Icebit Studio',
-      typeEvidence: { text: 'Stúdió.', url: 'https://icebit.example/about', quote: 'Icebit Studio is a team of 6 developers' }, potential: 'Erős VR-hook.' },
-    { dims: { ...dims(null), marketing: { rating: 7, quote: 'Climb frozen peaks with your own hands in VR.', note: 'egyedi mozgás' } } })] }, keyId);
+    expect((await ingestScout({ games: [item(gid, 'rossz-kulcs')] }, keyId)).results[0]).toMatchObject({ ok: false });
+    const r = await ingestScout({ games: [item(gid, g.basisKey, { developerType: 'studio', developerName: 'Nova Forge Studio',
+      typeEvidence: { text: 'Stúdió.', url: 'https://novaforge.example/about', quote: 'Nova Forge Studio is a team of 6 developers' }, potential: 'Erős VR-hook.' },
+    { dims: { ...dims(null), marketing: { rating: 7, quote: 'is a virtual reality game where you play with your own hands', note: 'kézzel játszható' } } })] }, keyId);
     expect(r.results[0]).toMatchObject({ ok: true, dropped: 0, profileDropped: 0 });
-    const row = await q1<{ thread_id: string | null; game_id: string; dims: Record<string, { rating: number | null }> }>(`SELECT thread_id, game_id, dims FROM publisher_scores WHERE game_id = $1`, [gid]);
+    expect(r.results[0].scout).toMatch(/^\d+\/60$/);
+    const row = await q1<{ thread_id: string | null; scout: { shown: number; of: number } }>(`SELECT thread_id, facts->'scout' AS scout FROM publisher_scores WHERE game_id = $1`, [gid]);
     expect(row!.thread_id).toBeNull();
+    expect(row!.scout.of).toBe(60);
     expect((await scoutToScore(10)).some((x) => x.id === gid)).toBe(false);
+    // a pont csak ajánlás – döntést nem állít
+    expect((await gameByName('Orbit Dash'))[0].scout_decision).toBeNull();
 
-    const games = await listGames({ scout: true, stage: '' });
-    expect(games.map((x) => x.name)).toEqual(expect.arrayContaining(['Frost Climb VR', 'Desk Racer']));
-    const card = (await gameCards(games, true)).find((c) => c.id === gid)!;
-    expect(card.score).not.toBeNull();
-    expect(card.scout).toMatchObject({ vr: 'vr_only', devType: 'studio', devName: 'Icebit Studio', open: true, researched: true });
-    expect(card.image).toBe('https://cdn.example/7001-header.jpg');   // a felderített játék bolti képe (levelezés nélkül is)
-    expect(card.scout!.potential).toBe(potentialOf(Number((await q1<{ score_min: string }>(`SELECT score_min FROM publisher_scores WHERE game_id = $1`, [gid]))!.score_min),
-      Number((await q1<{ score_max: string }>(`SELECT score_max FROM publisher_scores WHERE game_id = $1`, [gid]))!.score_max)));
+    const card = (await gameCards(await listGames({ scout: 'nyitott', stage: '' }), true)).find((c) => c.id === gid)!;
+    expect(card.scout!.points).toMatchObject({ shown: row!.scout.shown, of: 60 });
+    // a kép sarkában is a „szerzett / 60” – nem a 100-as várható pont
+    expect([card.score, card.scoreOf]).toEqual([row!.scout.shown, 60]);
+    expect(card.scout!.devLine).toBe('Stúdió · Nova Forge Studio');
+    expect(card.scout!.publisher).toBe('Nova Forge Studio');
+    expect(card.scout!.potentialText).toBe('Erős VR-hook.');
     // a fő listán (aktív folyamatok) nem jelenik meg
     expect((await listGames({ stage: 'aktiv' })).some((x) => x.id === gid)).toBe(false);
   });
 
-  it('potenciál-sávok: 65 felett nagy, 45–64 közepes, alatta kicsi', () => {
-    expect(potentialOf(60, 70)).toBe('nagy');
-    expect(potentialOf(40, 50)).toBe('kozepes');
-    expect(potentialOf(20, 40)).toBe('kicsi');
-  });
-
-  it('Érdekel → feladat + a chat levéltervet kér; a levélterv nem lehet hiányos, árat nem ígérhet, címzett csak igazolt cím', async () => {
+  it('Érdekel / Nem érdekel: módosítható, szűrhető, a története megmarad, frissítés után is; levelet, levéltervet, feladatot nem hoz létre', async () => {
     const gid = await scouted();
-    await q(`UPDATE games SET scout_profile = $2 WHERE id = $1`, [gid, JSON.stringify({ developerType: 'studio', developerName: 'Icebit Studio', typeEvidence: null, studioFacts: [], potential: '',
-      contact: { email: 'hello@icebit.example', url: 'https://icebit.example/about' }, dropped: 0 })]);
-    const d = await decideScout(gid, 'erdekel', uid);
-    const task = await q1<{ title: string; source: string; source_ref: string; owner_id: string }>(`SELECT title, source, source_ref, owner_id FROM todos WHERE id = $1`, [d.taskId]);
-    expect(task).toEqual({ title: 'Fejlesztő megkeresése: Frost Climb VR', source: 'jatek', source_ref: gid, owner_id: uid });
-    await expect(decideScout(gid, 'nem_erdekel', uid)).rejects.toThrow(/már döntöttetek/);
-    expect((await listGames({ scout: true, stage: '' })).some((x) => x.id === gid)).toBe(false);
-    expect((await scoutForChat()).outreach.map((o) => o.gameId)).toEqual([gid]);
-    expect((await pendingForChat()).scoutGames.outreachOpen).toBe(1);
+    const before = await q1<{ todos: number; drafts: number; out: number }>(`SELECT (SELECT count(*)::int FROM todos) AS todos, (SELECT count(*)::int FROM drafts) AS drafts,
+      (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`);
+    expect(await decideScout(gid, 'erdekel', uid)).toEqual({ ok: true, changed: true });
+    expect(await decideScout(gid, 'erdekel', uid)).toEqual({ ok: true, changed: false });   // dupla kattintás: nincs új bejegyzés
+    expect((await listGames({ scout: 'erdekel', stage: '' })).map((x) => x.id)).toEqual([gid]);
+    expect((await listGames({ scout: 'nyitott', stage: '' })).some((x) => x.id === gid)).toBe(false);
+    // az „Érdekel” játék továbbvizsgálható: a chat pontozza / kutatja
+    expect((await scoutToScore(10)).some((x) => x.id === gid)).toBe(true);
 
-    const body = 'Hi,\n\nWe came across Frost Climb VR on Steam and love the hand-climbing idea. We are Arctavia, a VR publisher, and would like to learn more about your plans.\n\nBest regards,\nThe Arctavia Team';
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'Frost Climb VR', body: body.replace('Hi,', 'Hi [name],') })).toMatchObject({ ok: false });
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'Frost Climb VR', body: body.replace('your plans', 'a $20,000 advance') })).toMatchObject({ ok: false });
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'Frost Climb VR', body: body.replace('your plans', 'a 70% share') })).toMatchObject({ ok: false });
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'Frost Climb VR', body: body.replace('your plans', 'a revenue share deal') })).toMatchObject({ ok: false, reason: expect.stringMatching(/ár, összeg/) });
-    expect(await saveOutreach({ gameId: gid, to: 'ceo@other.example', subject: 'Frost Climb VR – publishing', body })).toEqual({ ok: true });
-    const o = (await q1<{ scout_outreach: { to: string | null; body: string } }>(`SELECT scout_outreach FROM games WHERE id = $1`, [gid]))!.scout_outreach;
-    expect(o.to).toBeNull();               // nem az igazolt cím → üres
-    expect(o.body).toBe(body);
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'x x x', body })).toMatchObject({ ok: false, reason: 'Már van levélterv.' });
-    // levél nem ment ki
-    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM mail_messages WHERE direction = 'out' AND body_text LIKE '%Frost Climb%'`))!.n).toBe(0);
-    // a levélterv csak levél-joggal látszik a kártyán
-    const g = await listGames({ stage: '' });
-    expect((await gameCards(g, true)).find((c) => c.id === gid)!.scout!.outreach).not.toBeNull();
-    expect((await gameCards(g, false)).find((c) => c.id === gid)!.scout!.outreach).toBeNull();
-  });
+    // frissítés: új bolti adat (leírás változik) – a döntés megmarad, csak újrapontozásra kerül
+    soon = soon.map((h) => (h.apps_id === '501' ? { ...h, short_description: 'Orbit Dash got a brand new trailer and a demo for virtual reality players this winter.' } : h));
+    const at0 = (await gameByName('Orbit Dash'))[0].store_check.at;
+    await new Promise((r) => setTimeout(r, 5));
+    await scoutQuestAll();
+    const after = (await gameByName('Orbit Dash'))[0];
+    expect(after.scout_decision).toBe('erdekel');
+    expect(after.store_check.at).not.toBe(at0);
+    expect(await gameByName('Orbit Dash')).toHaveLength(1);
 
-  it('Nem érdekel → lekerül, nem jön vissza (újabb felderítés sem hozza vissza); döntés nélküli játékra nincs levélterv', async () => {
-    const gid = await scouted();
-    expect(await saveOutreach({ gameId: gid, to: null, subject: 'Frost', body: 'Hi,\n\nHello there friends of VR.\n\nBest regards,\nThe Arctavia Team' })).toMatchObject({ ok: false });
     await decideScout(gid, 'nem_erdekel', uid);
-    expect((await q1<{ stage: string }>(`SELECT stage FROM games WHERE id = $1`, [gid]))!.stage).toBe('elutasitott');
-    await scoutSteamVr(30);
-    expect((await listGames({ scout: true, stage: '' })).some((x) => x.id === gid)).toBe(false);
-    // akkor sem jön vissza, ha valaki kézzel visszaállítja a felderített állapotot
-    await q(`UPDATE games SET stage = 'felderitve' WHERE id = $1`, [gid]);
-    expect((await listGames({ scout: true, stage: '' })).some((x) => x.id === gid)).toBe(false);
-    expect((await scoutToScore(10)).some((x) => x.id === gid)).toBe(false);
-    expect((await ingestScout({ games: [item(gid, 'x'.repeat(16), { developerType: 'ismeretlen' })] }, keyId)).results[0]).toMatchObject({ ok: false });
+    expect((await listGames({ scout: 'nem_erdekel', stage: '' })).map((x) => x.id)).toEqual([gid]);
+    expect((await scoutToScore(10)).some((x) => x.id === gid)).toBe(false);   // a „Nem érdekel” játékot nem pontozzuk újra
+    await scoutQuestAll();
+    expect((await gameByName('Orbit Dash'))[0].scout_decision).toBe('nem_erdekel');
+    // a játék állapota (stage) nem változik – a döntés a csapaté
+    expect((await q1<{ stage: string }>(`SELECT stage FROM games WHERE id = $1`, [gid]))!.stage).toBe('felderitve');
+
+    await decideScout(gid, null, uid);
+    expect((await listGames({ scout: 'nyitott', stage: '' })).some((x) => x.id === gid)).toBe(true);
+    const h = (await decisionHistory([gid])).get(gid)!;
+    expect(h.map((x) => [x.decision, x.previous])).toEqual([[null, 'nem_erdekel'], ['nem_erdekel', 'erdekel'], ['erdekel', null]]);
+    expect(h[0].by).toBeTruthy();
+
+    const now = await q1<{ todos: number; drafts: number; out: number }>(`SELECT (SELECT count(*)::int FROM todos) AS todos, (SELECT count(*)::int FROM drafts) AS drafts,
+      (SELECT count(*)::int FROM mail_messages WHERE direction = 'out') AS out`);
+    expect(now).toEqual(before);
   });
+
+  it('összevonásnál eltérő döntés: az „Érdekel” marad, a története átkerül', async () => {
+    soon = [hit({ id: '701', name: 'Orbit Dash', meta: '444000444', hw: QUEST, dev: ['Totally Other Team'] })];
+    released = [hit({ id: '601', name: 'Orbit Dash', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], dev: ['Nova Forge'], questFlag: true })];
+    await enable(['sq_meta', 'sq_native']);
+    await scoutSideQuest();
+    const [a, b] = await gameByName('Orbit Dash');
+    await decideScout(a.id, 'nem_erdekel', uid);
+    await decideScout(b.id, 'erdekel', uid);
+    await mergeGames(a.id, b.id, uid);
+    const kept = await q1<{ scout_decision: string; n: number }>(`SELECT scout_decision, (SELECT count(*)::int FROM game_scout_decisions WHERE game_id = $1) AS n FROM games WHERE id = $1`, [a.id]);
+    expect(kept).toEqual({ scout_decision: 'erdekel', n: 3 });
+    expect(await linksOf(a.id)).toEqual(['quest:444000444', 'store:sidequest:601']);
+  });
+
+  it('levelezésben lévő (pitch) játékra nem lehet itt dönteni; a felderítés nem írja át', async () => {
+    const gid = await scouted();
+    await q(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id) VALUES ('demo', 't-1', 'Orbit Dash pitch', $1)`, [gid]);
+    await expect(decideScout(gid, 'erdekel', uid)).rejects.toThrow(/nem felderített/);
+    expect((await listGames({ scout: 'osszes', stage: '' })).some((x) => x.id === gid)).toBe(false);
+    // újabb felderítés: a levelezésben lévő játék bolti adata és fejlesztője nem változik (csak link kerülhet hozzá)
+    await q(`UPDATE games SET developer = 'Kézzel írt', store_check = NULL WHERE id = $1`, [gid]);
+    soon = soon.map((h) => (h.apps_id === '501' ? { ...h, short_description: 'Changed description so the store data would be different from before.' } : h));
+    await scoutQuestAll();
+    const g2 = await q1<{ developer: string; store_check: unknown }>(`SELECT developer, store_check FROM games WHERE id = $1`, [gid]);
+    expect(g2).toEqual({ developer: 'Kézzel írt', store_check: null });
+  });
+});
+
+it('Steam-keresés azonosítói a képből', () => {
+  expect(appIdsFromSearch({ items: [{ name: 'A', logo: 'https://x/apps/7001/c.jpg' }, { name: 'A', logo: 'https://x/apps/7001/c.jpg' }, { name: 'B', logo: 'https://x/apps/7002/c.jpg' }] }))
+    .toEqual([{ id: 7001, name: 'A' }, { id: 7002, name: 'B' }]);
 });
