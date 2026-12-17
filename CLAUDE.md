@@ -346,4 +346,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 44. **SideQuest-tartalék + első szűrés 45** (Dani 2026-12-17: „a b (c később…) ilyen sorrendbe. legyen 45 pont”): kész a munkaágon (migráció 072; állapot `IMPLEMENTATION_STATUS.md` 59.).
    SideQuest: marad a `v3/apps`; ha eltűnik (404/410/400) vagy más alakú, a dokumentált `v2/apps`-ra vált (akkor a Meta Quest hamarosan megjelenők kimaradnak – kiírja); elutasításnál (401/403/429) nem vált, leáll.
    Publisher Score első szűrés 40 → 45 (félúti 60, végső 80 marad). „c” (creator-keresések az ütemezett futásban) később, amikor Dani gép előtt lesz. vitest 650/650, e2e 554/554. **Összevonva (Dani: „Elesitheted”, 2026-12-17): PR #71**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/ma`, `/jatekok` 307 (8 bájt), `/api/ingest/scores` küszöbök 45/60/80).
-   Dani kérése (2026-12-17 este): **projektkereső** (YouTube, Reddit, TikTok, SideQuest, Meta coming soon) külön pontozással – terv készül, jóváhagyásra vár.
+   Dani kérése (2026-12-17 este): **projektkereső** (YouTube, Reddit, TikTok, SideQuest, Meta coming soon) külön pontozással – lásd 45.
+45. **Projektkereső** (Dani 2026-12-17: „Nincs kezi link mindegyiket vizsgalni”, „Webkereses megoldas kell akkor”, „A pontozast a legvegen allitom be”): kész a munkaágon (migráció 073,
+   `src/lib/project-leads.ts`, `src/lib/project-score.ts` + `project-score-db.ts`, `/api/ingest/project-leads`, `/api/settings/project-score`; állapot `IMPLEMENTATION_STATUS.md` 60.). Játékok → „Projektkereső” fül.
+   YouTube: hivatalos API, naponta egyszer, a napi 100 keresésből max. 20 (alapból KI). Reddit / TikTok: az ütemezett Claude webkeresővel keres, az oldalakat SENKI nem nyitja meg
+   (csak a kereső találata; „keresőből, nem ellenőrzött”; alapból KI). Azonosítás csak szó szerinti idézettel; csak Quest-játék (különben „Kizárva”). Külön Projekt-pont (100; súlyok 25/20/15/15/15/10,
+   ajánlott 60 – induló javaslat, Dani a végén állítja: csak admin). Levelet / feladatot nem hoz létre. Összevonás után: az ütemezett feladat promptjába a `projectLeads` lépés (3l).

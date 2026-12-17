@@ -7,6 +7,7 @@ import type { GameListItem } from '@/lib/games';
 import { STAGE_LABEL, STAGES } from '@/lib/games/util';
 import { GameCards } from './GameCards';
 import type { GameCard } from '@/lib/game-cards';
+import { PROJ_KEYS, PROJ_LABEL, BANDS, type ProjSettings } from '@/lib/project-score';
 
 type SP = Record<string, string | undefined>;
 type Merge = { id: string; a_id: string; a_name: string; b_id: string; b_name: string; reason: string; ai_verdict: string | null; ai_reason: string };
@@ -24,16 +25,16 @@ const fmt = (d: string) => new Date(d).toLocaleString('hu-HU', { timeZone: 'Euro
 function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAdmin: boolean; busy: boolean;
   run: (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => Promise<void> }) {
   const [note, setNote] = useState('');
-  const mine = sources.filter((s) => ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].includes(s.key))
-    .sort((a, b) => ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].indexOf(a.key) - ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr'].indexOf(b.key));
+  const mine = sources.filter((s) => ORDER.includes(s.key)).sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
   const toggle = (s: Source) => {
-    if (!s.active && s.key !== 'steam_vr' && note.trim().length < 5) { alert('Előbb írd be, kitől és mikor kaptad az engedélyt (pl. „SideQuest, szóban, 2026-12-17, Dani”).'); return; }
+    if (!s.active && NEEDS_NOTE.includes(s.key) && note.trim().length < 5) { alert('Előbb írd be, kitől és mikor kaptad az engedélyt (pl. „SideQuest, szóban, 2026-12-17, Dani”).'); return; }
     run(() => api('/api/games/scout/sources', 'POST', { key: s.key, active: !s.active, note: note.trim() }), () => (s.active ? `Kikapcsolva: ${s.label}` : `Bekapcsolva: ${s.label}`));
   };
   return (
     <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
       <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön; a Meta-oldalak ellenőrzése a játékok Meta-bolti oldalát nézi meg naponta egyszer (állapot, ár, kiadó).
-        Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll.</div>
+        Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll. YouTube: a hivatalos YouTube API-val, naponta egyszer (YouTube-kulcs kell a Renderben).
+        Reddit és TikTok: az ütemezett Claude webkeresővel keres; az app ezeket az oldalakat nem nyitja meg (a szabályaik tiltják), csak a kereső találatát menti – ezért „keresőből, nem ellenőrzött”.</div>
       {mine.map((s) => (
         <div key={s.key} className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid={`scout-src-${s.key}`}>
           <span className={`badge ${s.active ? 'b-ok' : s.blocked_at ? 'b-bad' : 'b-muted'}`}>{s.active ? 'BE' : s.blocked_at ? 'LETILTVA' : 'KI'}</span>
@@ -43,11 +44,47 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
           {s.last_run_at && <span className="tiny muted" style={{ flexBasis: '100%' }}>Utoljára: {fmt(s.last_run_at)} – {s.last_result}</span>}
         </div>
       ))}
-      {isAdmin && mine.some((s) => !s.active && s.key !== 'steam_vr') && (
+      {isAdmin && mine.some((s) => !s.active && NEEDS_NOTE.includes(s.key)) && (
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Engedély: kitől, mikor (pl. SideQuest, szóban, 2026-12-17, Dani)" aria-label="Engedély megjegyzés" data-testid="scout-permission" />
       )}
-      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam}`)} data-testid="scout-now">Átnézés most</button>
+      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam} ${d.youtube ?? ''}`.trim())} data-testid="scout-now">Átnézés most</button>
     </div>
+  );
+}
+
+const ORDER = ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr', 'yt_projects', 'web_projects'];
+/** engedély-megjegyzés csak a Meta / SideQuest adatát lekérő forrásokhoz kell (a YouTube hivatalos API, a webkeresésnél az app semmit nem kér le) */
+const NEEDS_NOTE = ['sq_meta', 'sq_native', 'meta_pages'];
+const fmtN = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+/** A Projekt-pont súlyai és ajánlott küszöbe – csak admin (Dani 2026-12-17: „a pontozást a legvégén állítom be”). */
+function ProjSettingsPanel({ initial, busy, run }: { initial: ProjSettings; busy: boolean; run: Run }) {
+  const [w, setW] = useState<Record<string, number>>({ ...initial.weights });
+  const [rec, setRec] = useState(initial.recommend);
+  const sum = PROJ_KEYS.reduce((a, k) => a + (Number(w[k]) || 0), 0);
+  return (
+    <details className="card small" data-testid="proj-settings">
+      <summary>Projekt-pont beállítása (súlyok: {PROJ_KEYS.map((k) => initial.weights[k]).join(' / ')}, ajánlott: {initial.recommend}-tól)</summary>
+      <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+        <div className="tiny muted">Minden szempont 0–10 értékelést kap, a pont = értékelés / 10 × súly. A hiányzó adat 0 pont. A súlyok összege pontosan 100 legyen. Ez induló javaslat – állítsd be, ahogy jónak látod.</div>
+        {PROJ_KEYS.map((k) => (
+          <label key={k} className="row tiny" style={{ gap: 6, alignItems: 'center' }}>
+            <span style={{ flex: 1 }}>{PROJ_LABEL[k]}</span>
+            <input type="number" min={0} max={100} value={w[k]} onChange={(e) => setW({ ...w, [k]: Number(e.target.value) })} style={{ width: 70 }} data-testid={`proj-w-${k}`} aria-label={`${PROJ_LABEL[k]} súlya`} />
+          </label>
+        ))}
+        <div className={`tiny ${sum === 100 ? 'muted' : ''}`} data-testid="proj-sum">Összesen: {sum} {sum === 100 ? '✓' : '(100 kell)'}</div>
+        <label className="row tiny" style={{ gap: 6, alignItems: 'center' }}>
+          <span style={{ flex: 1 }}>Ajánlott ettől a ponttól</span>
+          <input type="number" min={0} max={100} value={rec} onChange={(e) => setRec(Number(e.target.value))} style={{ width: 70 }} data-testid="proj-rec" aria-label="Ajánlott küszöb" />
+        </label>
+        <div className="tiny muted">Érdeklődés sávjai (a legjobb mért jel számít): YouTube-megtekintés {BANDS.youtubeViews.map(([n, r]) => `${fmtN(n)}+ → ${r}`).join(', ')};
+          Meta / SideQuest-értékelés {BANDS.storeRatings.map(([n, r]) => `${fmtN(n)}+ → ${r}`).join(', ')}; Steam-értékelés {BANDS.steamReviews.map(([n, r]) => `${fmtN(n)}+ → ${r}`).join(', ')}.
+          Ha nincs mért szám, a Publisher Score közönség-szempontja számít.</div>
+        <button type="button" className="btn small" disabled={busy || sum !== 100} data-testid="proj-save"
+          onClick={() => run(() => api('/api/settings/project-score', 'PUT', { weights: Object.fromEntries(PROJ_KEYS.map((k) => [k, Math.round(Number(w[k]) || 0)])), recommend: Math.round(rec) }), () => 'Projekt-pont beállítása mentve.')}>Mentés</button>
+      </div>
+    </details>
   );
 }
 
@@ -83,9 +120,9 @@ function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; r
   );
 }
 
-export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
+export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, projSettings = null }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
   excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
-  sources: Source[] }) {
+  sources: Source[]; projSettings?: ProjSettings | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -102,19 +139,21 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
       <div className="chips2" role="tablist" aria-label="Nézet">
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
-        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Új vizsgált játékok ({scoutCounts.nyitott})</Link>
+        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
       </div>
       {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">
-          Quest VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak).
-          2D app, eszköz, mod és csak PC-s VR nem kerül be (lásd „Kizárva”). A pont „szerzett / 60”: csak nyilvános adatból, a hiányzó adat értékeletlen (0); 45 alatt nem ajánlott –
-          de ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
+          Potenciális Quest VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
+          YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). 2D app, eszköz, mod és Quest-változat nélküli játék nem kerül be (lásd „Kizárva”).
+          A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
+          Ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
         </div>
         <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
           {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'nyitott' ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
             {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
         </div>
         <ScoutSources sources={sources} isAdmin={isAdmin} busy={busy} run={run} />
+        {isAdmin && projSettings && <ProjSettingsPanel initial={projSettings} busy={busy} run={run} />}
       </>}
       {!scoutView && <>
       <div className="chips2" role="group" aria-label="Platform">
@@ -133,7 +172,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       </>}
       {scoutView && (
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }} data-testid="scout-sort">
-          <option value="">Publisher Score szerint</option><option value="uj">Legújabb</option><option value="ertekeles">Steam-értékelések száma</option>
+          <option value="">Projekt-pont szerint</option><option value="uj">Legújabb</option><option value="ertekeles">Steam-értékelések száma</option>
         </select>
       )}
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
@@ -147,7 +186,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
 
       {scoutView && scoutFilter === 'kizart' ? (
         <section className="stack" style={{ gap: 6 }} data-testid="scout-excluded">
-          <div className="sec">Kizárva ({scoutCounts.kizart}) – nem Quest-játék, 2D app / eszköz vagy mod</div>
+          <div className="sec">Kizárva ({scoutCounts.kizart}) – Quest-változat nélkül, 2D app / eszköz vagy mod</div>
           {excluded.length === 0 && <p className="empty">Még nincs kizárt tétel.</p>}
           {excluded.map((x) => (
             <div key={`${x.source}-${x.ext_id}`} className="tiny" data-testid="scout-excluded-row">
@@ -156,7 +195,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           ))}
         </section>
       ) : <>
-        <div className="sec">{scoutView ? 'Új vizsgált játékok' : 'Játékok'} ({games.length}{games.length >= 60 ? '+' : ''})</div>
+        <div className="sec">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
         {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
         <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} />
         {cards.length > TOP_N && (

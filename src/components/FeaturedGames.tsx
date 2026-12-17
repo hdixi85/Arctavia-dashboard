@@ -133,8 +133,8 @@ function EmbedFrame({ v, title, onFail }: { v: Extract<FeaturedVideo, { kind: 'y
 const vidKey = (v: FeaturedVideo) => (v.kind === 'store' ? `${v.store}:${v.hls ?? v.mp4 ?? v.webm}` : `${v.kind}:${v.id}`);
 
 /** A kártya médiarésze (Ma kiemelt sáv és Játékok fül): bolti trailer / YouTube / Vimeo, kép, pont. */
-/** scoreOf: a pont skálája (alapból 100; a felderített Quest-játéknál 60 – „szerzett / 60”). noImage: felirat, ha nincs kép és videó. */
-export type MediaGame = Pick<FeaturedGame, 'name' | 'image' | 'videos' | 'mainStore'> & { score: number | null; scoreOf?: number; noImage?: string };
+/** scoreOf: a pont skálája (alapból 100). scoreTitle: a pont magyarázata (projektkereső: Projekt-pont). noImage: felirat, ha nincs kép és videó. */
+export type MediaGame = Pick<FeaturedGame, 'name' | 'image' | 'videos' | 'mainStore'> & { score: number | null; scoreOf?: number; noImage?: string; scoreTitle?: string };
 export function Media({ g }: { g: MediaGame }) {
   const [ref, vis] = useVisible<HTMLDivElement>();
   // Sorrend: a fő platform bolti trailere, a másik bolté, végül a levélben linkelt YouTube / Vimeo. Ami itt nem játszható vagy hibát jelez, azt átugorjuk.
@@ -165,7 +165,7 @@ export function Media({ g }: { g: MediaGame }) {
       {link && <a className="ftrailer tiny" href={link.href} target="_blank" rel="noopener noreferrer" data-testid="featured-trailer-link">▶ Trailer {link.label}</a>}
       {!first && !g.image && <span className="tiny">{g.noImage ?? 'nincs kép (nincs bolti oldal)'}</span>}
       {g.score !== null && <span className="fscore"><span className="badge" data-testid="featured-score"
-        title={g.scoreOf === 60 ? 'Publisher Score – felderítési szakasz: csak nyilvános adatból, a hiányzó adat 0' : 'Publisher Score (várható pont – a hiányzó adat átlagosnak számít)'}>{g.score}/{g.scoreOf ?? 100}</span></span>}
+        title={g.scoreTitle ?? (g.scoreOf === 60 ? 'Publisher Score – felderítési szakasz: csak nyilvános adatból, a hiányzó adat 0' : 'Publisher Score (várható pont – a hiányzó adat átlagosnak számít)')}>{g.score}/{g.scoreOf ?? 100}</span></span>}
     </div>
   );
 }

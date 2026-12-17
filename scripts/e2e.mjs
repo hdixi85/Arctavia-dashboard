@@ -1126,7 +1126,7 @@ try {
     name: 'E2E Scout Alpha', status: 'elorendelheto', availability: 'PreOrder', price: 9.99, currency: 'USD', category: 'Games', subCategories: ['Action'], devices: ['Quest 3'],
     publisher: 'E2E Pub', creator: 'E2E Dev', ratingCount: null, fetchedAt: '2026-12-17T08:00:00.000Z' })]);
   await page.goto(BASE + '/jatekok');
-  check('Új vizsgált játékok: külön fül számmal; a fő listán nincsenek ott', /Új vizsgált játékok \(\d+\)/.test((await page.textContent('[data-testid=gview-new]')) ?? '')
+  check('Projektkereső: külön fül számmal; a fő listán nincsenek ott', /Projektkereső \(\d+\)/.test((await page.textContent('[data-testid=gview-new]')) ?? '')
     && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
   await page.click('[data-testid=gview-new]');
   await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
@@ -1140,6 +1140,17 @@ try {
   check('szűrők: Nyitott / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest, SideQuest és a Meta-oldalak ellenőrzése alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
     && /KI/.test((await page.textContent('[data-testid=scout-src-sq_meta]')) ?? '') && /KI/.test((await page.textContent('[data-testid=scout-src-sq_native]')) ?? '')
     && /KI/.test((await page.textContent('[data-testid=scout-src-meta_pages]')) ?? ''));
+  const projTxt = (await sa.locator('[data-testid=proj-score]').textContent().catch(() => '')) ?? '';
+  const badge = (await sa.locator('[data-testid=featured-score]').textContent().catch(() => '')) ?? '';
+  check('Projektkereső-kártya: Projekt-pont (x/100) a kártyán és a kép sarkában, részletezés szempontonként; a Publisher Score első szűrése alatta',
+    /Projekt-pont:\s*\d+\/100/.test(projTxt) && /^\d+\/100$/.test(badge.trim()) && projTxt.includes(badge.trim()) && await sa.locator('[data-testid=proj-breakdown]').isVisible()
+    && /Publisher Score \(első szűrés\)/.test((await sa.locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? ''), `${projTxt} | ${badge}`);
+  await sa.locator('[data-testid=proj-breakdown] summary').click();
+  const vrRow = (await sa.locator('[data-testid=proj-c-vr]').textContent().catch(() => '')) ?? '';
+  check('Projekt-pont részletezés: Meta-oldal ellenőrizve → VR 10/10 (25/25), a hiányzó adat „nincs adat” (0)', vrRow.includes('25/25') && vrRow.includes('Meta Quest-boltban')
+    && /0\/20 – nincs adat/.test((await sa.locator('[data-testid=proj-c-erdeklodes]').textContent().catch(() => '')) ?? ''), vrRow);
+  check('források: YouTube és Reddit / TikTok (webkeresés) alapból KI', /KI/.test((await page.textContent('[data-testid=scout-src-yt_projects]')) ?? '')
+    && /KI/.test((await page.textContent('[data-testid=scout-src-web_projects]')) ?? ''));
   const metaTxt = (await sa.locator('[data-testid=scout-meta]').textContent().catch(() => '')) ?? '';
   check('Meta-oldal sor a kártyán: állapot, ár, ellenőrzés napja', metaTxt.includes('Előrendelhető a Metán · 9.99 USD (Meta-oldal, ellenőrizve: 2026-12-17)'), metaTxt);
   await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
@@ -1188,6 +1199,26 @@ try {
   await page.click('[data-testid=scout-toggle-sq_native]');
   await page.waitForTimeout(1200);
   check('SideQuest-forrás visszakapcsolva KI', (await one(`SELECT active FROM scout_sources WHERE key = 'sq_native'`)).active === false);
+  // projektkereső-források: engedély-megjegyzés nélkül is bekapcsolhatók (a YouTube hivatalos API; a webkeresésnél az app semmit nem kér le)
+  const ytOn = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'web_projects', active: true, note: '' }) })).status);
+  const ytOff = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'web_projects', active: false, note: '' }) })).status);
+  check('Reddit / TikTok webkeresés: megjegyzés nélkül be- és kikapcsolható (admin)', ytOn === 200 && ytOff === 200 && (await one(`SELECT active FROM scout_sources WHERE key = 'web_projects'`)).active === false, `${ytOn} ${ytOff}`);
+  // Projekt-pont beállítása (csak admin): a súlyok összege 100 kell; mentés után a kártya az új súllyal számol; utána vissza az alapra
+  await page.goto(BASE + '/jatekok?nezet=uj');
+  await page.waitForSelector('[data-testid=proj-settings]', { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid=proj-settings] summary');
+  await page.fill('[data-testid=proj-w-vr]', '30');
+  check('Projekt-pont beállítás: 100-tól eltérő összegnél nem menthető', /105/.test((await page.textContent('[data-testid=proj-sum]')) ?? '') && await page.isDisabled('[data-testid=proj-save]'));
+  await page.fill('[data-testid=proj-w-erdeklodes]', '15');
+  await page.click('[data-testid=proj-save]');
+  await page.waitForTimeout(1200);
+  const projSet = await one(`SELECT value FROM app_settings WHERE key = 'project_score.settings'`);
+  const vrRow2 = (await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=proj-c-vr]').first().textContent().catch(() => '')) ?? '';
+  check('Projekt-pont beállítás: mentve (naplózva), a kártya az új súllyal számol (VR 30/30)', projSet?.value?.weights?.vr === 30 && projSet.value.weights.erdeklodes === 15 && vrRow2.includes('30/30'), `${JSON.stringify(projSet)} ${vrRow2}`);
+  await page.screenshot({ path: `${SHOTS}/p15d-projektkereso.png`, fullPage: true });
+  const reset = await page.evaluate(async () => (await fetch('/api/settings/project-score', { method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ weights: { vr: 25, erdeklodes: 20, kiado: 15, mufaj: 15, keszultseg: 15, csapat: 10 }, recommend: 60 }) })).status);
+  check('Projekt-pont beállítás visszaállítva', reset === 200);
 
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
@@ -2424,6 +2455,8 @@ try {
       items: [{ store: 'steam', url: 'https://store.steampowered.com/app/4242/', steam: { appId: 4242, name: 'Rustwood Tactics', url: 'https://store.steampowered.com/app/4242/', fetchedAt: new Date().toISOString(),
         price: null, free: false, releaseDate: 'Coming soon', comingSoon: true, genres: ['Strategy'], vr: false, reviews: null, screenshot: null, headerImage: null, trailer: null } }] })]);
     check('Publisher Score: kulcs nélkül 401', (await fetch(BASE + '/api/ingest/scores')).status === 401);
+    check('Projektkereső: kulcs nélkül 401 (GET és POST)', (await fetch(BASE + '/api/ingest/project-leads')).status === 401
+      && (await fetch(BASE + '/api/ingest/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)

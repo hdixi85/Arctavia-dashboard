@@ -44,11 +44,15 @@ export type ScoutProfile = {
 // Kontextus és alap (basis)
 // ---------------------------------------------------------------------------------------------
 type ScoutRow = { id: string; name: string; developer: string; publisher: string; platforms: string[]; genre: string; store_check: StoreCheck | null; scout_vr: string | null; links: string[];
-  meta_check?: MetaCheck | null };
+  meta_check?: MetaCheck | null; leads?: string };
 
 async function scoutRow(gameId: string): Promise<ScoutRow | null> {
   return q1<ScoutRow>(`SELECT g.id, g.name, g.developer, g.publisher, g.platforms, g.genre, g.store_check, g.scout_vr, g.meta_check,
-      coalesce((SELECT array_agg(l.url ORDER BY l.url) FROM game_links l WHERE l.game_id = g.id), '{}') AS links
+      coalesce((SELECT array_agg(l.url ORDER BY l.url) FROM game_links l WHERE l.game_id = g.id), '{}') AS links,
+      -- projektkereső: a játékot azonosító videók / posztok szövege (a cím és a leírás / találati részlet idézhető; a nézettség mért szám)
+      coalesce((SELECT string_agg(format('lead.%s.url=%s' || chr(10) || 'lead.%s.title=%s' || chr(10) || 'lead.%s.text=%s%s', p.source, p.url, p.source, p.title, p.source,
+          left(replace(p.snippet, chr(10), ' '), 1500), CASE WHEN p.views IS NOT NULL THEN chr(10) || format('lead.%s.views=%s (%s)', p.source, p.views, to_char(p.stats_at, 'YYYY-MM-DD')) ELSE '' END),
+          chr(10) ORDER BY p.views DESC NULLS LAST) FROM (SELECT * FROM project_leads WHERE game_id = g.id AND status = 'jatek' ORDER BY views DESC NULLS LAST LIMIT 4) p), '') AS leads
     FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
 }
 
@@ -58,7 +62,7 @@ export const scoutBasis = (g: { store_check: Pick<StoreCheck, 'key' | 'at'> | nu
   createHash('sha1').update(`scout|${g.store_check?.key ?? ''}|${g.store_check?.at ?? ''}|${[...g.links].sort().join(',')}${g.meta_check?.ok && typeof g.meta_check.status === 'string' ? `|meta:${g.meta_check.status}` : ''}`)
     .digest('hex').slice(0, 16);
 
-const storeTextOf = (g: ScoutRow) => [storeLinesOf(g.store_check), metaLinesOf(g.meta_check), `game=${g.name}`, g.developer ? `developerOnRecord=${g.developer}` : '',
+const storeTextOf = (g: ScoutRow) => [storeLinesOf(g.store_check), metaLinesOf(g.meta_check), g.leads ?? '', `game=${g.name}`, g.developer ? `developerOnRecord=${g.developer}` : '',
   g.publisher ? `publisherOnRecord=${g.publisher}` : ''].filter(Boolean).join('\n');
 /** A Meta-bolti oldal ellenőrzött adatai (ha az admin bekapcsolta a Meta-oldalak ellenőrzését) – a pontozás bolti adata, idézhető. A dátum nincs benne. */
 export function metaLinesOf(m: MetaCheck | null | undefined): string {
@@ -74,11 +78,12 @@ function contextOf(g: ScoutRow) {
   // egy játéknak több SideQuest-tétele is lehet (pl. a Meta-bolti és a SideQuest-saját) – mindet számba vesszük
   const sqs = (g.store_check?.items ?? []).flatMap((i) => (i.sq ? [i.sq] : []));
   const vr = sqs.length ? [sqs.some((x) => x.meta) && 'Meta Quest store', sqs.some((x) => x.native) && 'SideQuest (sideload)'].filter(Boolean).join(' + ') || 'Quest'
-    : g.scout_vr === 'vr_only' ? 'VR Only (Steam)' : g.scout_vr === 'vr_supported' ? 'VR Supported (Steam)' : 'Quest (manual Meta Quest / SideQuest link)';
+    : g.scout_vr === 'vr_only' ? 'VR Only (Steam)' : g.scout_vr === 'vr_supported' ? 'VR Supported (Steam)'
+    : !g.store_check && g.leads ? 'Quest (mentioned in a YouTube / Reddit / TikTok text – not verified in a store)' : 'Quest (manual Meta Quest / SideQuest link)';
   return [`Game: ${g.name}`, `VR: ${vr}`, g.developer ? `Developer on record (store): ${g.developer}` : 'Developer on record: (none)',
     g.publisher ? `Publisher on record (store): ${g.publisher}` : 'Publisher on record: (none)',
     g.platforms.length ? `Platforms on record: ${g.platforms.join(', ')}` : '', g.genre ? `Genre on record: ${g.genre}` : '',
-    `<data>\n${[storeLinesOf(g.store_check), metaLinesOf(g.meta_check)].filter(Boolean).join('\n') || '(no store data – manual link only)'}\n</data>`,
+    `<data>\n${[storeLinesOf(g.store_check), metaLinesOf(g.meta_check), g.leads ?? ''].filter(Boolean).join('\n') || '(no store data – manual link only)'}\n</data>`,
     `Links: ${g.links.join(', ') || 'none'}`].filter(Boolean).join('\n');
 }
 

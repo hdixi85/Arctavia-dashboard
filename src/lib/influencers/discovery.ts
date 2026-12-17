@@ -42,16 +42,20 @@ export const ytLimits = () => ({ searches: envInt('YOUTUBE_DISCOVERY_DAILY_SEARC
 
 // ---------------------------------------------------------------------------------------------
 // YouTube-kvóta napló (PT nap szerint)
-type Quota = { day: string; searches: number; units: number; xrefUnits: number };
+type Quota = { day: string; searches: number; units: number; xrefUnits: number; projectSearches?: number };
 export async function ytQuota(now = new Date()): Promise<Quota> {
   const r = await q1<{ value: Quota }>(`SELECT value FROM app_settings WHERE key = 'youtube.quota'`);
   const day = pacificDay(now);
   const v = r?.value;
-  return v?.day === day ? { day, searches: Number(v.searches) || 0, units: Number(v.units) || 0, xrefUnits: Number(v.xrefUnits) || 0 } : { day, searches: 0, units: 0, xrefUnits: 0 };
+  return v?.day === day ? { day, searches: Number(v.searches) || 0, units: Number(v.units) || 0, xrefUnits: Number(v.xrefUnits) || 0, projectSearches: Number(v.projectSearches) || 0 }
+    : { day, searches: 0, units: 0, xrefUnits: 0, projectSearches: 0 };
 }
+/** A közös YouTube-kvóta könyvelése (a projektkereső keresései a `searches`-be is beszámítanak – a napi 100 közös –, és külön a `projectSearches`-be). */
+export async function spendYt(now: Date, d: Partial<Omit<Quota, 'day'>>) { return spend(now, d); }
 async function spend(now: Date, d: Partial<Omit<Quota, 'day'>>) {
   const cur = await ytQuota(now);
-  const next = { day: cur.day, searches: cur.searches + (d.searches ?? 0), units: cur.units + (d.units ?? 0), xrefUnits: cur.xrefUnits + (d.xrefUnits ?? 0) };
+  const next = { day: cur.day, searches: cur.searches + (d.searches ?? 0), units: cur.units + (d.units ?? 0), xrefUnits: cur.xrefUnits + (d.xrefUnits ?? 0),
+    projectSearches: (cur.projectSearches ?? 0) + (d.projectSearches ?? 0) };
   await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('youtube.quota', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()`, [JSON.stringify(next)]);
 }
 const quotaExceeded = (e: unknown) => /\b403\b/.test((e as Error).message) && /quota/i.test((e as Error).message);
@@ -109,7 +113,7 @@ export async function runDiscoveryStep(now = new Date()): Promise<boolean> {
       const target = s.params.targets.youtube;
       if (p.yt.qi >= s.params.queries.length || (await poolSize(s.id, 'youtube')) >= target * POOL_FACTOR) { p.phase = 'yt_enrich'; await save(s); return true; }
       const qz = await ytQuota(now);
-      if (qz.searches >= lim.searches) { p.waiting = 'A mai YouTube-keresési keret elfogyott – holnap (csendes-óceáni éjfél után) magától folytatja.'; await save(s); return false; }
+      if (qz.searches - (qz.projectSearches ?? 0) >= lim.searches || qz.searches >= 100) { p.waiting = 'A mai YouTube-keresési keret elfogyott – holnap (csendes-óceáni éjfél után) magától folytatja.'; await save(s); return false; }
       const query = s.params.queries[p.yt.qi];
       const after = new Date(now.getTime() - 90 * 86400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
       let r: { nextPageToken?: string; items?: { id?: { videoId?: string }; snippet?: { channelId?: string; channelTitle?: string; title?: string; publishedAt?: string } }[] };

@@ -19,6 +19,7 @@ import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { checkMetaPages, scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
+import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
@@ -102,6 +103,11 @@ async function tick() {
     const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources WHERE key IN ('steam_vr', 'sq_meta', 'sq_native')`);
     if (vr?.due) console.log(new Date().toISOString(), 'Quest-felderítés:', JSON.stringify(await scoutQuestAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
+  try {
+    // Projektkereső (Dani 2026-12-17): YouTube-videók naponta egyszer (hivatalos API, csak ha az admin bekapcsolta; a napi keresési keretből legfeljebb 20)
+    const r = await scanYoutubeProjects();
+    if (r.ran) console.log(new Date().toISOString(), 'Projektkereső (YouTube):', r.note);
+  } catch (e) { jobError('projektkereső hiba', e); }
   try {
     // A felderített Quest-játékok Meta-oldala (Dani 2026-12-17): csak ha az admin bekapcsolta; játékonként naponta egyszer, 5 percenként legfeljebb 20 oldal (3 mp szünettel)
     const r = await checkMetaPages(20);
