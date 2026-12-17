@@ -17,7 +17,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
   dontes: { label: 'döntésre vár', title: 'Döntésre vár',
-    explain: 'Nyitott döntés egy aktív projektnél, és kockázatos (jogi, pénzügyi, szerződéses…) választerv, amely külön jóváhagyást kér. Nem 24 órás szám.' },
+    explain: 'Minden levelezés, amelynek kész választerve NEM megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként: miért neked kell döntened, és mit javasol a Claude – onnan el is küldheted. Ami csak a várakozási idő miatt áll, vagy amire a Claude még ír választ, nincs benne. Nem 24 órás szám.' },
 };
 
 /** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */

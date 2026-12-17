@@ -4,6 +4,7 @@ import { TopBar } from '@/components/TopBar';
 import { KPI_INFO, KPI_KINDS, type KpiKind } from '@/lib/kpi-info';
 import { kpiList } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
+import { DecisionCard } from '@/components/DecisionCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,9 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
       <div className="stack" data-testid="kpi-list" data-kind={kind}>
         <div className="card small"><b data-testid="kpi-list-count">{rows.length}</b> db · <span className="muted">{info.explain}</span></div>
         {rows.length === 0 && <p className="empty">Most nincs ilyen.</p>}
-        {rows.map((r) => (
+        {rows.map((r) => r.decision ? (
+          <DecisionCard key={`${r.type}-${r.id}`} d={r.decision} title={r.title} sub={r.sub} at={r.at ? fmtShort(r.at) : null} unread={r.unread} href={r.href} />
+        ) : (
           <Link key={`${r.type}-${r.id}`} href={r.href} className={`card small dlink${kind === 'negativ' ? ' neg' : ''}`} data-testid="kpi-row">
             <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
               {r.unread && <span className="odot" style={{ background: "var(--fg)" }} aria-label="olvasatlan" title="olvasatlan" />}

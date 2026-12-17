@@ -336,3 +336,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (migráció 069, `src/lib/game-merge-ai.ts`, `/api/ingest/game-merges`, pendingben `gameMerges`; állapot `IMPLEMENTATION_STATUS.md` 56.). `ugyanaz` csak szó szerinti bizonyítékkal (az app ellenőrzi; az összevonás nem vonható vissza),
    `kulon` → lezárva, `bizonytalan` → az embernél, a Claude indoklásával. Az „azonos bolti link → magától összevonás” szándékosan NINCS (a levélben említett másik játék linkje téves összevonást okozna) – ezt is a Claude dönti el.
    vitest 629/629, e2e 541/541, mutáció 6/6. Képernyőképek: `kepernyokepek-13/`. Összevonás csak Dani engedélyével; utána az ütemezett feladat promptjába 3k lépés (`gameMerges`).
+42. **Döntési kártya** (Dani 2026-12-17: „a döntésre várnál csak 1 van, a válaszra várnál 4”, „miért nekem kell válaszolni, és 1-2 szóban mit válaszolnál”; terv: „mehet így”): kész a munkaágon
+   (migráció 070, `src/lib/decisions.ts`, `src/components/DecisionCard.tsx`; állapot `IMPLEMENTATION_STATUS.md` 57.). Döntésre vár = minden levelezés, amelynek tervezete nem megy ki magától (`autoBlockReasons`), + projekt-döntések;
+   kártya: Miért te? · Javaslatom · Elküldöm / Átírom. Új Claude-mező a briefingben: `proposal {action, why, humanReason}` (csak a mostani bejövő levélre; idegen szám → „…”). A 41.-gyel együtt élesítendő, Dani engedélyével;
+   utána az ütemezett feladat 2. lépésébe a `proposal` mező. A vezetői összefoglaló „vár a döntésedre” száma is ehhez igazítva. vitest 636/636, e2e 548/548, mutáció 7/7. Képernyőképek: `kepernyokepek-14/`.

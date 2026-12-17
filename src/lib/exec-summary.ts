@@ -1,6 +1,7 @@
 import { q, q1 } from './db';
 import { shownScore } from './ps-subs';
 import { autoWaiting, CAT_LABEL, type Category } from './autonomy';
+import { humanDecisions } from './decisions';
 
 /**
  * Vezetői összefoglaló a Ma oldal tetején (Dani 2026-12-16: „legyen up to date és jobb, ne csak 1 játékot ajánljon, hanem írja le, mi volt tegnap,
@@ -8,12 +9,14 @@ import { autoWaiting, CAT_LABEL, type Category } from './autonomy';
  * és 5.3 („hány érkezett, hány automatikusan intézett, hány emberi döntés szükséges”) szerint.
  * Minden szám az adatbázisból jön, minden oldalbetöltéskor frissen – nincs AI, nincs becslés, nincs kitalált szám.
  */
-export type ExecLine = { threadId: string; title: string; note: string };
+export type ExecLine = { threadId: string; title: string; note: string;
+  /** human: nálad van (= „Döntésre vár”), soon: hamarosan magától kimegy, writing: a Claude még írja a választ */
+  kind?: 'human' | 'soon' | 'writing' };
 export type ExecSummary = {
   at: string;
   yesterday: { inbound: number; informational: number; pitches: number; sent: number; auto: number };
   today: { inbound: number; sent: number; auto: number };
-  waiting: { total: number; soon: number; byReason: { label: string; n: number }[]; lines: ExecLine[] };
+  waiting: { total: number; soon: number; writing: number; byReason: { label: string; n: number }[]; lines: ExecLine[] };
   autoSent: ExecLine[];
   topGames: { threadId: string; name: string; scoreMin: number; scoreMax: number; score: number; prescreen: string }[];
   spam: { folder: number; inbox: number };
@@ -49,9 +52,9 @@ export function execText(s: Omit<ExecSummary, 'text'>): string {
   const w = s.waiting;
   if (!w.total) parts.push('Most egy levél sem vár a döntésedre.');
   else {
-    const human = w.total - w.soon;
+    const human = w.total - w.soon - w.writing;
     const why = w.byReason.slice(0, 2).map((r) => `${r.n} – ${r.label.replace(/\.$/, '').toLowerCase()}`).join('; ');
-    parts.push(`Most ${n(human, 'levél vár a döntésedre')}${why ? ` (${why})` : ''}${w.soon ? `; ${w.soon} hamarosan magától kimegy` : ''}.`);
+    parts.push(`Most ${n(human, 'levél vár a döntésedre')}${why ? ` (${why})` : ''}${w.writing ? `; ${w.writing} levélre a Claude még ír választ` : ''}${w.soon ? `; ${w.soon} hamarosan magától kimegy` : ''}.`);
   }
   if (s.topGames.length) parts.push(`Legjobb játékok: ${s.topGames.map((g) => `${g.name} ${band(g)} pont`).join(', ')}.`);
   if (s.negatives) parts.push(`${n(s.negatives, 'negatív fejlemény')} a projekteknél.`);
@@ -75,16 +78,23 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
   const waitingThreads = await q<{ id: string; title: string }>(`SELECT t.id, coalesce(nullif(t.topic, ''), t.subject) AS title FROM mail_threads t
      WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' ORDER BY t.last_message_at DESC NULLS LAST`);
   const why = new Map((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((r) => r.code as string)]));
+  // „vár a döntésedre” = ugyanaz, mint a „Döntésre vár” csempe levelei (humanDecisions) – Dani 2026-12-17: ne legyen két különböző szám
+  const human = await humanDecisions();
   const counts = new Map<string, number>();
-  let soon = 0;
+  let soon = 0, writing = 0;
   const lines: ExecLine[] = [];
   for (const t of waitingThreads) {
     const codes = (why.get(t.id) ?? ['nincs_tervezet']).filter((c) => c !== 'kuldes_folyamatban');
-    if (!codes.length || (codes.length === 1 && codes[0] === 'varakozas')) { soon++; lines.push({ threadId: t.id, title: t.title, note: 'hamarosan magától kimegy' }); continue; }
-    const main = codes[0] === 'tema_ki' || codes[0] === 'varakozas' ? codes.find((c) => c !== 'tema_ki' && c !== 'varakozas') ?? codes[0] : codes[0];
-    const label = main === 'nincs_tervezet' ? 'még nincs választerv' : SHORT[main] ?? main;
+    if (!human.has(t.id)) {
+      if (!codes.length || codes.every((c) => c === 'varakozas')) { soon++; lines.push({ threadId: t.id, title: t.title, note: 'hamarosan magától kimegy', kind: 'soon' }); }
+      else { writing++; lines.push({ threadId: t.id, title: t.title, note: 'a Claude még írja a választ', kind: 'writing' }); }
+      continue;
+    }
+    const real = codes.filter((c) => c !== 'varakozas' && c !== 'ai_var');
+    const main = real.find((c) => c !== 'tema_ki') ?? real[0] ?? codes[0];
+    const label = SHORT[main] ?? main;
     counts.set(label, (counts.get(label) ?? 0) + 1);
-    lines.push({ threadId: t.id, title: t.title, note: codes.filter((c) => c !== 'varakozas').map((c) => c === 'nincs_tervezet' ? 'még nincs választerv' : SHORT[c] ?? c).join(', ') });
+    lines.push({ threadId: t.id, title: t.title, note: real.map((c) => SHORT[c] ?? c).join(', '), kind: 'human' });
   }
   const autoSent = (await q<{ thread_id: string; title: string; category: Category; created_at: string }>(`SELECT s.thread_id, coalesce(nullif(t.topic, ''), t.subject) AS title, s.category, s.created_at
       FROM auto_sends s JOIN mail_threads t ON t.id = s.thread_id
@@ -103,7 +113,7 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
   const negatives = opts.negatives;
   const base = {
     at: new Date().toISOString(), yesterday, today,
-    waiting: { total: waitingThreads.length, soon, byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([label, k]) => ({ label, n: k })), lines },
+    waiting: { total: waitingThreads.length, soon, writing, byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([label, k]) => ({ label, n: k })), lines },
     autoSent, topGames, spam: sp, negatives,
   };
   return { ...base, text: execText(base) };

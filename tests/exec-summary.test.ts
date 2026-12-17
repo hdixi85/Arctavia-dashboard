@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { execSummary, execText } from '@/lib/exec-summary';
+import { humanDecisions } from '@/lib/decisions';
 import { overview } from '@/lib/overview';
 import { syncInbox } from '@/lib/inbox';
 import { activateCategory } from '@/lib/autonomy';
@@ -50,7 +51,14 @@ describe('vezetői összefoglaló', () => {
     const o = await overview({ admin: true });
     expect(s.waiting.total).toBe(o.kpis.newEmails);
     expect(s.waiting.lines.length).toBe(s.waiting.total);
-    expect(s.waiting.byReason.reduce((a, r) => a + r.n, 0) + s.waiting.soon).toBe(s.waiting.total);
+    expect(s.waiting.byReason.reduce((a, r) => a + r.n, 0) + s.waiting.soon + s.waiting.writing).toBe(s.waiting.total);
+    // „vár a döntésedre” = a „Döntésre vár” csempe levelei közül a válaszra várók (Dani 2026-12-17: ne legyen két különböző szám)
+    const human = await humanDecisions();
+    const humanLines = s.waiting.lines.filter((l) => l.kind === 'human').map((l) => l.threadId);
+    expect(humanLines.length).toBeGreaterThan(0);
+    expect(humanLines.every((id) => human.has(id))).toBe(true);
+    expect(s.waiting.total - s.waiting.soon - s.waiting.writing).toBe(humanLines.length);
+    expect(s.text).toContain(`Most ${humanLines.length} levél vár a döntésedre`);
     expect(s.waiting.lines.every((l) => l.note.length > 0)).toBe(true);
     expect(o.exec?.text).toBe(s.text);
   });
@@ -89,13 +97,13 @@ describe('vezetői összefoglaló', () => {
 
   it('a szöveg csak a megadott számokból áll, és rövid (≤ 150 szó)', () => {
     const t = execText({ at: '', yesterday: { inbound: 14, informational: 5, pitches: 3, sent: 9, auto: 2 }, today: { inbound: 4, sent: 1, auto: 0 },
-      waiting: { total: 8, soon: 1, byReason: [{ label: 'nem rutin – te döntesz', n: 5 }, { label: 'pénzügy', n: 2 }], lines: [] },
+      waiting: { total: 9, soon: 1, writing: 1, byReason: [{ label: 'nem rutin – te döntesz', n: 5 }, { label: 'pénzügy', n: 2 }], lines: [] },
       autoSent: [], topGames: [{ threadId: 'a', name: 'X', scoreMin: 60, scoreMax: 80, score: 70, prescreen: 'adat_kell' }], spam: { folder: 2, inbox: 0 }, negatives: 1 });
     expect(t).toBe('Tegnap 14 levél jött (3 új játékbeküldés), mellette 5 hírlevél / értesítés. 9 levelet küldtünk, ebből 2 ment ki magától. '
-      + 'Ma eddig 4 levél jött, 1 ment ki (0 magától). Most 7 levél vár a döntésedre (5 – nem rutin – te döntesz; 2 – pénzügy); 1 hamarosan magától kimegy. '
+      + 'Ma eddig 4 levél jött, 1 ment ki (0 magától). Most 7 levél vár a döntésedre (5 – nem rutin – te döntesz; 2 – pénzügy); 1 levélre a Claude még ír választ; 1 hamarosan magától kimegy. '
       + 'Legjobb játékok: X 70 pont. 1 negatív fejlemény a projekteknél. 2 levél lehet valódi a Gmail Spam mappájában – nézd át.');
     expect(t.split(/\s+/).length).toBeLessThanOrEqual(150);
     expect(execText({ at: '', yesterday: { inbound: 0, informational: 0, pitches: 0, sent: 0, auto: 0 }, today: { inbound: 0, sent: 0, auto: 0 },
-      waiting: { total: 0, soon: 0, byReason: [], lines: [] }, autoSent: [], topGames: [], spam: { folder: 0, inbox: 0 }, negatives: 0 })).toContain('Most egy levél sem vár a döntésedre.');
+      waiting: { total: 0, soon: 0, writing: 0, byReason: [], lines: [] }, autoSent: [], topGames: [], spam: { folder: 0, inbox: 0 }, negatives: 0 })).toContain('Most egy levél sem vár a döntésedre.');
   });
 });
