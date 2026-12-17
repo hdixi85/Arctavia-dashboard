@@ -5,6 +5,7 @@ import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
+import { eveningReportTick } from '../src/lib/evening-report';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { importState, importStep, startImport } from '../src/lib/history-import';
 import { fillMissingTopics } from '../src/lib/topics';
@@ -179,6 +180,10 @@ async function reminders() {
     const d = await dailySummary();
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
   } catch (e) { jobError('összefoglaló hiba', e); }
+  try {
+    const e = await eveningReportTick();
+    if (e.sent) console.log(new Date().toISOString(), 'esti jelentés:', e.headline);
+  } catch (e) { jobError('esti jelentés hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
   } catch (e) { jobError('csapat-összefoglaló hiba', e); }

@@ -15,7 +15,7 @@ export type ExecLine = { threadId: string; title: string; note: string;
 export type ExecSummary = {
   at: string;
   yesterday: { inbound: number; informational: number; pitches: number; sent: number; auto: number };
-  today: { inbound: number; sent: number; auto: number };
+  today: { inbound: number; informational: number; pitches: number; sent: number; auto: number };
   waiting: { total: number; soon: number; writing: number; byReason: { label: string; n: number }[]; lines: ExecLine[] };
   autoSent: ExecLine[];
   topGames: { threadId: string; name: string; scoreMin: number; scoreMax: number; score: number; prescreen: string }[];

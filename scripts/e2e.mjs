@@ -1998,6 +1998,33 @@ try {
         && ((await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-ok]').first().textContent()) ?? '') === 'Elküldöm', String(lines));
       await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines])').first().screenshot({ path: `${SHOTS}/122-ma-dontesi-kartya.png` });
     }
+    // 🌙 esti jelentés (Dani 2026-12-17: „mehet” – H–P 18:30, Ma oldal + értesítés): a worker egy ütemének megfelelője, rögzített csütörtök 19:00-val
+    {
+      await page.goto(BASE + '/ma');
+      const empty = (await page.textContent('[data-testid=evening-card]').catch(() => '')) ?? '';
+      check('Esti jelentés: amíg nincs, a Ma oldal megmondja, mikor készül', empty.includes('18:30') && empty.includes('még nincs'), empty);
+      execSync(`npx tsx -e "import('./src/lib/evening-report.ts').then(m => m.eveningReportTick(new Date('2026-12-17T18:00:00Z'))).then((r) => { console.log(JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' });
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector('[data-testid=evening-card]');
+      const closed = !(await page.locator('[data-testid=evening-card]').evaluate((el) => el.open));
+      const head = (await page.textContent('[data-testid=evening-headline]')) ?? '';
+      check('Esti jelentés: a Ma oldalon becsukva, a fő mondattal', closed && head.startsWith('Ma ') && head.includes('ment ki'), head);
+      await page.locator('[data-testid=exec-summary]').evaluate((el) => el.scrollIntoView());
+      await page.screenshot({ path: `${SHOTS}/123a-ma-esti-becsukva.png` });
+      await page.goto(BASE + '/ma?esti=1');
+      await page.waitForSelector('[data-testid=evening-body]');
+      const open = await page.locator('[data-testid=evening-card]').evaluate((el) => el.open);
+      const tile = Number(((await page.textContent('[data-testid=kpi-dontes] b')) ?? '').trim());
+      const dec = (await page.textContent('[data-testid=evening-decisions]')) ?? '';
+      const m = dec.match(/Rád vár: (\d+)/);
+      check('Esti jelentés: az értesítés linkje (/ma?esti=1) nyitva mutatja; „Rád vár” = a „Döntésre vár” csempe', open && !!m && Number(m[1]) === tile, `${dec.slice(0, 80)} · csempe ${tile}`);
+      const body = (await page.textContent('[data-testid=evening-body]')) ?? '';
+      check('Esti jelentés: ma / magától kiment / holnap részek, levélküldés nélkül', body.includes('levél jött') && body.includes('Magától kiment') && /Holnap|Hétfőig/.test(body) && body.includes('Levelet nem küld'), body.slice(0, 120));
+      const nt = await db.query(`SELECT count(*)::int AS n FROM notifications WHERE title = '🌙 Esti jelentés' AND url = '/ma?esti=1'`);
+      check('Esti jelentés: értesítés ment az Admin / Csapattag felhasználóknak', nt.rows[0].n > 0, String(nt.rows[0].n));
+      check('Esti jelentés: nincs vízszintes túlcsordulás', await noOverflow());
+      await page.locator('[data-testid=evening-card]').screenshot({ path: `${SHOTS}/123-esti-jelentes.png` });
+    }
     await page.goto(BASE + '/levelek/' + lt.id);
     check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
   }
