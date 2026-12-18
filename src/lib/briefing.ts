@@ -151,6 +151,11 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
     await q(`UPDATE drafts d SET status = 'elvetve', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
         AND NOT d.edited AND d.source = 'ai' AND NOT t.state_overridden
         AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [t.id]);
+    // Hibajavítás (Dani 2026-12-18): az emlékeztető-tervezet (source = 'utankovetes') is elvetett lesz, ha a chat szerint nem kell –
+    // pl. a levelünk elutasítás / lezárás volt. Ember átírta, küldés alatt lévő, vagy kézzel visszanyitott levelezésnél nem nyúl hozzá.
+    await q(`UPDATE drafts d SET status = 'elvetve', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
+        AND NOT d.edited AND d.source = 'utankovetes' AND NOT t.state_overridden
+        AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [t.id]);
     // A chat szerint nem kell válasz → ugyanaz, mint az app saját feldolgozásánál: „Nem igényel választ” JAVASLAT (ember visszanyithatja),
     // és már nem „AI-feldolgozásra vár”. Nem nyúl hozzá, ha ember kézzel nyitotta vissza, vagy ha még van élő (ember írta / emlékeztető) tervezet.
     // Az olvasottságot az automatikus olvasottság intézi („Csak ami nem kell” módban olvasott lesz, itt és a Gmailben).
