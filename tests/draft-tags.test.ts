@@ -17,8 +17,14 @@ describe('tervezet-címkék', () => {
     expect(moneyOffer(ask)).toBe(false);
     expect(autoMoneyBlocked(ask, ['penzugy'])).toBe(false);          // a címke a válasz szövegéből jön → kimehet magától
     expect(moneyOffer('Kérjük, írd meg a játék tervezett eladási árát is.')).toBe(false);
-    for (const t of ['We can offer a 30% revenue share.', 'The price would be 19.99.', 'Our fee is 500 EUR.', 'There is no submission fee.',
+    for (const t of ['We can offer a 30% revenue share.', 'The price would be 19.99.', 'Our fee is 500 EUR.', 'There is no fee, but we take a 30% revenue share.',
       'We could discuss funding later.', 'Az ára 15 euró lenne.', 'Előleget most nem tudunk adni.', 'A minimum guarantee is possible.'])
+      expect([t, moneyOffer(t)]).toEqual([t, true]);
+    // Dani 2026-12-18 (5A): a „nincs beküldési díj” mondat nem pénzügyi ajánlat (szám / pénznem nélkül)
+    for (const t of ['There is no submission fee.', 'There is no submission, review or evaluation fee.', 'Nincs beküldési vagy értékelési díj.',
+      'Hi Mira,\n\nThank you for your question. There is no fee for submitting or reviewing your game. Could you send the Steam store link?\n\nBest regards'])
+      expect([t, moneyOffer(t)]).toEqual([t, false]);
+    for (const t of ['There is no submission fee, but our marketing fee is 2000 EUR.', 'No submission fee; we would discuss a revenue share later.'])
       expect([t, moneyOffer(t)]).toEqual([t, true]);
     // 2026-12-17: hétköznapi szavak nem pénzügy (a régi minta a szavak elejére is illeszkedett: feedback, Feel free, in advance…)
     for (const t of ['Feel free to send us the store link.', 'Thanks for your feedback!', 'Thanks in advance,', 'We will investigate the build.',

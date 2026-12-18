@@ -51,7 +51,7 @@ describe('Mérés és kapu', () => {
     expect(s.thresholds).toEqual({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 100, graceMinutes: 10 });
     expect(s.categories.map((c) => [c.key, c.mode, c.gate.ok])).toEqual([
       ['elso_pitch', 'jovahagyas', false], ['store_link', 'jovahagyas', false], ['creator_rutin', 'jovahagyas', false], ['utankovetes', 'jovahagyas', false],
-      ['koszono', 'jovahagyas', false], ['elutasitas', 'jovahagyas', false]]);
+      ['koszono', 'jovahagyas', false], ['elutasitas', 'jovahagyas', false], ['nemleges', 'jovahagyas', false]]);
   });
 
   it('élő jóváhagyás: besorolt tervezet → eset (kézi módosítás nélkül jó, szerkesztve módosított); besorolatlan nem számít', async () => {
@@ -113,28 +113,28 @@ describe('Mérés és kapu', () => {
     for (const k of ['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes', 'koszono', 'elutasitas']) await cases(k, 3);
     await wait();
     const creatorRule = await createRule(dani, { text: 'Creatornak mindig angolul írj.', scope: 'Rutin creator-kérdés', kind: 'vallalati' });
-    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3 });
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0 });
     expect((await cat('creator_rutin')).countReason).toBe('Új közös szabály');
 
     await cases('creator_rutin', 2); await wait();
     await setRuleStatus(creatorRule, dani, 'inaktiv');                                   // kikapcsolás is csak a saját témáját
-    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3 });
+    expect(await n()).toEqual({ elso_pitch: 3, store_link: 3, creator_rutin: 0, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0 });
 
     await cases('creator_rutin', 2); await wait();
     const pitchRule = await createRule(dani, { text: 'Első pitchnél kérj trailert.', scope: 'Első válasz egy játékbeküldésre', kind: 'vallalati' });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 3, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 3, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0 });
 
     await cases('elso_pitch', 1); await wait();                                           // szerkesztés, hatókörváltással: a régi és az új téma is
     const v = (await q1<{ version: number }>(`SELECT version FROM reply_rules WHERE id = $1`, [pitchRule]))!.version;
     await updateRule(pitchRule, dani, { text: 'Kérj trailert.', scope: 'Store link / anyag bekérése', exceptions: '', expectVersion: v });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0 });
 
     await cases('store_link', 1); await wait();
     await createRule(dani, { text: 'Személyes szabály nem számít.', scope: 'Utánkövetés', kind: 'szemelyes' });
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0 });
     await createRule(dani, { text: 'VR-pitchnél kérj Quest-verziót.', scope: 'VR-pitch', kind: 'vallalati' });   // nem téma neve → mind
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0 });
-    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(6);
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0, nemleges: 0 });
+    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(7);
     expect(categoriesForScopes(['Pitch elutasítása'])).toEqual(['elutasitas']);
     expect(categoriesForScopes([' utánkövetés '])).toEqual(['utankovetes']);
   });
@@ -153,13 +153,13 @@ describe('Mérés és kapu', () => {
     await cases('creator_rutin', 2);
     await restartCategoryCount('utankovetes', dani); await wait();
     await q(`UPDATE autonomy_categories SET count_from = now(), count_reason = 'Új közös szabály'`);        // ahogy a régi kód nullázott
-    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0 });
+    expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0, nemleges: 0 });
     const { readFileSync } = await import('node:fs');
     await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));
-    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0 });
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0, nemleges: 0 });
     expect((await cat('store_link')).countReason).toMatch(/Témánkénti számlálás/);
     await q(readFileSync('db/migrations/052_autonomy_count_per_topic.sql', 'utf8'));                     // ismételve sem hoz későbbre / nem változtat
-    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0 });
+    expect(await n()).toEqual({ elso_pitch: 4, store_link: 4, creator_rutin: 2, utankovetes: 0, koszono: 0, elutasitas: 0, nemleges: 0 });
   });
 });
 
@@ -553,7 +553,7 @@ describe('Kapcsolódások', () => {
     expect((await r.json() as { results: { ok: boolean }[] }).results[0].ok).toBe(true);
     expect((await q1<{ auto_category: string }>(`SELECT d.auto_category FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.status = 'aktiv' AND t.subject LIKE 'Publishing pitch: Lantern%'`))!.auto_category).toBe('store_link');
     const p = await pendingForChat() as { autoCategories: { key: string }[]; autonomy: { fetch: string } };
-    expect(p.autoCategories.map((c) => c.key)).toEqual(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes', 'koszono', 'elutasitas']);
+    expect(p.autoCategories.map((c) => c.key)).toEqual(['elso_pitch', 'store_link', 'creator_rutin', 'utankovetes', 'koszono', 'elutasitas', 'nemleges']);
     expect(p.autonomy.fetch).toBe('/api/ingest/autonomy');
     expect(apiDenied({ role: 'csapattag' }, 'POST', '/api/autonomy')).toBeNull();
     expect(apiDenied({ role: 'kozremukodo' }, 'GET', '/api/autonomy')).not.toBeNull();

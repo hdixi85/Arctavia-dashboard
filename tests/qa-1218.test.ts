@@ -194,3 +194,32 @@ describe('Visszakerül a chathez / visszasorolás', () => {
     expect(d.auto_category).toBeNull();
   });
 });
+
+describe('Dani 2026-12-18 döntései (1A, 2A, 5A)', () => {
+  it('2A: új téma „Udvarias nemleges válasz” – alapból KI, kapu nélkül bekapcsolható, magától kimegy, utána nincs emlékeztető', async () => {
+    expect((await q1<{ mode: string }>(`SELECT mode FROM autonomy_categories WHERE key = 'nemleges'`))!.mode).toBe('jovahagyas');
+    const t = await thr('Publishing pitch: Lantern');
+    const body = 'Hi Mira,\n\nThank you for reaching out. We are not looking for external services at the moment, so we will have to pass. We wish you all the best.\n\nBest regards,\nThe Arctavia Team';
+    const r = await ingest([item(t, { reply: body, autoCategory: 'nemleges' })]);
+    expect(r.results[0].ok).toBe(true);
+    expect((await draft(t.id))!.auto_category).toBe('nemleges');
+    const why = async () => (await autoWaiting()).find((w) => w.threadId === t.id)?.reasons.map((x) => x.code) ?? [];
+    expect(await why()).toContain('tema_ki');
+    await activateCategory('nemleges', dani);                                  // kapu nélkül (nincs eset)
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    await q(`UPDATE drafts SET updated_at = now() - interval '1 hour' WHERE thread_id = $1 AND status = 'aktiv'`, [t.id]);
+    expect(await why()).toEqual([]);
+    const res = await autoSendTick();
+    expect(res.sent).toBe(1);
+    const { createFollowUps } = await import('@/lib/followup');
+    expect((await createFollowUps(new Date(Date.now() + 10 * 864e5))).created).toBe(0);   // nemleges válasz után nincs emlékeztető
+  });
+
+  it('1A: a chat utasítása szerint NDA / szerződés → ember dönt (a köszönő / elutasítás leírásából kikerült az NDA)', async () => {
+    const p = await pendingForChat() as unknown as { rules: string[]; autoCategories: { key: string; when: string }[] };
+    expect(p.rules.join(' ')).toMatch(/NDA, kizárólagosság[^.]*autoCategory = null, ember dönt/);
+    expect(p.rules.join(' ')).not.toMatch(/NDA-t vagy feltételeket kér/);
+    for (const c of p.autoCategories.filter((x) => x.key === 'koszono' || x.key === 'elutasitas')) expect(c.when).not.toMatch(/NDA/);
+    expect(p.autoCategories.map((c) => c.key)).toContain('nemleges');
+  });
+});
