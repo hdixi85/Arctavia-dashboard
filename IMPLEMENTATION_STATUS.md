@@ -864,7 +864,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Migráció 073 (`project_leads`, források `yt_projects`, `web_projects` – KI). Pending: `projectLeads {open, webSearch, fetch, submit}` + szabály. Tesztek: `tests/project-finder.test.ts` (19 teszt; 7 szándékos hibából 7-et elkap: Quest-szabály, idézet-ellenőrzés, host-ellenőrzés, webkeresés-kapcsoló, napi keret, VR-szűrő, hiányzó adat = 0).
 - **Daninak kell:** `YOUTUBE_API_KEY` a Renderben (web + worker), ha még nincs; a két forrás bekapcsolása; a pontozás beállítása a végén. **Nyitott kérdés:** a Quest-említés nélküli (pl. csak PC VR-es) videókat is szeretné-e látni – most a „Kizárva” listára kerülnek.
 
-## 61. Megjelenés utáni mérés: +7 / +30 / +90 / +365, előrejelzés vs. tény (V1.8 7. és 15.; Dani 2026-12-18: „Ezen a szalon szeretnem ha folyamatosan dolgoznal az elore megirt terv szerint”) – a munkaágon, összevonás Dani engedélyével
+## 61. Megjelenés utáni mérés: +7 / +30 / +90 / +365, előrejelzés vs. tény (V1.8 7. és 15.; Dani 2026-12-18: „Ezen a szalon szeretnem ha folyamatosan dolgoznal az elore megirt terv szerint”) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Játékok → „Megjelenés után” (`/jatekok/megjelenes`), és a játék adatlapján a „Megjelenés után” blokk.
 - **Melyik játék:** saját (Steam-eladás vagy havi CSV) és tárgyalt (levelezés, projekt vagy Publisher Score) játék, ha van bolti linkje és ismert a megjelenési napja; versenytárs nem. Megjelenési nap: a bolt szerint; saját Steam-játéknál, ha a játéknál nincs megjelenési nap, az első eladás napja (kiírva).
@@ -877,7 +877,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/release-tracking.test.ts` 12 teszt; mutáció 11/11 (szándékos hibát a tesztek mind elkapják); e2e +11 ellenőrzés (573/573), képernyőképek `kepernyokepek-17/`.
 - **Megjegyzés:** a pitch-játékok többsége még nem jelent meg, és Publisher Score csak 2026-12-15 óta van – az előrejelzés-összesítő ezért eleinte üres („kevés adat”); a saját játékok eladási mérföldkövei a Steam-letöltésből azonnal megvannak.
 
-## 62. Ma oldal: „💰 Saját eladások” blokk – csak admin (V1.8 4.1 + 15.; Dani 2026-12-18: esti csomag 2. része) – a munkaágon, összevonás Dani engedélyével
+## 62. Ma oldal: „💰 Saját eladások” blokk – csak admin (V1.8 4.1 + 15.; Dani 2026-12-18: esti csomag 2. része) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Ma oldal, az esti jelentés alatt, alapból becsukva. Fejléc: a Steam utolsó 7 napja (darab, nettó USD, változás %). **Csak admin**: másnak a szerver le sem kéri, a HTML-ben sincs.
 - **Steam-eladás:** az utolsó teljes adatnapig (az utolsó sikeres letöltés előtti nap, függő / hibás nap előtt megáll – ugyanaz, mint a megjelenés utáni mérésnél; a függvény most `steamCoverageDay` a `steam-financial.ts`-ben) az utolsó 7 és 30 nap, az előtte lévő 7 / 30 naphoz mérve; játékonként (legfeljebb 5, utolsó 30 nap). Darab: nettó, játékon belüli vásárlás nélkül; USD: nettó, mindennel együtt (a játékon belüli vásárlást külön is kiírja). A Steam csak a változott napokat adja vissza: a hiányzó nap 0 eladás.
@@ -887,7 +887,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** `src/lib/own-finance.ts`, `src/lib/own-finance-util.ts`, `src/components/OwnFinanceCard.tsx`, `ma/page.tsx`, `OverviewBoard.tsx`. Migráció nem kellett.
 - **Ellenőrzés:** `tests/own-finance.test.ts` 9 teszt; mutáció 12/12; e2e +11 ellenőrzés (583/583, a Csapattag nem látja), képernyőkép `kepernyokepek-17/p18a-ma-sajat-eladasok.png`.
 
-## 63. Heti belső játékriport – hétfő 8:30 (V1.8 16. + 7.1; Dani 2026-12-18: esti csomag 3. része; az időpont az én javaslatom, Dani még nem erősítette meg) – a munkaágon, összevonás Dani engedélyével
+## 63. Heti belső játékriport – hétfő 8:30 (V1.8 16. + 7.1; Dani 2026-12-18: esti csomag 3. része; az időpont az én javaslatom, Dani még nem erősítette meg) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Mikor:** hétfőn 8:30 (Budapest) után egyszer, az előző hétről (hétfő 0:00 – vasárnap 23:59, Budapest; óraátállításnál is). Ha a hétfői futás kimaradt (pl. nem futott a szerver), a hét későbbi napján pótolja. Időpont: `WEEKLY_REPORT_TIME` (alapból `08:30`). Worker: percenként a `reminders()`-ben, az esti jelentés után.
 - **Hol:** Ma oldal, az esti jelentés alatt „📅 Heti játékriport” (becsukva; az értesítés linkje `/ma?heti=1` nyitva) + az előző 3 hét. Értesítés (app + push) **csak Admin / Csapattagnak**; a fő mondatban bizalmas szám nincs.
@@ -896,7 +896,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** migráció 075 (`weekly_reports`), `src/lib/weekly-report.ts`, `src/components/WeeklyReportCard.tsx`, `ma/page.tsx`, `scripts/worker.ts`. Levelet nem küld, AI-t nem hív.
 - **Ellenőrzés:** `tests/weekly-report.test.ts` 7 teszt (óraátállítás, Olvasó nem kap értesítést, versenytárs nem kerül a játéklistára, utólagos eladás-frissítés); mutáció 16/16; e2e +6 ellenőrzés (a Csapattag nem látja az eladást), képernyőkép `kepernyokepek-17/p19a-ma-heti-riport.png`.
 
-## 64. Saját eladási adat: Excel (.xlsx) import (V1.8 15.; Dani 2026-12-18: esti csomag 4. része) – a munkaágon, összevonás Dani engedélyével
+## 64. Saját eladási adat: Excel (.xlsx) import (V1.8 15.; Dani 2026-12-18: esti csomag 4. része) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Beállítások → Saját eladási adatok → a feltöltés most .xlsx-et is elfogad (legfeljebb 5 MB). **Csak admin** (ugyanaz a végpont, mint a CSV-nél). A régi .xls-t nem olvassa – érthető üzenetet ad (mentsd .xlsx-ként vagy CSV-ként).
 - **Működés:** a szerver az Excel-munkalapot szöveges táblázattá alakítja, utána **ugyanaz** fut, mint a CSV-nél (oszlop-leképezés, ellenőrzés, előnézet, jóváhagyás, duplikátum-tiltás). Több munkalapnál választó (az első lapon kezd; ha ott nincs fejléc + adatsor, kiírja, melyik lapon, és hogy válassz másikat). Lapváltáskor az előző előnézet elvetődik.
