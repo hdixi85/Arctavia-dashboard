@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
-import { KPI_INFO, KPI_KINDS, type KpiKind } from '@/lib/kpi-info';
+import { isListKind, KPI_KINDS, type KpiKind, LIST_INFO, WEEK_KINDS, type WeekKind } from '@/lib/kpi-info';
 import { kpiList } from '@/lib/overview';
+import { weekList } from '@/lib/week-tiles';
 import { fmtShort } from '@/lib/time';
 import { DecisionCard } from '@/components/DecisionCard';
 
@@ -11,9 +12,10 @@ export const dynamic = 'force-dynamic';
 /** A „Ma” egy csempéje mögötti lista – ugyanaz a lekérdezés, mint a csempe száma. */
 export default async function Page({ params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
-  if (!KPI_KINDS.includes(kind as KpiKind)) notFound();
-  const info = KPI_INFO[kind as KpiKind];
-  const rows = await kpiList(kind as KpiKind);
+  if (!isListKind(kind)) notFound();
+  const info = LIST_INFO[kind];
+  // az első sor a levelezésből, a második (utolsó 7 nap) a felderítésből / creator-keresésből / posztnaplóból
+  const rows = (WEEK_KINDS as string[]).includes(kind) ? await weekList(kind as WeekKind) : KPI_KINDS.includes(kind as KpiKind) ? await kpiList(kind as KpiKind) : [];
   return (
     <>
       <TopBar title={info.title} back="/ma" />

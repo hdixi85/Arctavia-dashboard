@@ -20,6 +20,24 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
     explain: 'Minden levelezés, amelynek kész választerve NEM megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként: miért neked kell döntened, és mit javasol a Claude – onnan el is küldheted. Ami csak a várakozási idő miatt áll, vagy amire a Claude még ír választ, nincs benne. Nem 24 órás szám.' },
 };
 
+/**
+ * Második csemposor a Ma oldalon (Dani 2026-12-18: „hány új nekünk potenciálisan alkalmas játékot talált, creatort talált és hány média tartalom
+ * ment ki a mi játékainknak”; időszak: „Utolsó 7 nap”). A szám = a mögötte lévő lista sorainak száma (src/lib/week-tiles.ts).
+ */
+export type WeekKind = 'ujjatek' | 'ujcreator' | 'tartalom';
+export const WEEK_KINDS: WeekKind[] = ['ujjatek', 'ujcreator', 'tartalom'];
+export const WEEK_INFO: Record<WeekKind, { label: string; period: string; title: string; explain: string }> = {
+  ujjatek: { label: 'új talált játék', period: '7 nap', title: 'Új talált játékok (7 nap)',
+    explain: 'Az utolsó 7 napban talált új VR-játék (bolti felderítés vagy projektkereső), amely átment a szűrőn (nem 2D app, eszköz vagy mod; levelezés még nincs vele), és nem jelölted „Nem érdekel”-nek. A kézzel felvett és a CSV-ből betöltött játék nincs benne. A pont nem feltétel – a kártyán látszik.' },
+  ujcreator: { label: 'új talált creator', period: '7 nap', title: 'Új talált creatorok (7 nap)',
+    explain: 'Az utolsó 7 nap creator-kereséseiben (a Claude keresése vagy a mély felderítés) először megtalált creatorok – csatornánként egyszer. A korábban már megtalált, a CSV-ből betöltött és a próbaadat nincs benne. Megkeresés nem ment ki nekik.' },
+  tartalom: { label: 'kiment tartalom', period: '7 nap', title: 'Kiment tartalmak (7 nap)',
+    explain: 'A posztnaplóban (Tartalmak) szereplő saját poszt / videó, amelynek megjelenési ideje az utolsó 7 napba esik. Ami nincs felvéve a posztnaplóba, vagy nincs megjelenési ideje, az nem számít bele.' },
+};
+export type ListKind = KpiKind | WeekKind;
+export const LIST_INFO: Record<ListKind, { label: string; period?: string; title: string; explain: string }> = { ...KPI_INFO, ...WEEK_INFO };
+export const isListKind = (k: string): k is ListKind => (KPI_KINDS as string[]).includes(k) || (WEEK_KINDS as string[]).includes(k);
+
 /** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */
 export const OK_ALL_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is) kész, kockázat nélküli választerve – egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne; ami kimarad, a gomb alatt látszik, okkal.';
 /** „Minden OK” alatt: miért marad ki egy válaszra váró levelezés. */

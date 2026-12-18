@@ -935,6 +935,16 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - játékonként: tartalom, mért, nézés (link a játék szűrt listájára).
 - **Kód:** `src/lib/content/analytics.ts`, `src/app/(app)/tartalmak/kimutatas/page.tsx`, `ContentBoard.tsx` (nézetváltó). Migráció nem kellett. Levelet nem küld, AI-t nem hív.
 - **Ellenőrzés:** `tests/content-analytics.test.ts` 4 teszt (budapesti héthatár, „részleges”, nem mért ≠ 0); mutáció 6/6; e2e +4 ellenőrzés, képernyőkép `kepernyokepek-18/p22a-tartalmak-kimutatas.png`.
+## 68. Ma oldal: második csemposor – utolsó 7 nap (Dani 2026-12-18) – munkaágon
+
+- **Kérés:** „A ma hoz kellene a csempék alá még egy sor csempe, ahol azt írná, hány új nekünk potenciálisan alkalmas játékot talált, creatort talált és hány média tartalom ment ki a mi játékainknak”; időszak: „Utolsó 7 nap”.
+- **Csempék (az első sor alatt, „7 nap” jelöléssel; kattintásra a lista – a szám = a lista hossza, ugyanaz a lekérdezés):**
+  - **új talált játék:** a bolti felderítés vagy a projektkereső 7 napon belül talált VR-játéka, amely átment a szűrőn (az „Új vizsgált játékok” köre: nem 2D app / eszköz / mod, nincs levelezés), és nincs „Nem érdekel”-nek jelölve. A kézzel felvett és a CSV-ből betöltött játék nem „talált”. A pont nem feltétel (a kártyán látszik).
+  - **új talált creator:** a creator-keresések (Claude / mély felderítés) 7 napon belül először megtalált creatorai, csatornánként egyszer; a már korábban megtalált, a CSV-import és a próbaadat nincs benne.
+  - **kiment tartalom:** a posztnapló saját posztjai, amelyek megjelenési ideje az utolsó 7 napba esik (jövőbeli, törölt, időpont nélküli nem).
+- **Kód:** `src/lib/week-tiles.ts` (`WEEK_SQL`, `weekCounts`, `weekList`), `src/lib/kpi-info.ts` (`WEEK_INFO`, `LIST_INFO`), `OverviewBoard.tsx`, `/ma/lista/[kind]`. Migráció nem kellett. Csak olvas: levelet, feladatot, megkeresést nem hoz létre.
+- **Ellenőrzés:** `tests/week-tiles.test.ts` 4 teszt; mutáció 13/13; e2e +4 ellenőrzés, képernyőképek `kepernyokepek-18/p23a-ma-7nap-csempek.png`, `p23b-ma-uj-creatorok.png`.
+
 - **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)

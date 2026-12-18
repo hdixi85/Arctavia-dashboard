@@ -2485,6 +2485,38 @@ try {
     check('Projektkereső: a Quest nélküli VR-játék kártyája megjelenik „PC VR – Quest-változat nem említve” jelöléssel, „Quest VR” címke nélkül', nq.includes('PC VR') && nq.includes('Quest-változat nem említve') && chip === 'VR (Quest nélkül)', `${nq} | ${chip}`);
     await pc.scrollIntoViewIfNeeded().catch(() => null);
     await page.screenshot({ path: `${SHOTS}/p21a-projektkereso-pcvr.png`, fullPage: true }).catch(() => null);
+    // Ma, második csemposor (Dani 2026-12-18): utolsó 7 nap – új talált játék / új talált creator / kiment tartalom; a szám = a lista hossza
+    {
+      const srch = await one(`INSERT INTO influencer_searches (hardware, kind, channels, status) VALUES ('vr', 'kereses', '{youtube}', 'kesz') RETURNING id`);
+      await one(`INSERT INTO influencer_results (search_id, channel, name, norm_key, followers, known) VALUES ($1, 'youtube', 'E2E Creator Delta', 'e2e creator delta', 48200, false) RETURNING id`, [srch.id]);
+      await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector('[data-testid=kpis-week]');
+      check('Ma: második csemposor 3 csempével, „7 nap” jelöléssel, az első sor alatt', (await page.locator('[data-testid=kpis-week] .kpi').count()) === 3
+        && (await page.locator('[data-testid=kpis-week] .kpi-per').allTextContents()).every((t) => t === '7 nap')
+        && await page.evaluate(() => document.querySelector('[data-testid=kpis]')?.nextElementSibling?.getAttribute('data-testid') === 'kpis-week'));
+      await page.screenshot({ path: `${SHOTS}/p23a-ma-7nap-csempek.png` }).catch(() => null);
+      const want = { ujjatek: 'E2E PCVR Gamma', ujcreator: 'E2E Creator Delta', tartalom: 'E2E Poszt hét' };
+      let ok = true; const det = [];
+      for (const kind of ['ujjatek', 'ujcreator', 'tartalom']) {
+        await page.goto(BASE + '/ma');
+        await page.waitForSelector(`[data-testid=kpi-${kind}]`);
+        const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
+        await page.click(`[data-testid=kpi-${kind}]`);
+        await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
+        const rows = await page.locator('[data-testid=kpi-row]').count();
+        const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
+        const has = (await page.locator(`[data-testid=kpi-row]:has-text("${want[kind]}")`).count()) === 1;
+        det.push(`${kind}: ${n}/${rows}/${cnt}${has ? '' : ' (hiányzik)'}`);
+        if (n !== rows || cnt !== rows || !has || n < 1) ok = false;
+        if (kind === 'ujcreator') {
+          check('Ma: új creator listán a csatorna és a követőszám', ((await page.locator('[data-testid=kpi-row]:has-text("E2E Creator Delta")').textContent()) ?? '').includes('YouTube · 48'));
+          check('7 napos lista: nincs vízszintes túlcsordulás', await noOverflow());
+          await page.screenshot({ path: `${SHOTS}/p23b-ma-uj-creatorok.png` }).catch(() => null);
+        }
+      }
+      check('Ma: a 3 új csempe kattintható, a lista hossza = a csempe száma, és benne az új tétel', ok, det.join(' · '));
+    }
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)
