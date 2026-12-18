@@ -945,6 +945,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** `src/lib/week-tiles.ts` (`WEEK_SQL`, `weekCounts`, `weekList`), `src/lib/kpi-info.ts` (`WEEK_INFO`, `LIST_INFO`), `OverviewBoard.tsx`, `/ma/lista/[kind]`. Migráció nem kellett. Csak olvas: levelet, feladatot, megkeresést nem hoz létre.
 - **Ellenőrzés:** `tests/week-tiles.test.ts` 4 teszt; mutáció 13/13; e2e +4 ellenőrzés, képernyőképek `kepernyokepek-18/p23a-ma-7nap-csempek.png`, `p23b-ma-uj-creatorok.png`.
 
+- **A 65–68. ÖSSZEVONVA (Dani: „élesítsd ha zöld”, 2026-12-18): PR #76**; az összevont kódon vitest 731/731, e2e 606/606.
 - **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
