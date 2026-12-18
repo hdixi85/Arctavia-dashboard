@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
+import { MarketingBudgetCard } from '@/components/MarketingBudgetCard';
+import type { BudgetView } from '@/lib/marketing-budget';
 import type { gameDetail } from '@/lib/games';
 import type { CompetitorView } from '@/lib/games/competitors';
 import { Competitors } from './Competitors';
@@ -25,7 +27,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing }: { d: D; finance: FinanceProps; marketing: BudgetView | null; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -106,6 +108,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
       </div>
 
       <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
+      {marketing && <MarketingBudgetCard gameId={g.id} admin={admin} initial={marketing} />}
       <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
 
       {d.links.length > 0 && <>

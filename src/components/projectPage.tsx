@@ -7,6 +7,7 @@ import { hasArea } from '@/lib/permissions';
 import { listAnalyses } from '@/lib/market';
 import { evaluationForProject } from '@/lib/evaluation';
 import { psBriefForProject } from '@/lib/publisher-score';
+import { ownLaunchCurve } from '@/lib/launch-curve';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 /** Projekt részletei; a Futó projektek és az Asztalon fül is ezt használja. */
@@ -14,7 +15,8 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
   if (!UUID.test(id)) notFound();
   const raw = await getProject(id);
   if (!raw) notFound();
-  const mail = hasArea(await requirePageUser(), 'levelek');
+  const user = await requirePageUser();
+  const mail = hasArea(user, 'levelek');
   const d = mail ? raw : withoutMail(raw);
   if (d.project.kind !== tab) redirect(`/${d.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${id}`);
   const back = tab === 'asztalon' ? '/asztalon' : '/projektek';
@@ -27,6 +29,7 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
       projectId: id, inputs: d.finance?.inputs ?? null, version: d.finance?.version ?? null, savedAt: d.finance?.created_at ?? null, defaults,
       basis: { teamMonthlyCostHuf: settings.teamMonthlyCostHuf, teamSize: settings.teamSize, hoursPerPersonMonth: settings.hoursPerPersonMonth },
       marketEvidence: d.project.market_evidence, model: d.project.business_model,
+      curve: user.role === 'admin' ? await ownLaunchCurve() : ('rejtett' as const),
     };
   }
   return (

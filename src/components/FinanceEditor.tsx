@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { api } from './api';
-import { SCENARIOS, SCENARIO_LABEL, computeFinance, fmtHuf, type FinanceDefaults, type FinanceInputs, type ScenarioName } from '@/lib/finance';
+import { SCENARIOS, SCENARIO_LABEL, computeFinance, computeMonthly, fmtHuf, type FinanceDefaults, type FinanceInputs, type ScenarioName } from '@/lib/finance';
 import { RISK_COLOR, RISK_LABEL } from '@/lib/labels';
 import { fmtDateTime } from '@/lib/time';
 
@@ -13,6 +13,8 @@ export type FinanceProps = {
   projectId: string; endpoint?: string; title?: string; inputs: FinanceInputs | null; version: number | null; savedAt: string | null; defaults: FinanceDefaults;
   basis: { teamMonthlyCostHuf: number | null; teamSize: number | null; hoursPerPersonMonth: number | null };
   marketEvidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros'; model: 'premium' | 'f2p'; readOnly?: boolean;
+  /** 12 havi bontás: a saját játékaink görbéje (BIZALMAS – csak admin kapja); 'rejtett' = nem admin, null = nincs elég saját adat */
+  curve?: { shares: number[]; games: { name: string; source: 'steam' | 'import' }[] } | null | 'rejtett';
 };
 
 const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'otherDeductionPct', 'guaranteedFeeHuf', 'commissionPct', 'advanceHuf', 'recoupSharePct', 'plannedHours',
@@ -46,6 +48,9 @@ export function FinanceEditor(props: FinanceProps) {
   const inputs = useMemo(() => toInputs(f), [f]);
   const badNumber = NUM_FIELDS.some((k) => f.n[k] !== '' && !Number.isFinite(toNum(f.n[k])));
   const res = useMemo(() => computeFinance(inputs, props.defaults, props.marketEvidence), [inputs, props.defaults, props.marketEvidence]);
+  const curve = props.curve === 'rejtett' ? undefined : props.curve;
+  const monthly = useMemo(() => (props.curve === undefined || props.curve === 'rejtett' ? null : computeMonthly(inputs, res, curve?.shares ?? null)), [inputs, res, curve, props.curve]);
+  const [mScen, setMScen] = useState<ScenarioName>('alap');
   const dirty = JSON.stringify(inputs) !== JSON.stringify(props.inputs ? toInputs(toForm(props.inputs, props.model)) : null);
   const setN = (k: NumField, v: string) => setF({ ...f, n: { ...f.n, [k]: v } });
   const field = (k: NumField, label: string, hint?: string) => (
@@ -108,6 +113,30 @@ export function FinanceEditor(props: FinanceProps) {
         </div>
       </div>
 
+
+      {props.curve === 'rejtett' && (
+        <p className="tiny muted" data-testid="fin-monthly-hidden" style={{ margin: 0 }}>A 12 havi bontás a saját eladási adatainkból készül (bizalmas) – csak admin látja.</p>
+      )}
+      {monthly && (
+        <details className="box card" data-testid="fin-monthly"><summary>12 havi bontás{monthly.status === 'ok' && monthly.scenarios[mScen]?.breakEvenMonth !== undefined ? ` · ${monthly.scenarios[mScen]?.breakEvenMonth === null ? 'a 12 hónapon belül nem térül meg' : monthly.scenarios[mScen]?.breakEvenMonth === 0 ? 'indulásra pozitív' : `megtérül a ${monthly.scenarios[mScen]?.breakEvenMonth}. hónapban`}` : ''}</summary>
+          <div className="stack" style={{ marginTop: 8 }}>
+            <p className="tiny muted" style={{ margin: 0 }} data-testid="fin-monthly-note">{monthly.note}{curve && monthly.status === 'ok' && inputs.model !== 'f2p' ? ` Alapja: ${curve.games.map((g) => g.name).join(', ')} (${curve.games.length} játék).` : ''}</p>
+            {monthly.status === 'ok' && (<>
+              <div className="row">{SCENARIOS.map((n) => <button key={n} type="button" className={`btn small ${mScen === n ? 'primary' : 'ghost'}`} onClick={() => setMScen(n)} data-testid={`fin-monthly-${n}`}>{SCENARIO_LABEL[n]}</button>)}</div>
+              {monthly.scenarios[mScen] ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="fin" data-testid="fin-monthly-table"><thead><tr><th>Hónap</th><th>Arány</th><th>Nettó alap</th>{inputs.dealStructure === 'funded_recoup' && <><th>Megtérült</th><th>Még hátra</th></>}<th>Arctavia</th><th>Költség</th><th>Halmozott</th></tr></thead>
+                    <tbody>{monthly.scenarios[mScen]!.rows.map((r) => (
+                      <tr key={r.month} data-testid="fin-monthly-row"><td>{r.month === 0 ? 'Indulás' : `${r.month}.`}</td><td className="num">{r.month === 0 ? '—' : `${(r.share * 100).toFixed(1)}%`}</td><td className="num">{fmtHuf(r.netBaseHuf)}</td>
+                        {inputs.dealStructure === 'funded_recoup' && <><td className="num">{fmtHuf(r.recoupHuf)}</td><td className="num">{fmtHuf(r.recoupLeftHuf)}</td></>}
+                        <td className="num">{fmtHuf(r.arctaviaHuf)}</td><td className="num">{r.costHuf ? fmtHuf(-r.costHuf) : '—'}</td>
+                        <td className="num" style={{ color: r.cumulativeHuf < 0 ? 'var(--bad)' : undefined }}>{fmtHuf(r.cumulativeHuf)}</td></tr>))}</tbody></table>
+                </div>) : <p className="small muted">Ehhez a forgatókönyvhöz nincs adat.</p>}
+              {monthly.warnings.length > 0 && <ul className="tiny muted" style={{ paddingLeft: 18, margin: 0 }} data-testid="fin-monthly-warnings">{monthly.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+            </>)}
+          </div>
+        </details>
+      )}
       {!props.readOnly && (
         <details className="box card" open={!props.version}><summary>Bemenetek szerkesztése</summary>
           <div className="stack" style={{ marginTop: 8 }}>

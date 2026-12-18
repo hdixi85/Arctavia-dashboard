@@ -81,6 +81,8 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/influencers\/results\/[^/]+\/ok\/?$/.test(pathname) && !canSendMail(u)) return 'Megkeresést csak Admin vagy Csapattag kérhet.';
   // a creatorlista kézi frissítése (a közös YouTube-kvótát használja): csak Admin és Csapattag
   if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
+  // marketingbüdzsé (V1.8 10.): csak Admin és Csapattag (olvasni is); keretet és túlkeretet csak admin – ezt a lib ellenőrzi
+  if (/^\/api\/games\/[^/]+\/marketing(\/|$)/.test(pathname) && !canSendMail(u)) return 'A marketingbüdzsé csak Adminnak és Csapattagnak érhető el.';
   // vészleállítás (20.): bekapcsolni Admin vagy Csapattag, feloldani csak admin (ezt a setStop ellenőrzi)
   if (method !== 'GET' && /^\/api\/stops\/?$/.test(pathname) && !canSendMail(u)) return 'Vészleállítást csak Admin vagy Csapattag kapcsolhat.';
   return null;

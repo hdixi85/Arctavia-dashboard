@@ -841,6 +841,55 @@ try {
   await page.waitForTimeout(1200);
   check('kalkuláció mentve verzióként', !!(await one(`SELECT 1 AS x FROM game_finance_versions WHERE game_id = $1 AND version = 1`, [grId])));
   check('mobilon nincs vízszintes túlcsordulás (kalkulátor)', await noOverflow());
+  // 10. 12 havi bontás (Dani 2026-12-18, 1A): a saját havi eladási görbéből – próba-játék 12 lezárt hónappal, utána törölve
+  const curveGame = (await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('Curve Seed E2E', 'curve seed e2e', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`)).id;
+  await db.query(`INSERT INTO sales_monthly (game_id, platform, month, units)
+    SELECT $1, 'meta', (date_trunc('month', current_date) - make_interval(months => 14 - i))::date, (ARRAY[400,200,100,80,60,40,30,30,20,20,10,10])[i + 1] FROM generate_series(0, 11) i`, [curveGame]);
+  await page.goto(BASE + '/jatekok/' + grId);
+  await page.waitForSelector('[data-testid=fin-monthly]');
+  await page.click('[data-testid=fin-monthly] > summary');
+  const fmNote = (await page.textContent('[data-testid=fin-monthly-note]')) ?? '';
+  const fmRows = await page.locator('[data-testid=fin-monthly-row]').count();
+  check('12 havi bontás (admin): Indulás + 12 hónap, alapja a saját játék neve', fmRows === 13 && fmNote.includes('Curve Seed E2E'), `${fmRows} sor; ${fmNote.slice(0, 160)}`);
+  const fmTxt = (await page.textContent('[data-testid=fin-monthly]')) ?? '';
+  check('12 havi bontás: megtérülés / még hátra oszlop és figyelmeztetés a 0. hónapról', fmTxt.includes('Még hátra') && await page.isVisible('[data-testid=fin-monthly-warnings]'), fmTxt.slice(0, 160));
+  await page.locator('[data-testid=fin-monthly]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/p20-12havi-bontas.png` });
+  await db.query(`DELETE FROM games WHERE id = $1`, [curveGame]);
+  // 10. Marketingbüdzsé (Dani 2026-12-18, „B”): havi keret, 80% figyelmeztetés, túllépés csak admin-jóváhagyással (indok)
+  await page.waitForSelector('[data-testid=mkt]');
+  const sendJobsBefore = (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n;
+  check('Marketingbüdzsé: kártya a játékadatlapon, keret nélkül „Nincs keret”', ((await page.textContent('[data-testid=mkt-level]')) ?? '').includes('Nincs keret'));
+  await page.fill('[data-testid=mkt-budget]', '100000');
+  await page.click('[data-testid=mkt-budget-save]');
+  await page.waitForSelector('[data-testid=mkt-usage]:has-text("100 000 Ft")', { timeout: 10000 }).catch(() => null);
+  check('Marketingbüdzsé: havi keret mentve (admin)', !!(await one(`SELECT 1 AS x FROM marketing_budgets WHERE game_id = $1 AND amount_huf = 100000`, [grId])));
+  await page.click('[data-testid=mkt-add] > summary');
+  await page.fill('[data-testid=mkt-platform]', 'YouTube');
+  await page.fill('[data-testid=mkt-campaign]', 'Launch trailer E2E');
+  await page.fill('[data-testid=mkt-amount]', '85000');
+  await page.click('[data-testid=mkt-add-save]');
+  await page.waitForSelector('[data-testid=mkt-level]:has-text("80% felett")', { timeout: 10000 }).catch(() => null);
+  check('Marketingbüdzsé: 85% → „80% felett” figyelmeztetés', await page.isVisible('[data-testid=mkt-level]:has-text("80% felett")') && ((await page.textContent('[data-testid=mkt-msg]')) ?? '').includes('85%-a felhasználva'), (await page.textContent('[data-testid=mkt-msg]').catch(() => '')) ?? '');
+  await page.fill('[data-testid=mkt-amount]', '20000');
+  await page.click('[data-testid=mkt-add-save]');
+  await page.waitForSelector('[data-testid=mkt-msg]:has-text("túllépné")', { timeout: 10000 }).catch(() => null);
+  check('Marketingbüdzsé: túllépés jóváhagyás nélkül nem rögzül', ((await page.textContent('[data-testid=mkt-msg]')) ?? '').includes('túllépné')
+    && (await one(`SELECT count(*)::int AS n FROM marketing_entries WHERE game_id = $1`, [grId])).n === 1);
+  await page.check('[data-testid=mkt-approve]');
+  await page.fill('[data-testid=mkt-reason]', 'Megjelenési hét, a creator-kampány itt hoz a legtöbbet');
+  await page.click('[data-testid=mkt-add-save]');
+  await page.waitForSelector('[data-testid=mkt-level]:has-text("Túllépve")', { timeout: 10000 }).catch(() => null);
+  const mApproved = await one(`SELECT approval, approval_reason FROM marketing_entries WHERE game_id = $1 AND amount_huf = 20000`, [grId]);
+  check('Marketingbüdzsé: admin-jóváhagyással (indokkal) rögzül, „Túllépve” jelzés', mApproved?.approval === 'jovahagyva' && /Megjelenési hét/.test(mApproved?.approval_reason ?? '') && await page.isVisible('[data-testid=mkt-level]:has-text("Túllépve")'), JSON.stringify(mApproved));
+  check('Marketingbüdzsé: nem fizet, nem küld (nincs új kiküldési sor)', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sendJobsBefore);
+  check('mobilon nincs vízszintes túlcsordulás (marketingbüdzsé)', await noOverflow());
+  await page.click('[data-testid=mkt-add] > summary');
+  await page.locator('[data-testid=mkt]').screenshot({ path: `${SHOTS}/p20-marketingbudzse.png` });
+  await page.click('[data-testid=mkt-add] > summary');
+  await page.locator('[data-testid=mkt-add]').screenshot({ path: `${SHOTS}/p20-marketing-uj-tetel.png` });
+  await page.goto(BASE + '/beallitasok#marketing');
+  check('Beállítások (Admin): marketing portfólió-plafon', await page.isVisible('[data-testid=mkt-cap]'));
   // 7.1 Versenytársak: kézi lista, Steam pozitív/negatív külön, Meta csillag külön, elavult jelzés, archiválás
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=competitors]');
