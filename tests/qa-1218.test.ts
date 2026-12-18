@@ -235,3 +235,66 @@ describe('Dani 2026-12-18: 6A', () => {
     expect(s.map((x) => x.kind)).toEqual(['dontes_elokeszites']);
   });
 });
+
+describe('Dani 2026-12-18: elakadt levelezés lezárása („lezaras”)', () => {
+  const mail = async (ptid: string, id: string, dir: 'in' | 'out', body: string, hoursAgo: number) => {
+    const from = dir === 'in' ? 'mira@lantern.example' : 'info@arctavia.games', to = dir === 'in' ? '{info@arctavia.games}' : '{mira@lantern.example}';
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread)
+      VALUES ($2, $1, $3, $4, 'X', $5, '{}', 'Re: Lantern', $6, '{}', now() - make_interval(hours => $7), $8)`, [ptid, id, dir, from, to, body, hoursAgo, dir === 'in']);
+  };
+  const ASK1 = 'Could you send us a Steam key or a Meta Quest build of Lantern?';
+  const ASK2 = 'Just checking in: we still need a Steam key or a Quest build to evaluate Lantern.';
+  const CLOSE = 'Hi Mira,\n\nThank you for keeping us updated. Unfortunately we cannot take Lantern further at the moment. If a playable version becomes available later, we will be glad to take a look.\n\nBest regards,\nThe Arctavia Team';
+  async function stalled() {
+    const t0 = await thr('Publishing pitch: Lantern');
+    const { syncInbox } = await import('@/lib/inbox');
+    await mail(t0.provider_thread_id, 'lz-out-1', 'out', ASK1, 50);
+    await mail(t0.provider_thread_id, 'lz-in-1', 'in', 'Thanks, we are working on it.', 40);
+    await mail(t0.provider_thread_id, 'lz-out-2', 'out', ASK2, 30);
+    await mail(t0.provider_thread_id, 'lz-in-2', 'in', 'Here are some new screenshots of the ocean level.', 1);
+    await syncInbox();
+    // a minta első levele buildet + kulcsot küld – az elakadt eset az, amikor ilyen nem jött
+    await q(`UPDATE mail_messages SET body_text = 'Hello, we are pitching Lantern Drift, a co-op exploration game for Quest.' WHERE direction = 'in' AND provider_message_id NOT LIKE 'lz-%'
+      AND thread_id = (SELECT id FROM mail_threads WHERE subject ILIKE '%Publishing pitch: Lantern%')`);
+    return thr('Publishing pitch: Lantern');
+  }
+  const why = async (threadId: string) => (await autoWaiting()).find((w) => w.threadId === threadId)?.reasons.map((x) => x.code) ?? [];
+
+  it('legalább 3 partnerlevél + 2 idézet a mi kéréseinkből → lezaras téma, bekapcsolva magától kimegy, utána nincs emlékeztető', async () => {
+    const t = await stalled();
+    expect((await pendingForChat()).threads.find((x) => x.providerThreadId === t.provider_thread_id)?.partnerMessages).toBeGreaterThanOrEqual(3);
+    const r = await ingest([item(t, { reply: CLOSE, autoCategory: 'lezaras', closing: { kind: 'nem_halad', evidence: [ASK1, ASK2] } })]);
+    expect(r.results[0]).toMatchObject({ ok: true });
+    expect((await draft(t.id))!.auto_category).toBe('lezaras');
+    expect(await why(t.id)).toContain('tema_ki');
+    await activateCategory('lezaras', dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    await q(`UPDATE drafts SET updated_at = now() - interval '1 hour' WHERE thread_id = $1 AND status = 'aktiv'`, [t.id]);
+    expect(await why(t.id)).toEqual([]);
+    // „Kell” döntés / átment előszűrés → ember dönt
+    await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 60, 80, 50, 'atment')`, [t.id]);
+    expect(await why(t.id)).toContain('lezaras_feltetel');
+    await q(`DELETE FROM publisher_scores WHERE thread_id = $1`, [t.id]);
+    // ha a partner buildet küldött / ígért, és még senki nem próbálta ki → ember dönt (4A)
+    await q(`UPDATE mail_messages SET body_text = 'Playable build: https://brightmoth.example/build' WHERE provider_message_id = 'lz-in-1'`);
+    expect(await why(t.id)).toContain('lezaras_feltetel');
+    await q(`UPDATE mail_messages SET body_text = 'Thanks, we are working on it.' WHERE provider_message_id = 'lz-in-1'`);
+    expect((await autoSendTick()).sent).toBe(1);
+    const { createFollowUps } = await import('@/lib/followup');
+    expect((await createFollowUps(new Date(Date.now() + 10 * 864e5))).created).toBe(0);
+  });
+
+  it('kevés partnerlevél, nem szó szerinti idézet vagy hiányzó indoklás → nincs téma (ember dönt), és megmondja, miért', async () => {
+    const t0 = await thr('Publishing pitch: Lantern');
+    const r0 = await ingest([item(t0, { reply: CLOSE, autoCategory: 'lezaras', closing: { kind: 'nem_halad', evidence: [ASK1, ASK2] } })]);
+    expect(r0.results[0].reason).toMatch(/legalább 3 partnerlevél/);
+    expect((await draft(t0.id))!.auto_category).toBeNull();
+    const t = await stalled();
+    const r1 = await ingest([item(t, { reply: CLOSE, autoCategory: 'lezaras', closing: { kind: 'nem_halad', evidence: [ASK1, 'We asked for the build three times already.'] } })]);
+    expect(r1.results[0].reason).toMatch(/idézet/);
+    expect((await draft(t.id))!.auto_category).toBeNull();
+    const r2 = await ingest([item(t, { reply: CLOSE + ' ', autoCategory: 'lezaras' })]);
+    expect(r2.results[0].reason).toMatch(/closing/);
+    expect((await draft(t.id))!.auto_category).toBeNull();
+  });
+});

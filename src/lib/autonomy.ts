@@ -38,12 +38,14 @@ export const CAT_HELP: Record<Category, string> = {
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy a részletekről az értékelés után beszélünk. Pénzügyi / feltétel-kérdés (finanszírozás, előleg, bevételmegosztás, feltételek) esetén is ez a téma (Dani 2026-12-16: B): a válaszban pénzügyi szó, összeg, igen / nem ne legyen, és adj feladat-javaslatot a döntésről (kind = "dontes_elokeszites"). null csak: valódi tárgyalás vagy szerződés, rendezvény, kiadói együttműködés, és a replyRules „ember dönt” esetei.',
   elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, vagy bevételmegosztást kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Ha a szálnál buildUntested = true (buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el: köszönő válasz, „koszono”, és feladat-javaslat a kipróbálásról. Más esetben ezt a kulcsot soha ne add.',
   nemleges: 'Nem játékbeküldés, vagy nem nekünk való megkeresés: szolgáltatói ajánlat (pl. hang, fejlesztés, marketing, lokalizáció), állásjelentkezés, diák / pályakezdő tanácskérése, csak konzolos játék, vagy a partner visszalépése / lezárása – és a válasz rövid, udvarias nemleges vagy lezáró levél (köszönet, most nem tudunk ebben segíteni / nem illik hozzánk, sok siker). Ígéret, ok-részletezés, anyagbekérés, pénzügyi szó és szerződés / NDA nélkül. Nem pitch-elutasítás (az az „elutasitas”), és nem spam (kéretlen tömeges ajánlat, átverés, díjért „referral” → spam, válasz nélkül). Dani 2026-12-18: 2A.',
+  lezaras: 'Játékbeküldés-levelezés lezárása, mielőtt bárki kipróbálta volna a játékot (nincs emberi teszt, nincs „Kell” döntés, nincs kipróbálatlan build), ha (a) „nem_halad”: a partner legalább 3 levelet írt, és amit kétszer kértünk tőle (pl. Steam- vagy Quest-build, store link, videó), azóta sem jött meg; vagy (b) „nem_relevans”: a levelezés tartalmából vagy a Publisher Score-ból kiderül, hogy a projekt már nem releváns nekünk (pl. megszűnt, más irányba ment). A válasz rövid, udvarias lezárás: köszönet, most nem tudjuk továbbvinni, ha elkészül a hiányzó anyag, szívesen ránézünk – ok-részletezés, pontszám, ígéret, pénzügyi és jogi szó nélkül. Kötelező mellé a closing mező (kind + szó szerinti idézetek), különben nem lehet „lezaras”. Dani 2026-12-18.',
 };
 /** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
 export const CAT_HELP_UI: Partial<Record<Category, string>> = {
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a partner pénzről vagy feltételekről kérdez, a válasz csak annyi, hogy a részletekről az értékelés után beszélünk – a pénzügyi döntés feladatként nálad marad. Valódi tárgyalás, szerződés, rendezvény vagy kiadói együttműködés az eléd kerül.',
   elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés – akkor is, ha a fejlesztő pénzt kér (elutasításkor semmit nem vállalunk). Ha buildet / demót küldött vagy ígért, és még senki nem próbálta ki, nem utasítja el magától: előbb ki kell próbálni. Minden más esetben az eléd kerül.',
   nemleges: 'Rövid, udvarias nemleges vagy lezáró válasz olyan megkeresésre, ami nem játékbeküldés vagy nem illik hozzánk (szolgáltatói ajánlat, állásjelentkezés, diák tanácskérése, csak konzolos játék, a partner visszalépése). Ígéret, anyagbekérés, pénzügyi és jogi szó nélkül.',
+  lezaras: 'Udvarias lezárás, ha a levelezés elakadt (a partner legalább 3 levelet írt, de amit kétszer kértünk – pl. Steam- vagy Quest-build –, nem jött meg), vagy a projekt már nem releváns. Csak a játék kipróbálása előtt; „Kell” döntésnél, kipróbálatlan buildnél, jó pontszámnál soha. A Claude idézettel igazolja, az app ellenőrzi.',
 };
 
 type Who = PWho & { id: string };
@@ -414,6 +416,7 @@ export const AUTO_BLOCK_LABEL = {
   coach: 'Nyitott „Mit változtassak?” kérés.',
   spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
   nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az előszűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
+  lezaras_feltetel: 'Lezárás, de a feltételei nem teljesülnek (nincs ellenőrzött indoklás, vagy a játékot már tesztelték, „Kell” döntés van, kipróbálatlan build, illetve az előszűrésen átment) – ember dönt.',
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
@@ -429,7 +432,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** a fejlesztő buildet küldött / ígért, de még nincs emberi QA (Dani 2026-12-16) – elutasítás nem mehet magától */
   build_untested?: boolean;
   /** a bejövő (utolsó) levél szövege – a jogi szavak szerveroldali ellenőrzéséhez (2026-12-17, 5A) */
-  inbound_text?: string };
+  inbound_text?: string;
+  /** lezárás (Dani 2026-12-18): a chat ellenőrzött indoklása; a játékhoz van-e beküldött emberi teszt; „Kell” döntés; a legutóbbi előszűrés */
+  closing?: unknown; qa_tested?: boolean; kell?: boolean; prescreen?: string | null };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -441,11 +446,15 @@ async function candidates(): Promise<Candidate[]> {
             (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
               AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
             EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending,
-            coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text
+            coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text,
+            d.closing,
+            EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments qa ON qa.id = r.assignment_id WHERE r.game_id = t.game_id AND qa.status IN ('submitted', 'reviewed')) AS qa_tested,
+            coalesce((SELECT pd.decision = 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), false) AS kell,
+            (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
-    const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas').map((r) => r.thread_id));
+    const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas' || r.cat === 'lezaras').map((r) => r.thread_id));
     return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id) }));
   });
 }
@@ -493,6 +502,8 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
+  // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt
+  if (d.cat === 'lezaras' && (!d.closing || d.qa_tested || d.kell || d.build_untested || d.prescreen === 'atment')) r.push('lezaras_feltetel');
   if (d.decision_deadline) r.push('hatarido');
   if (d.ai_fallback) r.push('ai_hiba');
   if (d.source === 'kezi' || d.edited) r.push('kezi');                // ember írta vagy átírta: soha nem megy ki magától (2026-12-17)

@@ -52,7 +52,7 @@ function daysBetween(a: string, b: string): number { return Math.round((Date.par
 function missingMaterials(text: string, lang: string): string[] {
   const t = text.toLowerCase();
   const need: [boolean, string, string][] = [
-    [/(build|steam key|download link|\.zip|itch\.io|testflight|alpha channel|beta key|playable)/.test(t), 'a playable build (download link or key)', 'egy játszható build (letöltési link vagy kulcs)'],
+    [/(build|steam key|download link|\.zip|itch\.io|testflight|alpha channel|beta key|playable)/.test(t), 'a playable build as a Steam key or a Meta Quest build / key (a Windows download is not enough)', 'egy játszható build Steam-kulcsként vagy Meta Quest-buildként / -kulcsként (Windows-letöltés nem elég)'],
     [/(youtube|youtu\.be|vimeo|gameplay video|trailer|video)/.test(t), 'a gameplay video', 'egy játékmenet-videó'],
     [/(controls?|irányítás|input scheme|keybind)/.test(t), 'a short description of the controls', 'az irányítás rövid leírása'],
     [/(wishlist|budget|revenue|sales|units|költségvetés|eladás|team size|csapat)/.test(t), 'key business data (team size, budget needs, wishlists or sales so far)', 'a legfontosabb üzleti adatok (csapatméret, finanszírozási igény, wishlist vagy eddigi eladások)'],
