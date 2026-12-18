@@ -30,6 +30,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   futo_projekt: 'Futó tárgyalás',
   coach: 'Átírás folyamatban („Mit változtassak?”)',
   spam_gyanu: 'Spam-gyanú',
+  lezaras_feltetel: 'Lezárás – a feltételei nem teljesülnek',
   nincs_elutasitasi_alap: 'Elutasítás, de az előszűrés nem bukott el biztosan',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   mar_megprobalta: 'Magától nem sikerült kiküldeni',

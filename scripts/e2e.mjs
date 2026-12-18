@@ -2260,7 +2260,8 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 7 téma (az új „Udvarias nemleges válasz” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 7
+    check('önállóság: 8 téma (az új „Udvarias nemleges válasz” és „Elakadt levelezés lezárása” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 8
+      && await page.locator('[data-testid=cat-lezaras] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-nemleges] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-store_link] [data-testid=cat-activate]').isDisabled());
     check('a kapu kiírja, mi hiányzik (20 eset)', ((await page.textContent('[data-testid=cat-store_link] [data-testid=gate-missing]')) ?? '').includes('/20'));
