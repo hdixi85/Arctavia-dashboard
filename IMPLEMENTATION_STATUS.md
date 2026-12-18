@@ -877,6 +877,16 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/release-tracking.test.ts` 12 teszt; mutáció 11/11 (szándékos hibát a tesztek mind elkapják); e2e +11 ellenőrzés (573/573), képernyőképek `kepernyokepek-17/`.
 - **Megjegyzés:** a pitch-játékok többsége még nem jelent meg, és Publisher Score csak 2026-12-15 óta van – az előrejelzés-összesítő ezért eleinte üres („kevés adat”); a saját játékok eladási mérföldkövei a Steam-letöltésből azonnal megvannak.
 
+## 62. Ma oldal: „💰 Saját eladások” blokk – csak admin (V1.8 4.1 + 15.; Dani 2026-12-18: esti csomag 2. része) – a munkaágon, összevonás Dani engedélyével
+
+- **Hol:** Ma oldal, az esti jelentés alatt, alapból becsukva. Fejléc: a Steam utolsó 7 napja (darab, nettó USD, változás %). **Csak admin**: másnak a szerver le sem kéri, a HTML-ben sincs.
+- **Steam-eladás:** az utolsó teljes adatnapig (az utolsó sikeres letöltés előtti nap, függő / hibás nap előtt megáll – ugyanaz, mint a megjelenés utáni mérésnél; a függvény most `steamCoverageDay` a `steam-financial.ts`-ben) az utolsó 7 és 30 nap, az előtte lévő 7 / 30 naphoz mérve; játékonként (legfeljebb 5, utolsó 30 nap). Darab: nettó, játékon belüli vásárlás nélkül; USD: nettó, mindennel együtt (a játékon belüli vásárlást külön is kiírja). A Steam csak a változott napokat adja vissza: a hiányzó nap 0 eladás.
+- **Kívánságlista:** ugyanígy 7 / 30 nap (hozzáadás, levétel, vásárlás); a vég a saját alkalmazások közös utolsó napja. Ha egy alkalmazás adata több mint 7 nappal régebbi a legfrissebbnél (pl. tartós letöltési hiba), kimarad – különben az egész blokk a múltban ragadna –, és a blokk megnevezi.
+- **Havi CSV:** platformonként és pénznemenként a legutóbbi feltöltött hónap az előző hónaphoz; ha az előző hónap nincs feltöltve: „nincs mihez mérni” (nem 0).
+- **Változás %:** csak ha az előző időszak pozitív; egyébként „–”. Becslés nincs, AI-t nem hív, levelet nem küld.
+- **Kód:** `src/lib/own-finance.ts`, `src/lib/own-finance-util.ts`, `src/components/OwnFinanceCard.tsx`, `ma/page.tsx`, `OverviewBoard.tsx`. Migráció nem kellett.
+- **Ellenőrzés:** `tests/own-finance.test.ts` 9 teszt; mutáció 12/12; e2e +11 ellenőrzés (583/583, a Csapattag nem látja), képernyőkép `kepernyokepek-17/p18a-ma-sajat-eladasok.png`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

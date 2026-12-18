@@ -21,7 +21,7 @@ import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_A
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
-export function OverviewBoard({ data, briefing, syncState, evening }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode }) {
+export function OverviewBoard({ data, briefing, syncState, evening, finance }: { data: Overview; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -73,6 +73,7 @@ export function OverviewBoard({ data, briefing, syncState, evening }: { data: Ov
 
       <ExecBox data={data} />
       {evening}
+      {finance}
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>

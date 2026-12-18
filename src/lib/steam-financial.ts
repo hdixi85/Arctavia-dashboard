@@ -248,6 +248,18 @@ export async function steamView() {
   return { configured: steamConfigured(), highwatermark: s.highwatermark, requestedAt: s.requestedAt, lastSuccessAt: s.lastSuccessAt, runs, dates, months, wishlist: await wishlistView() };
 }
 
+/**
+ * Meddig teljes a letöltött eladási adat (csendes-óceáni nap): az utolsó sikeres letöltés előtti nap,
+ * de legfeljebb az első még nem kész (függő / hibás) nap előttig. null: még nem volt sikeres letöltés.
+ */
+export async function steamCoverageDay(): Promise<string | null> {
+  const r = await q1<{ upto: string | null; gap: string | null }>(`SELECT
+      (SELECT (max(finished_at) AT TIME ZONE 'America/Los_Angeles')::date - 1 FROM steam_fin_runs WHERE kind = 'sync' AND ok)::text AS upto,
+      (SELECT min(date)::text FROM steam_fin_dates WHERE status <> 'done') AS gap`);
+  if (!r?.upto) return null;
+  return r.gap && r.gap <= r.upto ? addDays(r.gap, -1) : r.upto;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Kívánságlista (GetAppWishlistReporting, ugyanaz a Financial kulcs). Forrás: a Steam leírása (ellenőrizve 2026-12-11):
 //  - paraméter: appid + date (GMT); a válasz: wishlist_summary, country_summary[], language_summary[], app_min_date;

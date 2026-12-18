@@ -2589,6 +2589,52 @@ try {
     await ctxR.close();
   }
 
+  // 29) Ma oldal – „💰 Saját eladások” (BIZALMAS, csak admin): Steam 7 / 30 nap az előzőhöz, kívánságlista, havi CSV
+  {
+    // kitalált tesztadat (csak a megjelenítéshez); C = az utolsó teljes Steam-nap (a 28. blokk letöltése „most” futott)
+    const C = `((now() AT TIME ZONE 'America/Los_Angeles')::date - 1)`;
+    for (const [off, units, usd] of [[0, 10, 100.5], [7, 5, 50], [10, 4, 40]]) {
+      await one(`INSERT INTO steam_fin_dates (date, date_text, status) VALUES (${C} - ${off}, 'e2e-fin-${off}', 'done') ON CONFLICT DO NOTHING RETURNING 1`).catch(() => null);
+      await one(`INSERT INTO steam_fin_rows (date, row_key, primary_appid, net_units_sold, net_sales_usd) VALUES (${C} - ${off}, 'e2e-fin-${off}', 900077, $1, $2) RETURNING 1`, [units, usd]);
+    }
+    // kívánságlista: a 900077 friss, a régi 900001 (2025-04-30) régóta nem frissült → kimarad, megnevezzük
+    await one(`INSERT INTO steam_wl_apps (appid) VALUES (900077) ON CONFLICT DO NOTHING RETURNING 1`).catch(() => null);
+    await one(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (900077, ${C}, 12, 1, 2, 0), (900077, ${C} - 8, 4, 0, 0, 0) RETURNING 1`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=fin-card]');
+    const head = (await page.textContent('[data-testid=fin-headline]')) ?? '';
+    check('Ma – Saját eladások: admin látja, a fejléc a Steam utolsó 7 napja (10 db, 100,50 USD, +12% a 90,00-hoz)', head.includes('10 db') && head.includes('100,50 USD') && head.includes('+12%'), head);
+    check('Ma – Saját eladások: alapból becsukva', !(await page.isVisible('[data-testid=fin-body]')));
+    await page.click('[data-testid=fin-card] summary');
+    const s7 = (await page.textContent('[data-testid=fin-steam-7]')) ?? '';
+    const s30 = (await page.textContent('[data-testid=fin-steam-30]')) ?? '';
+    // előző 7 nap = C-13 … C-7: a C-7 (5 db, 50) és a C-10 (4 db, 40) is benne → 9 db, 90 USD
+    check('Steam 7 nap: 10 db (+11%) az előző 7 nap 9 db-jához, 100,50 USD (+12%) a 90,00-hoz', s7.includes('10 db') && s7.includes('+11%') && s7.includes('9 db') && s7.includes('90,00 USD') && s7.includes('+12%'), s7);
+    check('Steam 30 nap: 19 db · 190,50 USD; előző 30 nap 0 → nincs %', s30.includes('19 db') && s30.includes('190,50 USD') && s30.includes('előzőhöz: –'), s30);
+    const games = (await page.textContent('[data-testid=fin-games]')) ?? '';
+    check('játékonként: a saját játék neve linkkel, 19 db', games.includes('E2E Release Own') && games.includes('19 db') && await page.isVisible('[data-testid=fin-games] a[href^="/jatekok/"]'), games);
+    const w7 = (await page.textContent('[data-testid=fin-wl-7]')) ?? '';
+    check('kívánságlista 7 nap: +12 (+200%), 1 levette, 2 megvette', w7.includes('+12') && w7.includes('+200%') && w7.includes('1 levette') && w7.includes('2 megvette'), w7);
+    check('kívánságlista: a régóta nem frissülő alkalmazás kimarad és meg van nevezve', ((await page.textContent('[data-testid=fin-wl-lagging]')) ?? '').includes('E2E Steam App'));
+    check('havi CSV: a feltöltött hónap látszik', await page.isVisible('[data-testid=fin-csv-row]'));
+    check('Saját eladások: nincs vízszintes túlcsordulás (iPhone 13 és 360 px)', await noOverflow() && await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.locator('[data-testid=fin-card]').screenshot({ path: `${SHOTS}/p18a-ma-sajat-eladasok.png` });
+    // Csapattag: a blokk nincs az oldalon (a HTML-ben sem)
+    const ctxF = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pf = await ctxF.newPage();
+    pf.on('pageerror', (e) => errors.push('fin-csapattag: ' + e.message));
+    await pf.goto(BASE + '/belepes');
+    await pf.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pf.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pf.click('button:has-text("Belépés")');
+    await pf.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pf.goto(BASE + '/ma');
+    await pf.waitForSelector('[data-testid=kpis]');
+    const fhtml = await pf.content();
+    check('Csapattag: a Ma oldalon nincs Saját eladások blokk (a HTML-ben sincs)', !fhtml.includes('fin-card') && !fhtml.includes('Saját eladások') && !fhtml.includes('190,50'));
+    await ctxF.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

@@ -9,6 +9,8 @@ import { suggestionCount } from '@/lib/task-suggestions';
 import { hasArea } from '@/lib/permissions';
 import { recentEveningReports } from '@/lib/evening-report';
 import { EveningReportCard } from '@/components/EveningReportCard';
+import { ownFinance } from '@/lib/own-finance';
+import { OwnFinanceCard } from '@/components/OwnFinanceCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +24,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const staff = u.role === 'admin' || u.role === 'csapattag';
   const evening = staff ? await recentEveningReports(7).catch(() => []) : [];
   const eveningOpen = (await searchParams).esti === '1';
+  // saját eladások (V1.8 15., Dani 2026-12-18): BIZALMAS – csak adminnak kérjük le és rendereljük
+  const finance = u.role === 'admin' ? await ownFinance().catch(() => null) : null;
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
@@ -29,7 +33,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
       </TopBar>
       <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
-        evening={staff ? <EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /> : undefined} />
+        evening={staff ? <EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /> : undefined}
+        finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />
     </>
   );
 }

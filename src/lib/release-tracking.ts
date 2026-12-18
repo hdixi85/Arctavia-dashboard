@@ -8,6 +8,7 @@ import {
   countAtOffsets, cumulativeAt, medianIf, nearestSnap, openWindows, pctOf, reached, RELEASE_OFFSETS, TOLERANCE, unitsPerReview, verdictOf,
   addDays, type CountedPoint, type Offset, type Range3, type ReviewTime, type Verdict,
 } from './release-util';
+import { steamCoverageDay } from './steam-financial';
 import { budapestDay as bpDay } from './time';
 
 const budapestDay = () => bpDay(new Date());
@@ -72,14 +73,6 @@ async function firstSaleDays(appids: string[]): Promise<Map<string, string>> {
 }
 
 /** Meddig fedi le a Steam pénzügyi letöltés az adatot: az utolsó sikeres letöltés előtti nap, ha nincs függő / hibás nap előtte. */
-async function finCoverage(): Promise<string | null> {
-  const r = await q1<{ upto: string | null; gap: string | null }>(`SELECT
-      (SELECT (max(finished_at) AT TIME ZONE 'America/Los_Angeles')::date - 1 FROM steam_fin_runs WHERE kind = 'sync' AND ok)::text AS upto,
-      (SELECT min(date)::text FROM steam_fin_dates WHERE status <> 'done') AS gap`);
-  if (!r?.upto) return null;
-  return r.gap && r.gap <= r.upto ? addDays(r.gap, -1) : r.upto;
-}
-
 async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[]> {
   if (!gs.length) return [];
   const ids = gs.map((g) => g.id);
@@ -99,7 +92,7 @@ async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[
       appids.length ? q<{ appid: string; day: string; units: number; net: string }>(`SELECT primary_appid::text AS appid, date::text AS day, coalesce(sum(net_units_sold), 0)::int AS units,
           coalesce(sum(net_sales_usd), 0)::text AS net FROM steam_fin_rows WHERE primary_appid = ANY($1::bigint[]) AND coalesce(line_item_type, '') !~* 'micro'
           GROUP BY primary_appid, date ORDER BY date`, [appids]) : Promise.resolve([]),
-      finCoverage(),
+      steamCoverageDay(),
       ownWishlistAtRelease(),
       // a megjelenés ELŐTT készült utolsó pont (a megjelenés utáni újrapontozás már a tényt is láthatta)
       q<{ game_id: string; created_at: Date; score_min: string; score_max: string; prescreen: string; estimate: { units?: Range3; revenueUsd?: Range3 | null; basis?: string } | null }>(
