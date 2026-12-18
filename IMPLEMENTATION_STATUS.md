@@ -33,7 +33,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| **14 Social Inbox, analitika** | **részben (14.1, munkaágon)** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés, analitika-nézet |
+| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67., munkaágon); lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
@@ -904,6 +904,38 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Biztonság:** nincs új csomag – a ZIP-et a Node beépített zlib-je bontja ki (eltérés a tervtől, ahol új függőséget írtam). Korlátok: 5 MB fájl, legfeljebb 2000 rész, kibontva részenként legfeljebb 30 MB (a hazudott méretű „ZIP-bombát” is megállítja), jelszavas / ZIP64-es / ismeretlen tömörítésű fájl → érthető hiba.
 - **Kód:** `src/lib/own-data/xlsx.ts`, `src/app/api/own-data/route.ts` (`feltoltes_xlsx`), `OwnDataImport.tsx`. Migráció nem kellett.
 - **Ellenőrzés:** `tests/xlsx-import.test.ts` 6 teszt (kitalált adatú minta: `tests/fixtures/sales-sample.xlsx`); mutáció 13/14 (a 14. egyenértékű: ugyanazt az eredményt adja); e2e +7 ellenőrzés (első lap hiba + választó, lapváltás után a régi hiba eltűnik, „Havi adat” előnézet „új: 3”, belépés nélkül 401); a 3. és 4. rész együtt: vitest 703/703, e2e 596/596, képernyőkép `kepernyokepek-17/p20a-excel-import.png`.
+
+## 65. Creator-keresések az esti ütemezett futásban (Dani 2026-12-18: „Este fussanak”) – munkaágon
+
+- **Mi változott:** a Creatorok → Keresés gombbal rögzített (külső módban „a chatre vár”) keresést eddig senki nem dolgozta fel – a nappali ütemezett futás utasítása kihagyta. Most külön **esti ütemezett feladat** végzi: hétköznap 19:10 (Budapest), a felület is ezt írja ki.
+- **Végpont:** `GET /api/ingest/influencers` (csak betöltési kulccsal) – a váró kérések (futásonként legfeljebb 2, a `remaining` az összes), a már ismert creatorok, a szabályok (`howTo`) és a pontos betöltési formátum; `blockedHosts`: YouTube, TikTok, Instagram, X, Twitch, Facebook, Reddit, SteamDB – ezeket az oldalakat a Claude nem nyitja meg, csak a keresőtalálatot használja. A betöltés a meglévő `POST /api/ingest/influencers` (kérésenként egy hívás; a kérés ettől „kész”).
+- **Új ellenőrzés (nulla hallucináció):** a betöltött követőszám csak akkor marad, ha van forrása, és a szó szerinti idézetből (`szoveg`, pl. „1.2M subscribers”) ugyanaz a szám olvasható ki (±2%); különben „nincs adat”. Ez a kézi JSON-betöltésre is vonatkozik.
+- **Senkit nem keres meg**, levelet nem ír, nem küld; az ütemezett feladat csak listát gyűjt forrással.
+- **Kód:** `src/lib/ingest.ts` (`influencerRequestList`, `influencersForChat`), `src/app/api/ingest/influencers/route.ts` (GET), `src/lib/influencers/database.ts` (idézet-ellenőrzés), Creatorok szövegei. Migráció nem kellett.
+- **Ellenőrzés:** `tests/creator-evening.test.ts` 2 teszt; mutáció 1/1 (idézet-ellenőrzés kivéve → elbukik); e2e +1 ellenőrzés.
+- **Ütemezett feladat:** csak élesítés után hozom létre (addig a végpont nincs fent).
+
+## 66. Projektkereső: a Quest nélküli (pl. csak PC-s) VR-játék is megjelenik (Dani 2026-12-18: „Jelenjenek”) – munkaágon
+
+- **Előtte:** a YouTube / Reddit / TikTok találat, amely nem említ Quest-változatot, a „Kizárva” listára került, adatlap nélkül.
+- **Most:** adatlapot kap, és a Projektkereső fülön kártyaként látszik: „Platform: PC VR – Quest-változat nem említve” sor, a címke „VR (Quest nélkül)” (nem „Quest VR”). A platform a videó / poszt szövegéből: SteamVR / PC VR / Steam / PC → „PC VR”, PS VR2 → „PS VR2”, különben „VR”.
+- **Projekt-pont:** a „VR / Quest illeszkedés” szempont ilyenkor 0 pont („Quest-változat nem említve”) – ugyanannyi, mint eddig a hiányzó adat; a többi szempont ugyanúgy számít. (A pontozást Dani a végén állítja be.)
+- **Nem változott:** az „Új vizsgált játékok” bolti felderítése (Meta / SideQuest / Steam) – ott a Quest nélküli játék továbbra is „Kizárva” (Dani 2026-12-17-i döntése). Csak a projektkereső-találathoz kötött, felderített játék kerül be Quest nélkül (kézi / CSV felvételnél továbbra is Quest kell).
+- **Kód:** `src/lib/project-leads.ts` (`nonQuestPlatforms`, `attach`), `src/lib/games/index.ts` (`SCOUT_BASE_SQL`), `src/lib/game-cards.ts` (`noQuest`, `projInputOf`), `src/lib/project-score.ts`, `GameCards.tsx`, `GamesBoard.tsx`. Migráció nem kellett.
+- **Ellenőrzés:** `tests/project-finder.test.ts` (+2 teszt, 2 frissítve); mutáció 5/5; e2e +1 ellenőrzés (a kártyán „VR (Quest nélkül)” címke, nem „Quest VR”), képernyőkép `kepernyokepek-18/p21a-projektkereso-pcvr.png`.
+
+## 67. Tartalmak kimutatás (leírás 14., analitika-nézet) – munkaágon
+
+- **Hol:** Tartalmak → „📊 Kimutatás” (`/tartalmak/kimutatas`), a Lista mellett. Ugyanaz látja, aki a Tartalmakat (Játékok terület); bizalmas adat nincs benne.
+- **Mit mutat (csak a mentett mérésekből, becslés nélkül; a nem mért „—”, nem 0):**
+  - összesítő: tartalmak száma, ebből mért, összes nézés (a legutóbbi mérések összege);
+  - platformonként: tartalom, mért, nézés, lájk / reakció, komment, a 7. napi mérés mediánja (hány poszt alapján), a legnézettebb poszt;
+  - heti nézésnövekedés az utolsó 8 hétre (hétfő–vasárnap, budapesti éjféltől): posztonként a hét végi utolsó mérés mínusz a hét előtti utolsó mérés; a héten megjelent poszt 0-ról indul; ha egy posztnak a hét előtt nem volt mérése, kimarad, és „részleges”-ként jelezzük;
+  - a 10 legnézettebb tartalom (a 7. napi számmal, ha volt ilyen mérés);
+  - játékonként: tartalom, mért, nézés (link a játék szűrt listájára).
+- **Kód:** `src/lib/content/analytics.ts`, `src/app/(app)/tartalmak/kimutatas/page.tsx`, `ContentBoard.tsx` (nézetváltó). Migráció nem kellett. Levelet nem küld, AI-t nem hív.
+- **Ellenőrzés:** `tests/content-analytics.test.ts` 4 teszt (budapesti héthatár, „részleges”, nem mért ≠ 0); mutáció 6/6; e2e +4 ellenőrzés, képernyőkép `kepernyokepek-18/p22a-tartalmak-kimutatas.png`.
+- **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

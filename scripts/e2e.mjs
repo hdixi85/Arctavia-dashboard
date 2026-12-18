@@ -1058,6 +1058,18 @@ try {
   check('kulcs nélkül: minden platform „kézi”, a teendő a kulcs neve; a Meta-ellenőrzés tiltva', !/: automatikus/.test(autoTxt) && autoTxt.includes('DISCORD_BOT_TOKEN') && autoTxt.includes('META_PAGE_ID') && autoTxt.includes('0,005 $') && await page.isDisabled('[data-testid=content-meta-check]'), autoTxt.slice(0, 200));
   check('Tartalmak: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p17-tartalmak.png`, fullPage: true });
+  // Tartalmak kimutatás (leírás 14.): csak mért számokból; a nem mért „—”, nem 0
+  await page.click('[data-testid=content-view-stats]');
+  await page.waitForSelector('[data-testid=content-stats]', { timeout: 10000 }).catch(() => null);
+  const csT = ((await page.textContent('[data-testid=cs-totals]').catch(() => '')) ?? '').replace(/[\s\u00a0]+/g, ' ');
+  check('Tartalmak kimutatás: a Lista mellől elérhető; összesítő (2 tartalom, 1 mért, 12 345 nézés)', page.url().endsWith('/tartalmak/kimutatas') && csT.includes('2 tartalom') && csT.includes('1 mért') && csT.includes('12 345'), csT);
+  const csRows = (await page.locator('[data-testid=cs-platform-row]').allTextContents()).map((x) => x.replace(/[\s\u00a0]+/g, ' '));
+  check('kimutatás platformonként: TikTok 12 345 nézés; a nem mért YouTube-poszt nézése „—”, nem 0', csRows.length === 2 && csRows.some((r) => r.startsWith('TikTok') && r.includes('12 345'))
+    && csRows.some((r) => r.replace(/ /g, '').startsWith('YouTube10—')), csRows.join(' | '));
+  check('kimutatás: 8 heti sor, legnézettebb lista, játékonkénti bontás', (await page.locator('[data-testid=cs-week]').count()) === 8
+    && ((await page.locator('[data-testid=cs-top-row]').first().textContent().catch(() => '')) ?? '').includes('TikTok') && (await page.locator('[data-testid=cs-game-row]').count()) >= 1);
+  check('kimutatás: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p22a-tartalmak-kimutatas.png`, fullPage: true });
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=game-content]', { timeout: 10000 }).catch(() => null);
   check('játék adatlapja: „Kiment tartalmak” a játékhoz kötött posztokkal + link', ((await page.textContent('[data-testid=game-content]')) ?? '').includes('YouTube') && (await page.getAttribute('[data-testid=game-content-link]', 'href')) === `/tartalmak?game=${grId}`);
