@@ -948,6 +948,19 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **A 65–68. ÖSSZEVONVA (Dani: „élesítsd ha zöld”, 2026-12-18): PR #76**; az összevont kódon vitest 731/731, e2e 606/606.
 - **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
+
+## 69. YouTuber-felkutatás → megkeresés „Elküldöm” gombbal (Dani 2026-12-18) – munkaágon
+
+- **Kérés:** „Keressen meg youtubereket, ha nekünk releváns, magától (egyelőre csak az én utasításommal)” → „Felkutat, levelet még nem ír, de ha leokézom, felveszi a listára és ír nekik” → „Elküldöm gombbal legyen”.
+- **Menet:**
+  1. Creatorok → Keresés: új, nem kötelező mező „Melyik játékunkhoz keressen?”. A Claude (esti futás vagy kérésre) ehhez a játékhoz illő creatorokat keres, a „Témák” mezőbe írja, miért illik. Senkit nem keres meg.
+  2. A találatnál „👍 OK – felvesz és megkeres” (játék, cél, márka): a creator felkerül a Creator-listára, és egy kérés a Claude-ra vár. Levél még nem készül, semmi nem megy ki.
+  3. A Claude megírja a levelet (`GET/POST /api/ingest/outreach`, csak betöltési kulccsal). Az app ellenőrzi: teljes szöveg (nincs kitöltendő rész), nincs ár / díj / pénzösszeg, százalékot és összeget csak a játék adataiból fogad el; közben tiltólistára került / leiratkozott / már megkeresett creatornál nem lesz levél. A jó levél **piszkozat** a Megkeresésekben, Márk CC-ben, a márka aláírásával.
+  4. Megkeresések: „Elküldöm” gomb a piszkozaton – megerősítő ablak (feladó, címzett, másolat, tárgy), utána jóváhagyás + sorba állítás egy lépésben; a worker küldi (napi max. 25, 2–4 perc szünettel). E-mail nélküli creatornál „kézi átvétel”.
+- **Talált hiba, javítva:** külső AI módban a Lista fülről indított AI-s megkeresés szövegét eddig a demó-író készítette (az app nem hívja az API-t). Most a kérés a Claude-ra vár, mint az OK-nál; a „sablon szó szerint” mód azonnal kész. Játékcserénél külső módban a demó-író nem írja át a levelet – az app kéri, hogy vesd el, és kérj újat.
+- **Kód:** migráció 076 (`outreach_requests`, `influencer_searches.game_id`), `src/lib/outreach-requests.ts`, `src/lib/outreach.ts` (`outreachSkipReason`, `insertOutreachDraft`, `markCc`, `exampleTerms`), `/api/influencers/results/[id]/ok`, `/api/ingest/outreach`; a pendingben `outreachRequests`. Felület: `SearchForm`, `ResultsView` (OK), `OutreachBoard` („Elküldöm”, „a Claude írja: N”).
+- **Ellenőrzés:** `tests/youtuber-outreach.test.ts` 8 teszt; mutáció 17/17; e2e +8 ellenőrzés; teljes: vitest 739/739, e2e 614/614, képernyőképek `kepernyokepek-19/p24a-youtuber-ok.png`, `p24b-megkeresesek-elkuldom.png`.
+- **Élesítés után:** a két ütemezett feladat promptjába kerül az `outreachRequests` lépés (megírja, soha nem küld).
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

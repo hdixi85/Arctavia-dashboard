@@ -30,6 +30,14 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
   const dirty = subject !== d.subject || body !== d.body || keyNote !== d.key_note || cc !== d.cc.join(', ');
   const missing = subject.includes(MISSING) || body.includes(MISSING);
   const call = async (url: string, method: 'POST' | 'PUT', b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string }>(url, method, b); setBusy(false); setMsg(r.ok ? ok : r.data?.error ?? 'Nem sikerült.'); router.refresh(); return r.ok; };
+  // „Elküldöm” (Dani 2026-12-18): jóváhagyás + sorba állítás egy lépésben; ha kimarad (pl. leiratkozott), az okot mutatja
+  const sendNow = async () => {
+    setBusy(true);
+    const r = await api<{ queued?: string[]; skipped?: { reason: string }[]; error?: string }>('/api/outreach/queue', 'POST', { items: [{ id: d.id, version: d.version }], confirm: true });
+    setBusy(false);
+    setMsg(!r.ok ? r.data?.error ?? 'Nem sikerült.' : r.data.queued?.length ? 'Jóváhagyva és sorba állítva – hamarosan kimegy (napi limit szerint).' : `Nem ment ki: ${r.data.skipped?.map((x) => x.reason).join(' ') || 'ismeretlen ok'}`);
+    router.refresh();
+  };
   const [label, cls] = STATUS[d.status] ?? [d.status, 'b-info'];
   const canSelect = !locked && d.channel === 'email' && (d.status === 'piszkozat' || d.status === 'jovahagyva' || d.status === 'sikertelen');
   return (
@@ -69,7 +77,10 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
       {msg && <div className="tiny" role="status">{msg}</div>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {!locked && dirty && <button className="btn" disabled={busy} onClick={() => call(`/api/outreach/${d.id}`, 'PUT', { expectedVersion: d.version, subject, body, keyNote, cc: cc.split(/[,;\s]+/).filter(Boolean) }, 'Mentve új verzióként – a jóváhagyás elvész.')} data-testid="outreach-save">Mentés</button>}
-        {!dirty && d.status === 'piszkozat' && !missing && <button className="btn" disabled={busy} onClick={() => confirm(`Jóváhagyod ezt a verziót (v${d.version})? Ezzel még nem megy ki.`) && call(`/api/outreach/${d.id}/approve`, 'POST', { version: d.version }, 'Jóváhagyva. Még nem ment ki.')} data-testid="outreach-approve">Jóváhagyás (v{d.version})</button>}
+        {!dirty && d.status === 'piszkozat' && !missing && d.channel === 'email' && d.to_email && <button className="btn" disabled={busy} data-testid="outreach-send-now"
+          onClick={() => confirm(`Elküldöm ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nEzzel jóváhagyod ezt a verziót (v${d.version}); sorba kerül, és a napi limit szerint megy ki.`)
+            && sendNow()}>Elküldöm</button>}
+        {!dirty && d.status === 'piszkozat' && !missing && <button className={d.channel === 'email' && d.to_email ? 'btn ghost small' : 'btn'} disabled={busy} onClick={() => confirm(`Jóváhagyod ezt a verziót (v${d.version})? Ezzel még nem megy ki.`) && call(`/api/outreach/${d.id}/approve`, 'POST', { version: d.version }, 'Jóváhagyva. Még nem ment ki.')} data-testid="outreach-approve">Jóváhagyás (v{d.version})</button>}
         {!dirty && d.channel === 'email' && (d.status === 'jovahagyva' || d.status === 'sikertelen') && d.approved_version === d.version && <button className="btn" disabled={busy} data-testid="outreach-send"
           onClick={() => confirm(`Elküldöd ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nSorba kerül, és a napi limit szerint megy ki.`)
             && call('/api/outreach/queue', 'POST', { items: [{ id: d.id, version: d.version }], confirm: true }, 'Sorba állítva – hamarosan kimegy.')}>{d.status === 'sikertelen' ? 'Újra sorba' : 'Küldés'}</button>}
@@ -88,8 +99,8 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
   );
 }
 
-export function OutreachBoard({ items, games, stats, from, filter }: { items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
-  stats: { sent24: number; queued: number; limit: number; last: string | null } }) {
+export function OutreachBoard({ items, games, stats, from, filter, writing = 0 }: { items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
+  stats: { sent24: number; queued: number; limit: number; last: string | null }; writing?: number }) {
   const router = useRouter();
   const [sel, setSel] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -109,6 +120,7 @@ export function OutreachBoard({ items, games, stats, from, filter }: { items: Ou
   return (
     <div className="stack" data-testid="outreach-board">
       <div className="card small" data-testid="outreach-stats">Elmúlt 24 órában elküldve: <b>{stats.sent24} / {stats.limit}</b> · sorban: <b>{stats.queued}</b>
+        {writing > 0 && <> · <span data-testid="outreach-writing">a Claude írja: <b>{writing}</b></span></>}
         <div className="tiny muted">E-mail: {from} címről, minden creatornak külön levél (nincs közös címzettlista). X / Instagram / Discord / TikTok: kézi küldés – a szöveget kimásolod, a profilt megnyitod, utána „Elküldtem kézzel”.</div></div>
       <nav className="chips2" aria-label="Állapot">
         {FILTERS.map(([k, l]) => <Link key={k} href={k ? `/kreatorok/megkeresesek?s=${k}` : '/kreatorok/megkeresesek'} className={`chip2 ${filter === k ? 'on' : ''}`} data-testid={`of-${k || 'mind'}`}>{l}</Link>)}
