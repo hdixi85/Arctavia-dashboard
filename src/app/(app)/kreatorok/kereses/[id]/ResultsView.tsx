@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '@/components/api';
 import type { ResultRow, SearchRow } from '@/lib/influencers';
 import type { YtLink } from '@/lib/influencers/discovery';
 import { CHANNEL_LABEL, FOLLOWER_WORD, HARDWARE_LABEL, type Channel } from '@/lib/influencers/util';
@@ -55,7 +56,51 @@ export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string; yt_l
   );
 }
 
-export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow[]; counts: { channel: Channel; n: number }[] }; sp: { ch?: string; sort?: string } }) {
+type OkState = { status: string; draftId: string | null; note: string };
+type GameOpt = { id: string; name: string };
+const GOALS: [string, string][] = [['bemutatkozas', 'Bemutatkozás'], ['tesztkulcs', 'Tesztkulcs'], ['preview', 'Preview'], ['launch', 'Megjelenés (launch)'], ['fizetett', 'Fizetett együttműködés']];
+
+/** „OK – felvesz és megkeres” (Dani 2026-12-18): Creator-listára + a Claude megírja a levelet; kiküldés csak a Megkeresésekben, az „Elküldöm” gombbal. */
+function OkControl({ resultId, games, gameId, state }: { resultId: string; games: GameOpt[]; gameId: string | null; state?: OkState }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [game, setGame] = useState(gameId ?? '');
+  const [goal, setGoal] = useState('bemutatkozas');
+  const [brand, setBrand] = useState('arctavia');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (state?.status === 'chatre_var') return <div className="tiny b-info" data-testid="inf-ok-state" data-status="chatre_var">✍️ Felvéve a Creator-listára – a megkereső levelet a Claude írja (a következő futásban). Utána a Megkeresésekben látod, és te küldöd el.</div>;
+  if (state?.status === 'kesz') return <div className="tiny b-ok" data-testid="inf-ok-state" data-status="kesz">✅ A levél kész – <Link className="lnk" href="/kreatorok/megkeresesek">Megkeresések</Link>: nézd át, és az „Elküldöm” gombbal küldd el.</div>;
+  const skipped = state?.status === 'kihagyva' ? <div className="tiny b-warn" data-testid="inf-ok-state" data-status="kihagyva">A Claude nem írta meg: {state.note || 'kihagyta'}.</div> : null;
+  if (!open) return <div className="stack" style={{ gap: 4 }}>{skipped}<div><button className="btn small" onClick={() => setOpen(true)} data-testid="inf-ok">👍 OK – felvesz és megkeres</button></div></div>;
+  const send = async () => {
+    setBusy(true); setMsg(null);
+    const r = await api<{ error?: string; skipped?: string | null }>(`/api/influencers/results/${resultId}/ok`, 'POST', { gameId: game, goal, brand });
+    setBusy(false);
+    if (!r.ok) { setMsg(r.data.error ?? 'Nem sikerült.'); return; }
+    if (r.data.skipped) { setMsg(`Felvéve a Creator-listára, de megkeresés nem készül: ${r.data.skipped}`); return; }
+    router.refresh();
+  };
+  return (
+    <div className="card small stack" style={{ gap: 6 }} data-testid="inf-ok-form">
+      {skipped}
+      <label className="small stack" style={{ gap: 2 }}>Melyik játékunkhoz?
+        <select value={game} onChange={(e) => setGame(e.target.value)} aria-label="Játék" data-testid="inf-ok-game"><option value="">Válassz…</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <label className="small stack" style={{ gap: 2 }}>Mit kérünk?<select value={goal} onChange={(e) => setGoal(e.target.value)} aria-label="Cél" data-testid="inf-ok-goal">{GOALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="small stack" style={{ gap: 2 }}>Kinek a nevében?<select value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="Márka" data-testid="inf-ok-brand"><option value="arctavia">Arctavia</option><option value="xreal">XREAL Games</option></select></label>
+      </div>
+      <div className="tiny muted">Most semmi nem megy ki: a creator felkerül a Creator-listára, a levelet a Claude megírja (ár és díj nélkül), és eléd kerül a Megkeresésekben. Csak az „Elküldöm” gombbal megy ki (napi max. 25, Márk másolatban).</div>
+      {msg && <div className="tiny b-warn" data-testid="inf-ok-msg">{msg}</div>}
+      <div className="row" style={{ gap: 6 }}>
+        <button className="btn small" disabled={!game || busy} onClick={send} data-testid="inf-ok-send">{busy ? 'Mentés…' : 'OK – kérem a levelet'}</button>
+        <button className="btn ghost small" onClick={() => setOpen(false)}>Mégse</button>
+      </div>
+    </div>
+  );
+}
+
+export function ResultsView({ d, sp, games = [], okStates = {}, canOk = false }: { d: { search: SearchRow; rows: ResultRow[]; counts: { channel: Channel; n: number }[] }; sp: { ch?: string; sort?: string }; games?: GameOpt[]; okStates?: Record<string, OkState>; canOk?: boolean }) {
   const router = useRouter();
   const s = d.search;
   const running = s.status === 'sorban' || s.status === 'fut';
@@ -69,6 +114,7 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
       {s.demo && <div className="alert warn small" data-testid="inf-demo">DEMÓ – nincs AI-kulcs, ezek nem valódi influencerek, csak a felület kipróbálásához.</div>}
       <div className="card small">
         <b>{HARDWARE_LABEL[s.hardware]}</b> · {s.channels.map((c) => CHANNEL_LABEL[c] ?? c).join(', ')} · nyelv: {s.language}
+        {s.game_id && <div className="tiny" data-testid="inf-game-line">Játékunk: <b>{games.find((g) => g.id === s.game_id)?.name ?? 'ismeretlen'}</b> – ehhez illő creatorokat kerestünk.</div>}
         <div className="tiny muted">{new Date(s.created_at).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' })} · {total} találat{s.searches ? ` · ${s.searches} webes keresés` : ''}{Number(s.cost_usd) ? ` · költség ≈ $${Number(s.cost_usd).toFixed(2)}` : ''}</div>
         {api && running && <div className="tiny b-info" data-testid="inf-running">Felderítés folyamatban – {PHASE[s.progress.phase ?? ''] ?? 'indul'}{Object.entries(s.progress.pool ?? {}).filter(([, v]) => v).map(([c, v]) => ` · ${CHANNEL_LABEL[c as Channel]}: ${v} jelölt`).join('')}. Több órát, nagy célnál több napot is igénybe vehet (a YouTube napi keretén belül); az oldal magától frissül.</div>}
         {api && s.progress.waiting && <div className="tiny b-warn" data-testid="inf-waiting-quota">{s.progress.waiting}</div>}
@@ -94,7 +140,7 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
       </div>
       {!sp.ch && <div className="tiny muted">A pontszám csatornán belül számol (a különböző platformok követőszámát nem hasonlítjuk össze); csatornánkénti rangsorhoz válassz fent csatornát.</div>}
       {d.rows.length === 0 && !running && <p className="empty">Nincs találat.</p>}
-      {d.rows.map((r, i) => <Row key={r.id} r={r} rank={i + 1} />)}
+      {d.rows.map((r, i) => <Row key={r.id} r={r} rank={i + 1} extra={canOk && !s.demo ? <OkControl resultId={r.id} games={games} gameId={s.game_id ?? null} state={okStates[r.id]} /> : undefined} />)}
     </div>
   );
 }

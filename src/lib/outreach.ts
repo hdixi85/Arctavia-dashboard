@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { runOutreach } from './ai/index';
+import { externalActive, runOutreach } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
 import { audit } from './audit';
 import { q, q1 } from './db';
@@ -51,13 +51,17 @@ export async function gameContext(gameId: string) {
   return { g, facts, link: link?.url ?? '', about, sources: [g.name, g.genre, g.platforms.join(' '), ...facts.map((f) => f.value)] };
 }
 
+/** A példavideó választásának kulcsszavai: a játék neve, műfaja, VR-nél „vr” / „quest”. */
+export const exampleTerms = (ctx: { g: { name: string; genre: string; platforms: string[] } }) =>
+  [ctx.g.name, ...ctx.g.genre.toLowerCase().split(/[,/ ]+/), ...(ctx.g.platforms.some((p) => /vr|quest/i.test(p)) ? ['vr', 'quest'] : [])].map((x) => x.toLowerCase());
+
 /** Választott videó a csatornapéldához: a játék műfajához / platformjához illő, különben a legfrissebb. */
-async function exampleVideo(creatorId: string, terms: string[]) {
+export async function exampleVideo(creatorId: string, terms: string[]) {
   const vids = await q<{ title: string; url: string }>(`SELECT v.title, v.url FROM channel_videos v JOIN creator_channels ch ON ch.id = v.channel_id WHERE ch.creator_id = $1 AND v.title <> '' ORDER BY v.published_at DESC NULLS LAST LIMIT 50`, [creatorId]);
   return vids.find((v) => terms.some((t) => t.length >= 3 && v.title.toLowerCase().includes(t))) ?? vids[0] ?? null;
 }
 
-const ensureSignature = (body: string, brand: Brand) => {
+export const ensureSignature = (body: string, brand: Brand) => {
   const sigName = SIGNATURE[brand].split('\n').pop()!;
   return body.includes(sigName) ? body : `${body.trimEnd()}\n\n${SIGNATURE[brand]}`;
 };
@@ -66,7 +70,7 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
   tpl?: { subject: string; body: string } | null, mode: Mode = 'ai'): Promise<{ subject: string; body: string; ex: { title: string; url: string } | null; mode: Mode }> {
   const c = await q1<{ name: string; languages: string[] }>(`SELECT name, languages FROM creators WHERE id = $1`, [creatorId]);
   const ctx = await gameContext(gameId);
-  const ex = await exampleVideo(creatorId, [ctx.g.name, ...ctx.g.genre.toLowerCase().split(/[,/ ]+/), ...(ctx.g.platforms.some((p) => /vr|quest/i.test(p)) ? ['vr', 'quest'] : [])].map((x) => x.toLowerCase()));
+  const ex = await exampleVideo(creatorId, exampleTerms(ctx));
   if (tpl && mode !== 'ai') {
     const ch = await q1<{ handle: string; url: string }>(`SELECT handle, url FROM creator_channels WHERE creator_id = $1 ORDER BY followers DESC NULLS LAST LIMIT 1`, [creatorId]);
     const data: Partial<Record<TemplateField, string | null>> = { nev: c!.name, csatorna: ch?.handle || null, peldavideo: ex?.title ?? null, peldavideo_link: ex?.url ?? null,
@@ -95,9 +99,55 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
 
 export type CreateOpts = { channel?: OutreachChannel; templateId?: string | null; mode?: Mode; ccMark?: boolean };
 
+/** Miért nem készülhet megkeresés (null = készülhet): tiltólista, leiratkozás, nyitott megkeresés / chatre váró kérés ehhez a játékhoz, 30 napon belüli megkeresés. */
+export async function outreachSkipReason(cid: string, gameId: string): Promise<string | null> {
+  const c = await q1<{ blocked: boolean; name: string }>(`SELECT blocked, name FROM creators WHERE id = $1 AND deleted_at IS NULL`, [cid]);
+  if (!c) return 'Nincs ilyen creator.';
+  if (c.blocked) return `${c.name}: tiltólistán.`;
+  const out = await creatorOptedOut(cid);
+  if (out) return `${c.name}: leiratkozott (${out}) – kérte, hogy ne keressük.`;
+  const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'kezi_atvetel', 'sorban', 'kuldes_alatt', 'ellenorizendo')`, [cid, gameId]);
+  if (open) return `${c.name}: ehhez a játékhoz már van nyitott megkeresése.`;
+  const req = await q1(`SELECT 1 FROM outreach_requests WHERE creator_id = $1 AND game_id = $2 AND status = 'chatre_var'`, [cid, gameId]);
+  if (req) return `${c.name}: ehhez a játékhoz a Claude már írja a megkeresést.`;
+  const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);
+  if (recent) return `${c.name}: ${RECENT_DAYS} napon belül már megkerestük (${new Date(recent.sent_at).toLocaleDateString('hu-HU')}).`;
+  return null;
+}
+
+/** Kontakt a nem e-mailes csatornához (null = nincs ilyen kontakt). */
+async function channelContact(cid: string, channel: OutreachChannel) {
+  if (channel === 'email') return { toContact: null, contactUrl: null };
+  const k = await q1<{ value: string; url: string | null }>(`SELECT value, url FROM creator_contacts WHERE creator_id = $1 AND kind = $2 ORDER BY created_at LIMIT 1`, [cid, channel]);
+  return k ? { toContact: k.value, contactUrl: k.url } : null;
+}
+
+/** Márk CC-je (V1.8): creator-megkeresésnél CC, ha be van állítva és kéri. */
+export async function markCc(channel: OutreachChannel, ccMark: boolean | undefined) {
+  const cfg = channel === 'email' && ccMark !== false ? await getSendConfig() : null;
+  return cfg && isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+}
+
+/** Egy piszkozat mentése (közös: a kézi / sablonos készítés és a Claude által írt levél). Semmi nem megy ki. */
+export async function insertOutreachDraft(p: { cid: string; gameId: string; goal: Goal; brand: Brand; embargo: string | null; userId: string | null; channel: OutreachChannel;
+  toContact: string | null; contactUrl: string | null; cc: string[]; templateId: string | null; mode: Mode; subject: string; body: string; ex: { title: string; url: string } | null }): Promise<string> {
+  const c = await q1<{ business_email: string | null }>(`SELECT business_email FROM creators WHERE id = $1`, [p.cid]);
+  const toEmail = p.channel === 'email' ? c?.business_email ?? null : null;
+  const status = p.channel === 'email' && !toEmail ? 'kezi_atvetel' : 'piszkozat';
+  const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, example_url, example_title, embargo_at, status, created_by,
+      channel, to_contact, contact_url, cc, template_id, mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+  [p.cid, p.gameId, p.goal, p.brand, toEmail, p.subject, p.body, p.ex?.url ?? null, p.ex?.title ?? '', p.embargo, status, p.userId, p.channel, p.toContact, p.contactUrl,
+    p.channel === 'email' ? p.cc : [], p.templateId, p.mode]);
+  await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note, created_by) VALUES ($1,$2,'piszkozat',$3,$4)`, [p.cid, p.gameId, `${GOAL_LABEL[p.goal]} (${BRAND_LABEL[p.brand]}, ${OUTREACH_CHANNEL_LABEL[p.channel]})`, p.userId]);
+  return r!.id;
+}
+
 /**
  * Egyenként látható piszkozat minden kijelölt creatornak (nincs vak tömegküldés). Kihagyjuk: tiltólistás; ehhez a játékhoz nyitott
  * megkeresése van; az elmúlt 30 napban már ment neki megkeresés; a választott csatornán nincs kontaktja (e-mailnél: kézi átvétel).
+ * Külső AI módban (Dani 2026-12-18) az AI-s szöveget nem a demó-író készíti: a kérés a Claude-ra vár (outreach_requests), ő írja meg,
+ * az app ellenőrzi, és piszkozatként kerül eléd. A „sablon szó szerint” mód ilyenkor is azonnal kész.
  */
 export async function createOutreachDrafts(creatorIds: string[], gameId: string, goal: Goal, brand: Brand, embargo: string | null, userId: string, opts: CreateOpts = {}) {
   const channel = opts.channel ?? 'email';
@@ -106,40 +156,30 @@ export async function createOutreachDrafts(creatorIds: string[], gameId: string,
   if (opts.templateId && !tpl) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
   if (!tpl) mode = 'ai';
   const ids = [...new Set(creatorIds)];
-  const max = mode === 'sablon' ? MAX_TEMPLATE_BATCH : MAX_AI_BATCH;
-  if (ids.length > max) throw new ConflictError('TOO_MANY', mode === 'sablon' ? `Egyszerre legfeljebb ${max} megkeresés készülhet.` : `AI-val egyszerre legfeljebb ${max} megkeresés készülhet – szűkíts, vagy válaszd a „sablon szó szerint” módot.`);
-  const cfg = channel === 'email' && opts.ccMark !== false ? await getSendConfig() : null;
-  const cc = cfg && isValidEmail(cfg.bccAddress) ? [normEmail(cfg.bccAddress)] : [];
+  const toChat = externalActive() && mode !== 'sablon';
+  const max = mode === 'sablon' || toChat ? MAX_TEMPLATE_BATCH : MAX_AI_BATCH;
+  if (ids.length > max) throw new ConflictError('TOO_MANY', mode === 'sablon' || toChat ? `Egyszerre legfeljebb ${max} megkeresés készülhet.` : `AI-val egyszerre legfeljebb ${max} megkeresés készülhet – szűkíts, vagy válaszd a „sablon szó szerint” módot.`);
+  const cc = await markCc(channel, opts.ccMark);
   const created: string[] = [];
+  const requested: string[] = [];
   const skipped: { creatorId: string; reason: string }[] = [];
   for (const cid of ids) {
-    const c = await q1<{ blocked: boolean; business_email: string | null; name: string }>(`SELECT blocked, business_email, name FROM creators WHERE id = $1 AND deleted_at IS NULL`, [cid]);
-    if (!c) { skipped.push({ creatorId: cid, reason: 'Nincs ilyen creator.' }); continue; }
-    if (c.blocked) { skipped.push({ creatorId: cid, reason: `${c.name}: tiltólistán.` }); continue; }
-    const out = await creatorOptedOut(cid);
-    if (out) { skipped.push({ creatorId: cid, reason: `${c.name}: leiratkozott (${out}) – kérte, hogy ne keressük.` }); continue; }
-    const open = await q1(`SELECT 1 FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND status IN ('piszkozat', 'jovahagyva', 'kezi_atvetel', 'sorban', 'kuldes_alatt', 'ellenorizendo')`, [cid, gameId]);
-    if (open) { skipped.push({ creatorId: cid, reason: `${c.name}: ehhez a játékhoz már van nyitott megkeresése.` }); continue; }
-    const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);
-    if (recent) { skipped.push({ creatorId: cid, reason: `${c.name}: ${RECENT_DAYS} napon belül már megkerestük (${new Date(recent.sent_at).toLocaleDateString('hu-HU')}).` }); continue; }
-    let toContact: string | null = null, contactUrl: string | null = null;
-    if (channel !== 'email') {
-      const k = await q1<{ value: string; url: string | null }>(`SELECT value, url FROM creator_contacts WHERE creator_id = $1 AND kind = $2 ORDER BY created_at LIMIT 1`, [cid, channel]);
-      if (!k) { skipped.push({ creatorId: cid, reason: `${c.name}: nincs ${OUTREACH_CHANNEL_LABEL[channel]}-kontaktja.` }); continue; }
-      toContact = k.value; contactUrl = k.url;
+    const why = await outreachSkipReason(cid, gameId);
+    if (why) { skipped.push({ creatorId: cid, reason: why }); continue; }
+    const k = await channelContact(cid, channel);
+    if (!k) { const n = await q1<{ name: string }>(`SELECT name FROM creators WHERE id = $1`, [cid]); skipped.push({ creatorId: cid, reason: `${n?.name ?? ''}: nincs ${OUTREACH_CHANNEL_LABEL[channel]}-kontaktja.` }); continue; }
+    if (toChat) {
+      const r = await q1<{ id: string }>(`INSERT INTO outreach_requests (creator_id, game_id, goal, brand, channel, cc_mark, template_id, embargo_at, requested_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`, [cid, gameId, goal, brand, channel, opts.ccMark !== false, tpl?.id ?? null, embargo, userId]);
+      if (r) requested.push(r.id);
+      continue;
     }
     const t = await draftText(cid, gameId, goal, brand, embargo, tpl, mode);
-    const toEmail = channel === 'email' ? c.business_email : null;
-    const status = channel === 'email' && !toEmail ? 'kezi_atvetel' : 'piszkozat';
-    const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, example_url, example_title, embargo_at, status, created_by,
-        channel, to_contact, contact_url, cc, template_id, mode)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-    [cid, gameId, goal, brand, toEmail, t.subject, t.body, t.ex?.url ?? null, t.ex?.title ?? '', embargo, status, userId, channel, toContact, contactUrl, channel === 'email' ? cc : [], tpl?.id ?? null, t.mode]);
-    await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note, created_by) VALUES ($1,$2,'piszkozat',$3,$4)`, [cid, gameId, `${GOAL_LABEL[goal]} (${BRAND_LABEL[brand]}, ${OUTREACH_CHANNEL_LABEL[channel]})`, userId]);
-    created.push(r!.id);
+    created.push(await insertOutreachDraft({ cid, gameId, goal, brand, embargo, userId, channel, toContact: k.toContact, contactUrl: k.contactUrl, cc, templateId: tpl?.id ?? null, mode: t.mode,
+      subject: t.subject, body: t.body, ex: t.ex }));
   }
-  await audit({ userId, action: 'outreach_drafts_created', entityType: 'game', entityId: gameId, details: { created: created.length, skipped: skipped.length, channel, mode } });
-  return { created, skipped };
+  await audit({ userId, action: 'outreach_drafts_created', entityType: 'game', entityId: gameId, details: { created: created.length, requested: requested.length, skipped: skipped.length, channel, mode } });
+  return { created, requested, skipped };
 }
 
 const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt'];
@@ -164,6 +204,8 @@ export async function updateOutreach(id: string, expectedVersion: number, p: { s
   let ex: { url: string; title: string } | null = null;
   const embargo = p.embargoAt === undefined ? d.embargo_at : p.embargoAt;
   if (p.gameId && p.gameId !== d.game_id) {
+    // külső AI módban az AI-s szöveget nem írhatja újra a demó-író (Dani 2026-12-18) – a „sablon szó szerint” csere marad
+    if (externalActive() && d.mode !== 'sablon') throw new ConflictError('EXTERNAL_AI', 'Játékcserénél a levelet a Claude írja újra: vesd el ezt a piszkozatot, és kérj újat az új játékkal (Lista fül vagy a keresési találat „OK” gombja).');
     const tpl = d.template_id ? await q1<{ subject: string; body: string }>(`SELECT subject, body FROM outreach_templates WHERE id = $1`, [d.template_id]) : null;
     const t = await draftText(d.creator_id, p.gameId, d.goal, d.brand, embargo, tpl, tpl ? d.mode : 'ai'); subject = t.subject; body = t.body; ex = t.ex;
   }

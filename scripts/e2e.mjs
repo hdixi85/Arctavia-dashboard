@@ -2522,6 +2522,46 @@ try {
       }
       check('Ma: a 3 új csempe kattintható, a lista hossza = a csempe száma, és benne az új tétel', ok, det.join(' · '));
     }
+    // YouTuber-felkutatás → megkeresés (Dani 2026-12-18: „ha leokézom, felveszi a listára és ír nekik”, „Elküldöm gombbal legyen”)
+    {
+      const srch = await one(`INSERT INTO influencer_searches (hardware, kind, channels, status) VALUES ('vr', 'kereses', '{youtube}', 'kesz') RETURNING id`);
+      const res = await one(`INSERT INTO influencer_results (search_id, channel, name, norm_key, url, url_checked, followers, known, topics, contacts) VALUES ($1, 'youtube', 'E2E YouTuber Epsilon', 'e2e youtuber epsilon',
+        'https://www.youtube.com/@e2eepsilon', true, 12000, false, 'Quest roguelikes', $2) RETURNING id`, [srch.id, JSON.stringify([{ kind: 'email', value: 'biz@e2eepsilon.example', source: 'https://www.youtube.com/@e2eepsilon/about' }])]);
+      await page.goto(BASE + `/kreatorok/kereses/${srch.id}`);
+      const row = page.locator('[data-testid=inf-row]:has-text("E2E YouTuber Epsilon")');
+      await row.locator('[data-testid=inf-ok]').click();
+      const gameVal = await row.locator('[data-testid=inf-ok-game] option').nth(1).getAttribute('value');
+      await row.locator('[data-testid=inf-ok-game]').selectOption(gameVal);
+      check('YouTuber OK: az űrlap kimondja, hogy most semmi nem megy ki, és csak az „Elküldöm” gombbal', ((await row.locator('[data-testid=inf-ok-form]').textContent()) ?? '').includes('Most semmi nem megy ki'));
+      await row.locator('[data-testid=inf-ok-send]').evaluate((el) => { el.scrollIntoView({ block: 'end' }); window.scrollBy(0, 140); }).catch(() => null);
+      await page.screenshot({ path: `${SHOTS}/p24a-youtuber-ok.png` }).catch(() => null);
+      await row.locator('[data-testid=inf-ok-send]').click();
+      await page.waitForSelector('[data-testid=inf-ok-state][data-status=chatre_var]', { timeout: 10000 }).catch(() => null);
+      const cr = await one(`SELECT c.business_email, (SELECT count(*)::int FROM outreach_requests r WHERE r.creator_id = c.id AND r.status = 'chatre_var') AS n FROM creators c WHERE c.name = 'E2E YouTuber Epsilon'`);
+      check('YouTuber OK: felkerül a Creator-listára (e-maillel), a levél a Claude-ra vár; piszkozat még nincs', await page.locator('[data-testid=inf-ok-state][data-status=chatre_var]').count() === 1
+        && cr?.business_email === 'biz@e2eepsilon.example' && cr?.n === 1 && (await one(`SELECT count(*)::int AS n FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'E2E YouTuber Epsilon'`)).n === 0);
+      check('Megkeresés (Claude): kulcs nélkül 401 (GET és POST)', (await fetch(BASE + '/api/ingest/outreach')).status === 401
+        && (await fetch(BASE + '/api/ingest/outreach', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
+      const og = await (await page.request.get(BASE + '/api/ingest/outreach', { headers: auth })).json();
+      const rq = (og.requests ?? []).find((x) => x.creator?.name === 'E2E YouTuber Epsilon');
+      const bad = await (await page.request.post(BASE + '/api/ingest/outreach', { headers: auth, data: { items: [{ requestId: rq?.requestId, subject: 'Hello', body: 'Hi,\n\nWe would pay $300 for a video about our new VR game – would that work for you?' }] } })).json();
+      const good = await (await page.request.post(BASE + '/api/ingest/outreach', { headers: auth, data: { items: [{ requestId: rq?.requestId, subject: `${rq?.game?.name} – a VR game for your channel`,
+        body: `Hi,\n\nWe are Arctavia, an indie publisher. We enjoy your Quest roguelike videos and think ${rq?.game?.name} could be a good fit for your channel. Would you like to take a look?` }] } })).json();
+      check('Megkeresés (Claude): árat tartalmazó levél elutasítva; a jó levél piszkozat lesz', bad.results?.[0]?.ok === false && /Ár, díj/.test(bad.results?.[0]?.reason ?? '') && good.results?.[0]?.ok === true, JSON.stringify([bad.results?.[0], good.results?.[0]]));
+      await page.goto(BASE + `/kreatorok/kereses/${srch.id}`);
+      check('YouTuber OK: a találatnál „A levél kész” és link a Megkeresésekre', await page.locator('[data-testid=inf-ok-state][data-status=kesz] a[href="/kreatorok/megkeresesek"]').count() === 1);
+      await page.goto(BASE + '/kreatorok/megkeresesek');
+      const card = page.locator('[data-testid=outreach-card]:has-text("E2E YouTuber Epsilon")');
+      check('Megkeresések: a Claude levele piszkozat, Márk CC-ben, „Elküldöm” gombbal', (await card.locator('[data-testid=outreach-status]').textContent()) === 'Piszkozat'
+        && (await card.locator('[data-testid=outreach-cc]').inputValue()).includes('mark.ablonczy@arctavia.games') && await card.locator('[data-testid=outreach-send-now]').count() === 1);
+      await card.locator('[data-testid=outreach-send-now]').evaluate((el) => { el.scrollIntoView({ block: 'end' }); window.scrollBy(0, 140); }).catch(() => null);
+      await page.screenshot({ path: `${SHOTS}/p24b-megkeresesek-elkuldom.png` }).catch(() => null);
+      check('Megkeresések: nincs vízszintes túlcsordulás', await noOverflow());
+      await card.locator('[data-testid=outreach-send-now]').click();
+      await page.waitForSelector('[data-testid=outreach-card]:has-text("E2E YouTuber Epsilon") [role=status]:has-text("sorba állítva")', { timeout: 10000 }).catch(() => null);
+      const st = (await one(`SELECT d.status FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'E2E YouTuber Epsilon'`)).status;
+      check('„Elküldöm”: megerősítés után jóváhagyva és sorba állítva (a worker küldi, napi limittel)', st === 'sorban' || st === 'elkuldve', st);
+    }
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)

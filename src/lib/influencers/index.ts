@@ -17,7 +17,7 @@ import {
  * (YouTube / Twitch: hivatalos API, ha van kulcs; máshol csak forrásban szó szerint idézett szám), és csatornánként rangsorol.
  * Senkit nem keres meg, semmit nem küld. Kulcs nélkül (demó) csak jelölt mintaadat készül, „DEMÓ” felirattal.
  */
-export type SearchRow = { id: string; kind?: 'kereses' | 'import' | 'api'; params?: { targets?: { youtube: number; twitch: number }; queries?: string[]; twitchGames?: string[] }; quota_units?: number; label?: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; refresh_known: boolean; status: 'sorban' | 'fut' | 'kesz' | 'hiba' | 'chatre_var'; external?: boolean;
+export type SearchRow = { id: string; kind?: 'kereses' | 'import' | 'api'; params?: { targets?: { youtube: number; twitch: number }; queries?: string[]; twitchGames?: string[] }; quota_units?: number; label?: string; hardware: Hardware; channels: Channel[]; language: string; per_channel: number; refresh_known: boolean; status: 'sorban' | 'fut' | 'kesz' | 'hiba' | 'chatre_var'; external?: boolean; game_id?: string | null;
   progress: { phase?: string; waiting?: string | null; pool?: Partial<Record<Channel, number>>; notes?: string[]; tw?: { missing?: string[] }; done?: Channel[]; current?: Channel | null; errors?: Partial<Record<Channel, string>>; counts?: Partial<Record<Channel, number>>; filtered?: Partial<Record<Channel, number>>; known?: Partial<Record<Channel, number>> };
   error: string | null; demo: boolean; searches: number; cost_usd: string; created_at: string; started_at: string | null; finished_at: string | null; results?: number };
 export type ResultRow = { id: string; search_id: string; channel: Channel; name: string; url: string | null; url_checked: boolean; followers: number | null; followers_official: boolean;
@@ -26,16 +26,18 @@ export type ResultRow = { id: string; search_id: string; channel: Channel; name:
   language: string; score: number | null; confidence: string; parts: { key: string; label: string; weight: number; value: number | null }[]; why: string; known: boolean; first_seen_at: string | null;
   yt_link?: import('./discovery').YtLink | null };
 
-export async function requestSearch(input: { hardware: Hardware; channels: Channel[]; language: string; perChannel: number; refreshKnown?: boolean }, userId: string): Promise<string> {
+export async function requestSearch(input: { hardware: Hardware; channels: Channel[]; language: string; perChannel: number; refreshKnown?: boolean; gameId?: string | null }, userId: string): Promise<string> {
   const channels = CHANNELS.filter((c) => input.channels.includes(c));
   if (!channels.length) throw new ConflictError('NO_CHANNEL', 'Válassz legalább egy csatornát.');
   const busy = await q1(`SELECT 1 FROM influencer_searches WHERE status IN ('sorban', 'fut') AND kind <> 'api' AND created_at > now() - interval '1 hour'`);
   if (busy) throw new ConflictError('BUSY', 'Már fut egy keresés – várd meg, amíg elkészül.');
   if (externalActive()) {
     // külső AI mód: az app nem keres (nincs API-költség) – a kérés a chatre vár, a chat futtatja és betöltési kulccsal tölti be
-    const w = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, refresh_known, demo, external, status, created_by)
-      VALUES ($1,$2,$3,$4,$5,false,true,'chatre_var',$6) RETURNING id`,
-      [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(100, Math.max(5, Math.round(input.perChannel || 30))), !!input.refreshKnown, userId]);
+    // a játékhoz illő creatorok (Dani 2026-12-18: YouTuber-felkutatás a saját játékunkhoz) – a chat a játék adataival keres
+    const gameId = input.gameId && await q1(`SELECT 1 FROM games WHERE id = $1 AND merged_into IS NULL AND deleted_at IS NULL`, [input.gameId]) ? input.gameId : null;
+    const w = await q1<{ id: string }>(`INSERT INTO influencer_searches (hardware, channels, language, per_channel, refresh_known, demo, external, status, created_by, game_id)
+      VALUES ($1,$2,$3,$4,$5,false,true,'chatre_var',$6,$7) RETURNING id`,
+      [input.hardware, channels, (input.language || 'en').slice(0, 10), Math.min(100, Math.max(5, Math.round(input.perChannel || 30))), !!input.refreshKnown, userId, gameId]);
     await audit({ userId, action: 'influencer_search_requested', entityType: 'influencer_search', entityId: w!.id, details: { hardware: input.hardware, channels, external: true } });
     return w!.id;
   }
