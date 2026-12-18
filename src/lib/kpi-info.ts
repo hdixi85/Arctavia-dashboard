@@ -30,7 +30,7 @@ export const WEEK_INFO: Record<WeekKind, { label: string; period: string; title:
   ujjatek: { label: 'új talált játék', period: '7 nap', title: 'Új talált játékok (7 nap)',
     explain: 'Az utolsó 7 napban talált új VR-játék (bolti felderítés vagy projektkereső), amely átment a szűrőn (nem 2D app, eszköz vagy mod; levelezés még nincs vele), és nem jelölted „Nem érdekel”-nek. A kézzel felvett és a CSV-ből betöltött játék nincs benne. A pont nem feltétel – a kártyán látszik.' },
   ujcreator: { label: 'új talált creator', period: '7 nap', title: 'Új talált creatorok (7 nap)',
-    explain: 'Az utolsó 7 nap creator-kereséseiben (a Claude keresése vagy a mély felderítés) először megtalált creatorok – csatornánként egyszer. A korábban már megtalált, a CSV-ből betöltött és a próbaadat nincs benne. Megkeresés nem ment ki nekik.' },
+    explain: 'Az utolsó 7 nap creator-kereséseiben (a Claude keresése vagy a mély felderítés) először megtalált creatorok – csatornánként egyszer. A korábban már megtalált, a CSV-ből betöltött és a próbaadat nincs benne. A csempe csak számol: megkeresést nem küld, és nem jelzi, kit kerestünk már meg.' },
   tartalom: { label: 'kiment tartalom', period: '7 nap', title: 'Kiment tartalmak (7 nap)',
     explain: 'A posztnaplóban (Tartalmak) szereplő saját poszt / videó, amelynek megjelenési ideje az utolsó 7 napba esik. Ami nincs felvéve a posztnaplóba, vagy nincs megjelenési ideje, az nem számít bele.' },
 };
