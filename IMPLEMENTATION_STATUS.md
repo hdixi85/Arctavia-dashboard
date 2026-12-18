@@ -887,6 +887,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** `src/lib/own-finance.ts`, `src/lib/own-finance-util.ts`, `src/components/OwnFinanceCard.tsx`, `ma/page.tsx`, `OverviewBoard.tsx`. Migráció nem kellett.
 - **Ellenőrzés:** `tests/own-finance.test.ts` 9 teszt; mutáció 12/12; e2e +11 ellenőrzés (583/583, a Csapattag nem látja), képernyőkép `kepernyokepek-17/p18a-ma-sajat-eladasok.png`.
 
+## 63. Heti belső játékriport – hétfő 8:30 (V1.8 16. + 7.1; Dani 2026-12-18: esti csomag 3. része; az időpont az én javaslatom, Dani még nem erősítette meg) – a munkaágon, összevonás Dani engedélyével
+
+- **Mikor:** hétfőn 8:30 (Budapest) után egyszer, az előző hétről (hétfő 0:00 – vasárnap 23:59, Budapest; óraátállításnál is). Ha a hétfői futás kimaradt (pl. nem futott a szerver), a hét későbbi napján pótolja. Időpont: `WEEKLY_REPORT_TIME` (alapból `08:30`). Worker: percenként a `reminders()`-ben, az esti jelentés után.
+- **Hol:** Ma oldal, az esti jelentés alatt „📅 Heti játékriport” (becsukva; az értesítés linkje `/ma?heti=1` nyitva) + az előző 3 hét. Értesítés (app + push) **csak Admin / Csapattagnak**; a fő mondatban bizalmas szám nincs.
+- **Tartalom (csak adatbázisból, AI nélkül):** levelek (jött / ment / ebből magától / új játékbeküldés – ugyanazokkal a szűrőkkel, mint a vezetői összefoglaló); játékonként (legfeljebb 15) a hét levelei, a Publisher Score a hét elején és végén (ugyanúgy kerekítve, mint mindenhol), a hét döntései (Kell / Nem kell / További adat, felderítés Érdekel / Nem érdekel); versenytársak (legfeljebb 10): Steam-értékelésszám a hét eleji (a hét előtti 3 napon belüli) és a hét végi pillanatkép között, csak azonos szűréssel.
+- **Saját eladás (BIZALMAS, csak admin):** Steam darab / nettó USD a héten és az előző héten, alkalmazásonként (darab a játékon belüli vásárlás nélkül, mint a „Saját eladások” blokkban). Másnak a szerver le sem kéri. Hétfő 8:30-kor a Steam vasárnapja még tart (LA-idő) → a hét eleinte nem teljes; adminnak megjelenítéskor újraszámolja és elmenti, amíg a hét végéig meg nem érkezik az adat (addig a kártya kiírja: „frissül, amint a Steam-adat megérkezik”).
+- **Kód:** migráció 075 (`weekly_reports`), `src/lib/weekly-report.ts`, `src/components/WeeklyReportCard.tsx`, `ma/page.tsx`, `scripts/worker.ts`. Levelet nem küld, AI-t nem hív.
+- **Ellenőrzés:** `tests/weekly-report.test.ts` 7 teszt (óraátállítás, Olvasó nem kap értesítést, versenytárs nem kerül a játéklistára, utólagos eladás-frissítés); mutáció 16/16; e2e +6 ellenőrzés (a Csapattag nem látja az eladást), képernyőkép `kepernyokepek-17/p19a-ma-heti-riport.png`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

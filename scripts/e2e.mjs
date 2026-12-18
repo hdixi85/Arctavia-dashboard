@@ -2635,6 +2635,42 @@ try {
     await ctxF.close();
   }
 
+  // 30) Heti belső játékriport (V1.8 16. + 7.1): a mentett riport a Ma oldalon; a saját eladás csak adminnak
+  {
+    const own = await one(`SELECT id FROM games WHERE name = 'E2E Release Own'`);
+    // kitalált, mentett riport (a számítást a vitest ellenőrzi; itt a megjelenítést és a jogosultságot)
+    const data = { weekStart: '2026-12-07', weekEnd: '2026-12-13', at: new Date().toISOString(), mail: { inbound: 14, outbound: 9, auto: 4, pitches: 2 },
+      decisions: { kell: 1, nemKell: 0, tovabbiAdat: 0, erdekel: 1, nemErdekel: 0 },
+      games: [{ gameId: own.id, name: 'E2E Release Own', inbound: 3, outbound: 2, scoreBefore: 55, scoreAfter: 62, decisions: ['Döntés: Kell'] }], gamesTotal: 1,
+      competitors: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', reviewsFrom: 100, reviewsTo: 130, delta: 30, pctFrom: 90, pctTo: 91 }], competitorsTotal: 1 };
+    const secret = { sales: { coverage: '2026-12-13', complete: true, rows: [{ appid: '900077', name: 'E2E Release Own', gameId: own.id, units: 7, usd: 70.5, prevUnits: 5, prevUsd: 50 }] } };
+    await one(`INSERT INTO weekly_reports (week_start, headline, data, secret) VALUES ('2026-12-07', 'Múlt héten 14 levél jött, 9 ment ki (4 magától), 1 játéknál történt valami.', $1, $2) RETURNING 1`, [JSON.stringify(data), JSON.stringify(secret)]);
+    await page.goto(BASE + '/ma?heti=1');
+    await page.waitForSelector('[data-testid=weekly-card]');
+    check('Heti riport: az értesítés linkjéről nyitva jön, fő mondattal', await page.isVisible('[data-testid=weekly-body]') && ((await page.textContent('[data-testid=weekly-headline]')) ?? '').includes('14 levél jött'));
+    const wg = (await page.textContent('[data-testid=weekly-games]')) ?? '';
+    check('Heti riport: játékonként levelek, Publisher Score 55 → 62, döntés', wg.includes('3 be / 2 ki levél') && wg.includes('55 → 62') && wg.includes('Döntés: Kell'), wg);
+    check('Heti riport: versenytárs-delta (100 → 130, +30)', ((await page.textContent('[data-testid=weekly-competitors]')) ?? '').includes('+30'));
+    const ws = (await page.textContent('[data-testid=weekly-sales]')) ?? '';
+    check('Heti riport: admin látja a saját eladást (7 db · 70,50 USD; előző hét 5 db)', ws.includes('7 db') && ws.includes('70,50 USD') && ws.includes('5 db'), ws);
+    check('Heti riport: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.locator('[data-testid=weekly-card]').screenshot({ path: `${SHOTS}/p19a-ma-heti-riport.png` });
+    const ctxW = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pw = await ctxW.newPage();
+    pw.on('pageerror', (e) => errors.push('weekly-csapattag: ' + e.message));
+    await pw.goto(BASE + '/belepes');
+    await pw.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pw.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pw.click('button:has-text("Belépés")');
+    await pw.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pw.goto(BASE + '/ma?heti=1');
+    await pw.waitForSelector('[data-testid=weekly-card]');
+    const whtml = await pw.content();
+    check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50'));
+    await ctxW.close();
+  }
+
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
