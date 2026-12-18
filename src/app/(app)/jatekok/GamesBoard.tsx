@@ -145,7 +145,8 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">
           Potenciális Quest VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
-          YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). 2D app, eszköz, mod és Quest-változat nélküli játék nem kerül be (lásd „Kizárva”).
+          YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). A YouTube / Reddit / TikTok Quest nélküli (pl. csak PC-s) VR-játéka is megjelenik, „Quest-változat nem említve” jelöléssel;
+          a boltokból (Meta / SideQuest / Steam) a Quest nélküli játék, valamint a 2D app, eszköz és mod nem kerül be (lásd „Kizárva”).
           A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
           Ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
         </div>

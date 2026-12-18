@@ -16,7 +16,7 @@ import { fmtShort } from '@/lib/time';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import { RecapLine } from '@/components/RecapLine';
 import type { SyncStatus } from '@/lib/inbox';
-import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_ALL_EXPLAIN } from '@/lib/kpi-info';
+import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_ALL_EXPLAIN, WEEK_INFO, WEEK_KINDS } from '@/lib/kpi-info';
 
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
@@ -66,6 +66,12 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
           <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
         ))}
       </div>
+      {/* második sor (Dani 2026-12-18): utolsó 7 nap – új talált játék, új talált creator, kiment tartalom */}
+      {data.week && <div className="kpis kpis-week" data-testid="kpis-week">
+        {WEEK_KINDS.map((kind) => (
+          <Link key={kind} href={`/ma/lista/${kind}`} className="kpi" data-testid={`kpi-${kind}`}><b>{data.week![kind]}</b><span>{WEEK_INFO[kind].label}<em className="kpi-per">{WEEK_INFO[kind].period}</em></span></Link>
+        ))}
+      </div>}
       <div className="row" style={{ gap: 6 }}>{syncState && <SyncStatusLine s={syncState} />}<span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}

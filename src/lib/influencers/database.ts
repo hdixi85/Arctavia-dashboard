@@ -7,7 +7,7 @@ import { measure, median } from '../creators/util';
 import { twitchChannel, twitchConfigured } from '../creators/twitch';
 import { youtubeKey, ytChannel, ytRecentVideos } from '../creators/youtube';
 import type { ResultRow } from './index';
-import { CHANNELS, normKey, profileFromHandle, scoreResults, urlFitsChannel, type Channel, type Hardware } from './util';
+import { CHANNELS, normKey, profileFromHandle, scoreResults, urlFitsChannel, verifiedCount, type Channel, type Hardware } from './util';
 
 /**
  * Influencer-adatbázis: minden keresés és betöltés találatai egy listában (csatorna + profil szerint egyszer, piac-címkékkel),
@@ -41,6 +41,8 @@ export async function importFile(input: { hardware: Hardware; channel: Channel; 
     const fs = src(r.forras, r.handle);
     const vs = src(r.nezettseg_forras, r.handle);
     const es = src(r.email_forras, r.handle);
+    // követőszám csak forrással, és ha a szó szerinti idézetből (szoveg) ugyanez a szám olvasható ki (±2%) – különben „nincs adat”
+    const followers = r.kovetok != null && fs ? verifiedCount(r.kovetok, r.szoveg ?? '', [r.szoveg ?? '']) : null;
     const contacts = [
       ...(r.email && isValidEmail(r.email) && es ? [{ kind: 'email', value: r.email, source: es.url }] : []),
       ...(r.kapcsolat_oldal ? [{ kind: 'contact_page', value: r.kapcsolat_oldal, source: r.kapcsolat_oldal }] : []),
@@ -48,8 +50,8 @@ export async function importFile(input: { hardware: Hardware; channel: Channel; 
     ];
     const relevance = (r.friss ?? []).map((x) => ({ title: x.cim, url: src(x.forras)?.url ?? rel[0].url, date: /^\d{4}-\d{2}-\d{2}$/.test(x.datum ?? '') ? x.datum! : '' })).slice(0, 3);
     drafts.push({
-      channel: ch, name: r.nev.trim().slice(0, 200), url, url_checked: !!fitting, followers: r.kovetok ?? null, followers_official: false,
-      followers_source: r.kovetok != null && fs ? fs.url : null, followers_quote: r.kovetok != null ? (r.szoveg ?? '').slice(0, 200) : null, followers_at: r.kovetok != null ? day : null,
+      channel: ch, name: r.nev.trim().slice(0, 200), url, url_checked: !!fitting, followers, followers_official: false,
+      followers_source: followers != null && fs ? fs.url : null, followers_quote: followers != null ? (r.szoveg ?? '').slice(0, 200) : null, followers_at: followers != null ? day : null,
       avg_views: r.atlag_nezettseg ?? null, median_views: r.median_nezettseg ?? null, sample_n: r.minta ?? null,
       views_note: r.atlag_nezettseg != null ? `${r.nezettseg_megj ?? ''}${vs ? ` (forrás: ${vs.cim})` : ''}`.slice(0, 400) : ch === 'sajto' ? 'olvasottság nem mérhető' : (r.nezettseg_megj || 'nem mért').slice(0, 300),
       last_activity: /^\d{4}-\d{2}-\d{2}$/.test(r.utolso_aktivitas ?? '') ? r.utolso_aktivitas! : null, relevance, contacts,

@@ -194,6 +194,7 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .kpi-per { display: block; font-style: normal; font-size: 10.5px; color: var(--muted); opacity: .85; white-space: nowrap; }
 .recap { background: color-mix(in srgb, var(--info) 6%, transparent); border-left: 3px solid color-mix(in srgb, var(--info) 45%, transparent); padding: 4px 8px; border-radius: 6px; }
 .kpi.g b { color: #16A34A; } .kpi.r b { color: var(--bad); } .kpi.o b { color: #EA8A10; }
+.kpis-week .kpi b { font-size: 22px; }
 .exec { background: color-mix(in srgb, #2F6FED 8%, var(--panel)); border: 1px solid color-mix(in srgb, #2F6FED 25%, var(--line)); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
 .exec b { color: #2F6FED; }
 .odot { width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; }

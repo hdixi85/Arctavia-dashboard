@@ -33,7 +33,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| **14 Social Inbox, analitika** | **részben (14.1, munkaágon)** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés, analitika-nézet |
+| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67., munkaágon); lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
@@ -864,7 +864,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Migráció 073 (`project_leads`, források `yt_projects`, `web_projects` – KI). Pending: `projectLeads {open, webSearch, fetch, submit}` + szabály. Tesztek: `tests/project-finder.test.ts` (19 teszt; 7 szándékos hibából 7-et elkap: Quest-szabály, idézet-ellenőrzés, host-ellenőrzés, webkeresés-kapcsoló, napi keret, VR-szűrő, hiányzó adat = 0).
 - **Daninak kell:** `YOUTUBE_API_KEY` a Renderben (web + worker), ha még nincs; a két forrás bekapcsolása; a pontozás beállítása a végén. **Nyitott kérdés:** a Quest-említés nélküli (pl. csak PC VR-es) videókat is szeretné-e látni – most a „Kizárva” listára kerülnek.
 
-## 61. Megjelenés utáni mérés: +7 / +30 / +90 / +365, előrejelzés vs. tény (V1.8 7. és 15.; Dani 2026-12-18: „Ezen a szalon szeretnem ha folyamatosan dolgoznal az elore megirt terv szerint”) – a munkaágon, összevonás Dani engedélyével
+## 61. Megjelenés utáni mérés: +7 / +30 / +90 / +365, előrejelzés vs. tény (V1.8 7. és 15.; Dani 2026-12-18: „Ezen a szalon szeretnem ha folyamatosan dolgoznal az elore megirt terv szerint”) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Játékok → „Megjelenés után” (`/jatekok/megjelenes`), és a játék adatlapján a „Megjelenés után” blokk.
 - **Melyik játék:** saját (Steam-eladás vagy havi CSV) és tárgyalt (levelezés, projekt vagy Publisher Score) játék, ha van bolti linkje és ismert a megjelenési napja; versenytárs nem. Megjelenési nap: a bolt szerint; saját Steam-játéknál, ha a játéknál nincs megjelenési nap, az első eladás napja (kiírva).
@@ -877,7 +877,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/release-tracking.test.ts` 12 teszt; mutáció 11/11 (szándékos hibát a tesztek mind elkapják); e2e +11 ellenőrzés (573/573), képernyőképek `kepernyokepek-17/`.
 - **Megjegyzés:** a pitch-játékok többsége még nem jelent meg, és Publisher Score csak 2026-12-15 óta van – az előrejelzés-összesítő ezért eleinte üres („kevés adat”); a saját játékok eladási mérföldkövei a Steam-letöltésből azonnal megvannak.
 
-## 62. Ma oldal: „💰 Saját eladások” blokk – csak admin (V1.8 4.1 + 15.; Dani 2026-12-18: esti csomag 2. része) – a munkaágon, összevonás Dani engedélyével
+## 62. Ma oldal: „💰 Saját eladások” blokk – csak admin (V1.8 4.1 + 15.; Dani 2026-12-18: esti csomag 2. része) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Ma oldal, az esti jelentés alatt, alapból becsukva. Fejléc: a Steam utolsó 7 napja (darab, nettó USD, változás %). **Csak admin**: másnak a szerver le sem kéri, a HTML-ben sincs.
 - **Steam-eladás:** az utolsó teljes adatnapig (az utolsó sikeres letöltés előtti nap, függő / hibás nap előtt megáll – ugyanaz, mint a megjelenés utáni mérésnél; a függvény most `steamCoverageDay` a `steam-financial.ts`-ben) az utolsó 7 és 30 nap, az előtte lévő 7 / 30 naphoz mérve; játékonként (legfeljebb 5, utolsó 30 nap). Darab: nettó, játékon belüli vásárlás nélkül; USD: nettó, mindennel együtt (a játékon belüli vásárlást külön is kiírja). A Steam csak a változott napokat adja vissza: a hiányzó nap 0 eladás.
@@ -887,7 +887,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** `src/lib/own-finance.ts`, `src/lib/own-finance-util.ts`, `src/components/OwnFinanceCard.tsx`, `ma/page.tsx`, `OverviewBoard.tsx`. Migráció nem kellett.
 - **Ellenőrzés:** `tests/own-finance.test.ts` 9 teszt; mutáció 12/12; e2e +11 ellenőrzés (583/583, a Csapattag nem látja), képernyőkép `kepernyokepek-17/p18a-ma-sajat-eladasok.png`.
 
-## 63. Heti belső játékriport – hétfő 8:30 (V1.8 16. + 7.1; Dani 2026-12-18: esti csomag 3. része; az időpont az én javaslatom, Dani még nem erősítette meg) – a munkaágon, összevonás Dani engedélyével
+## 63. Heti belső játékriport – hétfő 8:30 (V1.8 16. + 7.1; Dani 2026-12-18: esti csomag 3. része; az időpont az én javaslatom, Dani még nem erősítette meg) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Mikor:** hétfőn 8:30 (Budapest) után egyszer, az előző hétről (hétfő 0:00 – vasárnap 23:59, Budapest; óraátállításnál is). Ha a hétfői futás kimaradt (pl. nem futott a szerver), a hét későbbi napján pótolja. Időpont: `WEEKLY_REPORT_TIME` (alapból `08:30`). Worker: percenként a `reminders()`-ben, az esti jelentés után.
 - **Hol:** Ma oldal, az esti jelentés alatt „📅 Heti játékriport” (becsukva; az értesítés linkje `/ma?heti=1` nyitva) + az előző 3 hét. Értesítés (app + push) **csak Admin / Csapattagnak**; a fő mondatban bizalmas szám nincs.
@@ -896,7 +896,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** migráció 075 (`weekly_reports`), `src/lib/weekly-report.ts`, `src/components/WeeklyReportCard.tsx`, `ma/page.tsx`, `scripts/worker.ts`. Levelet nem küld, AI-t nem hív.
 - **Ellenőrzés:** `tests/weekly-report.test.ts` 7 teszt (óraátállítás, Olvasó nem kap értesítést, versenytárs nem kerül a játéklistára, utólagos eladás-frissítés); mutáció 16/16; e2e +6 ellenőrzés (a Csapattag nem látja az eladást), képernyőkép `kepernyokepek-17/p19a-ma-heti-riport.png`.
 
-## 64. Saját eladási adat: Excel (.xlsx) import (V1.8 15.; Dani 2026-12-18: esti csomag 4. része) – a munkaágon, összevonás Dani engedélyével
+## 64. Saját eladási adat: Excel (.xlsx) import (V1.8 15.; Dani 2026-12-18: esti csomag 4. része) – **összevonva (Dani: „Mehet”, 2026-12-18): PR #74**; élesítés ellenőrizve
 
 - **Hol:** Beállítások → Saját eladási adatok → a feltöltés most .xlsx-et is elfogad (legfeljebb 5 MB). **Csak admin** (ugyanaz a végpont, mint a CSV-nél). A régi .xls-t nem olvassa – érthető üzenetet ad (mentsd .xlsx-ként vagy CSV-ként).
 - **Működés:** a szerver az Excel-munkalapot szöveges táblázattá alakítja, utána **ugyanaz** fut, mint a CSV-nél (oszlop-leképezés, ellenőrzés, előnézet, jóváhagyás, duplikátum-tiltás). Több munkalapnál választó (az első lapon kezd; ha ott nincs fejléc + adatsor, kiírja, melyik lapon, és hogy válassz másikat). Lapváltáskor az előző előnézet elvetődik.
@@ -904,6 +904,49 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Biztonság:** nincs új csomag – a ZIP-et a Node beépített zlib-je bontja ki (eltérés a tervtől, ahol új függőséget írtam). Korlátok: 5 MB fájl, legfeljebb 2000 rész, kibontva részenként legfeljebb 30 MB (a hazudott méretű „ZIP-bombát” is megállítja), jelszavas / ZIP64-es / ismeretlen tömörítésű fájl → érthető hiba.
 - **Kód:** `src/lib/own-data/xlsx.ts`, `src/app/api/own-data/route.ts` (`feltoltes_xlsx`), `OwnDataImport.tsx`. Migráció nem kellett.
 - **Ellenőrzés:** `tests/xlsx-import.test.ts` 6 teszt (kitalált adatú minta: `tests/fixtures/sales-sample.xlsx`); mutáció 13/14 (a 14. egyenértékű: ugyanazt az eredményt adja); e2e +7 ellenőrzés (első lap hiba + választó, lapváltás után a régi hiba eltűnik, „Havi adat” előnézet „új: 3”, belépés nélkül 401); a 3. és 4. rész együtt: vitest 703/703, e2e 596/596, képernyőkép `kepernyokepek-17/p20a-excel-import.png`.
+
+## 65. Creator-keresések az esti ütemezett futásban (Dani 2026-12-18: „Este fussanak”) – munkaágon
+
+- **Mi változott:** a Creatorok → Keresés gombbal rögzített (külső módban „a chatre vár”) keresést eddig senki nem dolgozta fel – a nappali ütemezett futás utasítása kihagyta. Most külön **esti ütemezett feladat** végzi: hétköznap 19:10 (Budapest), a felület is ezt írja ki.
+- **Végpont:** `GET /api/ingest/influencers` (csak betöltési kulccsal) – a váró kérések (futásonként legfeljebb 2, a `remaining` az összes), a már ismert creatorok, a szabályok (`howTo`) és a pontos betöltési formátum; `blockedHosts`: YouTube, TikTok, Instagram, X, Twitch, Facebook, Reddit, SteamDB – ezeket az oldalakat a Claude nem nyitja meg, csak a keresőtalálatot használja. A betöltés a meglévő `POST /api/ingest/influencers` (kérésenként egy hívás; a kérés ettől „kész”).
+- **Új ellenőrzés (nulla hallucináció):** a betöltött követőszám csak akkor marad, ha van forrása, és a szó szerinti idézetből (`szoveg`, pl. „1.2M subscribers”) ugyanaz a szám olvasható ki (±2%); különben „nincs adat”. Ez a kézi JSON-betöltésre is vonatkozik.
+- **Senkit nem keres meg**, levelet nem ír, nem küld; az ütemezett feladat csak listát gyűjt forrással.
+- **Kód:** `src/lib/ingest.ts` (`influencerRequestList`, `influencersForChat`), `src/app/api/ingest/influencers/route.ts` (GET), `src/lib/influencers/database.ts` (idézet-ellenőrzés), Creatorok szövegei. Migráció nem kellett.
+- **Ellenőrzés:** `tests/creator-evening.test.ts` 2 teszt; mutáció 1/1 (idézet-ellenőrzés kivéve → elbukik); e2e +1 ellenőrzés.
+- **Ütemezett feladat:** csak élesítés után hozom létre (addig a végpont nincs fent).
+
+## 66. Projektkereső: a Quest nélküli (pl. csak PC-s) VR-játék is megjelenik (Dani 2026-12-18: „Jelenjenek”) – munkaágon
+
+- **Előtte:** a YouTube / Reddit / TikTok találat, amely nem említ Quest-változatot, a „Kizárva” listára került, adatlap nélkül.
+- **Most:** adatlapot kap, és a Projektkereső fülön kártyaként látszik: „Platform: PC VR – Quest-változat nem említve” sor, a címke „VR (Quest nélkül)” (nem „Quest VR”). A platform a videó / poszt szövegéből: SteamVR / PC VR / Steam / PC → „PC VR”, PS VR2 → „PS VR2”, különben „VR”.
+- **Projekt-pont:** a „VR / Quest illeszkedés” szempont ilyenkor 0 pont („Quest-változat nem említve”) – ugyanannyi, mint eddig a hiányzó adat; a többi szempont ugyanúgy számít. (A pontozást Dani a végén állítja be.)
+- **Nem változott:** az „Új vizsgált játékok” bolti felderítése (Meta / SideQuest / Steam) – ott a Quest nélküli játék továbbra is „Kizárva” (Dani 2026-12-17-i döntése). Csak a projektkereső-találathoz kötött, felderített játék kerül be Quest nélkül (kézi / CSV felvételnél továbbra is Quest kell).
+- **Kód:** `src/lib/project-leads.ts` (`nonQuestPlatforms`, `attach`), `src/lib/games/index.ts` (`SCOUT_BASE_SQL`), `src/lib/game-cards.ts` (`noQuest`, `projInputOf`), `src/lib/project-score.ts`, `GameCards.tsx`, `GamesBoard.tsx`. Migráció nem kellett.
+- **Ellenőrzés:** `tests/project-finder.test.ts` (+2 teszt, 2 frissítve); mutáció 5/5; e2e +1 ellenőrzés (a kártyán „VR (Quest nélkül)” címke, nem „Quest VR”), képernyőkép `kepernyokepek-18/p21a-projektkereso-pcvr.png`.
+
+## 67. Tartalmak kimutatás (leírás 14., analitika-nézet) – munkaágon
+
+- **Hol:** Tartalmak → „📊 Kimutatás” (`/tartalmak/kimutatas`), a Lista mellett. Ugyanaz látja, aki a Tartalmakat (Játékok terület); bizalmas adat nincs benne.
+- **Mit mutat (csak a mentett mérésekből, becslés nélkül; a nem mért „—”, nem 0):**
+  - összesítő: tartalmak száma, ebből mért, összes nézés (a legutóbbi mérések összege);
+  - platformonként: tartalom, mért, nézés, lájk / reakció, komment, a 7. napi mérés mediánja (hány poszt alapján), a legnézettebb poszt;
+  - heti nézésnövekedés az utolsó 8 hétre (hétfő–vasárnap, budapesti éjféltől): posztonként a hét végi utolsó mérés mínusz a hét előtti utolsó mérés; a héten megjelent poszt 0-ról indul; ha egy posztnak a hét előtt nem volt mérése, kimarad, és „részleges”-ként jelezzük;
+  - a 10 legnézettebb tartalom (a 7. napi számmal, ha volt ilyen mérés);
+  - játékonként: tartalom, mért, nézés (link a játék szűrt listájára).
+- **Kód:** `src/lib/content/analytics.ts`, `src/app/(app)/tartalmak/kimutatas/page.tsx`, `ContentBoard.tsx` (nézetváltó). Migráció nem kellett. Levelet nem küld, AI-t nem hív.
+- **Ellenőrzés:** `tests/content-analytics.test.ts` 4 teszt (budapesti héthatár, „részleges”, nem mért ≠ 0); mutáció 6/6; e2e +4 ellenőrzés, képernyőkép `kepernyokepek-18/p22a-tartalmak-kimutatas.png`.
+## 68. Ma oldal: második csemposor – utolsó 7 nap (Dani 2026-12-18) – munkaágon
+
+- **Kérés:** „A ma hoz kellene a csempék alá még egy sor csempe, ahol azt írná, hány új nekünk potenciálisan alkalmas játékot talált, creatort talált és hány média tartalom ment ki a mi játékainknak”; időszak: „Utolsó 7 nap”.
+- **Csempék (az első sor alatt, „7 nap” jelöléssel; kattintásra a lista – a szám = a lista hossza, ugyanaz a lekérdezés):**
+  - **új talált játék:** a bolti felderítés vagy a projektkereső 7 napon belül talált VR-játéka, amely átment a szűrőn (az „Új vizsgált játékok” köre: nem 2D app / eszköz / mod, nincs levelezés), és nincs „Nem érdekel”-nek jelölve. A kézzel felvett és a CSV-ből betöltött játék nem „talált”. A pont nem feltétel (a kártyán látszik).
+  - **új talált creator:** a creator-keresések (Claude / mély felderítés) 7 napon belül először megtalált creatorai, csatornánként egyszer; a már korábban megtalált, a CSV-import és a próbaadat nincs benne.
+  - **kiment tartalom:** a posztnapló saját posztjai, amelyek megjelenési ideje az utolsó 7 napba esik (jövőbeli, törölt, időpont nélküli nem).
+- **Kód:** `src/lib/week-tiles.ts` (`WEEK_SQL`, `weekCounts`, `weekList`), `src/lib/kpi-info.ts` (`WEEK_INFO`, `LIST_INFO`), `OverviewBoard.tsx`, `/ma/lista/[kind]`. Migráció nem kellett. Csak olvas: levelet, feladatot, megkeresést nem hoz létre.
+- **Ellenőrzés:** `tests/week-tiles.test.ts` 4 teszt; mutáció 13/13; e2e +4 ellenőrzés, képernyőképek `kepernyokepek-18/p23a-ma-7nap-csempek.png`, `p23b-ma-uj-creatorok.png`.
+
+- **A 65–68. ÖSSZEVONVA (Dani: „élesítsd ha zöld”, 2026-12-18): PR #76**; az összevont kódon vitest 731/731, e2e 606/606.
+- **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

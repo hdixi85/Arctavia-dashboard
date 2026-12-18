@@ -1,6 +1,13 @@
-import { authIngest, InfIngest, ingestInfluencers } from '@/lib/ingest';
+import { authIngest, InfIngest, influencersForChat, ingestInfluencers } from '@/lib/ingest';
 
 export const maxDuration = 120;
+/** A chatre váró creator-keresések + a szabályok és a betöltési formátum (az esti ütemezett futásnak). Csak betöltési kulccsal. */
+export async function GET(req: Request) {
+  const a = await authIngest(req);
+  if (a instanceof Response) return a;
+  return Response.json(await influencersForChat());
+}
+
 /** A chatben gyűjtött, forrással ellenőrzött creator-lista betöltése (csomag; opcionálisan egy rögzített kérés teljesítése). Csak betöltési kulccsal. */
 export async function POST(req: Request) {
   const a = await authIngest(req);

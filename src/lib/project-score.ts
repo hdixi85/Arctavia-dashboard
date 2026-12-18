@@ -32,7 +32,7 @@ const band = (n: number | null, bands: readonly (readonly [number, number])[]): 
 // ---------------------------------------------------------------------------------------------
 export type ProjInput = {
   /** Quest-jelleg forrása: Meta Quest-bolt (link vagy SideQuest-adat Meta-tétellel), SideQuest-saját (sideload), vagy csak a videó / poszt szövege említi */
-  quest: 'meta_store' | 'sidequest' | 'lead' | null;
+  quest: 'meta_store' | 'sidequest' | 'lead' | 'nincs' | null;
   developer: string; publisher: string;
   /** van-e bolti adat (SideQuest / Meta-oldal / Steam) – a kiadó hiánya csak ilyenkor jelent „saját kiadást” */
   hasStoreData: boolean;
@@ -53,9 +53,11 @@ export function projectScore(i: ProjInput, s: ProjSettings): ProjScore {
     const r = rating === null ? null : Math.max(0, Math.min(10, rating));
     out.push({ key, label: PROJ_LABEL[key], weight, rating: r, points: r === null ? 0 : Math.round((r / 10) * weight * 10) / 10, note });
   };
-  // VR / Quest: a Meta Quest-boltban van → 10; SideQuest-saját (sideload) Quest-játék → 8; csak a videó / poszt szövege említi → 6 (nem ellenőrzött)
-  add('vr', i.quest === 'meta_store' ? 10 : i.quest === 'sidequest' ? 8 : i.quest === 'lead' ? 6 : null,
-    i.quest === 'meta_store' ? 'Meta Quest-boltban' : i.quest === 'sidequest' ? 'SideQuest (sideload)' : i.quest === 'lead' ? 'a videó / poszt szövege szerint Quest (nem ellenőrzött)' : 'nincs adat');
+  // VR / Quest: a Meta Quest-boltban van → 10; SideQuest-saját (sideload) Quest-játék → 8; csak a videó / poszt szövege említi → 6 (nem ellenőrzött);
+  // Quest-változat nem említve (projektkereső, pl. csak PC-s VR – Dani 2026-12-18: megjelenik) → 0
+  add('vr', i.quest === 'meta_store' ? 10 : i.quest === 'sidequest' ? 8 : i.quest === 'lead' ? 6 : i.quest === 'nincs' ? 0 : null,
+    i.quest === 'meta_store' ? 'Meta Quest-boltban' : i.quest === 'sidequest' ? 'SideQuest (sideload)' : i.quest === 'lead' ? 'a videó / poszt szövege szerint Quest (nem ellenőrzött)'
+      : i.quest === 'nincs' ? 'Quest-változat nem említve (a szöveg szerint csak más VR-platform)' : 'nincs adat');
   // Érdeklődés: a legjobb mért jel; ha nincs mért szám, a Publisher Score „Wishlist és közönség” szempontja
   const sig: { r: number; note: string }[] = [];
   const yt = band(i.signals.youtubeViews, BANDS.youtubeViews); if (yt !== null) sig.push({ r: yt, note: `YouTube: ${fmt(i.signals.youtubeViews!)} megtekintés` });
