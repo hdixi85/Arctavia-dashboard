@@ -140,6 +140,9 @@ describe('Pénzügy és jogi szűrő', () => {
     expect(stripQuoted(quoted)).toBe('Thanks, here is the trailer.\n');
     expect(stripQuoted('Line one\n> quoted contract\nLine two')).toBe('Line one\nLine two');
     expect(stripQuoted('Hi\nOn Mon, Dec 15, 2026 at 10:00 AM Arctavia <info@arctavia.games>\nwrote:\n> NDA')).toBe('Hi');
+    // a partner idézet alá írt saját válasza megmarad (abban az NDA megállít)
+    expect(stripQuoted('On Mon, Arctavia <info@arctavia.games> wrote:\n> Could you send the build?\nSure – but we need an NDA signed first.')).toContain('NDA');
+    expect(stripQuoted('Szia,\nKovács Péter <p@x.hu> írta:\n> régi szöveg')).toBe('Szia,');
     const t = await thr('Publishing pitch: Lantern');
     const d = (await draft(t.id))!;
     await q(`UPDATE drafts SET body = $2, tags = '{}', auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id, REPLY]);

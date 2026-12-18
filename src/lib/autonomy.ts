@@ -377,8 +377,10 @@ async function ingestChatAnswers(items: z.infer<typeof ChatAnswer>[], keyId: str
 }
 
 /** A chat választerv-betöltésénél: a tervezet kategóriája (null = nem rutin → ember dönt). */
-export async function setDraftCategory(threadId: string, category: Category | null) {
-  await q(`UPDATE drafts SET auto_category = $2 WHERE thread_id = $1 AND status = 'aktiv'`, [threadId, category]);
+export async function setDraftCategory(threadId: string, category: Category | null, draftId?: string) {
+  // QA 2026-12-18: ha megvan, csak arra a tervezetre, amelyet a chat most írt (ha közben másik lett az aktív, az nem kap témát)
+  if (draftId && category) await q(`UPDATE drafts SET auto_category = $2 WHERE id = $1 AND status = 'aktiv'`, [draftId, category]);
+  else await q(`UPDATE drafts SET auto_category = $2 WHERE thread_id = $1 AND status = 'aktiv'`, [threadId, category]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -451,14 +453,15 @@ async function candidates(): Promise<Candidate[]> {
  * a mi korábbi levelünket is tartalmazhatja – az ott lévő szó nem a partner mostani kérése.
  */
 export function stripQuoted(text: string): string {
+  // csak az idézett („> …”) sorok és az idézet fejléce („On … wrote:”, „… írta:”) marad ki – a partner idézet alá írt saját szövege és a
+  // továbbított levél (nincs „>” jel) megmarad, hogy abban a jogi / pénzügyi szó továbbra is megállítsa a küldést
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    if (/^\s*-{2,}\s*(original message|eredeti üzenet|forwarded message|továbbított üzenet)/i.test(l)) break;
-    if (/^\s*(on\b.{0,200}\bwrote:|.{0,200}\b(írta|ezt írta)\s*:)\s*$/i.test(l)) break;
-    if (/^\s*(on\b.{0,200})$/i.test(l) && /wrote:\s*$/i.test(lines[i + 1] ?? '')) break;   // több sorba tört „On …\n… wrote:”
     if (/^\s*>/.test(l)) continue;
+    if (/^\s*on\s.{0,200}wrote:\s*$/iu.test(l) || /írta:\s*$/iu.test(l)) continue;
+    if (/^\s*on\s.{0,200}$/iu.test(l) && /^\s*.{0,200}wrote:\s*$/iu.test(lines[i + 1] ?? '') && /^\s*>/.test(lines[i + 2] ?? '>')) { i++; continue; }   // több sorba tört fejléc
     out.push(l);
   }
   return out.join('\n');

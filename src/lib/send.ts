@@ -393,7 +393,7 @@ export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reco
   const moved = await q(`UPDATE send_jobs SET status = 'ellenorzes_alatt', last_error = 'A küldés közben megszakadt (pl. újraindulás) – visszaellenőrizzük.', updated_at = now()
      WHERE status = 'kuldes_alatt' AND updated_at < now() - interval '15 minutes' RETURNING id`);
   const due = await q<{ id: string; approved_by: string }>(`SELECT j.id, a.approved_by FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
-     WHERE j.status = 'ellenorzes_alatt' AND j.updated_at < now() - interval '5 minutes' ORDER BY j.updated_at LIMIT $1`, [limit]);
+     WHERE j.status = 'ellenorzes_alatt' AND j.updated_at < now() - interval '5 minutes' AND j.created_at > now() - interval '2 days' ORDER BY j.updated_at LIMIT $1`, [limit]);
   let reconciled = 0;
   for (const j of due) {
     try { await reconcileJob(j.id, j.approved_by); reconciled++; } catch { /* a postafiók épp nem elérhető – a következő körben újra */ }

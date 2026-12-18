@@ -52,12 +52,13 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
   return tx(async (c) => {
     // QA 2026-12-18: a chat a régebbi levélre írt választ – ha közben új bejövő levél jött, a zár alatt is ellenőrizzük (különben a régi levélre írt
     // szöveg az újra menne ki). expectInbound = a chat által látott utolsó bejövő levél Gmail-azonosítója.
+    // zárolási sorrend: előbb a tervezet, utána a szál – ugyanaz, mint a küldésnél (approveAndSend), hogy ne akadjanak össze
+    const d = (await c.query<{ id: string; version: number; edited: boolean; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean; reply_to_message_id: string; source: string }>(
+      `SELECT id, version, edited, to_addrs, cc_addrs, reply_all, reply_to_message_id, source FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
     if (expectInbound !== undefined) {
       const cur = (await c.query<{ p: string | null }>(`SELECT (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS p FROM mail_threads t WHERE t.id = $1 FOR UPDATE`, [threadId])).rows[0];
       if ((cur?.p ?? null) !== (expectInbound ?? null)) return { draftId: null, edited: false, stale: true };
     }
-    const d = (await c.query<{ id: string; version: number; edited: boolean; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean; reply_to_message_id: string; source: string }>(
-      `SELECT id, version, edited, to_addrs, cc_addrs, reply_all, reply_to_message_id, source FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
     const pending = d ? (await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = $1 AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt')`, [d.id])).rowCount : 0;
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
     // a válasz mindig a szál legutolsó bejövő levelére szól (ugyanaz, amit a küldés frissnek tekint: mail_threads.last_inbound_id)
@@ -143,12 +144,12 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   /** a chat szövege NEM került a tervezetbe (kézzel átírt / küldés alatt lévő tervezet, vagy közben válaszoltunk) – ilyenkor a chat témája sem vonatkozhat rá */
   draftKept?: boolean;
   /** ez a betöltés írta a tervezet szövegét – csak ilyenkor kaphat témát (QA 2026-12-18) */
-  written?: boolean }> {
+  written?: boolean; draftId?: string }> {
   const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
       (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
   if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
   if (t.hidden_at) return { ok: false, reason: 'A szál el van rejtve az appban.', threadId: t.id };
-  if (expectLastInbound && t.last_inbound_provider && expectLastInbound !== t.last_inbound_provider) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
+  if ((expectLastInbound ?? null) !== (t.last_inbound_provider ?? null)) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
   const ctx = await contextFor(t.id);
   if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
   const item = await storeBriefItem(t.id, ctx, ai, 'chat', expectLastInbound);
@@ -181,7 +182,7 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   }
   if (item.replyIncomplete?.length)
     return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
-  return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}), ...(item.written && ai.needsReply ? { written: true } : {}) };
+  return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}), ...(item.written && ai.needsReply ? { written: true, draftId: item.draftId ?? undefined } : {}) };
 }
 
 

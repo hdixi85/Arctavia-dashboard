@@ -250,7 +250,7 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // 2026-12-17: ha a chat szövege nem került a tervezetbe (kézzel átírt tervezet), a chat témája sem kerülhet rá – különben az ember
     // jóváhagyatlan szövege menne ki magától. QA 2026-12-18: témát CSAK az a tervezet kaphat, amelynek szövegét most a chat írta
     // (üres válasz / „nem kell válasz” esetén a meglévő – pl. sablon – tervezet téma nélkül marad, a régi téma is törlődik).
-    if (r.ok && r.threadId && !r.draftKept) await setDraftCategory(r.threadId, r.written ? (cat ?? null) : null);
+    if (r.ok && r.threadId && !r.draftKept) await setDraftCategory(r.threadId, r.written ? (cat ?? null) : null, r.draftId);
     // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
     if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
     // döntési kártya (Dani 2026-12-17): a Claude javaslata – csak a mostani bejövő levélre szól; számot csak a levelezésből
