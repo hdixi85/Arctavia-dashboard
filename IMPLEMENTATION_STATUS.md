@@ -959,7 +959,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   4. Megkeresések: „Elküldöm” gomb a piszkozaton – megerősítő ablak (feladó, címzett, másolat, tárgy), utána jóváhagyás + sorba állítás egy lépésben; a worker küldi (napi max. 25, 2–4 perc szünettel). E-mail nélküli creatornál „kézi átvétel”.
 - **Talált hiba, javítva:** külső AI módban a Lista fülről indított AI-s megkeresés szövegét eddig a demó-író készítette (az app nem hívja az API-t). Most a kérés a Claude-ra vár, mint az OK-nál; a „sablon szó szerint” mód azonnal kész. Játékcserénél külső módban a demó-író nem írja át a levelet – az app kéri, hogy vesd el, és kérj újat.
 - **Kód:** migráció 076 (`outreach_requests`, `influencer_searches.game_id`), `src/lib/outreach-requests.ts`, `src/lib/outreach.ts` (`outreachSkipReason`, `insertOutreachDraft`, `markCc`, `exampleTerms`), `/api/influencers/results/[id]/ok`, `/api/ingest/outreach`; a pendingben `outreachRequests`. Felület: `SearchForm`, `ResultsView` (OK), `OutreachBoard` („Elküldöm”, „a Claude írja: N”).
-- **Ellenőrzés:** `tests/youtuber-outreach.test.ts` 8 teszt; mutáció 17/17; e2e +8 ellenőrzés; teljes: vitest 739/739, e2e 614/614, képernyőképek `kepernyokepek-19/p24a-youtuber-ok.png`, `p24b-megkeresesek-elkuldom.png`.
+- **Ellenőrzés:** `tests/youtuber-outreach.test.ts` 8 teszt; mutáció 17/17; e2e +8 ellenőrzés; teljes (a PR #77-tel beolvasztva): vitest 741/741, e2e 614/614, képernyőképek `kepernyokepek-19/p24a-youtuber-ok.png`, `p24b-megkeresesek-elkuldom.png`.
 - **Élesítés után:** a két ütemezett feladat promptjába kerül az `outreachRequests` lépés (megírja, soha nem küld).
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
