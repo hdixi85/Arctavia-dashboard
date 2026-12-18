@@ -14,6 +14,8 @@ import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { placeholders } from '@/lib/placeholders';
 import { isFreeMailDomain } from '@/lib/email';
+import type { GameCard } from '@/lib/game-cards';
+import { GameHero } from './GameHero';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
@@ -35,7 +37,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
 
-export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc', coach }: { data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc'; coach?: React.ReactNode }) {
+export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc', coach, game = null }: { game?: GameCard | null; data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc'; coach?: React.ReactNode }) {
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
@@ -103,12 +105,26 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             {m.attachments.length > 0 && <div className="row tiny" style={{ marginTop: 6 }}>{m.attachments.map((a) => { const dk = (data.decks ?? []).find((d) => d.message_id === m.id && d.name === a.name); return <span key={a.name} className="badge b-info" data-testid={dk?.status === 'kesz' ? 'deck-read' : undefined} title={dk?.error ?? undefined}>📎 {a.name} ({Math.max(1, Math.round(a.size / 1024))} kB){dk?.status === 'kesz' ? ` · deck beolvasva${dk.pages ? `, ${dk.pages} oldal` : ''}` : dk ? ' · nem olvasható' : ''}</span>; })}</div>}
           </article>
   );
+  // Dani 2026-12-18 (A-vázlat): „Mit válaszolnánk” a játékkártya és az összefoglaló után, gyors Elküldöm / Átírom gombbal
+  const quickReply = c.draft_summary && (
+    <div className="card" data-testid="draft-summary"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
+      {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
+      <div className="row" style={{ marginTop: 6 }}>{c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}{(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
+        {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>
+      {canReply && <div className="row" style={{ gap: 8, marginTop: 10 }}>
+        <button className="btn primary" style={{ flex: 1 }} disabled={busy || ph.length > 0 || !body.trim()} data-testid="quick-send"
+          onClick={async () => { if (dirty && !(await save())) return; setSending(true); }}>Elküldöm</button>
+        <a className="btn" style={{ flex: 1, textAlign: 'center' }} href="#valasz" data-testid="quick-edit">Átírom</a>
+      </div>}
+    </div>
+  );
   return (
     <div className="stack">
+      {game && <GameHero g={game} />}
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{c.subject}</h2>
         <GameFacts c={c} />
-        {(c as typeof c & { game_id?: string | null }).game_id && <Link className="lnk small" href={`/jatekok/${(c as typeof c & { game_id?: string | null }).game_id}`} data-testid="thread-game-link">◈ Játék adatlap ›</Link>}
+        {!game && (c as typeof c & { game_id?: string | null }).game_id && <Link className="lnk small" href={`/jatekok/${(c as typeof c & { game_id?: string | null }).game_id}`} data-testid="thread-game-link">◈ Játék adatlap ›</Link>}
         {(data.keys ?? []).length > 0 && (
           <div className="keys small" data-testid="game-keys"><b>🔑 Kulcs a levélben</b> <span className="tiny muted">(csak belső – ne továbbítsd partnernek)</span>
             {(data.keys ?? []).map((k) => <div key={k.code} className="row" style={{ gap: 6 }}><span className="tiny muted">{k.platform}:</span><code>{k.code}</code>
@@ -194,22 +210,18 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
           {(c.project_id || c.topic) && <a className="tiny muted" href={`/levelek/tema/${encodeURIComponent(c.project_id ? 'p:' + c.project_id : 't:' + (c.topic ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}`}>A téma összes levele ›</a>}
         </div>
       )}
+      <SummaryCard c={c} messageCount={messages.length} />
+      {quickReply}
       {data.publisherScore && <PublisherScorePanel s={data.publisherScore} threadId={data.card.id} />}
       {!data.publisherScore && c.is_pitch && <div className="card small muted" data-testid="ps-pending"><b>Publisher Score:</b> még nincs – a Claude a következő futáskor pontozza.</div>}
       {data.evaluation && (
         <details className="card" data-testid="thread-evaluation"><summary className="small"><b>Játék-adatok</b> <span className="tiny muted">(levelekből és a boltból, pont nélkül)</span></summary>
           <div style={{ marginTop: 8 }}><EvaluationPanel e={data.evaluation} threadId={c.id} /></div></details>
       )}
-      <SummaryCard c={c} messageCount={messages.length} />
       <StoreCard c={c} />
       <MeetingPanel c={c} meetings={data.meetings ?? []} open={meetingOpen} setOpen={setMeetingOpen} />
       {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A „Nincs válasz” gombbal lezárhatod.</div>}
       {c.no_reply_suggested && c.state === 'nem_igenyel' && !c.state_overridden && <div className="alert info small">Az AI nem igénylőnek sorolta: {c.no_reply_reason || 'nincs mire válaszolni'}. Ha mégis válaszolnál, a „Visszasorolás” gombbal tervezet készül.</div>}
-      {c.draft_summary && <div className="card"><div className="lbl">{c.draft_source === 'utankovetes' ? 'Utánkövetés – mit írnánk' : 'Mit válaszolnánk'}</div><div style={{ marginTop: 4 }}>{c.draft_summary}</div>
-        {c.draft_risk_note && <div className="alert warn small" style={{ marginTop: 8 }}>{c.draft_risk_note}</div>}
-        <div className="row" style={{ marginTop: 6 }}>{c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}{(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}{(c.draft_risk_flags ?? []).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
-          {c.draft_decision_deadline && <span className="badge b-bad">Döntési határidő: {fmtDate(c.draft_decision_deadline)}</span>}</div>
-      </div>}
 
       <div className="section-title">Szál előzményei ({messages.length})</div>
       <div className="stack" data-testid="messages">
@@ -245,7 +257,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
 
       {canReply && (
         <>
-          <div className="section-title">Válasz</div>
+          <div className="section-title" id="valasz">Válasz</div>
           <div className="card stack">
             <details className="small" data-testid="recipients" style={{ minWidth: 0 }}><summary className="muted ellipsis">Címzett: <b>{to || '—'}</b>{cc ? ` · CC: ${cc}` : ''} · {bccOn ? `Márk másolatban (${copyMode.toUpperCase()})` : 'Márk nélkül'}</summary>
               <div className="stack" style={{ marginTop: 8 }}>
