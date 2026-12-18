@@ -9,13 +9,14 @@ import { CHANNEL_LABEL, CHANNELS, HARDWARE_LABEL, type Channel, type Hardware } 
 const ST: Record<string, [string, string]> = { sorban: ['Sorban / fut', 'b-info'], fut: ['Fut…', 'b-info'], kesz: ['Kész', 'b-ok'], hiba: ['Hiba', 'b-bad'], chatre_var: ['A chatre vár', 'b-warn'] };
 const LANGS: [string, string][] = [['en', 'Angol'], ['hu', 'Magyar'], ['de', 'Német'], ['fr', 'Francia'], ['es', 'Spanyol'], ['ja', 'Japán']];
 
-export function SearchForm({ items, keys, canSearch = true, external = false }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean }; canSearch?: boolean; external?: boolean }) {
+export function SearchForm({ items, keys, canSearch = true, external = false, games = [] }: { items: SearchRow[]; keys: { ai: boolean; youtube: boolean; twitch: boolean }; canSearch?: boolean; external?: boolean; games?: { id: string; name: string }[] }) {
   const router = useRouter();
   const [hw, setHw] = useState<Hardware>('vr');
   const [chs, setChs] = useState<Channel[]>(['youtube', 'tiktok', 'x', 'twitch', 'sajto']);
   const [lang, setLang] = useState('en');
   const [n, setN] = useState(30);
   const [refresh, setRefresh] = useState(false);
+  const [game, setGame] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const running = items.some((s) => s.kind !== 'api' && (s.status === 'sorban' || s.status === 'fut'));
@@ -24,10 +25,13 @@ export function SearchForm({ items, keys, canSearch = true, external = false }: 
       {!canSearch && <div className="alert info small" data-testid="inf-no-start">Új keresést (AI-költség) csak Admin vagy Csapattag indíthat – a korábbi találatokat és az adatbázist látod.</div>}
       {canSearch && <form className="card stack" style={{ gap: 8 }} onSubmit={async (e) => {
         e.preventDefault(); setErr(''); setBusy(true);
-        const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n, refreshKnown: refresh });
+        const r = await api<{ id?: string; error?: string }>('/api/influencers', 'POST', { hardware: hw, channels: chs, language: lang, perChannel: n, refreshKnown: refresh, gameId: game || null });
         setBusy(false);
         if (r.ok && r.data.id) router.push(`/kreatorok/kereses/${r.data.id}`); else setErr(r.data?.error ?? 'Nem sikerült.');
       }}>
+        {external && games.length > 0 && <label className="small stack" style={{ gap: 2 }}>Melyik játékunkhoz keressen? (nem kötelező)
+          <select value={game} onChange={(e) => setGame(e.target.value)} aria-label="Játék" data-testid="inf-game"><option value="">Nincs játékhoz kötve</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
+          <span className="tiny muted">Ha választasz, a Claude ehhez a játékhoz illő creatorokat keres. A találatoknál az „OK – felvesz és megkeres” gombbal kérheted, hogy írjon nekik – a levél előbb eléd kerül, és csak az „Elküldöm” gombbal megy ki.</span></label>}
         <b className="small">Célhardver</b>
         <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
           {(Object.keys(HARDWARE_LABEL) as Hardware[]).map((h) => <label key={h} className="row small" style={{ gap: 6 }}><input type="radio" name="hw" checked={hw === h} onChange={() => setHw(h)} data-testid={`inf-hw-${h}`} />{HARDWARE_LABEL[h]}</label>)}

@@ -142,7 +142,7 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
           <button className="btn" disabled={busy || !sp.g || (o.mode !== 'sablon' && sel.length > 20)} data-testid="o-create" onClick={async () => {
             const ok = await run(api('/api/outreach', 'POST', { creatorIds: sel, gameId: sp.g, goal: o.goal, brand: o.brand, embargoAt: o.embargo ? new Date(o.embargo).toISOString() : null,
               channel: o.channel, templateId: o.tpl || null, mode: o.tpl ? o.mode : 'ai', ccMark: o.cc }),
-              (d) => `${(d.created as unknown[]).length} piszkozat készült${(d.skipped as { reason: string }[]).length ? `; kihagyva: ${(d.skipped as { reason: string }[]).map((x) => x.reason).join(' ')}` : ''}. Semmi nem ment ki.`);
+              (d) => `${(d.created as unknown[]).length} piszkozat készült${((d.requested as unknown[] | undefined) ?? []).length ? `, ${(d.requested as unknown[]).length} levelet a Claude ír meg (a következő futásban; utána itt jelenik meg)` : ''}${(d.skipped as { reason: string }[]).length ? `; kihagyva: ${(d.skipped as { reason: string }[]).map((x) => x.reason).join(' ')}` : ''}. Semmi nem ment ki.`);
             if (ok) router.push('/kreatorok/megkeresesek'); }}>Piszkozatok készítése ({sel.length})</button>
         </div>
       )}
