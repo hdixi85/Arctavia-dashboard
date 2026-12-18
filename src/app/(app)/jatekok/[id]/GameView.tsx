@@ -16,6 +16,8 @@ import type { MonthRow } from '@/lib/own-data';
 import { PLATFORM_LABEL, type PostRow } from '@/lib/content/shared';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, type Stage } from '@/lib/games/util';
 import { PsBadge, prescreenLabel } from '@/components/PsBadge';
+import { ReleaseTracking } from '@/components/ReleaseTracking';
+import type { ReleaseRow } from '@/lib/release-tracking';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
 const KIND: Record<string, string> = { teny: 'TÉNY', allitas: 'ÁLLÍTÁS', becsles: 'BECSLÉS', belso: 'BELSŐ' };
@@ -23,7 +25,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[] }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin }: { d: D; finance: FinanceProps; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -70,6 +72,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts }: {
       {qa && <QaSummary gameId={g.id} qa={qa} />}
 
       {competitors && <Competitors gameId={g.id} v={competitors} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
+      {release && <ReleaseTracking r={release} admin={admin} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
       <div className="sec">Adatok forrással</div>

@@ -2535,6 +2535,60 @@ try {
     await page.locator('[data-testid=ps-settings]').screenshot({ path: `${SHOTS}/116-publisher-beallitasok.png` });
   }
 
+  // 28) Megjelenés utáni mérés (V1.8 7. és 15.): +7 / +30 / +90 / +365; eladás, kívánságlista, előrejelzés csak adminnak
+  {
+    const own = await one(`INSERT INTO games (name, norm_name, origin, stage, release_on) VALUES ('E2E Release Own', 'e2e release own', 'kezi', 'aktiv_egyuttmukodes', current_date - 400) RETURNING id`);
+    await one(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type) VALUES ($1, 'steam', 'https://store.steampowered.com/app/900077/', 'store.steampowered.com/app/900077', '900077', 'kezi') RETURNING 1`, [own.id]);
+    // kitalált tesztadat (csak a megjelenítéshez): a megjelenés napján 100, a +20. napon 50 darab
+    await one(`INSERT INTO steam_fin_dates (date, date_text, status) VALUES (current_date - 400, 'e2e-a', 'done'), (current_date - 380, 'e2e-b', 'done') ON CONFLICT DO NOTHING RETURNING 1`).catch(() => null);
+    await one(`INSERT INTO steam_fin_rows (date, row_key, primary_appid, gross_units_sold, net_units_sold, net_sales_usd) VALUES (current_date - 400, 'e2e-r1', 900077, 100, 100, 900), (current_date - 380, 'e2e-r2', 900077, 50, 50, 450) RETURNING 1`);
+    await one(`INSERT INTO steam_fin_runs (kind, started_at, finished_at, ok) VALUES ('sync', now(), now(), true) RETURNING 1`);
+    await one(`INSERT INTO game_metrics (game_id, store, day, reviews_total, positive, negative) VALUES ($1, 'steam', current_date - 369, 60, 54, 6) RETURNING 1`, [own.id]);   // +30 ±3-on belül
+    await one(`INSERT INTO release_review_history (game_id, store, appid, release_on, status, counted, summary_total, milestones, note)
+      VALUES ($1, 'steam', 900077, current_date - 400, 'kesz', 80, 80, $2, 'A ma is látható értékelések létrehozási ideje alapján.') RETURNING 1`,
+      [own.id, JSON.stringify([{ offset: 7, day: 'x', total: 12, positive: 10, negative: 2 }, { offset: 365, day: 'y', total: 80, positive: 70, negative: 10 }])]);
+    await one(`INSERT INTO publisher_scores (game_id, basis_key, dims, score_min, score_max, trust, prescreen, facts, created_at)
+      VALUES ($1, 'e2e', '{}', 50, 70, 60, 'atment', $2, now() - interval '410 days') RETURNING 1`, [own.id, JSON.stringify({ own: { estimate: { units: { pesszimista: 100, alap: 140, optimista: 200 }, basis: 'darab' } } })]);
+    await page.goto(BASE + '/jatekok');
+    await page.click('[data-testid=gview-release]');
+    await page.waitForSelector('[data-testid=release-row]');
+    check('Megjelenés után: a nézetváltóból elérhető, a saját játék a listán', page.url().endsWith('/jatekok/megjelenes') && await page.isVisible('[data-testid=release-row]:has-text("E2E Release Own")'));
+    check('Megjelenés után: admin látja az előrejelzés-összesítőt (3 játék alatt nincs szám)', await page.isVisible('[data-testid=release-summary]') && ((await page.textContent('[data-testid=release-summary]')) ?? '').includes('kevés adat'));
+    await page.click('[data-testid=release-row]:has-text("E2E Release Own") summary');
+    const box = page.locator('[data-testid=release-row]:has-text("E2E Release Own") [data-testid=release-tracking]');
+    const p7 = (await box.locator('[data-testid=release-p7]').textContent()) ?? '';
+    const p30 = (await box.locator('[data-testid=release-p30]').textContent()) ?? '';
+    const p90 = (await box.locator('[data-testid=release-p90]').textContent()) ?? '';
+    check('+7. nap: visszaszámolt értékelés (12, 83,3%) + eladás 100 db', p7.includes('12 értékelés') && p7.includes('83,3% pozitív') && p7.includes('visszaszámolva') && p7.includes('Eladás eddig: 100 db'), p7);
+    check('+30. nap: bolti pillanatkép (60, 90%), eladás 150 db, 2,5 db / értékelés', p30.includes('60 értékelés') && p30.includes('bolti pillanatkép') && p30.includes('150 db') && p30.includes('2,5 db / értékelés'), p30);
+    check('+90. nap: nincs adat – nem pótoljuk becsléssel', p90.includes('Nincs adat ehhez a naphoz'), p90);
+    const pred = (await box.locator('[data-testid=release-prediction]').textContent()) ?? '';
+    check('előrejelzés: megjelenés előtti pont (60), becsült sáv, tény a +365. napon a sávon belül', pred.includes('60') && pred.includes('100 – 140 – 200 db') && pred.includes('a becsült sávon belül'), pred);
+    check('Megjelenés után: nincs vízszintes túlcsordulás (iPhone 13 és 360 px)', await noOverflow() && await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.screenshot({ path: `${SHOTS}/p17a-megjelenes-utan.png`, fullPage: true });
+    await page.goto(BASE + `/jatekok/${own.id}`);
+    await page.waitForSelector('[data-testid=release-tracking]');
+    check('a játék adatlapján is látszik a „Megjelenés után” blokk', ((await page.textContent('[data-testid=release-tracking]')) ?? '').includes('+365. nap'));
+    await page.locator('[data-testid=release-tracking]').screenshot({ path: `${SHOTS}/p17b-adatlap-megjelenes.png` });
+    check('visszaszámolás API belépés nélkül 401', (await fetch(BASE + `/api/games/${own.id}/release`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
+    // Csapattag: értékelésszámot lát, eladást / előrejelzést / összesítőt nem; a visszaszámolás tiltott
+    const ctxR = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pr = await ctxR.newPage();
+    pr.on('pageerror', (e) => errors.push('release-csapattag: ' + e.message));
+    await pr.goto(BASE + '/belepes');
+    await pr.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pr.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pr.click('button:has-text("Belépés")');
+    await pr.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pr.goto(BASE + '/jatekok/megjelenes');
+    await pr.waitForSelector('[data-testid=release-row]');
+    const html = await pr.content();
+    check('Csapattag: lát értékelést, de eladást, előrejelzést, összesítőt nem (a HTML-ben sincs)', !(await pr.isVisible('[data-testid=release-summary]')) && !html.includes('release-admin') && !html.includes('Eladás eddig') && !html.includes('Becsült eladás'));
+    const r403 = await pr.request.post(BASE + `/api/games/${own.id}/release`, { data: {} });
+    check('Csapattag: a visszaszámolás tiltott (403)', r403.status() === 403);
+    await ctxR.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

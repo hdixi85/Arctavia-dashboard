@@ -21,6 +21,7 @@ import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { checkMetaPages, scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
 import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
+import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
@@ -118,6 +119,13 @@ async function tick() {
     const n = await refreshDueCompetitors(8);
     if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
   } catch (e) { jobError('versenytárs-pillanatkép hiba', e); }
+  try {
+    // Megjelenés utáni mérés (V1.8 7. és 15.): bolti pillanatkép a +7 / +30 / +90 / +365. nap körül (naponta egyszer, legfeljebb 6 játék / kör),
+    // és a régebben megjelent saját Steam-játékoknál visszaszámolás a Steam értékelés-listájából (legfeljebb 1 játék / kör)
+    const s = await releaseSnapshotsDue(6);
+    const r = await recountDue(1);
+    if (s || r) console.log(new Date().toISOString(), 'megjelenés utáni mérés:', JSON.stringify({ snapshots: s, recounted: r }));
+  } catch (e) { jobError('megjelenés utáni mérés hiba', e); }
   try {
     // Publisher Score 2 (V1.8 9.): a saját játékok értékelésszáma hetente (a kalibrációhoz), és újraszámolás, ha változott a QA / pénzügy / beállítás / saját adat
     const own = await refreshOwnStoreData(3);
