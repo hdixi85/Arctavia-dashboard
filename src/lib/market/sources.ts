@@ -139,6 +139,21 @@ export async function steamReviewPage(appId: number, o: { filter: 'recent' | 'al
     }));
 }
 
+/**
+ * A Steam értékelés-listájának egy oldala (legújabb elöl, `filter=recent`, lapozás cursorral) – csak a létrehozás ideje és az ítélet,
+ * szöveg és szerző nélkül. A megjelenés utáni visszaszámoláshoz (saját játékok). null = a Steam nem válaszolt / hibás válasz.
+ */
+export async function steamReviewTimesPage(appId: number, cursor: string): Promise<{ items: { createdSec: number; up: boolean }[]; cursor: string | null; total: number | null } | null> {
+  const r = await getJson<{ success?: number; cursor?: string; query_summary?: { total_reviews?: number }; reviews?: { timestamp_created?: number; voted_up?: boolean }[] }>(
+    `https://store.steampowered.com/appreviews/${appId}?json=1&filter=recent&language=all&purchase_type=all&review_type=all&num_per_page=100&cursor=${encodeURIComponent(cursor)}`);
+  if (r?.success !== 1) return null;
+  return {
+    items: (r.reviews ?? []).filter((x) => typeof x.timestamp_created === 'number').map((x) => ({ createdSec: x.timestamp_created!, up: !!x.voted_up })),
+    cursor: typeof r.cursor === 'string' && r.cursor ? r.cursor : null,
+    total: typeof r.query_summary?.total_reviews === 'number' ? r.query_summary.total_reviews : null,
+  };
+}
+
 /** Csak a Steam saját CDN-jéről (steamstatic.com), https-ről, a kisebb (480p) változat – mobilon a nagy felbontás felesleges adatforgalom. */
 export function steamTrailer(movies: SteamMovie[] | undefined): NonNullable<SteamData['trailer']> | null {
   const ok = (u: string | undefined) => (u && /^https:\/\/[a-z0-9.-]+\.steamstatic\.com\//i.test(u) ? u : null);

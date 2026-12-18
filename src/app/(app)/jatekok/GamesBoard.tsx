@@ -140,6 +140,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       <div className="chips2" role="tablist" aria-label="Nézet">
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
         <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
+        <Link href="/jatekok/megjelenes" className="chip2" role="tab" aria-selected={false} data-testid="gview-release">Megjelenés után</Link>
       </div>
       {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">

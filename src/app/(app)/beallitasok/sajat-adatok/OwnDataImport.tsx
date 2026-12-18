@@ -39,21 +39,45 @@ export function OwnDataImport({ imports, games }: { imports: Imp[]; games: { id:
   const [a, setA] = useState<Analysis | null>(null);
   const [approve, setApprove] = useState(false);
   const [onlyProblems, setOnlyProblems] = useState(false);
+  // Excel-fájl: a munkalapok és a feltöltött fájl (munkalap-váltáshoz újra elküldjük, a régi előnézetet elvetjük)
+  const [xl, setXl] = useState<{ file: File; sheets: string[]; sheet: string; warnings: string[] } | null>(null);
 
   const post = async (b: object) => {
     setBusy(true);
-    const r = await api<{ error?: string; analysis?: Analysis; loaded?: number; skipped?: number; errors?: number }>('/api/own-data', 'POST', b);
+    const r = await api<{ error?: string; analysis?: Analysis; loaded?: number; skipped?: number; errors?: number; xlsx?: { sheets: string[]; sheet: string; warnings: string[] } }>('/api/own-data', 'POST', b);
     setBusy(false);
     if (!r.ok) setMsg(r.data?.error ?? 'Nem sikerült.');
     return r;
   };
+  const b64 = async (f: File) => {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  const uploadXlsx = async (f: File, sheet: number) => {
+    const r = await post({ action: 'feltoltes_xlsx', fileName: f.name, data: await b64(f), sheet, platform, gameId: gameId || null, currency: currency || null });
+    if (r.data?.xlsx) setXl({ file: f, ...r.data.xlsx });
+    if (r.ok && r.data.analysis) { setA(r.data.analysis); setApprove(false); }
+  };
   const upload = async (f: File | undefined) => {
     if (!f) return;
+    setMsg(''); setXl(null);
+    if (/\.xlsx$/i.test(f.name)) {
+      if (f.size > 5_000_000) { setMsg('Az Excel-fájl túl nagy (legfeljebb 5 MB).'); return; }
+      return uploadXlsx(f, 0);
+    }
     if (f.size > 2_000_000) { setMsg('A fájl túl nagy (legfeljebb 2 MB).'); return; }
-    if (!/\.(csv|tsv|txt)$/i.test(f.name)) { setMsg('CSV fájlt tölts fel (Excelből: Mentés másként → CSV).'); return; }
-    setMsg('');
+    if (/\.xls$/i.test(f.name)) { setMsg('A régi .xls formátumot nem tudom olvasni – mentsd .xlsx-ként vagy CSV-ként.'); return; }
+    if (!/\.(csv|tsv|txt)$/i.test(f.name)) { setMsg('CSV vagy Excel (.xlsx) fájlt tölts fel.'); return; }
     const r = await post({ action: 'feltoltes', fileName: f.name, text: await f.text(), platform, gameId: gameId || null, currency: currency || null });
     if (r.ok && r.data.analysis) { setA(r.data.analysis); setApprove(false); }
+  };
+  const switchSheet = async (i: number) => {
+    if (!xl) return;
+    setMsg('');
+    if (a) { const d = await post({ action: 'elvetes', importId: a.importId }); if (!d.ok) return; setA(null); }
+    await uploadXlsx(xl.file, i);
   };
   const set = async (b: object) => { if (!a) return; const r = await post({ action: 'beallitas', importId: a.importId, ...b }); if (r.ok && r.data.analysis) setA(r.data.analysis); };
   const setMap = (f: Field, h: string) => { if (!a) return; const m = { ...a.mapping } as Record<string, string>; if (h) m[f] = h; else delete m[f]; set({ mapping: m }); };
@@ -72,13 +96,15 @@ export function OwnDataImport({ imports, games }: { imports: Imp[]; games: { id:
       {msg && <div className="card small" role="status" data-testid="od-msg">{msg}</div>}
 
       {!a && <div className="card stack" style={{ gap: 8 }}>
-        <b>Új fájl (havi adat, CSV)</b>
+        <b>Új fájl (havi adat, CSV vagy Excel)</b>
         <label className="small">Platform <select value={platform} onChange={(e) => setPlatform(e.target.value as 'steam' | 'meta')} data-testid="od-platform"><option value="steam">Steam</option><option value="meta">Meta Quest</option></select></label>
         <label className="small">Játék (ha a fájlban nincs játék-oszlop) <select value={gameId} onChange={(e) => setGameId(e.target.value)} data-testid="od-game" style={{ maxWidth: '100%' }}>
           <option value="">— a fájl játék-oszlopa szerint —</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
         <label className="small">Deviza (ha a fájlban nincs deviza-oszlop) <input type="text" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase().slice(0, 3))} placeholder="pl. USD" style={{ width: 90 }} data-testid="od-currency" /></label>
-        <input type="file" accept=".csv,.tsv,.txt,text/csv" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} data-testid="od-file" />
-        <div className="tiny muted">Oszlopok például: hónap, játék (név vagy Steam-azonosító), deviza, eladott darab, bruttó / nettó bevétel, visszatérítés, kívánságlista (új / törölt / vásárlás / állomány), hirdetési és influencer-költség. A fejlécet felismerem, de átállíthatod. Hiányzó mező üres marad, nem nulla. Excel-fájlt CSV-be mentve tölts fel.</div>
+        {xl && xl.sheets.length > 1 && <label className="small">Munkalap ({xl.file.name}) <select value={xl.sheets.indexOf(xl.sheet)} disabled={busy} onChange={(e) => switchSheet(Number(e.target.value))} data-testid="od-sheet-start">
+          {xl.sheets.map((n, i) => <option key={i} value={i}>{n}</option>)}</select></label>}
+        <input type="file" accept=".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} data-testid="od-file" />
+        <div className="tiny muted">Oszlopok például: hónap, játék (név vagy Steam-azonosító), deviza, eladott darab, bruttó / nettó bevétel, visszatérítés, kívánságlista (új / törölt / vásárlás / állomány), hirdetési és influencer-költség. A fejlécet felismerem, de átállíthatod. Hiányzó mező üres marad, nem nulla. Excel (.xlsx) is mehet: több munkalapnál választhatsz; a dátum-cella dátumként, a százalék a látható értékként (85%) jön át.</div>
       </div>}
 
       {a && <>
@@ -87,6 +113,9 @@ export function OwnDataImport({ imports, games }: { imports: Imp[]; games: { id:
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="od-counts">
             {(Object.keys(ST) as RowStatus[]).filter((k) => a.counts[k]).map((k) => <span key={k} className={`badge ${ST[k][1]}`}>{ST[k][0]}: {a.counts[k]}</span>)}
           </div>
+          {xl && xl.sheets.length > 1 && <label className="small">Munkalap <select value={xl.sheets.indexOf(xl.sheet)} disabled={busy} onChange={(e) => switchSheet(Number(e.target.value))} data-testid="od-sheet">
+            {xl.sheets.map((n, i) => <option key={i} value={i}>{n}</option>)}</select></label>}
+          {xl?.warnings.filter((w) => !w.startsWith('A munkafüzetben')).map((w) => <div key={w} className="tiny b-warn">{w}</div>)}
           {a.fileWarnings.map((w) => <div key={w} className="tiny b-warn">{w}</div>)}
           <details className="small" data-testid="od-mapping"><summary>Oszlopok, tizedesjel, deviza, játék</summary>
             <div className="stack" style={{ gap: 4, marginTop: 6 }}>

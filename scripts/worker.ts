@@ -6,6 +6,7 @@ import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
 import { eveningReportTick } from '../src/lib/evening-report';
+import { weeklyReportTick } from '../src/lib/weekly-report';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { importState, importStep, startImport } from '../src/lib/history-import';
 import { fillMissingTopics } from '../src/lib/topics';
@@ -21,6 +22,7 @@ import { linkThreadsPending, rebuildPending } from '../src/lib/games';
 import { checkMetaPages, scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
 import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
+import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
@@ -119,6 +121,13 @@ async function tick() {
     if (n) console.log(new Date().toISOString(), 'versenytárs-pillanatkép:', n);
   } catch (e) { jobError('versenytárs-pillanatkép hiba', e); }
   try {
+    // Megjelenés utáni mérés (V1.8 7. és 15.): bolti pillanatkép a +7 / +30 / +90 / +365. nap körül (naponta egyszer, legfeljebb 6 játék / kör),
+    // és a régebben megjelent saját Steam-játékoknál visszaszámolás a Steam értékelés-listájából (legfeljebb 1 játék / kör)
+    const s = await releaseSnapshotsDue(6);
+    const r = await recountDue(1);
+    if (s || r) console.log(new Date().toISOString(), 'megjelenés utáni mérés:', JSON.stringify({ snapshots: s, recounted: r }));
+  } catch (e) { jobError('megjelenés utáni mérés hiba', e); }
+  try {
     // Publisher Score 2 (V1.8 9.): a saját játékok értékelésszáma hetente (a kalibrációhoz), és újraszámolás, ha változott a QA / pénzügy / beállítás / saját adat
     const own = await refreshOwnStoreData(3);
     const n = await rescoreDue(10);
@@ -190,6 +199,11 @@ async function reminders() {
     const e = await eveningReportTick();
     if (e.sent) console.log(new Date().toISOString(), 'esti jelentés:', e.headline);
   } catch (e) { jobError('esti jelentés hiba', e); }
+  try {
+    // heti belső játékriport (V1.8 16. + 7.1; Dani 2026-12-18): hétfő 8:30 után egyszer az előző hétről (kimaradt hétfőt a hét későbbi napján pótolja)
+    const w = await weeklyReportTick();
+    if (w.sent) console.log(new Date().toISOString(), 'heti játékriport:', w.headline);
+  } catch (e) { jobError('heti játékriport hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
   } catch (e) { jobError('csapat-összefoglaló hiba', e); }
