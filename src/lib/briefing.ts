@@ -71,7 +71,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       const r = retarget ? defaultRecipients(lastIn, false, cfg.fromAddress) : { to: d.to_addrs, cc: d.cc_addrs };
       const replyAll = retarget ? false : d.reply_all;
       await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false,
-          auto_category = NULL, reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10, updated_at = now() WHERE id = $1`,
+          auto_category = NULL, closing = NULL, reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10, updated_at = now() WHERE id = $1`,
         [d.id, body, lang, summary.slice(0, 300), v, draftTags(body), retarget ? lastIn.id : d.reply_to_message_id, r.to, r.cc, replyAll]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, r.to, r.cc, replyAll]);
       if (retarget) await audit({ action: 'draft_retargeted', entityType: 'draft', entityId: d.id, details: { from: d.reply_to_message_id, to: lastIn.id } }, c);

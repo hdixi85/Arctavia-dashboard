@@ -46,7 +46,7 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
       -- Dani 2026-12-17 (2A): elutasítás vagy köszönő / „átnézzük” levél után nincs emlékeztető (magától vagy kézzel küldve)
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
-                       WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges'))
+                       WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges', 'lezaras'))
     ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff()]);
   const cfg = await getSendConfig();
   let created = 0;
