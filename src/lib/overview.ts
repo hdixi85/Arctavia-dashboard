@@ -11,6 +11,7 @@ import { aiPendingNote } from './ai-pending';
 import { autoReadMode, type AutoReadMode } from './auto-read';
 import { type Evaluation } from './evaluation';
 import { humanDecisions, type DecisionInfo } from './decisions';
+import { weekCounts, type WeekCounts } from './week-tiles';
 
 /**
  * Áttekintés („Ma”): a nap számai, legfeljebb 3 mondatos vezetői összefoglaló és a prioritás szerinti teendők.
@@ -24,7 +25,7 @@ export type OverviewItem = Card & { last_in_body: string | null; last_in_attachm
   ps: import('@/components/PsBadge').PsBrief | null;
   /** nem megy ki magától: miért te + a Claude javaslata (döntési kártya, Dani 2026-12-17) */
   decision?: DecisionInfo | null };
-export type Overview = { kpis: Kpis; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
+export type Overview = { kpis: Kpis; /** második csemposor: utolsó 7 nap (Dani 2026-12-18) */ week?: WeekCounts; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
   aiPending?: { n: number; note: string };
   /** 7.1: stratégiailag fontos versenytárs-változás az utolsó 7 napból (értékelés-romlás/-javulás, megugrás) */
@@ -40,7 +41,7 @@ export type Overview = { kpis: Kpis; featured: FeaturedGame[]; featuredTotal: nu
 const OPPORTUNITY = `coalesce((SELECT ps.prescreen <> 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)`;
 
 /** Egy csempe mögötti lista sora (levelezés, projekt vagy döntés). */
-export type KpiRow = { type: 'level' | 'projekt' | 'dontes'; id: string; href: string; title: string; sub: string; at: string | null; unread: boolean;
+export type KpiRow = { type: 'level' | 'projekt' | 'dontes' | 'jatek' | 'creator' | 'tartalom'; id: string; href: string; title: string; sub: string; at: string | null; unread: boolean;
   /** a levelezés nem megy ki magától: miért te + a Claude javaslata (döntési kártya) */
   decision?: DecisionInfo };
 
@@ -213,5 +214,6 @@ export async function overview(opts: { admin?: boolean } = {}): Promise<Overview
   const [unread, ready, autoRead, notReady] = await Promise.all([unreadBreakdown(), readyDrafts(), autoReadMode(), notReadyCounts()]);
   const exec = await execSummary({ negatives: k.negatives });
   const featuredTotal = await featuredCount({ all: true });   // az „Összes játék” oldal a régebbi játékokat is mutatja
-  return { kpis: k, featured: feat, featuredTotal, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady, exec };
+  const week = await weekCounts();
+  return { kpis: k, week, featured: feat, featuredTotal, items: its, negatives: neg, summary: cur?.value ? { text: cur.value.text, at: cur.value.at } : null, stale, digestPending, itemsTotal, aiPending, competitorAlerts, unread, ready, autoRead, notReady, exec };
 }

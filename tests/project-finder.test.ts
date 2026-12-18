@@ -7,7 +7,7 @@ import { ytQuota, spendYt } from '@/lib/influencers/discovery';
 import { listGames } from '@/lib/games';
 import { gameCards, projInputOf } from '@/lib/game-cards';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
-import { checkIdent, ingestProjectLeads, leadsForChat, QUEST_RE, scanYoutubeProjects, webSourceOf, YT_PROJECT_QUERIES } from '@/lib/project-leads';
+import { checkIdent, ingestProjectLeads, leadsForChat, nonQuestPlatforms, QUEST_RE, scanYoutubeProjects, webSourceOf, YT_PROJECT_QUERIES } from '@/lib/project-leads';
 import { BANDS, DEFAULT_PROJ, projectScore, type ProjInput } from '@/lib/project-score';
 import { getProjSettings, ProjSettingsIn, saveProjSettings } from '@/lib/project-score-db';
 import { scoutForChat } from '@/lib/scout-vr';
@@ -167,7 +167,7 @@ describe('Azonosítás idézettel + Quest-szabály', () => {
   it('csak szó szerinti idézet fogadható el; a Quest-említés kell; a bolti link a szövegben legyen', () => {
     const ok = checkIdent({ gameName: 'Skyforge Arena', gameQuote: 'Skyforge Arena is coming to Meta Quest 3', developer: 'Ember Pixel Studio', developerQuote: 'Made by Ember Pixel Studio',
       platformQuote: 'coming to Meta Quest 3 in 2027', storeUrl: 'https://www.meta.com/experiences/1234567890/' }, text);
-    expect(ok).toEqual({ ok: true, name: 'Skyforge Arena', developer: 'Ember Pixel Studio', quest: true, storeUrl: 'https://www.meta.com/experiences/1234567890/' });
+    expect(ok).toEqual({ ok: true, name: 'Skyforge Arena', developer: 'Ember Pixel Studio', quest: true, storeUrl: 'https://www.meta.com/experiences/1234567890/', platforms: ['Quest'] });
     expect(checkIdent({ gameName: 'Skyforge Arena', gameQuote: 'Skyforge Arena launches on Steam', developer: '', developerQuote: '', platformQuote: '', storeUrl: '' }, text)).toMatchObject({ ok: false });
     // a név nincs benne az idézetben
     expect(checkIdent({ gameName: 'Other Game', gameQuote: 'Skyforge Arena is coming to Meta Quest 3', developer: '', developerQuote: '', platformQuote: '', storeUrl: '' }, text)).toMatchObject({ ok: false });
@@ -231,13 +231,34 @@ describe('A chat feldolgozása (betöltési kulccsal)', () => {
     expect(ctx).toContain('lead.youtube.title=Skyforge Arena – Official Meta Quest 3 Trailer');
     expect(ctx).toContain('not verified in a store');
   });
-  it('Quest-említés nélkül → „Kizárva” (nincs Quest-változat), nem lesz adatlap', async () => {
+  it('Quest-említés nélkül is megjelenik (Dani 2026-12-18): adatlap a szövegből vett platformmal, „Quest-változat nem említve”, VR-pont 0', async () => {
     await scan();
     const c = (await leadBy('vidCCCC0003'))!;
     const r = await ingestProjectLeads({ items: [{ leadId: c.id, verdict: 'jatek', reason: 'devlog', gameName: 'Moss Hollow', gameQuote: 'Working on Moss Hollow for PCVR', platformQuote: 'Moss Hollow for PCVR (SteamVR)' }] }, keyId);
-    expect(r.results[0]).toMatchObject({ ok: true, status: 'nincs_quest' });
-    expect(await q1(`SELECT id FROM games WHERE name = 'Moss Hollow'`)).toBeNull();
-    expect(await q1<{ reason: string; source: string }>(`SELECT reason, source FROM scout_excluded WHERE name = 'Moss Hollow'`)).toMatchObject({ reason: 'nincs_quest', source: 'youtube' });
+    expect(r.results[0]).toMatchObject({ ok: true, status: 'jatek', created: true, quest: false });
+    const g = (await q1<{ id: string; platforms: string[]; platform_group: string; origin: string }>(`SELECT id, platforms, platform_group, origin FROM games WHERE name = 'Moss Hollow'`))!;
+    expect(g).toMatchObject({ platforms: ['PC VR'], platform_group: 'vr', origin: 'scout' });
+    expect(await q1(`SELECT 1 FROM scout_excluded WHERE name = 'Moss Hollow'`)).toBeNull();
+    // a projektkereső / új vizsgált játékok listájában is ott van, a kártyán jelölve
+    const list = await listGames({ scout: 'nyitott' });
+    expect(list.map((x) => x.name)).toContain('Moss Hollow');
+    const card = (await gameCards(list.filter((x) => x.name === 'Moss Hollow'), true))[0];
+    expect(card.scout!.noQuest).toBe('PC VR');
+    const vr = card.scout!.project.criteria.find((x) => x.key === 'vr')!;
+    expect(vr).toMatchObject({ rating: 0, points: 0 });
+    expect(vr.note).toMatch(/Quest-változat nem említve/);
+    // Quest-játéknál nincs jelölés
+    const a = (await leadBy('vidAAAA0001'))!;
+    await ingestProjectLeads({ items: [{ leadId: a.id, verdict: 'jatek', reason: 'trailer', gameName: 'Skyforge Arena', gameQuote: 'Skyforge Arena – Official Meta Quest 3 Trailer', platformQuote: 'Official Meta Quest 3 Trailer' }] }, keyId);
+    const l2 = await listGames({ scout: 'nyitott' });
+    const c2 = (await gameCards(l2.filter((x) => x.name === 'Skyforge Arena'), true))[0];
+    expect(c2.scout!.noQuest).toBeNull();
+  });
+  it('Quest nélküli platform a szövegből: PC VR / PS VR2 / VR', () => {
+    expect(nonQuestPlatforms('Out now on SteamVR')).toEqual(['PC VR']);
+    expect(nonQuestPlatforms('Coming to PSVR2 next year')).toEqual(['PS VR2']);
+    expect(nonQuestPlatforms('PC VR and PS VR2 versions')).toEqual(['PC VR', 'PS VR2']);
+    expect(nonQuestPlatforms('my new VR game devlog')).toEqual(['VR']);
   });
   it('bolti link a leírásban → a meglévő adatlaphoz kerül (nem duplikál); nem igazolható idézet → nyitva marad, a sor végére', async () => {
     await scan();
@@ -303,6 +324,9 @@ describe('Projekt-pont bemenete a kártya adataiból', () => {
     expect(projInputOf(base, [{ kind: 'store', url: 'https://sidequestvr.com/app/5/x' }], [], null, [], {}).quest).toBe('sidequest');
     expect(projInputOf(base, [], [], null, [{ source: 'youtube', url: 'u', title: 't', channel: 'c', views: 10 }, { source: 'youtube', url: 'v', title: 't', channel: 'c', views: 300 }], {}))
       .toMatchObject({ quest: 'lead', signals: { youtubeViews: 300 } });
+    // projektkereső, Quest-változat nem említve (Dani 2026-12-18)
+    expect(projInputOf({ ...base, platforms: ['PC VR'] }, [], [], null, [{ source: 'youtube', url: 'u', title: 't', channel: 'c', views: 10 }], {}).quest).toBe('nincs');
+    expect(projInputOf({ ...base, platforms: ['Quest'] }, [], [], null, [{ source: 'youtube', url: 'u', title: 't', channel: 'c', views: 10 }], {}).quest).toBe('lead');
     expect(projInputOf(base, [], [{ native: true, meta: false, ratingCount: 40 }, { native: false, meta: true, ratingCount: 999 }], null, [], { piac: { rating: 7 }, csapat: { rating: null } }))
       .toMatchObject({ quest: 'meta_store', signals: { sqRatings: 40 }, dims: { piac: 7, csapat: null } });
     const meta = { ok: true, publisher: 'Big Pub', creator: 'Tiny Dev', ratingCount: 120 } as never;

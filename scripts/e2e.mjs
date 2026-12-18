@@ -1058,6 +1058,18 @@ try {
   check('kulcs nélkül: minden platform „kézi”, a teendő a kulcs neve; a Meta-ellenőrzés tiltva', !/: automatikus/.test(autoTxt) && autoTxt.includes('DISCORD_BOT_TOKEN') && autoTxt.includes('META_PAGE_ID') && autoTxt.includes('0,005 $') && await page.isDisabled('[data-testid=content-meta-check]'), autoTxt.slice(0, 200));
   check('Tartalmak: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p17-tartalmak.png`, fullPage: true });
+  // Tartalmak kimutatás (leírás 14.): csak mért számokból; a nem mért „—”, nem 0
+  await page.click('[data-testid=content-view-stats]');
+  await page.waitForSelector('[data-testid=content-stats]', { timeout: 10000 }).catch(() => null);
+  const csT = ((await page.textContent('[data-testid=cs-totals]').catch(() => '')) ?? '').replace(/[\s\u00a0]+/g, ' ');
+  check('Tartalmak kimutatás: a Lista mellől elérhető; összesítő (2 tartalom, 1 mért, 12 345 nézés)', page.url().endsWith('/tartalmak/kimutatas') && csT.includes('2 tartalom') && csT.includes('1 mért') && csT.includes('12 345'), csT);
+  const csRows = (await page.locator('[data-testid=cs-platform-row]').allTextContents()).map((x) => x.replace(/[\s\u00a0]+/g, ' '));
+  check('kimutatás platformonként: TikTok 12 345 nézés; a nem mért YouTube-poszt nézése „—”, nem 0', csRows.length === 2 && csRows.some((r) => r.startsWith('TikTok') && r.includes('12 345'))
+    && csRows.some((r) => r.replace(/ /g, '').startsWith('YouTube10—')), csRows.join(' | '));
+  check('kimutatás: 8 heti sor, legnézettebb lista, játékonkénti bontás', (await page.locator('[data-testid=cs-week]').count()) === 8
+    && ((await page.locator('[data-testid=cs-top-row]').first().textContent().catch(() => '')) ?? '').includes('TikTok') && (await page.locator('[data-testid=cs-game-row]').count()) >= 1);
+  check('kimutatás: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+  await page.screenshot({ path: `${SHOTS}/p22a-tartalmak-kimutatas.png`, fullPage: true });
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=game-content]', { timeout: 10000 }).catch(() => null);
   check('játék adatlapja: „Kiment tartalmak” a játékhoz kötött posztokkal + link', ((await page.textContent('[data-testid=game-content]')) ?? '').includes('YouTube') && (await page.getAttribute('[data-testid=game-content-link]', 'href')) === `/tartalmak?game=${grId}`);
@@ -2459,6 +2471,54 @@ try {
     check('Publisher Score: kulcs nélkül 401', (await fetch(BASE + '/api/ingest/scores')).status === 401);
     check('Projektkereső: kulcs nélkül 401 (GET és POST)', (await fetch(BASE + '/api/ingest/project-leads')).status === 401
       && (await fetch(BASE + '/api/ingest/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
+    // creator-keresések az esti futásban (Dani 2026-12-18): a chat-végpont szabályokkal; kulcs nélkül 401
+    const infG = await (await page.request.get(BASE + '/api/ingest/influencers', { headers: auth })).json();
+    check('Creator-keresés (esti futás): kulcs nélkül 401; kulccsal szabályok, tiltott oldalak, betöltési cím', (await fetch(BASE + '/api/ingest/influencers')).status === 401
+      && Array.isArray(infG.requests) && typeof infG.remaining === 'number' && (infG.blockedHosts ?? []).includes('tiktok.com') && infG.submit === '/api/ingest/influencers'
+      && /SENKIT NEM KERESEL MEG/.test((infG.howTo ?? []).join(' ')));
+    // projektkereső: Quest nélküli (csak PC-s) VR-játék is megjelenik, jelölve (Dani 2026-12-18: „Jelenjenek”)
+    const pcvr = await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage) VALUES ('E2E PCVR Gamma', 'e2e pcvr gamma', '{"PC VR"}', 'vr', 'scout', 'felderitve') RETURNING id`);
+    await one(`INSERT INTO project_leads (source, ext_id, url, title, snippet, channel, views, status, game_id, game_name) VALUES ('youtube', 'e2ePCVR0001', 'https://www.youtube.com/watch?v=e2ePCVR0001',
+      'E2E PCVR Gamma devlog', 'Coming to SteamVR', 'E2E Dev', 500, 'jatek', $1, 'E2E PCVR Gamma') RETURNING id`, [pcvr.id]);
+    await page.goto(BASE + '/jatekok?nezet=uj');
+    const pc = page.locator('[data-testid=game-card]:has-text("E2E PCVR Gamma")').first();
+    const nq = (await pc.locator('[data-testid=scout-noquest]').textContent().catch(() => '')) ?? '';
+    const chip = (await pc.locator('[data-testid=scout-vr]').textContent().catch(() => '')) ?? '';
+    check('Projektkereső: a Quest nélküli VR-játék kártyája megjelenik „PC VR – Quest-változat nem említve” jelöléssel, „Quest VR” címke nélkül', nq.includes('PC VR') && nq.includes('Quest-változat nem említve') && chip === 'VR (Quest nélkül)', `${nq} | ${chip}`);
+    await pc.scrollIntoViewIfNeeded().catch(() => null);
+    await page.screenshot({ path: `${SHOTS}/p21a-projektkereso-pcvr.png`, fullPage: true }).catch(() => null);
+    // Ma, második csemposor (Dani 2026-12-18): utolsó 7 nap – új talált játék / új talált creator / kiment tartalom; a szám = a lista hossza
+    {
+      const srch = await one(`INSERT INTO influencer_searches (hardware, kind, channels, status) VALUES ('vr', 'kereses', '{youtube}', 'kesz') RETURNING id`);
+      await one(`INSERT INTO influencer_results (search_id, channel, name, norm_key, followers, known) VALUES ($1, 'youtube', 'E2E Creator Delta', 'e2e creator delta', 48200, false) RETURNING id`, [srch.id]);
+      await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
+      await page.goto(BASE + '/ma');
+      await page.waitForSelector('[data-testid=kpis-week]');
+      check('Ma: második csemposor 3 csempével, „7 nap” jelöléssel, az első sor alatt', (await page.locator('[data-testid=kpis-week] .kpi').count()) === 3
+        && (await page.locator('[data-testid=kpis-week] .kpi-per').allTextContents()).every((t) => t === '7 nap')
+        && await page.evaluate(() => document.querySelector('[data-testid=kpis]')?.nextElementSibling?.getAttribute('data-testid') === 'kpis-week'));
+      await page.screenshot({ path: `${SHOTS}/p23a-ma-7nap-csempek.png` }).catch(() => null);
+      const want = { ujjatek: 'E2E PCVR Gamma', ujcreator: 'E2E Creator Delta', tartalom: 'E2E Poszt hét' };
+      let ok = true; const det = [];
+      for (const kind of ['ujjatek', 'ujcreator', 'tartalom']) {
+        await page.goto(BASE + '/ma');
+        await page.waitForSelector(`[data-testid=kpi-${kind}]`);
+        const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
+        await page.click(`[data-testid=kpi-${kind}]`);
+        await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
+        const rows = await page.locator('[data-testid=kpi-row]').count();
+        const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
+        const has = (await page.locator(`[data-testid=kpi-row]:has-text("${want[kind]}")`).count()) === 1;
+        det.push(`${kind}: ${n}/${rows}/${cnt}${has ? '' : ' (hiányzik)'}`);
+        if (n !== rows || cnt !== rows || !has || n < 1) ok = false;
+        if (kind === 'ujcreator') {
+          check('Ma: új creator listán a csatorna és a követőszám', ((await page.locator('[data-testid=kpi-row]:has-text("E2E Creator Delta")').textContent()) ?? '').includes('YouTube · 48'));
+          check('7 napos lista: nincs vízszintes túlcsordulás', await noOverflow());
+          await page.screenshot({ path: `${SHOTS}/p23b-ma-uj-creatorok.png` }).catch(() => null);
+        }
+      }
+      check('Ma: a 3 új csempe kattintható, a lista hossza = a csempe száma, és benne az új tétel', ok, det.join(' · '));
+    }
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
@@ -130,6 +131,10 @@ export function ContentBoard({ posts, status, games, filter, edit, admin }: { po
   };
   return (
     <div className="stack" data-testid="content">
+      <div className="row" style={{ gap: 6 }}>
+        <span className="chip2 on" data-testid="content-view-list">Lista</span>
+        <Link href="/tartalmak/kimutatas" className="chip2" data-testid="content-view-stats">📊 Kimutatás</Link>
+      </div>
       <div className="tiny muted">A kiment tartalmak listája. A számok csak a platform hivatalos adatából vagy kézi beírásból jönnek – amit nem tudunk, az „—”, nem nulla. Innen semmi nem kerül ki a platformokra.</div>
       {msg && <div className={`card small ${msg.ok ? '' : 'b-bad'}`} role="status" data-testid="content-msg">{msg.text}</div>}
 
