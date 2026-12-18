@@ -949,7 +949,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **A 65–67. együtt:** vitest 713/713, e2e 602/602 (egy futásban 1 időzítési kiesés a QA-kulcs megjelenítésénél – ide nem tartozó rész; újrafuttatva hibátlan).
 
 
-## 69. YouTuber-felkutatás → megkeresés „Elküldöm” gombbal (Dani 2026-12-18) – munkaágon
+## 69. YouTuber-felkutatás → megkeresés „Elküldöm” gombbal (Dani 2026-12-18) – élesben (PR #78)
 
 - **Kérés:** „Keressen meg youtubereket, ha nekünk releváns, magától (egyelőre csak az én utasításommal)” → „Felkutat, levelet még nem ír, de ha leokézom, felveszi a listára és ír nekik” → „Elküldöm gombbal legyen”.
 - **Menet:**
@@ -960,7 +960,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Talált hiba, javítva:** külső AI módban a Lista fülről indított AI-s megkeresés szövegét eddig a demó-író készítette (az app nem hívja az API-t). Most a kérés a Claude-ra vár, mint az OK-nál; a „sablon szó szerint” mód azonnal kész. Játékcserénél külső módban a demó-író nem írja át a levelet – az app kéri, hogy vesd el, és kérj újat.
 - **Kód:** migráció 076 (`outreach_requests`, `influencer_searches.game_id`), `src/lib/outreach-requests.ts`, `src/lib/outreach.ts` (`outreachSkipReason`, `insertOutreachDraft`, `markCc`, `exampleTerms`), `/api/influencers/results/[id]/ok`, `/api/ingest/outreach`; a pendingben `outreachRequests`. Felület: `SearchForm`, `ResultsView` (OK), `OutreachBoard` („Elküldöm”, „a Claude írja: N”).
 - **Ellenőrzés:** `tests/youtuber-outreach.test.ts` 8 teszt; mutáció 17/17; e2e +8 ellenőrzés; teljes (a PR #77-tel beolvasztva): vitest 741/741, e2e 614/614, képernyőképek `kepernyokepek-19/p24a-youtuber-ok.png`, `p24b-megkeresesek-elkuldom.png`.
-- **Élesítés után:** a két ütemezett feladat promptjába kerül az `outreachRequests` lépés (megírja, soha nem küld).
+- **Élesítve (PR #78, 2026-12-18):** a két ütemezett feladat promptja kiegészítve az `outreachRequests` lépéssel (levélfeldolgozó 3m, esti creator-keresés 2b; megírja piszkozatnak, soha nem küld).
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
