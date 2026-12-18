@@ -400,7 +400,7 @@ export const AUTO_BLOCK_LABEL = {
   tema_ki: 'Ez a téma nincs önállóra kapcsolva.',
   kockazat: 'Kockázati jelölés (pl. jogi, szerződés, vállalás).',
   jogi: 'Szerződés, NDA vagy kizárólagosság szerepel a levélben – ember dönt.',
-  penzugy: 'Pénzügyi tartalom (összeg, díj, előleg, finanszírozás…) vagy pénzügyi kérés a levélben.',
+  penzugy: 'Pénzügyi tartalom a válaszunkban (összeg, díj, előleg, finanszírozás…), vagy creator-kérdésnél összeg / díj a bejövő levélben.',
   hatarido: 'Döntési határidő van benne.',
   ai_hiba: 'Tartalék szöveg (AI-hiba).',
   kezi: 'Kézi vagy kézzel átírt tervezet – csak ember küldheti el.',
@@ -446,6 +446,24 @@ async function candidates(): Promise<Candidate[]> {
   });
 }
 
+/**
+ * A bejövő levél saját része, az idézett korábbi levelek nélkül (QA 2026-12-18): a „> …” sorok és az „On … wrote:” / „… írta:” utáni rész
+ * a mi korábbi levelünket is tartalmazhatja – az ott lévő szó nem a partner mostani kérése.
+ */
+export function stripQuoted(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*-{2,}\s*(original message|eredeti üzenet|forwarded message|továbbított üzenet)/i.test(l)) break;
+    if (/^\s*(on\b.{0,200}\bwrote:|.{0,200}\b(írta|ezt írta)\s*:)\s*$/i.test(l)) break;
+    if (/^\s*(on\b.{0,200})$/i.test(l) && /wrote:\s*$/i.test(lines[i + 1] ?? '')) break;   // több sorba tört „On …\n… wrote:”
+    if (/^\s*>/.test(l)) continue;
+    out.push(l);
+  }
+  return out.join('\n');
+}
+
 /** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
 export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinutes: number, now = new Date()): AutoBlock[] {
   const r: AutoBlock[] = [];
@@ -454,10 +472,12 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
-  if (legalTerms(d.body, d.inbound_text ?? '')) r.push('jogi');
+  if (legalTerms(d.body, stripQuoted(d.inbound_text ?? ''))) r.push('jogi');
   // elutasításnál és köszönő levélnél csak a mi szövegünkben lévő pénzügyi szó / összeg állít meg (Dani 2026-12-16: A, B) – a bejövő
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
-  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  // QA 2026-12-18: rutin creator-kérdés „fizetés nélkül” (a téma leírása) – ha a creator összeget / díjat ír, ember dönt. (Első pitch / anyagbekérés:
+  // Dani 2026-12-16 – a partner pénzkérése önmagában nem állítja meg, ha a válaszunk nem felel rá érdemben.)
+  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && moneyOffer(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.decision_deadline) r.push('hatarido');
@@ -484,6 +504,7 @@ export async function autoWaiting(now = new Date()): Promise<{ threadId: string;
   }));
 }
 
+const SKIP_CODES = new Set(['AUTO_CHANGED', 'ALREADY_APPROVED', 'VERSION_CONFLICT', 'PENDING_SEND', 'DRAFT_INACTIVE', 'NOT_FOUND']);
 export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
   const res = { sent: 0, dry: 0, rejected: 0 };
   const cats = await q<{ key: Category; dry_run: boolean; changed_by: string | null }>(`SELECT key, dry_run, changed_by FROM autonomy_categories WHERE mode = 'auto'`);
@@ -511,6 +532,9 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     if (r.code === 'STOPPED') break;
     // átmeneti hiba (pl. a Gmail-kapcsolat épp nem elérhető): nem rögzítjük „megpróbálta”-ként – a következő körben újra próbálja (2026-12-17)
     if (r.code === 'CONFIG') break;
+    // QA 2026-12-18: átmeneti / közben megváltozott helyzet (pl. ember épp jóváhagyta, közben módosult, a feltételek megváltoztak) – nem rögzítjük
+    // „megpróbálta”-ként, és nem számítjuk önálló küldésnek; a következő kör a friss állapot szerint dönt
+    if (r.code && SKIP_CODES.has(r.code)) continue;
     const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
              ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, status, r.jobId ?? null, r.message.slice(0, 300), d.body, d.to_addrs, sample && status !== 'elutasitva']);

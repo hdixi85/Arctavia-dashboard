@@ -657,7 +657,8 @@ export async function threadAction(threadId: string, a: ThreadAction, userId: st
         if (!hasActive && t.last_inbound_id) {
           // elvetett tervezet visszaállítása, ha a szál azóta nem változott; különben kézi tervezet
           const prev = (await c.query<{ id: string }>(`SELECT id FROM drafts WHERE thread_id = $1 AND status = 'elvetve' AND reply_to_message_id = $2 ORDER BY updated_at DESC LIMIT 1`, [threadId, t.last_inbound_id])).rows[0];
-          if (prev) await c.query(`UPDATE drafts SET status = 'aktiv', ready_at = now(), updated_at = now() WHERE id = $1`, [prev.id]);
+          // QA 2026-12-18: a visszaállított tervezet nem megy ki magától (ember nyitotta vissza, ő nézi át) – a téma törlődik
+          if (prev) await c.query(`UPDATE drafts SET status = 'aktiv', auto_category = NULL, ready_at = now(), updated_at = now() WHERE id = $1`, [prev.id]);
           else await insertManualDraft(c, t);
         }
         break;
