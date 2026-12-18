@@ -896,6 +896,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** migráció 075 (`weekly_reports`), `src/lib/weekly-report.ts`, `src/components/WeeklyReportCard.tsx`, `ma/page.tsx`, `scripts/worker.ts`. Levelet nem küld, AI-t nem hív.
 - **Ellenőrzés:** `tests/weekly-report.test.ts` 7 teszt (óraátállítás, Olvasó nem kap értesítést, versenytárs nem kerül a játéklistára, utólagos eladás-frissítés); mutáció 16/16; e2e +6 ellenőrzés (a Csapattag nem látja az eladást), képernyőkép `kepernyokepek-17/p19a-ma-heti-riport.png`.
 
+## 64. Saját eladási adat: Excel (.xlsx) import (V1.8 15.; Dani 2026-12-18: esti csomag 4. része) – a munkaágon, összevonás Dani engedélyével
+
+- **Hol:** Beállítások → Saját eladási adatok → a feltöltés most .xlsx-et is elfogad (legfeljebb 5 MB). **Csak admin** (ugyanaz a végpont, mint a CSV-nél). A régi .xls-t nem olvassa – érthető üzenetet ad (mentsd .xlsx-ként vagy CSV-ként).
+- **Működés:** a szerver az Excel-munkalapot szöveges táblázattá alakítja, utána **ugyanaz** fut, mint a CSV-nél (oszlop-leképezés, ellenőrzés, előnézet, jóváhagyás, duplikátum-tiltás). Több munkalapnál választó (az első lapon kezd; ha ott nincs fejléc + adatsor, kiírja, melyik lapon, és hogy válassz másikat). Lapváltáskor az előző előnézet elvetődik.
+- **Cellák:** dátumformátumú szám → dátum (1900-as és 1904-es rendszer is); százalékformátum → százalék (0,85 → 85); képletnél a fájlba mentett eredmény; Excel-hibás cella (#N/A) → üres + figyelmeztetés; sortörés / tab a cellában → szóköz; üres sorok kimaradnak.
+- **Biztonság:** nincs új csomag – a ZIP-et a Node beépített zlib-je bontja ki (eltérés a tervtől, ahol új függőséget írtam). Korlátok: 5 MB fájl, legfeljebb 2000 rész, kibontva részenként legfeljebb 30 MB (a hazudott méretű „ZIP-bombát” is megállítja), jelszavas / ZIP64-es / ismeretlen tömörítésű fájl → érthető hiba.
+- **Kód:** `src/lib/own-data/xlsx.ts`, `src/app/api/own-data/route.ts` (`feltoltes_xlsx`), `OwnDataImport.tsx`. Migráció nem kellett.
+- **Ellenőrzés:** `tests/xlsx-import.test.ts` 6 teszt (kitalált adatú minta: `tests/fixtures/sales-sample.xlsx`); mutáció 13/14 (a 14. egyenértékű: ugyanazt az eredményt adja); e2e +7 ellenőrzés (első lap hiba + választó, lapváltás után a régi hiba eltűnik, „Havi adat” előnézet „új: 3”, belépés nélkül 401); a 3. és 4. rész együtt: vitest 703/703, e2e 596/596, képernyőkép `kepernyokepek-17/p20a-excel-import.png`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

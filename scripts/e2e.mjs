@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 // playwright: helyben `npm i -D playwright && npx playwright install chromium`
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 import { execSync } from 'node:child_process';
 
@@ -2670,6 +2670,31 @@ try {
     await ctxW.close();
   }
 
+  // 31) Saját havi adat Excelből (.xlsx): munkalap-választás, előnézet ugyanúgy, mint CSV-nél (kitalált mintafájl)
+  {
+    await one(`INSERT INTO games (name, norm_name, origin, stage, aliases) VALUES ('Kitalált Játék VR', 'kitalalt jatek vr', 'kezi', 'aktiv_egyuttmukodes', ARRAY['Kitalált Játék VR']) RETURNING 1`);
+    await page.goto(BASE + '/beallitasok/sajat-adatok');
+    await page.waitForSelector('[data-testid=od-file]');
+    await page.selectOption('[data-testid=od-platform]', 'meta');
+    await page.fill('[data-testid=od-currency]', 'USD');
+    await page.setInputFiles('[data-testid=od-file]', { name: 'minta.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync('tests/fixtures/sales-sample.xlsx') });
+    // az első lap csak megjegyzés → hibaüzenet, de a munkalap-választó megjelenik
+    await page.waitForSelector('[data-testid=od-sheet-start]', { timeout: 15000 }).catch(() => null);
+    check('Excel: az első (megjegyzés-) lapon érthető hiba (melyik lap, válassz másikat) + munkalap-választó', ((await page.textContent('[data-testid=od-msg]').catch(() => '')) ?? '').includes('„Összesítő” munkalapon nem találtam fejlécet') && ((await page.textContent('[data-testid=od-msg]').catch(() => '')) ?? '').includes('Válassz másik munkalapot') && await page.isVisible('[data-testid=od-sheet-start]'));
+    await page.selectOption('[data-testid=od-sheet-start]', '1');
+    await page.waitForSelector('[data-testid=od-preview]', { timeout: 15000 }).catch(() => null);
+    const pv = (await page.textContent('[data-testid=od-preview]').catch(() => '')) ?? '';
+    check('Excel: munkalap-váltás után a régi hibaüzenet eltűnik', !(await page.isVisible('[data-testid=od-msg]')));
+    check('Excel: a „Havi adat” lap előnézete: a fájlnév a munkalappal, „új: 3”', pv.includes('minta.xlsx – Havi adat') && ((await page.textContent('[data-testid=od-counts]')) ?? '').includes('új: 3'), ((await page.textContent('[data-testid=od-counts]').catch(() => '')) ?? '') + ' | ' + pv.slice(0, 200));
+    check('Excel: munkalap-választó az előnézetben is', await page.isVisible('[data-testid=od-sheet]'));
+    check('Excel-előnézet: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.screenshot({ path: `${SHOTS}/p20a-excel-import.png`, fullPage: true });
+    await page.click('[data-testid=od-discard]');
+    await page.waitForSelector('[data-testid=od-file]');
+    check('Excel: elvetés után semmi nem került be', (await one(`SELECT count(*)::int AS n FROM sales_monthly WHERE note LIKE 'teszt; pontosvessző%'`)).n === 0);
+    const r403 = await fetch(BASE + '/api/own-data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'feltoltes_xlsx', fileName: 'x.xlsx', data: '', platform: 'steam' }) });
+    check('Excel-feltöltés belépés nélkül 401', r403.status === 401);
+  }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
