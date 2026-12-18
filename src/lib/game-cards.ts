@@ -42,6 +42,8 @@ export type ScoutCard = {
   contact: { email: string | null; url: string } | null; researched: boolean;
   /** forrás-linkek: Meta Quest / SideQuest / Steam (egy játék = egy kártya, több forrás) + az adatforrás feltüntetése */
   sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; metaLine: string; noVideo: boolean;
+  /** projektkereső: Quest-változat nem említve (pl. csak PC-s VR) – a platform(ok) a szövegből, különben null */
+  noQuest: string | null;
   decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
   /** Projekt-pont (100; Dani 2026-12-17: külön pontozás a projektkeresőhöz) – a kártya fő pontja; a Publisher Score felderítési pontja (x / 60) mellette marad */
   project: ProjScore;
@@ -149,7 +151,8 @@ const SQ_URL = /sidequestvr\.com\/app\//i;
 /** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
 function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
   leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): ScoutCard | null {
-  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && g.platforms.includes('Quest');
+  // ugyanaz a kör, mint a SCOUT_BASE_SQL: Quest VR-játék, vagy a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18)
+  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && (g.platforms.includes('Quest') || (g.origin === 'scout' && leads.length > 0));
   if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
   const p = (g.scout_profile ?? null) as Partial<ScoutProfile> | null;
   const sqs = (g.store_check?.items ?? []).map((i) => i.sq).filter((x): x is NonNullable<typeof x> => !!x);
@@ -172,6 +175,7 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, metaLine: metaStatusLine(meta), noVideo,
+    noQuest: g.platforms.includes('Quest') ? null : g.platforms.join(', ') || 'VR',
     decision: g.scout_decision ?? null, decidedAt: g.scout_decided_at ? fmtDate(g.scout_decided_at) : null, history,
     project: projectScore(projInputOf(g, links, sqs, meta, leads, dims), settings ?? DEFAULT_PROJ),
     leads: leads.map((l) => ({ ...l, label: LEAD_LABEL[l.source], unverified: l.source !== 'youtube' })),
@@ -180,7 +184,7 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
 
 type SqLite = { native: boolean; meta: boolean; ratingCount: number | null };
 /** A Projekt-pont bemenete a kártya adataiból: csak mért / bolti adat és a Publisher Score idézettel alátámasztott szempontjai (a hiányzó adat null → 0 pont). */
-export function projInputOf(g: Pick<GameListItem, 'developer' | 'publisher' | 'store_check' | 'steam_reviews'>, links: { kind: string; url: string }[], sqs: SqLite[], meta: MetaCheck | null,
+export function projInputOf(g: Pick<GameListItem, 'developer' | 'publisher' | 'store_check' | 'steam_reviews'> & { platforms?: string[] }, links: { kind: string; url: string }[], sqs: SqLite[], meta: MetaCheck | null,
   leads: GameLead[], dims: Record<string, { rating?: number | null } | undefined>): ProjInput {
   const metaStore = links.some((l) => l.kind === 'quest') || sqs.some((x) => x.meta) || !!meta?.ok;
   const sideQuest = sqs.some((x) => x.native) || links.some((l) => l.kind === 'store' && SQ_URL.test(l.url));
@@ -190,7 +194,7 @@ export function projInputOf(g: Pick<GameListItem, 'developer' | 'publisher' | 's
   const views = leads.filter((l) => l.source === 'youtube').map((l) => l.views).filter((x): x is number => typeof x === 'number');
   const r = (k: string) => { const v = dims[k]?.rating; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
   return {
-    quest: metaStore ? 'meta_store' : sideQuest ? 'sidequest' : leads.length ? 'lead' : null,
+    quest: metaStore ? 'meta_store' : sideQuest ? 'sidequest' : leads.length ? (g.platforms && !g.platforms.includes('Quest') ? 'nincs' : 'lead') : null,
     // a Meta-oldal ellenőrzése (ha volt) is megadja a kiadót / készítőt – ha az adatlapon még üres
     developer: g.developer || (meta?.ok ? meta.creator ?? '' : ''), publisher: g.publisher || (meta?.ok ? meta.publisher ?? '' : ''),
     hasStoreData: !!g.store_check || !!meta?.ok,

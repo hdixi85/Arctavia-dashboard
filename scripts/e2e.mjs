@@ -2457,6 +2457,22 @@ try {
     check('Publisher Score: kulcs nélkül 401', (await fetch(BASE + '/api/ingest/scores')).status === 401);
     check('Projektkereső: kulcs nélkül 401 (GET és POST)', (await fetch(BASE + '/api/ingest/project-leads')).status === 401
       && (await fetch(BASE + '/api/ingest/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
+    // creator-keresések az esti futásban (Dani 2026-12-18): a chat-végpont szabályokkal; kulcs nélkül 401
+    const infG = await (await page.request.get(BASE + '/api/ingest/influencers', { headers: auth })).json();
+    check('Creator-keresés (esti futás): kulcs nélkül 401; kulccsal szabályok, tiltott oldalak, betöltési cím', (await fetch(BASE + '/api/ingest/influencers')).status === 401
+      && Array.isArray(infG.requests) && typeof infG.remaining === 'number' && (infG.blockedHosts ?? []).includes('tiktok.com') && infG.submit === '/api/ingest/influencers'
+      && /SENKIT NEM KERESEL MEG/.test((infG.howTo ?? []).join(' ')));
+    // projektkereső: Quest nélküli (csak PC-s) VR-játék is megjelenik, jelölve (Dani 2026-12-18: „Jelenjenek”)
+    const pcvr = await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage) VALUES ('E2E PCVR Gamma', 'e2e pcvr gamma', '{"PC VR"}', 'vr', 'scout', 'felderitve') RETURNING id`);
+    await one(`INSERT INTO project_leads (source, ext_id, url, title, snippet, channel, views, status, game_id, game_name) VALUES ('youtube', 'e2ePCVR0001', 'https://www.youtube.com/watch?v=e2ePCVR0001',
+      'E2E PCVR Gamma devlog', 'Coming to SteamVR', 'E2E Dev', 500, 'jatek', $1, 'E2E PCVR Gamma') RETURNING id`, [pcvr.id]);
+    await page.goto(BASE + '/jatekok?nezet=uj');
+    const pc = page.locator('[data-testid=game-card]:has-text("E2E PCVR Gamma")').first();
+    const nq = (await pc.locator('[data-testid=scout-noquest]').textContent().catch(() => '')) ?? '';
+    const chip = (await pc.locator('[data-testid=scout-vr]').textContent().catch(() => '')) ?? '';
+    check('Projektkereső: a Quest nélküli VR-játék kártyája megjelenik „PC VR – Quest-változat nem említve” jelöléssel, „Quest VR” címke nélkül', nq.includes('PC VR') && nq.includes('Quest-változat nem említve') && chip === 'VR (Quest nélkül)', `${nq} | ${chip}`);
+    await pc.scrollIntoViewIfNeeded().catch(() => null);
+    await page.screenshot({ path: `${SHOTS}/p21a-projektkereso-pcvr.png`, fullPage: true }).catch(() => null);
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)

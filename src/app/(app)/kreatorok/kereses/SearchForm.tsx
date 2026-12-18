@@ -48,7 +48,7 @@ export function SearchForm({ items, keys, canSearch = true, external = false }: 
         <div className="tiny muted">
           A netről gyűjt (webes keresés), csak forrással igazolt jelölteket. Követőszám: YouTube / Twitch – hivatalos API{keys.youtube || keys.twitch ? '' : ' (még nincs kulcs – addig a forrásban idézett szám)'};
           TikTok / Instagram / X – csak ha egy forrás szó szerint kiírja („nem hivatalos”); sajtó: olvasottság nem mérhető. Elérhetőség csak nyilvános, forrással. Senkit nem keres meg.
-          {external ? ' Külső AI mód: az app nem keres és nem fizet API-t – a kérést a chat (Claude) futtatja a reggeli futáskor, vagy azonnal, ha a chatben szólsz; az eredmény magától betöltődik.'
+          {external ? ' Külső AI mód: az app nem keres és nem fizet API-t – a kérést a chat (Claude) futtatja az esti futáskor (hétköznap 19:10), vagy azonnal, ha a chatben szólsz; az eredmény magától betöltődik.'
             : keys.ai ? ' Költség: kb. 0,3–1 USD csatornánként (becslés); egy keresés néhány perc.' : ' Demó mód (nincs AI-kulcs): csak „DEMÓ” mintaadat készül.'}
         </div>
       </form>}

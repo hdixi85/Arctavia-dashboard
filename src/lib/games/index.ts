@@ -410,8 +410,12 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
   /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
   ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
 
-/** Az „Új vizsgált játékok” köre (Dani 2026-12-17): Quest VR-játék (felderítés / kézi link / CSV), levelezés nélkül – a csapat döntésétől függetlenül. */
-export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND 'Quest' = ANY(g.platforms)
+/**
+ * Az „Új vizsgált játékok” köre (Dani 2026-12-17): Quest VR-játék (felderítés / kézi link / CSV), levelezés nélkül – a csapat döntésétől függetlenül;
+ * továbbá a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18: „Jelenjenek”) – csak ha projektkereső-találathoz kötött.
+ */
+export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv')
+  AND ('Quest' = ANY(g.platforms) OR (g.origin = 'scout' AND EXISTS (SELECT 1 FROM project_leads pl0 WHERE pl0.game_id = g.id AND pl0.status = 'jatek')))
   AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
 /** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;

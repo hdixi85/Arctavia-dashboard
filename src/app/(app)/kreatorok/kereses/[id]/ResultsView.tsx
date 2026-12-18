@@ -74,7 +74,7 @@ export function ResultsView({ d, sp }: { d: { search: SearchRow; rows: ResultRow
         {api && s.progress.waiting && <div className="tiny b-warn" data-testid="inf-waiting-quota">{s.progress.waiting}</div>}
         {!api && running && <div className="tiny b-info" data-testid="inf-running">Fut… {s.progress.current ? `most: ${CHANNEL_LABEL[s.progress.current]}` : 'indul'} · kész: {(s.progress.done ?? []).length} / {s.channels.length} csatorna. Az oldal magától frissül.</div>}
         {s.status === 'hiba' && <div className="alert bad small">{s.error}</div>}
-        {s.status === 'chatre_var' && <div className="alert info small" data-testid="inf-waiting">A keresés a chatre vár: a reggeli futás elvégzi, vagy azonnal, ha a chatben szólsz („futtasd a creator-kéréseket”). Az eredmény magától betöltődik ide.</div>}
+        {s.status === 'chatre_var' && <div className="alert info small" data-testid="inf-waiting">A keresés a chatre vár: az esti futás (hétköznap 19:10) elvégzi, vagy azonnal, ha a chatben szólsz („futtasd a creator-kéréseket”). Az eredmény magától betöltődik ide.</div>}
         {Object.entries(s.progress.errors ?? {}).map(([c, e]) => <div key={c} className="tiny b-bad">{CHANNEL_LABEL[c as Channel]}: {e}</div>)}
         {api && <div className="tiny muted" data-testid="inf-mode">Mély felderítés a hivatalos API-val (AI és költség nélkül) · cél csatornánként: {s.per_channel}
           {s.params?.queries?.length ? ` · YouTube-kulcsszavak: ${s.params.queries.join(', ')}` : ''}{s.params?.twitchGames?.length ? ` · Twitch-kategóriák: ${s.params.twitchGames.join(', ')}` : ''}

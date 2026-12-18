@@ -76,6 +76,7 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
         {s.dataCredit && <span className="muted"> ({<a className="lnk" href={s.dataCredit.url} target="_blank" rel="noopener noreferrer">{s.dataCredit.label}</a>})</span>}
         {s.release && <span className="muted" data-testid="scout-release"> · {s.release}</span>}
       </div>
+      {s.noQuest && <div className="tiny b-warn" data-testid="scout-noquest"><b>Platform:</b> {s.noQuest} – Quest-változat nem említve</div>}
       {s.metaLine && <div className="tiny" data-testid="scout-meta"><b>Meta-oldal:</b> {s.metaLine}</div>}
       {s.noVideo && <div className="tiny b-warn" data-testid="scout-novideo">Nincs nyilvános videó.</div>}
       {details ? (
@@ -153,7 +154,7 @@ export function GameCards({ cards, canDecide = false }: { cards: GameCard[]; can
               {!g.scout && g.prescreen && <span className={`chip2 ${PRE[g.prescreen].cls}`}>{PRE[g.prescreen].t}</span>}
               {g.hasDemo && <span className="chip2">demó</span>}
               {g.steam && <span className="chip2" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
-              {g.scout && <span className="chip2" data-testid="scout-vr">Quest VR</span>}
+              {g.scout && <span className="chip2" data-testid="scout-vr">{g.scout.noQuest ? 'VR (Quest nélkül)' : 'Quest VR'}</span>}
               <span className="chip2">{ORIGIN[g.origin] ?? g.origin}</span>
             </div>
             <div className="stack ginfo" style={{ gap: 4 }} data-testid="game-card-info">
