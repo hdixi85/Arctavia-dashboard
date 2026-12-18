@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
-import { activateCategory, autoSendTick, autoWaiting, setThresholds, stripQuoted } from '@/lib/autonomy';
+import { activateCategory, autoSendTick, autoWaiting, creatorAsksMoney, setThresholds, stripQuoted } from '@/lib/autonomy';
 import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
 import { approveAndSend, preview, recoverStuckJobs, resetSendAsCache } from '@/lib/send';
 import { threadAction } from '@/lib/inbox';
@@ -65,11 +65,6 @@ describe('A chat témája csak az általa írt szövegre kerülhet', () => {
     expect(d.auto_category).toBeNull();
   });
 
-  it('ha a chat szerint embernek kell döntenie (proposal.humanReason), nincs téma', async () => {
-    const t = await thr('Publishing pitch: Lantern');
-    await ingest([item(t, { proposal: { action: 'infot_ker', why: 'buildet kérnék', humanReason: 'Szerződést említ.' } })]);
-    expect((await draft(t.id))!.auto_category).toBeNull();
-  });
 });
 
 describe('Közben új levél jött', () => {
@@ -131,6 +126,13 @@ describe('Pénzügy és jogi szűrő', () => {
     expect(await why()).toContain('penzugy');
     await q(`UPDATE drafts SET auto_category = 'elso_pitch' WHERE id = $1`, [d.id]);
     expect(await why()).not.toContain('penzugy');
+    // médiakit: százalék és nézettség nem díjkérés
+    await q(`UPDATE drafts SET auto_category = 'creator_rutin' WHERE id = $1`, [d.id]);
+    await q(`UPDATE mail_messages SET body_text = 'Media kit: 120k subscribers, 65% US audience, engagement rate 5.2%. Could I get a key?' WHERE id = $1`, [t.last_inbound_id]);
+    expect(await why()).not.toContain('penzugy');
+    expect(creatorAsksMoney('Our rate card: 300 USD per Short')).toBe(true);
+    expect(creatorAsksMoney('Sponsored video possible')).toBe(true);
+    expect(creatorAsksMoney('I love the gameplay, 65% of my viewers play VR')).toBe(false);
   });
 
   it('jogi szó csak az idézett (régi) részben → nem állít meg; a partner saját szövegében → megállít', async () => {

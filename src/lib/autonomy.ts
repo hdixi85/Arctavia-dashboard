@@ -31,7 +31,7 @@ export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
 import { CATEGORIES, CAT_LABEL, GATE_OPTIONAL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
-  elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
+  elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); általunk ajánlott összeg, ár, feltétel nélkül (a játék tervezett eladási árának megkérdezése rendben van).',
   store_link: 'A válasz csak hiányzó anyagot kér (store link, build, trailer, pitch deck, kulcs), semmi mást nem vállal.',
   creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
   utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
@@ -464,6 +464,14 @@ export function stripQuoted(text: string): string {
   return out.join('\n');
 }
 
+/**
+ * Creator díjat / fizetést kér-e (QA 2026-12-18). Szándékosan szűk: a médiakit százalékai (pl. „65% US audience”) és a nézettségi számok NEM számítanak –
+ * csak pénznem melletti összeg, ill. díj / fizetés / szponzoráció szó.
+ */
+export function creatorAsksMoney(text: string): boolean {
+  return /(?:[€$£]\s?\d|\d[\d.,]*\s?(?:[€$£]|eur\b|usd\b|gbp\b|huf\b|ft\b|dollars?\b|euros?\b))|(?<![\p{L}])(fees?|rate cards?|(?:my|our) rates?|paid|payments?|pay|sponsor(ed|ship|ships)?|compensation|invoice|budget|díj\p{L}*|fizet\p{L}*|szponz\p{L}*)(?![\p{L}])/iu.test(text);
+}
+
 /** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
 export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinutes: number, now = new Date()): AutoBlock[] {
   const r: AutoBlock[] = [];
@@ -477,7 +485,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
   // QA 2026-12-18: rutin creator-kérdés „fizetés nélkül” (a téma leírása) – ha a creator összeget / díjat ír, ember dönt. (Első pitch / anyagbekérés:
   // Dani 2026-12-16 – a partner pénzkérése önmagában nem állítja meg, ha a válaszunk nem felel rá érdemben.)
-  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && moneyOffer(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
+  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.decision_deadline) r.push('hatarido');
