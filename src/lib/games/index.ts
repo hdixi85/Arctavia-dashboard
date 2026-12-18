@@ -421,10 +421,11 @@ export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout',
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
 export type ScoutFilter = 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
 export const scoutWhere = (f: ScoutFilter) => (f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
-export async function listGames(f: { platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter }): Promise<GameListItem[]> {
+export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
+  if (f.id) add(`g.id = $?`, f.id);   // egyetlen játék (levélnézet játékkártyája, 2026-12-18)
   if (f.platform) add(`g.platform_group = $?`, f.platform);
   if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`);
   else if (f.stage) add(`g.stage = $?`, f.stage);

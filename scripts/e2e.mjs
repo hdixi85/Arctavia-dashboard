@@ -97,6 +97,9 @@ try {
   await page.goto(BASE + '/levelek?f=dontes');
   await page.click('[data-testid=mail-card] a.subj:has-text("Lantern Drift")');
   await page.waitForSelector('[data-testid=detail-send]');
+  // levélnézet A-vázlat (Dani 2026-12-18): „Mit válaszolnánk” gyors Elküldöm / Átírom gombbal, a Válasz-szerkesztő fölött
+  check('levélnézet: „Mit válaszolnánk” gyors Elküldöm / Átírom gombbal, a szerkesztő fölött', await page.isVisible('[data-testid=quick-send]') && await page.isVisible('[data-testid=quick-edit]')
+    && await page.evaluate(() => { const a = document.querySelector('[data-testid=draft-summary]'), b = document.getElementById('valasz'); return !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }));
   await page.click('[data-testid=detail-send]');
   await page.waitForSelector('[data-testid=confirm-send]');
   const threadId = page.url().split('/').pop();
