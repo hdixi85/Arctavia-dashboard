@@ -30,7 +30,7 @@ export type OutreachChannel = (typeof CHANNEL_KINDS)[number];
 export const OUTREACH_CHANNEL_LABEL: Record<OutreachChannel, string> = { email: 'E-mail', x: 'X (Twitter)', instagram: 'Instagram', discord: 'Discord', tiktok: 'TikTok', egyeb: 'Egyéb' };
 export type Mode = 'ai' | 'sablon' | 'sablon_ai';
 export const SIGNATURE: Record<Brand, string> = { arctavia: 'Best regards,\nThe Arctavia Team', xreal: 'Best regards,\nThe XREAL Games Team' };
-export const PRICE = /(\$|€|£|usd|eur|huf|ft\b|\bfee\b.*\d|\d+\s?(k|ezer)\b)/i;
+export const PRICE = /(\$|€|£|\b(usd|eur|huf)\b|\d\s?(ft|huf)\b|\bfee\b.*\d|\d+\s?(k|ezer)\b)/i;   // teljes szóként: a „left / soft / Minecraft / Europe” nem ár (2026-12-18)
 /** AI-val egyszerre ennyi készülhet (idő és költség); szó szerinti sablonnal ennyi. */
 export const MAX_AI_BATCH = 20, MAX_TEMPLATE_BATCH = 200;
 export const RECENT_DAYS = 30, REMINDER_DAYS = 7;
