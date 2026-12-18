@@ -45,8 +45,19 @@ const MONEY_STRICT = new RegExp(`(${CUR}|${B}(${EN_FIN}|${HU_FIN})${E}|${B}(pric
 const HU_PRICE_NUM = /(?<!\p{L})(ár|ára|árat|árát|áron|árak|árakat)(?!\p{L})[^.\n]{0,40}\d/iu;
 
 /** Van-e a válaszban pénzügyi ajánlat / összeg (nem csak az ár megkérdezése)? A [kitöltendő] rész nem számít (az úgyis blokkol). */
+/**
+ * Dani 2026-12-18 (5A): a „nincs beküldési / értékelési díj” mondat (a 100. közös szabály válasza) nem pénzügyi ajánlat – ezt az egy mondattípust
+ * a pénzügy-szűrő kihagyja. Csak tagadó mondat, szám és pénznem nélkül (pl. „There is no submission or review fee.”, „Nincs beküldési díj.”).
+ */
+const NO_FEE = /(?<![\p{L}])(no|not|never|without|free of|nincs|nem kell|nem kérünk|nem számolunk|díjmentes|ingyenes)(?![\p{L}])[^.!?\n]{0,80}(?<![\p{L}])(fees?|charges?|díj\p{L}*)(?![\p{L}])|(?<![\p{L}])(fees?|díj\p{L}*)(?![\p{L}])[^.!?\n]{0,40}(?<![\p{L}])(nincs|nem kell|free|waived)(?![\p{L}])/iu;
+const SUBMISSION = /(submi|review|evaluat|apply|application|pitch|beküld|értékel|átnéz|jelentkez)/iu;
+function dropNoFeeSentences(t: string): string {
+  // csak maga a „nincs … díj” kifejezés marad ki – a mondat többi része (pl. „…; a bevételmegosztásról később”) továbbra is számít
+  const G = new RegExp(NO_FEE.source, 'giu');
+  return t.split(/(?<=[.!?])\s+|\n/).map((x) => (NO_FEE.test(x) && SUBMISSION.test(x) && !/[\d€$£%]/.test(x) ? x.replace(G, ' ') : x)).join('\n');
+}
 export function moneyOffer(body: string): boolean {
-  const t = body.replace(/\[[^\]\n]{2,}\]/g, ' ');
+  const t = dropNoFeeSentences(body.replace(/\[[^\]\n]{2,}\]/g, ' '));
   return MONEY_STRICT.test(t) || HU_PRICE_NUM.test(t);
 }
 

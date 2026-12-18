@@ -31,17 +31,19 @@ export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
 import { CATEGORIES, CAT_LABEL, GATE_OPTIONAL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
-  elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); ajánlat, ár, feltétel nélkül.',
+  elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); általunk ajánlott összeg, ár, feltétel nélkül (a játék tervezett eladási árának megkérdezése rendben van).',
   store_link: 'A válasz csak hiányzó anyagot kér (store link, build, trailer, pitch deck, kulcs), semmi mást nem vállal.',
   creator_rutin: 'Creator / influencer rutin kérdése (pl. kulcs kérése, megjelenés dátuma, sajtóanyag), amire a válasz egyszerű tájékoztatás; fizetés, szerződés nélkül.',
   utankovetes: 'Udvarias emlékeztető egy korábbi levelünkre, amire nem jött válasz; új tartalom nélkül.',
-  koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy a részletekről az értékelés után beszélünk. Pénzügyi / feltétel-kérdés (finanszírozás, előleg, bevételmegosztás, NDA, feltételek) esetén is ez a téma (Dani 2026-12-16: B): a válaszban pénzügyi szó, összeg, igen / nem ne legyen, és adj feladat-javaslatot a döntésről (kind = "dontes_elokeszites"). null csak: valódi tárgyalás vagy szerződés, rendezvény, kiadói együttműködés, és a replyRules „ember dönt” esetei.',
-  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, bevételmegosztást vagy NDA-t kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Ha a szálnál buildUntested = true (buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el: köszönő válasz, „koszono”, és feladat-javaslat a kipróbálásról. Más esetben ezt a kulcsot soha ne add.',
+  koszono: 'A partner anyagot küldött, adatot adott vagy kérdez (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk; semmit nem ígér (dátumot, döntést, kulcsot sem), üzleti kérdésre (pénz, feltétel, büdzsé, referencia, közös kiadás) érdemben nem válaszol – legfeljebb annyit ír, hogy a részletekről az értékelés után beszélünk. Pénzügyi / feltétel-kérdés (finanszírozás, előleg, bevételmegosztás, feltételek) esetén is ez a téma (Dani 2026-12-16: B): a válaszban pénzügyi szó, összeg, igen / nem ne legyen, és adj feladat-javaslatot a döntésről (kind = "dontes_elokeszites"). null csak: valódi tárgyalás vagy szerződés, rendezvény, kiadói együttműködés, és a replyRules „ember dönt” esetei.',
+  elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, vagy bevételmegosztást kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Ha a szálnál buildUntested = true (buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el: köszönő válasz, „koszono”, és feladat-javaslat a kipróbálásról. Más esetben ezt a kulcsot soha ne add.',
+  nemleges: 'Nem játékbeküldés, vagy nem nekünk való megkeresés: szolgáltatói ajánlat (pl. hang, fejlesztés, marketing, lokalizáció), állásjelentkezés, diák / pályakezdő tanácskérése, csak konzolos játék, vagy a partner visszalépése / lezárása – és a válasz rövid, udvarias nemleges vagy lezáró levél (köszönet, most nem tudunk ebben segíteni / nem illik hozzánk, sok siker). Ígéret, ok-részletezés, anyagbekérés, pénzügyi szó és szerződés / NDA nélkül. Nem pitch-elutasítás (az az „elutasitas”), és nem spam (kéretlen tömeges ajánlat, átverés, díjért „referral” → spam, válasz nélkül). Dani 2026-12-18: 2A.',
 };
 /** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
 export const CAT_HELP_UI: Partial<Record<Category, string>> = {
   koszono: 'A partner anyagot küldött, adatot adott vagy kérdezett (első vagy többedik levélváltás), és a válasz csak megköszöni, jelzi, hogy átnézzük, és jelentkezünk. Semmit nem ígér (dátumot, döntést, kulcsot sem), pénzre, feltételre, büdzsére nem válaszol érdemben. Ha a partner pénzről vagy feltételekről kérdez, a válasz csak annyi, hogy a részletekről az értékelés után beszélünk – a pénzügyi döntés feladatként nálad marad. Valódi tárgyalás, szerződés, rendezvény vagy kiadói együttműködés az eléd kerül.',
   elutasitas: 'Udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret és anyagbekérés nélkül. Csak akkor, ha a játék a Publisher Score szerint biztosan nem ment át az előszűrésen, és nincs „Kell” döntés – akkor is, ha a fejlesztő pénzt kér (elutasításkor semmit nem vállalunk). Ha buildet / demót küldött vagy ígért, és még senki nem próbálta ki, nem utasítja el magától: előbb ki kell próbálni. Minden más esetben az eléd kerül.',
+  nemleges: 'Rövid, udvarias nemleges vagy lezáró válasz olyan megkeresésre, ami nem játékbeküldés vagy nem illik hozzánk (szolgáltatói ajánlat, állásjelentkezés, diák tanácskérése, csak konzolos játék, a partner visszalépése). Ígéret, anyagbekérés, pénzügyi és jogi szó nélkül.',
 };
 
 type Who = PWho & { id: string };
@@ -377,8 +379,10 @@ async function ingestChatAnswers(items: z.infer<typeof ChatAnswer>[], keyId: str
 }
 
 /** A chat választerv-betöltésénél: a tervezet kategóriája (null = nem rutin → ember dönt). */
-export async function setDraftCategory(threadId: string, category: Category | null) {
-  await q(`UPDATE drafts SET auto_category = $2 WHERE thread_id = $1 AND status = 'aktiv'`, [threadId, category]);
+export async function setDraftCategory(threadId: string, category: Category | null, draftId?: string) {
+  // QA 2026-12-18: ha megvan, csak arra a tervezetre, amelyet a chat most írt (ha közben másik lett az aktív, az nem kap témát)
+  if (draftId && category) await q(`UPDATE drafts SET auto_category = $2 WHERE id = $1 AND status = 'aktiv'`, [draftId, category]);
+  else await q(`UPDATE drafts SET auto_category = $2 WHERE thread_id = $1 AND status = 'aktiv'`, [threadId, category]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,7 +404,7 @@ export const AUTO_BLOCK_LABEL = {
   tema_ki: 'Ez a téma nincs önállóra kapcsolva.',
   kockazat: 'Kockázati jelölés (pl. jogi, szerződés, vállalás).',
   jogi: 'Szerződés, NDA vagy kizárólagosság szerepel a levélben – ember dönt.',
-  penzugy: 'Pénzügyi tartalom (összeg, díj, előleg, finanszírozás…) vagy pénzügyi kérés a levélben.',
+  penzugy: 'Pénzügyi tartalom a válaszunkban (összeg, díj, előleg, finanszírozás…), vagy creator-kérdésnél összeg / díj a bejövő levélben.',
   hatarido: 'Döntési határidő van benne.',
   ai_hiba: 'Tartalék szöveg (AI-hiba).',
   kezi: 'Kézi vagy kézzel átírt tervezet – csak ember küldheti el.',
@@ -446,6 +450,33 @@ async function candidates(): Promise<Candidate[]> {
   });
 }
 
+/**
+ * A bejövő levél saját része, az idézett korábbi levelek nélkül (QA 2026-12-18): a „> …” sorok és az „On … wrote:” / „… írta:” utáni rész
+ * a mi korábbi levelünket is tartalmazhatja – az ott lévő szó nem a partner mostani kérése.
+ */
+export function stripQuoted(text: string): string {
+  // csak az idézett („> …”) sorok és az idézet fejléce („On … wrote:”, „… írta:”) marad ki – a partner idézet alá írt saját szövege és a
+  // továbbított levél (nincs „>” jel) megmarad, hogy abban a jogi / pénzügyi szó továbbra is megállítsa a küldést
+  const lines = text.split(/\r?\n/);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*>/.test(l)) continue;
+    if (/^\s*on\s.{0,200}wrote:\s*$/iu.test(l) || /írta:\s*$/iu.test(l)) continue;
+    if (/^\s*on\s.{0,200}$/iu.test(l) && /^\s*.{0,200}wrote:\s*$/iu.test(lines[i + 1] ?? '') && /^\s*>/.test(lines[i + 2] ?? '>')) { i++; continue; }   // több sorba tört fejléc
+    out.push(l);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Creator díjat / fizetést kér-e (QA 2026-12-18). Szándékosan szűk: a médiakit százalékai (pl. „65% US audience”) és a nézettségi számok NEM számítanak –
+ * csak pénznem melletti összeg, ill. díj / fizetés / szponzoráció szó.
+ */
+export function creatorAsksMoney(text: string): boolean {
+  return /(?:[€$£]\s?\d|\d[\d.,]*\s?(?:[€$£]|eur\b|usd\b|gbp\b|huf\b|ft\b|dollars?\b|euros?\b))|(?<![\p{L}])(fees?|rate cards?|(?:my|our) rates?|paid|payments?|pay|sponsor(ed|ship|ships)?|compensation|invoice|budget|díj\p{L}*|fizet\p{L}*|szponz\p{L}*)(?![\p{L}])/iu.test(text);
+}
+
 /** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
 export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinutes: number, now = new Date()): AutoBlock[] {
   const r: AutoBlock[] = [];
@@ -454,10 +485,12 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
-  if (legalTerms(d.body, d.inbound_text ?? '')) r.push('jogi');
+  if (legalTerms(d.body, stripQuoted(d.inbound_text ?? ''))) r.push('jogi');
   // elutasításnál és köszönő levélnél csak a mi szövegünkben lévő pénzügyi szó / összeg állít meg (Dani 2026-12-16: A, B) – a bejövő
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
-  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags)) r.push('penzugy');
+  // QA 2026-12-18: rutin creator-kérdés „fizetés nélkül” (a téma leírása) – ha a creator összeget / díjat ír, ember dönt. (Első pitch / anyagbekérés:
+  // Dani 2026-12-16 – a partner pénzkérése önmagában nem állítja meg, ha a válaszunk nem felel rá érdemben.)
+  if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.decision_deadline) r.push('hatarido');
@@ -484,6 +517,7 @@ export async function autoWaiting(now = new Date()): Promise<{ threadId: string;
   }));
 }
 
+const SKIP_CODES = new Set(['AUTO_CHANGED', 'ALREADY_APPROVED', 'VERSION_CONFLICT', 'PENDING_SEND', 'DRAFT_INACTIVE', 'NOT_FOUND']);
 export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
   const res = { sent: 0, dry: 0, rejected: 0 };
   const cats = await q<{ key: Category; dry_run: boolean; changed_by: string | null }>(`SELECT key, dry_run, changed_by FROM autonomy_categories WHERE mode = 'auto'`);
@@ -511,6 +545,9 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     if (r.code === 'STOPPED') break;
     // átmeneti hiba (pl. a Gmail-kapcsolat épp nem elérhető): nem rögzítjük „megpróbálta”-ként – a következő körben újra próbálja (2026-12-17)
     if (r.code === 'CONFIG') break;
+    // QA 2026-12-18: átmeneti / közben megváltozott helyzet (pl. ember épp jóváhagyta, közben módosult, a feltételek megváltoztak) – nem rögzítjük
+    // „megpróbálta”-ként, és nem számítjuk önálló küldésnek; a következő kör a friss állapot szerint dönt
+    if (r.code && SKIP_CODES.has(r.code)) continue;
     const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
              ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, status, r.jobId ?? null, r.message.slice(0, 300), d.body, d.to_addrs, sample && status !== 'elutasitva']);

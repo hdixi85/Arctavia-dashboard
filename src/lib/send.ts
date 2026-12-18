@@ -170,6 +170,15 @@ export async function approveAndSend(args: {
       const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
                                      WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
       if (pending.rowCount) throw new SendRejected('PENDING_SEND', 'Ennek a levélnek egy korábbi küldése még ellenőrzés alatt áll. Előbb ellenőrizd vissza.');
+      // QA 2026-12-18: önálló küldésnél a zár alatt újra ellenőrizzük, hogy a worker kiolvasása óta semmi nem változott (témát kikapcsolták /
+      // próbaüzemre tették, a chat törölte a témát, ember átírta, elrejtette, „nem kell válasz”, spam-gyanú, nyitott „Mit változtassak?”)
+      if (args.auto) {
+        const cat = (await c.query<{ ok: boolean }>(`SELECT (mode = 'auto' AND NOT dry_run) AS ok FROM autonomy_categories WHERE key = $1`, [args.auto])).rows[0];
+        const still = (await c.query(`SELECT 1 FROM mail_threads x WHERE x.id = $1 AND x.hidden_at IS NULL AND x.category = 'normal' AND NOT coalesce(x.no_reply_suggested, false)
+            AND NOT (x.spam_verdict IS NOT NULL AND x.spam_decided IS NULL) AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = x.id AND r.status = 'var')`, [t.id])).rowCount;
+        if (!cat?.ok || (d as DraftRow & { auto_category?: string | null }).auto_category !== args.auto || d.edited || d.source === 'kezi' || !still)
+          throw new SendRejected('AUTO_CHANGED', 'Az önálló küldés feltételei közben megváltoztak – nem küldjük el magától.');
+      }
 
       const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
       const a = await c.query<{ id: string }>(
@@ -370,4 +379,24 @@ export async function metrics(days = 30) {
     medianQueueSeconds: r?.median_queue ? Number(r.median_queue) : null,
     stuck: { waitingOver3Days: Number(stuck?.waiting ?? 0), sendProblems: Number(stuck?.jobs ?? 0), overdueSnoozed: Number(stuck?.snoozed ?? 0) },
   };
+}
+
+/**
+ * QA 2026-12-18: beragadt küldések rendezése (worker). Ha a folyamat a küldés közben újraindult (pl. élesítés), a feladat „küldés alatt”
+ * maradhatott – ezt sem újrapróbálni, sem visszaellenőrizni nem lehetett, és a tervezet örökre zárolva maradt. Most:
+ *  1) a 15 percnél régebben „küldés alatt” álló feladat „ellenőrzés alatt” lesz;
+ *  2) az 5 percnél régebben „ellenőrzés alatt” álló feladatot a postafiók elküldött levelei között visszaellenőrizzük (a jóváhagyó nevében):
+ *     megvan → elküldöttnek rögzítjük; nincs meg → „sikertelen” (újraküldés csak friss emberi jóváhagyással).
+ * Levelet NEM küld.
+ */
+export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reconciled: number }> {
+  const moved = await q(`UPDATE send_jobs SET status = 'ellenorzes_alatt', last_error = 'A küldés közben megszakadt (pl. újraindulás) – visszaellenőrizzük.', updated_at = now()
+     WHERE status = 'kuldes_alatt' AND updated_at < now() - interval '15 minutes' RETURNING id`);
+  const due = await q<{ id: string; approved_by: string }>(`SELECT j.id, a.approved_by FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
+     WHERE j.status = 'ellenorzes_alatt' AND j.updated_at < now() - interval '5 minutes' AND j.created_at > now() - interval '2 days' ORDER BY j.updated_at LIMIT $1`, [limit]);
+  let reconciled = 0;
+  for (const j of due) {
+    try { await reconcileJob(j.id, j.approved_by); reconciled++; } catch { /* a postafiók épp nem elérhető – a következő körben újra */ }
+  }
+  return { moved: moved.length, reconciled };
 }

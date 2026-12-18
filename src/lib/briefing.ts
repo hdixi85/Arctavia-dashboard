@@ -47,11 +47,18 @@ export async function contextFor(threadId: string) {
 }
 
 /** A választ a szál tervezetébe teszi (új verzió). Kézzel szerkesztett tervezetet nem ír felül. Az utánkövetés az marad (különben a küldés elavultnak látná). */
-async function applyReply(threadId: string, body: string, lang: string, summary: string): Promise<{ draftId: string | null; edited: boolean }> {
+async function applyReply(threadId: string, body: string, lang: string, summary: string, expectInbound?: string | null): Promise<{ draftId: string | null; edited: boolean; stale?: boolean }> {
   const cfg = await getSendConfig();
   return tx(async (c) => {
+    // QA 2026-12-18: a chat a régebbi levélre írt választ – ha közben új bejövő levél jött, a zár alatt is ellenőrizzük (különben a régi levélre írt
+    // szöveg az újra menne ki). expectInbound = a chat által látott utolsó bejövő levél Gmail-azonosítója.
+    // zárolási sorrend: előbb a tervezet, utána a szál – ugyanaz, mint a küldésnél (approveAndSend), hogy ne akadjanak össze
     const d = (await c.query<{ id: string; version: number; edited: boolean; to_addrs: string[]; cc_addrs: string[]; reply_all: boolean; reply_to_message_id: string; source: string }>(
       `SELECT id, version, edited, to_addrs, cc_addrs, reply_all, reply_to_message_id, source FROM drafts WHERE thread_id = $1 AND status = 'aktiv' FOR UPDATE`, [threadId])).rows[0];
+    if (expectInbound !== undefined) {
+      const cur = (await c.query<{ p: string | null }>(`SELECT (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS p FROM mail_threads t WHERE t.id = $1 FOR UPDATE`, [threadId])).rows[0];
+      if ((cur?.p ?? null) !== (expectInbound ?? null)) return { draftId: null, edited: false, stale: true };
+    }
     const pending = d ? (await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = $1 AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt')`, [d.id])).rowCount : 0;
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
     // a válasz mindig a szál legutolsó bejövő levelére szól (ugyanaz, amit a küldés frissnek tekint: mail_threads.last_inbound_id)
@@ -64,7 +71,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       const r = retarget ? defaultRecipients(lastIn, false, cfg.fromAddress) : { to: d.to_addrs, cc: d.cc_addrs };
       const replyAll = retarget ? false : d.reply_all;
       await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false,
-          reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10, updated_at = now() WHERE id = $1`,
+          auto_category = NULL, reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10, updated_at = now() WHERE id = $1`,
         [d.id, body, lang, summary.slice(0, 300), v, draftTags(body), retarget ? lastIn.id : d.reply_to_message_id, r.to, r.cc, replyAll]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, r.to, r.cc, replyAll]);
       if (retarget) await audit({ action: 'draft_retargeted', entityType: 'draft', entityId: d.id, details: { from: d.reply_to_message_id, to: lastIn.id } }, c);
@@ -99,7 +106,7 @@ async function briefThread(threadId: string): Promise<BriefItem | null> {
 }
 
 /** Az AI (az app vagy a chat) eredményének ellenőrzött tárolása – ugyanazok a szabályok, bárhonnan jön. */
-async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnType<typeof contextFor>>>, ai: BriefingItemAI, source: 'app' | 'chat'): Promise<BriefItem> {
+async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnType<typeof contextFor>>>, ai: BriefingItemAI, source: 'app' | 'chat', expectInbound?: string | null): Promise<BriefItem & { stale?: boolean; written?: boolean }> {
   // csak ellenőrizhető szám / figyelmeztetés marad (szó szerinti idézet a levelekben vagy a deckben)
   const texts = [...ctx.msgs.map((m) => m.body_text), ...ctx.decks.map((d) => d.text)];
   const metrics = ai.metrics.filter((m) => m.quote && quoteFound(m.quote, texts));
@@ -114,14 +121,18 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
       WHERE id = $1 AND state = 'valaszra_var' AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv')`, [threadId]);
     await audit({ action: 'ai_pending', entityType: 'thread', entityId: threadId, details: { reason: 'nem_teljes', source, parts: incomplete.slice(0, 5) } });
   }
-  const applied = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', ai.summary) : { draftId: null, edited: false };
+  const applied: { draftId: string | null; edited: boolean; stale?: boolean } = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', ai.summary, expectInbound) : { draftId: null, edited: false };
+  // közben új levél jött: semmit nem tárolunk – a szál a következő körben az új levéllel együtt kerül a chathez
+  if (applied.stale) return { ...ai, reply: '', metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
+    draftId: null, draftEdited: false, links: [], stale: true };
   const links = (await q<{ kind: string; url: string }>(`SELECT kind, url FROM game_links WHERE game_id = $1 ORDER BY kind LIMIT 6`, [ctx.t.game_id])).map((l) => ({ label: l.kind, url: l.url }));
   const item: BriefItem = { ...ai, reply, metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
     draftId: applied.draftId, draftEdited: applied.edited, links, ...(incomplete.length ? { replyIncomplete: incomplete } : {}) };
   await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, draft_id, source) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (thread_id, last_message_id) DO UPDATE SET data = EXCLUDED.data, draft_id = EXCLUDED.draft_id, source = EXCLUDED.source, created_at = now()`,
     [threadId, ctx.t.last_message_id, JSON.stringify(item), applied.draftId, source]);
-  return item;
+  // written: ez a betöltés írta a tervezet szövegét (csak ilyenkor kaphat témát – QA 2026-12-18)
+  return { ...item, written: !!applied.draftId && !applied.edited };
 }
 
 /**
@@ -131,15 +142,18 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
  */
 export async function ingestBriefItem(providerThreadId: string, expectLastInbound: string | null, ai: BriefingItemAI): Promise<{ ok: boolean; reason?: string; threadId?: string; stored?: boolean; noReply?: boolean;
   /** a chat szövege NEM került a tervezetbe (kézzel átírt / küldés alatt lévő tervezet, vagy közben válaszoltunk) – ilyenkor a chat témája sem vonatkozhat rá */
-  draftKept?: boolean }> {
+  draftKept?: boolean;
+  /** ez a betöltés írta a tervezet szövegét – csak ilyenkor kaphat témát (QA 2026-12-18) */
+  written?: boolean; draftId?: string }> {
   const t = await q1<{ id: string; last_inbound_provider: string | null; hidden_at: string | null }>(`SELECT t.id, t.hidden_at,
       (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound_provider FROM mail_threads t WHERE t.provider_thread_id = $1`, [providerThreadId]);
   if (!t) return { ok: false, reason: 'Ismeretlen szál (még nincs szinkronizálva az appba).' };
   if (t.hidden_at) return { ok: false, reason: 'A szál el van rejtve az appban.', threadId: t.id };
-  if (expectLastInbound && t.last_inbound_provider && expectLastInbound !== t.last_inbound_provider) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
+  if ((expectLastInbound ?? null) !== (t.last_inbound_provider ?? null)) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
   const ctx = await contextFor(t.id);
   if (!ctx) return { ok: false, reason: 'A szál nem olvasható.', threadId: t.id };
-  const item = await storeBriefItem(t.id, ctx, ai, 'chat');
+  const item = await storeBriefItem(t.id, ctx, ai, 'chat', expectLastInbound);
+  if (item.stale) return { ok: false, reason: 'Közben új levél jött a szálba – újra kell írni.', threadId: t.id };
   if (!ai.needsReply) {
     // az elavult (régebbi levélre szóló, kézzel nem szerkesztett) tervezet nem küldhető, és nem kell válasz → elavult lesz
     await q(`UPDATE drafts d SET status = 'elavult', updated_at = now() FROM mail_threads t WHERE d.thread_id = $1 AND t.id = d.thread_id AND d.status = 'aktiv'
@@ -168,7 +182,7 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
   }
   if (item.replyIncomplete?.length)
     return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
-  return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}) };
+  return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}), ...(item.written && ai.needsReply ? { written: true, draftId: item.draftId ?? undefined } : {}) };
 }
 
 
