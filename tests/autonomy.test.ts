@@ -579,9 +579,12 @@ describe('Kapcsolódások', () => {
     await q(`DELETE FROM task_suggestions WHERE thread_id = $1`, [t.id]);
     expect((await post({ tasks: [{ title: 'Finanszírozási kérés – döntés', reason: 'Mérföldkő-finanszírozást kér.', kind: 'dontes_elokeszites', priority: 'magas', owner: null, due: null, dueQuote: null }] })).status).toBe(200);
     expect((await sugg()).map((s) => s.title)).toEqual(['Finanszírozási kérés – döntés']);
-    // más témánál (pl. anyagbekérés) az app nem vesz fel külön döntést
+    // Dani 2026-12-18 (6A): anyagbekérésnél / első pitchnél is felveszi az app a döntést; más témánál (pl. creator) nem
     await q(`DELETE FROM task_suggestions WHERE thread_id = $1`, [t.id]);
     expect((await post({ autoCategory: 'store_link', tasks: [] })).status).toBe(200);
+    expect((await sugg()).map((x) => x.kind)).toEqual(['dontes_elokeszites']);
+    await q(`DELETE FROM task_suggestions WHERE thread_id = $1`, [t.id]);
+    expect((await post({ autoCategory: 'creator_rutin', tasks: [] })).status).toBe(200);
     expect(await sugg()).toEqual([]);
     // a chat utasítása leírja mindkét eltérést
     const p = await pendingForChat() as { autoCategories: { key: string; when: string }[]; rules: string[] };

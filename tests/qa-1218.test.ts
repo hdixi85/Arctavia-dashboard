@@ -223,3 +223,15 @@ describe('Dani 2026-12-18 döntései (1A, 2A, 5A)', () => {
     expect(p.autoCategories.map((c) => c.key)).toContain('nemleges');
   });
 });
+
+describe('Dani 2026-12-18: 6A', () => {
+  it('első pitch + pénzkérés: anyagbekérő válasz magától, a pénzügyi döntés feladat-javaslatként megmarad (ha a chat kihagyja, az app veszi fel)', async () => {
+    const t = await thr('Publishing pitch: Lantern');
+    await q(`UPDATE mail_messages SET body_text = 'We are looking for milestone funding of $40,000. Here is our pitch deck.' WHERE id = $1`, [t.last_inbound_id]);
+    const body = 'Hi Mira,\n\nThank you for submitting your game. We can talk about the details after our evaluation. Could you share the Steam store link and a gameplay video?\n\nBest regards,\nThe Arctavia Team';
+    await ingest([item(t, { reply: body, autoCategory: 'elso_pitch', tasks: [] })]);
+    expect((await draft(t.id))!.auto_category).toBe('elso_pitch');
+    const s = await q<{ kind: string }>(`SELECT kind FROM task_suggestions WHERE thread_id = $1`, [t.id]);
+    expect(s.map((x) => x.kind)).toEqual(['dontes_elokeszites']);
+  });
+});
