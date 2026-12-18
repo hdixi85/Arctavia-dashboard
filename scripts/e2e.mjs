@@ -2272,7 +2272,8 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 6 téma, mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 6
+    check('önállóság: 7 téma (az új „Udvarias nemleges válasz” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 7
+      && await page.locator('[data-testid=cat-nemleges] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-store_link] [data-testid=cat-activate]').isDisabled());
     check('a kapu kiírja, mi hiányzik (20 eset)', ((await page.textContent('[data-testid=cat-store_link] [data-testid=gate-missing]')) ?? '').includes('/20'));
     check('creator, utánkövetés, köszönő és elutasítás: kapu nélkül is bekapcsolható (Dani 2026-12-15 / 12-16), a többinél nem',

@@ -38,6 +38,7 @@ import { q1 } from '../src/lib/db';
 import { cleanupFreePartnerDomains, clearDetachedTopics, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
+import { recoverStuckJobs } from '../src/lib/send';
 import { jobError, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
@@ -161,6 +162,10 @@ async function tick() {
     const n = await regenerateFallbackDrafts(5);
     if (n) console.log(new Date().toISOString(), 'tartalék-tervezet AI-ra cserélve:', n);
   } catch (e) { jobError('tartalék-tervezet hiba', e); }
+  try {
+    const s = await recoverStuckJobs();
+    if (s.moved || s.reconciled) console.log(new Date().toISOString(), 'beragadt küldés rendezve:', JSON.stringify(s));
+  } catch (e) { jobError('beragadt küldés hiba', e); }
   try {
     const f = await createFollowUps();
     if (f.created) console.log(new Date().toISOString(), 'utánkövetés-tervezet:', f.created);
