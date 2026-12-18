@@ -4,7 +4,7 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { addLink, createGame } from '@/lib/games';
 import { apiArea, apiDenied } from '@/lib/permissions';
 import {
-  checkSteamConnection, getSteamState, normDate, requestSteamSync, retryFailedDates, rowKey, setSteamFetchForTests, steamSyncDue, steamView, syncSteamSales, syncSteamWishlist, wishlistDue, addDays,
+  checkSteamConnection, getSteamState, restartSteamSync, steamCoverageDay, NO_DATA_HELP, normDate, requestSteamSync, retryFailedDates, rowKey, setSteamFetchForTests, steamSyncDue, steamView, syncSteamSales, syncSteamWishlist, wishlistDue, addDays,
 } from '@/lib/steam-financial';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -312,5 +312,42 @@ describe('kívánságlista (GetAppWishlistReporting)', () => {
     expect(r.ok).toBe(true);
     expect((await q1<{ last_error: string }>(`SELECT last_error FROM steam_wl_apps`))?.last_error).toMatch(/app_min_date/);
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_wl_days`))?.n).toBe(0);
+  });
+});
+
+// 2026-12-18 (Dani: „a saját eladások nem mutatnak semmit”): a Steam egy napra sem adott adatot → nem „0 eladás”, hanem érthető figyelmeztetés
+describe('nincs adat a Steamtől (rossz fajta kulcs)', () => {
+  it('a letöltés lefut, de 0 nap jön: nincs lefedett nap (nem 0 eladás), a nézet és az ellenőrzés figyelmeztet', async () => {
+    server.changed['0'] = { dates: [], next: '0' };
+    const r = await syncSteamSales();
+    expect(r.ok).toBe(true);
+    expect(await steamCoverageDay()).toBeNull();
+    expect((await steamView()).noData).toBe(true);
+    const c = await checkSteamConnection(userId);
+    expect(c).toMatchObject({ ok: false, message: NO_DATA_HELP });
+    expect(NO_DATA_HELP).toMatch(/Financial API Group/);
+  });
+
+  it('ha van letöltött nap, a lefedettség megvan és nincs figyelmeztetés', async () => {
+    server.changed['0'] = { dates: ['2025/04/28'], next: '55' };
+    server.days['2025/04/28'] = { pages: [{ results: [row()], max_id: '9' }] };
+    await syncSteamSales();
+    expect(await steamCoverageDay()).not.toBeNull();
+    expect((await steamView()).noData).toBe(false);
+  });
+
+  it('teljes újratöltés: a highwatermark 0, a letöltés kérve, a meglévő adat marad, naplózva', async () => {
+    server.changed['0'] = { dates: ['2025/04/28'], next: '55' };
+    server.days['2025/04/28'] = { pages: [{ results: [row()], max_id: '9' }] };
+    await syncSteamSales();
+    expect((await getSteamState()).highwatermark).toBe('55');
+    await restartSteamSync(userId);
+    const st = await getSteamState();
+    expect(st.highwatermark).toBe('0');
+    expect(await steamSyncDue()).toBe(true);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM steam_fin_rows`))?.n).toBe(1);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'steam_fin_restart'`))?.n).toBe(1);
+    await syncSteamSales();
+    expect(calls.filter((u) => u.includes('GetChangedDatesForPartner') && u.includes('highwatermark=0')).length).toBe(2);
   });
 });

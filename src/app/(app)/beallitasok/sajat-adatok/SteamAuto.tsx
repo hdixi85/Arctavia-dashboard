@@ -5,7 +5,7 @@ import { api } from '@/components/api';
 import type { SteamMonth, WishlistMonth } from '@/lib/steam-financial';
 
 export type SteamViewData = {
-  configured: boolean; requestedAt: string | null; lastSuccessAt: string | null;
+  noData?: boolean; configured: boolean; requestedAt: string | null; lastSuccessAt: string | null;
   runs: { kind: string; started_at: string; finished_at: string | null; ok: boolean | null; dates_queued: number; dates_loaded: number; rows_loaded: number; calls: number; error: string | null }[];
   dates: { first: string | null; last: string | null; done: number; pending: number; failed: number; rows: number } | null;
   months: SteamMonth[];
@@ -52,6 +52,7 @@ export function SteamAuto({ v }: { v: SteamViewData }) {
         Betöltött napok: {d.done}{d.first ? ` (${d.first} – ${d.last}, csendes-óceáni idő szerint)` : ''} · sorok: {n(d.rows)}
         {d.pending > 0 && <> · várakozik: {d.pending}</>}{d.failed > 0 && <span className="b-bad"> · sikertelen: {d.failed}</span>}
       </div>}
+      {v.noData && <div className="alert warn small" data-testid="steam-nodata">A letöltés lefut, de a Steam egyetlen napra sem adott eladási adatot. Valószínű ok: ez nem „Financial API Group” kulcs. A Steam leírása szerint: Steamworks → Users &amp; Permissions → Manage Groups → új „Financial API Group” csoport; a kulcs az új csoport oldalán jelenik meg. Ezt írd be a Renderbe (arctavia-desk és arctavia-desk-worker → Environment) a STEAM_FINANCIAL_API_KEY helyére, majd nyomd meg lent a „Teljes újratöltés az elejétől” gombot.</div>}
       {last?.ok === false && last.error && <div className="tiny b-bad" data-testid="steam-error">Utolsó futás hibája ({when(last.started_at)}): {last.error}</div>}
       {last?.ok && last.error && <div className="tiny muted">{last.error}</div>}
       {w.status && (w.status.apps > 0 || w.status.days > 0) && <div className="small" data-testid="steam-wl-range">
@@ -63,6 +64,7 @@ export function SteamAuto({ v }: { v: SteamViewData }) {
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className="btn" disabled={busy || !v.configured} onClick={() => post('ellenorzes')} data-testid="steam-check">Kapcsolat ellenőrzése</button>
         <button className="btn" disabled={busy || !v.configured} onClick={() => post('letoltes')} data-testid="steam-sync">Letöltés most</button>
+        <button className="btn" disabled={busy || !v.configured} onClick={() => { if (confirm('Elölről töltsem le az összes Steam-napot? (pl. kulcscsere után; meglévő adat nem vész el)')) post('ujratoltes'); }} data-testid="steam-restart">Teljes újratöltés az elejétől</button>
         {d && d.failed > 0 && <button className="btn" disabled={busy} onClick={() => post('ujraproba')} data-testid="steam-retry">Sikertelen napok újra</button>}
       </div>
       {msg && <div className={`small ${msg.ok ? '' : 'b-bad'}`} role="status" data-testid="steam-msg">{msg.text}</div>}

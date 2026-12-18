@@ -55,7 +55,7 @@ describe('adatbázis', () => {
   afterAll(async () => { await closePool(); });
 
   it('üres adatbázis: nincs Steam, kívánságlista, CSV', async () => {
-    expect(await ownFinance()).toEqual({ steam: null, wishlist: null, csv: [] });
+    expect(await ownFinance()).toEqual({ steam: null, wishlist: null, csv: [], monthly: [] });
   });
 
   it('Steam: 7 / 30 nap az utolsó teljes napig, határnapokkal; mikrotranzakció csak az USD-ben; játékonként', async () => {
@@ -136,5 +136,27 @@ describe('adatbázis', () => {
       { platform: 'meta', currency: 'USD', month: '2026-02-01', units: 100, net: 500, prev: { month: '2026-01-01', units: 80, net: 400 }, unitsPct: 25, netPct: 25 },
       { platform: 'steam', currency: 'USD', month: '2025-12-01', units: 7, net: null, prev: null, unitsPct: null, netPct: null },
     ]);
+  });
+
+  // Dani 2026-12-18: „Meta és Steam is külön és egyben is”
+  it('havi összesítő: Steam (letöltés, különben fájl) + Meta (fájl) + együtt; közös összeg csak azonos pénznemnél; folyamatban lévő hónap', async () => {
+    const m = (platform: string, month: string, currency: string | null, units: number | null, net: number | null) =>
+      q(`INSERT INTO sales_monthly (game_id, platform, month, currency, units, net) VALUES ($1, $2, $3, $4, $5, $6)`, [own, platform, month, currency, units, net]);
+    await q(`INSERT INTO steam_fin_runs (kind, started_at, finished_at, ok) VALUES ('sync', '2026-03-10 20:00:00+00', '2026-03-10 20:00:00+00', true)`);
+    await fin('2026-03-09', 4444, 10, 100);
+    await fin('2026-03-10', 4444, 77, 777);            // a lefedett napon túl → kimarad
+    await fin('2026-02-15', 4444, 5, 50);
+    await fin('2026-02-16', 4444, 3, 30, 'Microtransaction');
+    await m('steam', '2026-02-01', 'USD', 999, 9999);   // ebben a hónapban van letöltés → a fájl nem számít (nincs dupla)
+    await m('meta', '2026-03-01', 'USD', 4, 40);
+    await m('meta', '2026-02-01', 'EUR', 2, 20);
+    await m('steam', '2026-01-01', 'USD', 6, 60);       // letöltés nincs → a fájl
+    const mo = (await ownFinance()).monthly;
+    expect(mo.map((r) => r.month)).toEqual(['2026-03', '2026-02', '2026-01']);
+    expect(mo[0]).toMatchObject({ partialTo: '2026-03-09', steam: { units: 10, net: 100, currency: 'USD', source: 'api' }, meta: [{ units: 4, net: 40, currency: 'USD' }],
+      total: { units: 14, net: 140, currency: 'USD' }, totalNote: null });
+    expect(mo[1]).toMatchObject({ partialTo: null, steam: { units: 5, net: 80, source: 'api' }, meta: [{ currency: 'EUR' }], total: null });
+    expect(mo[1].totalNote).toMatch(/pénznem/);
+    expect(mo[2]).toMatchObject({ steam: { units: 6, net: 60, source: 'csv' }, meta: [], total: null, totalNote: null });
   });
 });

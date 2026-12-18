@@ -98,6 +98,7 @@ export async function checkSteamConnection(by: string): Promise<{ ok: boolean; m
     const n = Array.isArray(res.dates) ? res.dates.length : 0;
     await q(`UPDATE steam_fin_runs SET finished_at = now(), ok = true, calls = 1 WHERE id = $1`, [run!.id]);
     await audit({ userId: by, action: 'steam_fin_checked', entityType: 'settings', entityId: 'steam_financial', details: { ok: true } });
+    if (s.highwatermark === '0' && n === 0) return { ok: false, message: NO_DATA_HELP };
     return { ok: true, message: s.highwatermark === '0' ? `A kulcs működik. A Steam ${n} napra jelez eladási adatot – a „Letöltés most” gombbal (vagy a napi futással) töltjük le.` : `A kulcs működik. Új vagy változott nap: ${n}.` };
   } catch (e) {
     const msg = e instanceof SteamError ? e.message : clean((e as Error).message);
@@ -105,6 +106,15 @@ export async function checkSteamConnection(by: string): Promise<{ ok: boolean; m
     await audit({ userId: by, action: 'steam_fin_checked', entityType: 'settings', entityId: 'steam_financial', details: { ok: false } });
     return { ok: false, message: msg };
   }
+}
+
+/** A Steam leírása szerint (IPartnerFinancialsService, ellenőrizve 2026-12-18) az eladási adathoz külön „Financial API Group” kulcs kell. */
+export const NO_DATA_HELP = 'A Steam elfogadta a kulcsot, de egyetlen napra sem ad eladási adatot. Valószínű ok: ez nem „Financial API Group” kulcs. A Steam leírása szerint: Steamworks → Users & Permissions → Manage Groups → új „Financial API Group” csoport; a kulcs az új csoport oldalán jelenik meg. Ezt írd be a Renderbe (web + worker) a STEAM_FINANCIAL_API_KEY helyére, majd nyomd meg a „Teljes újratöltés az elejétől” gombot.';
+
+/** Teljes újratöltés (Admin): a highwatermark 0-ra áll, így a Steam minden napot újra jelez (pl. kulcscsere után). Adatot nem töröl – a napok letöltéskor cserélődnek. */
+export async function restartSteamSync(by: string) {
+  await setState({ highwatermark: '0', requestedAt: new Date().toISOString() });
+  await audit({ userId: by, action: 'steam_fin_restart', entityType: 'settings', entityId: 'steam_financial' });
 }
 
 /** Kézi „Letöltés most”: a worker a következő percben elindítja. */
@@ -245,7 +255,9 @@ export async function steamView() {
           WHERE l.kind = 'steam' AND l.external_id = r.primary_appid::text AND gg.merged_into IS NULL AND gg.deleted_at IS NULL AND gg.origin <> 'versenytars' LIMIT 1) g ON true
        GROUP BY 1, 2, 3, 4, 5 ORDER BY 5 DESC, 2 NULLS LAST LIMIT 600`),
   ]);
-  return { configured: steamConfigured(), highwatermark: s.highwatermark, requestedAt: s.requestedAt, lastSuccessAt: s.lastSuccessAt, runs, dates, months, wishlist: await wishlistView() };
+  const syncedOk = runs.some((r) => r.kind === 'sync' && r.ok);
+  const noData = syncedOk && !!dates && dates.done + dates.pending + dates.failed === 0;
+  return { noData, configured: steamConfigured(), highwatermark: s.highwatermark, requestedAt: s.requestedAt, lastSuccessAt: s.lastSuccessAt, runs, dates, months, wishlist: await wishlistView() };
 }
 
 /**
@@ -253,10 +265,12 @@ export async function steamView() {
  * de legfeljebb az első még nem kész (függő / hibás) nap előttig. null: még nem volt sikeres letöltés.
  */
 export async function steamCoverageDay(): Promise<string | null> {
-  const r = await q1<{ upto: string | null; gap: string | null }>(`SELECT
+  const r = await q1<{ upto: string | null; gap: string | null; any_done: boolean }>(`SELECT
       (SELECT (max(finished_at) AT TIME ZONE 'America/Los_Angeles')::date - 1 FROM steam_fin_runs WHERE kind = 'sync' AND ok)::text AS upto,
-      (SELECT min(date)::text FROM steam_fin_dates WHERE status <> 'done') AS gap`);
-  if (!r?.upto) return null;
+      (SELECT min(date)::text FROM steam_fin_dates WHERE status <> 'done') AS gap,
+      EXISTS (SELECT 1 FROM steam_fin_dates WHERE status = 'done') AS any_done`);
+  // 2026-12-18: ha a Steam még egyetlen napra sem adott adatot (pl. rossz fajta kulcs), nincs „0 eladás” – nincs adat
+  if (!r?.upto || !r.any_done) return null;
   return r.gap && r.gap <= r.upto ? addDays(r.gap, -1) : r.upto;
 }
 
