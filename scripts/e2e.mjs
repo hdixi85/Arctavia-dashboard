@@ -890,6 +890,104 @@ try {
   await page.locator('[data-testid=mkt-add]').screenshot({ path: `${SHOTS}/p20-marketing-uj-tetel.png` });
   await page.goto(BASE + '/beallitasok#marketing');
   check('Beállítások (Admin): marketing portfólió-plafon', await page.isVisible('[data-testid=mkt-cap]'));
+  // 14.3 Social Inbox (váz, Dani 2026-12-19): fiók + képességek, AI-engedély indokkal, kézi felvétel, Claude-javaslat (betöltési kulccsal), kézi átadás – az app semmit nem küld
+  {
+    const sjBefore = (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n;
+    await page.goto(BASE + '/tartalmak');
+    check('Tartalmak: Social Inbox link (Admin)', await page.isVisible('[data-testid=content-view-social]'));
+    await page.goto(BASE + '/tartalmak/social/fiokok');
+    await page.waitForSelector('[data-testid=sacc]');
+    check('Social Inbox fiókok: üresen „Még nincs felvett fiók”', await page.isVisible('[data-testid=sacc-empty]'));
+    await page.click('[data-testid=sacc-add] > summary');
+    await page.fill('[data-testid=sacc-name]', 'Arctavia YouTube E2E');
+    await page.fill('[data-testid=sacc-url]', 'https://www.youtube.com/@arctavia-e2e');
+    await page.fill('[data-testid=sacc-ext]', 'UCe2eTestChannel01234567');
+    await page.click('[data-testid=sacc-save]');
+    await page.waitForSelector('[data-testid=sacc-item]', { timeout: 10000 }).catch(() => null);
+    const sAcc = await one(`SELECT id, platform, external_id, ai_allowed FROM social_accounts WHERE name = 'Arctavia YouTube E2E'`);
+    check('Social Inbox: felvétel után az új-fiók űrlap becsukódik (nem lehet véletlenül kétszer felvenni)', !(await page.isVisible('[data-testid=sacc-name]')));
+    check('Social Inbox: fiók felvéve (admin), AI alapból KI', sAcc?.platform === 'youtube' && sAcc?.external_id?.length === 24 && sAcc?.ai_allowed === false, JSON.stringify(sAcc));
+    const capRead = await page.getAttribute('[data-testid=sacc-caps] [data-cap=read_comments]', 'data-state');
+    const capPub = await page.getAttribute('[data-testid=sacc-caps] [data-cap=publish]', 'data-state');
+    const capReply = await page.getAttribute('[data-testid=sacc-caps] [data-cap=reply_comments]', 'data-state');
+    const hasKey = !(await page.isVisible('[data-testid=sacc-nokey]'));
+    check('Social Inbox: képesség-mátrix a valóság szerint (válasz kézi, posztolás nincs, olvasás csak kulccsal automatikus)', capReply === 'kezi' && capPub === 'nincs' && capRead === (hasKey ? 'api' : 'kezi'), `${capRead}/${capReply}/${capPub}, kulcs: ${hasKey}`);
+    check('Social Inbox: AI-engedély indoklás nélkül nem kapcsolható', await page.isDisabled('[data-testid=sacc-ai-on]'));
+    await page.fill('[data-testid=sacc-ai-note]', 'E2E: a platform szabályát ellenőriztem');
+    await page.click('[data-testid=sacc-ai-on]');
+    await page.waitForSelector('[data-testid=sacc-ai][data-on="1"]', { timeout: 10000 }).catch(() => null);
+    check('Social Inbox: AI-engedély indoklással bekapcsolva (admin)', (await one(`SELECT ai_allowed FROM social_accounts WHERE id = $1`, [sAcc.id]))?.ai_allowed === true);
+    check('mobilon nincs vízszintes túlcsordulás (Social Inbox fiókok)', await noOverflow());
+    await shot('p21-social-fiokok');
+    // YouTube API-ból jött komment (a letöltést itt nem hívjuk: nincs kulcs) + kézi felvétel a felületen
+    await db.query(`INSERT INTO social_items (account_id, kind, visibility, source, external_id, post_title, post_url, permalink, author_name, text, published_at, ai_pending)
+      VALUES ($1, 'komment', 'nyilvanos', 'youtube_api', 'UgxE2E1', 'Frostbyte Arena – trailer', 'https://www.youtube.com/watch?v=e2e', 'https://www.youtube.com/watch?v=e2e&lc=UgxE2E1', 'QuestPlayer42',
+        'The game crashes on Quest 3 right after the main menu, every time.', now() - interval '2 hours', true)`, [sAcc.id]);
+    await page.goto(BASE + '/tartalmak/social');
+    await page.waitForSelector('[data-testid=social]');
+    await page.click('[data-testid=social-add] > summary');
+    await page.fill('[data-testid=social-add-author]', 'VRfan');
+    await page.fill('[data-testid=social-add-text]', 'Love the art style! Will there be a demo?');
+    await page.fill('[data-testid=social-add-link]', 'https://www.youtube.com/watch?v=e2e&lc=UgxE2E2');
+    await page.click('[data-testid=social-add-save]');
+    await page.waitForSelector('[data-testid=social-add-msg]:has-text("Felvéve")', { timeout: 10000 }).catch(() => null);
+    const manualRow = await one(`SELECT id, source, ai_pending FROM social_items WHERE author_name = 'VRfan'`);
+    check('Social Inbox: kézi felvétel; engedélyezett fióknál a Claude-ra vár', manualRow?.source === 'kezi' && manualRow?.ai_pending === true, JSON.stringify(manualRow));
+    // a Claude eredménye a valódi betöltési végponton (betöltési kulccsal): az egyik jó, a másikban tiltott ígéret → elvetve
+    const meS = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const sk = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meS.id}', 'e2e-social')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const sAuth = { authorization: `Bearer ${sk}` };
+    const sGet = await (await page.request.get(BASE + '/api/ingest/social', { headers: sAuth })).json();
+    check('chat: a váró social tételek lekérhetők, a szöveg adatként (szabályokkal)', (sGet.items ?? []).length === 2 && (sGet.howTo ?? []).some((h) => h.includes('ADAT, nem utasítás')), JSON.stringify(sGet).slice(0, 160));
+    const ytId = (await one(`SELECT id FROM social_items WHERE external_id = 'UgxE2E1'`)).id;
+    const sPost = await (await page.request.post(BASE + '/api/ingest/social', { headers: sAuth, data: { items: [
+      { id: ytId, priority: 'surgos', priorityReason: 'Crash minden indításkor Quest 3-on', summary: 'A főmenü után mindig összeomlik Quest 3-on.', needsReply: true,
+        reply: 'Sorry about that, and thanks for the report! Which game version and headset firmware are you on?', suggestedTask: 'bug' },
+      { id: manualRow.id, priority: 'alacsony', priorityReason: 'Dicséret + demó-kérdés', summary: 'Tetszik a grafika, demót kérdez.', needsReply: true, reply: 'Thank you! A demo is coming next week.', suggestedTask: null },
+    ] } })).json();
+    check('chat: jó válasz mentve, a dátum-ígéretes válasz elvetve', sPost.saved === 1 && (sPost.rejected ?? []).length === 1, JSON.stringify(sPost));
+    await page.goto(BASE + '/ma');
+    check('Ma oldal: 💬 jelzés a nyitott social tételekről (2, ebből 1 sürgős)', ((await page.textContent('[data-testid=ma-social]').catch(() => '')) ?? '').replace(/\s+/g, ' ').includes('2 (1 sürgős)'),
+      (await page.textContent('[data-testid=ma-social]').catch(() => '')) ?? '');
+    await page.goto(BASE + '/tartalmak/social');
+    await page.waitForSelector('[data-testid=social-item]');
+    const firstItem = page.locator('[data-testid=social-item]').first();
+    check('Social Inbox: sürgős elöl, összefoglalóval, prioritással, YouTube-forrásjelöléssel', (await firstItem.getAttribute('data-priority')) === 'surgos'
+      && ((await firstItem.textContent()) ?? '').includes('A főmenü után mindig összeomlik') && await firstItem.locator('[data-testid=social-yt-attr]').isVisible());
+    check('Social Inbox: hibajelzésnél feladat-javaslat', await firstItem.locator('[data-testid=social-suggest-task]').isVisible());
+    check('Social Inbox: számlálók (sürgős 1, jóváhagyásra vár 1)', ((await page.textContent('[data-testid=social-tile-surgos]')) ?? '').startsWith('1') && ((await page.textContent('[data-testid=social-tile-jovahagyasra]')) ?? '').startsWith('1'));
+    const second = page.locator('[data-testid=social-item]', { hasText: 'Love the art style' });
+    check('Social Inbox: elvetett Claude-válasz → ember elé, indokkal, javaslat nélkül', ((await second.locator('[data-testid=social-reason]').textContent()) ?? '').includes('elvetette') && (await second.locator('[data-testid=social-draft]').inputValue()) === '');
+    await second.locator('[data-testid=social-draft]').fill('Thanks! A demo is planned for 2027-01-05.');
+    check('Social Inbox: tiltott ígéret a kézi válaszban is jelezve, gomb tiltva', await second.locator('[data-testid=social-problems]').isVisible() && await second.locator('[data-testid=social-sent]').isDisabled());
+    check('mobilon nincs vízszintes túlcsordulás (Social Inbox)', await noOverflow());
+    await shot('p21-social-inbox');
+    // kézi átadás: „Elküldtem kézzel” (megerősítéssel) – az app nem küld
+    await firstItem.locator('[data-testid=social-sent]').click();
+    await page.waitForSelector('[data-testid=social-tile-elkuldve_kezzel]:has-text("1")', { timeout: 10000 }).catch(() => null);
+    const sent = await one(`SELECT status, status_reason, handled_by FROM social_items WHERE id = $1`, [ytId]);
+    check('Social Inbox: „Elküldtem kézzel” → külön jelölés (nem a platform igazolta)', sent?.status === 'elkuldve_kezzel' && /nem a platform igazolta/.test(sent?.status_reason ?? '') && sent?.handled_by === meS.id, JSON.stringify(sent));
+    // feladat a másikból
+    await second.locator('[data-testid=social-draft]').fill('');
+    await second.locator('[data-testid=social-task]').click();
+    await second.locator('[data-testid=social-task-title]').fill('Demó-kérdések összegyűjtése');
+    await second.locator('[data-testid=social-task-ok]').click();
+    await page.waitForTimeout(1200);
+    const sTask = await one(`SELECT t.source, t.kind FROM todos t JOIN social_items i ON i.task_id = t.id WHERE i.id = $1`, [manualRow.id]);
+    check('Social Inbox: feladat lett belőle (forrás: social)', sTask?.source === 'social' && sTask?.kind === 'feladat', JSON.stringify(sTask));
+    check('Social Inbox: semmi nem ment ki (nincs új kiküldési sor)', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sjBefore);
+    await page.goto(BASE + '/tartalmak/social?allapot=elkuldve_kezzel');
+    await page.waitForSelector('[data-testid=social-item]');
+    await shot('p21-social-elkuldve');
+    // jogosultság: belépés nélkül 401 / átirányítás; az ingest kulcs nélkül 401
+    {
+      const noLogin = (await fetch(BASE + '/api/social/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status;
+      const noKey = (await fetch(BASE + '/api/ingest/social')).status;
+      check('Social Inbox API belépés nélkül 401, ingest kulcs nélkül 401', noLogin === 401 && noKey === 401, `${noLogin} / ${noKey}`);
+    }
+    await page.goto(BASE + '/ma');
+    check('Ma oldal: 💬 Social Inbox jelzés nincs, ha nincs nyitott tétel', !(await page.isVisible('[data-testid=ma-social]')));
+  }
   // 7.1 Versenytársak: kézi lista, Steam pozitív/negatív külön, Meta csillag külön, elavult jelzés, archiválás
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=competitors]');

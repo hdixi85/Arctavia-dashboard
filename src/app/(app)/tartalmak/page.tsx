@@ -3,7 +3,8 @@ import { hubTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { contentStatus, listPosts, PLATFORMS } from '@/lib/content';
-import { canEdit, hasArea, isAdmin } from '@/lib/permissions';
+import { canEdit, canSendMail, hasArea, isAdmin } from '@/lib/permissions';
+import { socialCounts } from '@/lib/social';
 import { ContentBoard } from './ContentBoard';
 
 export const dynamic = 'force-dynamic';
@@ -20,10 +21,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     contentStatus(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL AND origin <> 'versenytars' ORDER BY name LIMIT 500`),
   ]);
+  const sc = canSendMail(u) ? await socialCounts() : null;
   return (
     <>
       <TopBar title="Tartalmak" tabs={hubTabs('tartalmak', hasArea(u, 'projektek'), hasArea(u, 'teszteles'))} />
-      <ContentBoard posts={JSON.parse(JSON.stringify(posts))} status={JSON.parse(JSON.stringify(status))} games={games} filter={{ game, platform }} edit={canEdit(u)} admin={isAdmin(u)} />
+      <ContentBoard posts={JSON.parse(JSON.stringify(posts))} status={JSON.parse(JSON.stringify(status))} games={games} filter={{ game, platform }} edit={canEdit(u)} admin={isAdmin(u)} social={sc ? sc.uj + sc.valaszra_var : null} />
     </>
   );
 }
