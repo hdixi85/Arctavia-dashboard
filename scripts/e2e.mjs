@@ -1669,14 +1669,16 @@ try {
   check('levélíró: mező beszúrása és előnézet mintaadattal', (await page.inputValue('[data-testid=tpl-body]')).includes('{nev}') && ((await page.textContent('[data-testid=tpl-preview]')) ?? '').includes('Hi Alex'));
   await page.fill('[data-testid=tpl-body]', 'Hi {nev}, we would love to show you {jatek}.\n\n{alairas}');
   await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
-  await page.waitForSelector('[data-testid=tpl-card]', { timeout: 10000 }).catch(() => null);
-  check('sablon mentve', (await page.locator('[data-testid=tpl-card]').count()) === 1);
+  await page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' }).waitFor({ timeout: 10000 }).catch(() => null);
+  const e2eTpl = page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' });
+  check('sablon mentve (a 9 kezdő sablon mellé, legfelül)', (await page.locator('[data-testid=tpl-card]').count()) === 10 && ((await page.locator('[data-testid=tpl-card]').first().textContent()) ?? '').includes('E2E intro'));
+  check('kezdő sablonok: mind a 9 megvan (Bemutatkozás … Köszönet)', (await page.locator('[data-testid=tpl-card]', { hasText: 'Kezdő – ' }).count()) === 9);
   // V1.8 19.: verziózott sablon – szerkesztés új verzió, a régi visszaállítható
-  await page.click('[data-testid=tpl-edit]');
+  await e2eTpl.locator('[data-testid=tpl-edit]').click();
   await page.fill('[data-testid=tpl-body]', 'Hi {nev}, here is {jatek} – v2.\n\n{alairas}');
   await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
-  await page.waitForFunction(() => (document.querySelector('[data-testid=tpl-card]')?.textContent ?? '').includes('v2'), null, { timeout: 10000 }).catch(() => null);
-  await page.click('[data-testid=tpl-versions]');
+  await page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' }).filter({ hasText: 'v2' }).waitFor({ timeout: 10000 }).catch(() => null);
+  await e2eTpl.locator('[data-testid=tpl-versions]').click();
   await page.waitForSelector('[data-testid=tpl-version-list] details', { timeout: 10000 }).catch(() => null);
   check('sablonverziók: 2 verzió, a mostani jelölve', (await page.locator('[data-testid=tpl-version-list] details').count()) === 2 && ((await page.textContent('[data-testid=tpl-version-list]')) ?? '').includes('v2 (mostani)'));
   await page.locator('[data-testid=tpl-version-list] details').nth(1).locator('summary').click();

@@ -9,7 +9,7 @@ import { renderTemplate, TEMPLATE_FIELDS, type TemplateField } from '@/lib/outre
 const GOAL: Record<string, string> = { '': 'Bármely cél', ...GOAL_LABEL };
 /** Előnézeti mintaadat – csak a szerkesztőben látszik, levélbe sosem kerül. */
 const SAMPLE: Record<TemplateField, string> = { nev: 'Alex', csatorna: '@alexvr', peldavideo: 'Top 5 Quest shooters', peldavideo_link: 'https://youtube.com/watch?v=…', jatek: 'Lantern Drift',
-  store_link: 'https://store.steampowered.com/app/…', alairas: 'Best regards,\nThe Arctavia Team' };
+  store_link: 'https://store.steampowered.com/app/…', alairas: 'Best regards,\nThe Arctavia Team', embargo: '10 January 2027, 09:00 UTC' };
 const EMPTY = { id: '', name: '', goal: '', language: 'en', subject: '', body: '' };
 
 export function TemplatesBoard({ items }: { items: OutreachTemplate[] }) {

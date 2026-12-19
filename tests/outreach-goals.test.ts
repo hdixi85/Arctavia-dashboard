@@ -5,6 +5,9 @@ import { addCreator } from '@/lib/creators';
 import { linkThreadsPending } from '@/lib/games';
 import { approveOutreach, createOutreachDrafts, listTemplates, outreachSkipReason, restoreTemplateVersion, saveTemplate, templateVersions } from '@/lib/outreach';
 import { GOAL_LABEL, GOALS } from '@/lib/outreach-goals';
+import { embargoText, renderTemplate } from '@/lib/outreach-template';
+import { incompleteParts } from '@/lib/placeholders';
+import { PRICE } from '@/lib/outreach';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -89,5 +92,37 @@ describe('verziózott sablonok (V1.8 19.)', () => {
     expect(log.map((l) => l.action)).toEqual(['template_created', 'template_updated', 'template_restored']);
     expect(log[2].details).toMatchObject({ version: 3, restoredFrom: 1 });
     await expect(restoreTemplateVersion(id, 9, userId)).rejects.toThrow(/Nincs ilyen sablonverzió/);
+  });
+});
+
+describe('kezdő sablonok (migráció 093)', () => {
+  it('minden célhoz egy; az app minden mezőt ki tud tölteni; nincs kitöltendő rész, ár, márkanév, értékelés-kérés', async () => {
+    const ts = (await listTemplates()).filter((t) => t.name.startsWith('Kezdő – '));
+    expect(ts.map((t) => t.goal).sort()).toEqual([...GOALS].sort());
+    const data = { nev: 'Alex', jatek: 'Lantern Drift', alairas: 'Best regards,\nThe Arctavia Team', embargo: embargoText('2027-01-10T09:00:00.000Z') };
+    for (const t of ts) {
+      expect(t).toMatchObject({ language: 'en', version: 1 });
+      const s = renderTemplate(t.subject, data), b = renderTemplate(t.body, data);
+      expect([...s.missing, ...b.missing, ...s.unknown, ...b.unknown], t.name).toEqual([]);
+      expect(incompleteParts(s.text + '\n' + b.text), t.name).toEqual([]);
+      expect(PRICE.test(b.text), t.name).toBe(false);
+      expect(b.text, t.name).not.toMatch(/positive review|good review|guarantee/i);
+      expect(b.text.replace(data.alairas, ''), t.name).not.toMatch(/arctavia|xreal/i);
+      expect(b.text.endsWith(data.alairas), t.name).toBe(true);
+    }
+    const by = (g: string) => ts.find((t) => t.goal === g)!.body;
+    expect(by('utankovetes')).toContain("we won't keep following up");
+    expect(by('fizetett')).toContain('clearly disclosed as sponsored');
+    expect(by('embargo')).toContain('{embargo}');
+    expect((await templateVersions(ts[0].id))).toHaveLength(1);
+  });
+
+  it('embargós kezdő sablon szó szerint: a dátum kitöltve, jóváhagyható', async () => {
+    const tpl = (await listTemplates()).find((t) => t.goal === 'embargo' && t.name.startsWith('Kezdő – '))!;
+    const cid = await creator('emb_tpl');
+    const r = await createOutreachDrafts([cid], gameId, 'embargo', 'arctavia', '2027-01-10T09:00:00.000Z', userId, { templateId: tpl.id, mode: 'sablon' });
+    const d = (await q1<{ body: string; version: number }>(`SELECT body, version FROM outreach_drafts WHERE id = $1`, [r.created[0]]))!;
+    expect(d.body).toContain('under embargo until 10 January 2027 at 09:00 UTC');
+    expect(await approveOutreach(r.created[0], d.version, userId)).toEqual({ already: false });
   });
 });
