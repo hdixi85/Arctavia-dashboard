@@ -390,6 +390,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    nem igényel választ, nem játék (Dani: „A”, máshonnan intézi); migráció 082 – a következő szabad szám 083. vitest 806/806, e2e 648/648; élesítés ellenőrizve; az ütemezett feladat promptja kiegészítve.
    Dani döntései (2026-12-19: „A így jó, B oké, C nálunk még nincs játékon belüli vásárlás”): (A) játék / Asztalon-projekt üzleti kalkulációja csak Admin + Csapattag (látni és menteni; a mentés-API 403);
    (B) a „· saját” jelölés és az első eladásból vett megjelenési nap / visszaszámolt értékelésszám csak adminnak; (C) nincs teendő (a két nettó USD ma azonos). Munkaágon, összevonás Dani engedélyével.
+   **PR #86, #88 (hibajavító szál, 2026-12-19):** #86 – a fenti A / B döntés élesítve; #88 – adatlicenc / szolgáltatás-levelezés leválik a beérkezéskor létrejött játék-adatlapról, az üres adatlap elrejtve
+   (visszaállítható), worker 5 percenként (`detachNonGameThreads`). Migráció nincs. Dani 2026-12-19: a „Frissítés most” indítja a Claude-feldolgozást (10 percenként max. 1); szombati kézi futás: 2 levél ment ki magától (anyagbekérés), 3 adatlicenc lezárva.
    Meta-eladás: Dani 2026-12-18: „A” – havi CSV a Meta-dashboardról a Windows-gépén, Claude asztali app + Chrome-bővítmény ütemezett feladattal; ehhez előbb egy minta Meta havi CSV kell (Dani: „most nem”).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
 48. **Dani 2026-12-19: „Ilyen sorrendben”** – (1) kívánságlista élesbeli ellenőrzése (bizalmas, csak belépve látszik → Dani nézi meg: Beállítások → Saját eladási adatok);
