@@ -161,9 +161,13 @@ export async function weeklyReportTick(now = new Date(), at = process.env.WEEKLY
 export async function recentWeeklyReports(admin: boolean, limit = 4): Promise<WeeklyReport[]> {
   const rows = await q<WeeklyReport>(`SELECT week_start::text AS week_start, created_at, headline, data${admin ? ', secret' : ''} FROM weekly_reports ORDER BY week_start DESC LIMIT $1`, [limit]);
   if (!admin) return rows;
+  let cov: { v: string | null } | undefined;
   // a riport készítésekor még nem teljes eladási részt frissítjük (és elmentjük), amíg a Steam-adat a hét végéig meg nem érkezik
   for (const r of rows) {
     if (!r.secret?.sales || r.secret.sales.complete) continue;
+    // QA 2026-12-19: csak ha a Steam-adat azóta bővült – különben (pl. tartósan hiányzó nap) ne számoljon újra minden betöltéskor
+    cov ??= { v: await steamCoverageDay() };
+    if (cov.v === r.secret.sales.coverage) continue;
     const sales = await weeklySales(r.week_start, r.data.weekEnd);
     if (JSON.stringify(sales) === JSON.stringify(r.secret.sales)) continue;
     r.secret = { ...r.secret, sales };

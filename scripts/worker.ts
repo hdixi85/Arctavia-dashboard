@@ -41,7 +41,7 @@ import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { recoverStuckJobs } from '../src/lib/send';
 import { jobError, runJob } from '../src/lib/worker-jobs';
-import { detectOutreachReplies, outreachSendTick } from '../src/lib/outreach';
+import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
 import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
@@ -234,6 +234,8 @@ async function outreach() {
   if (outreachBusy) return;
   outreachBusy = true;
   try {
+    const st = await recoverStuckOutreach();   // QA 2026-12-19: megszakadt küldés → visszaellenőrzés (újra nem küld)
+    if (st.moved || st.reconciled) console.log(new Date().toISOString(), 'creator-megkeresés: megszakadt küldés', st);
     const r = await outreachSendTick();
     if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
     const n = await detectOutreachReplies();

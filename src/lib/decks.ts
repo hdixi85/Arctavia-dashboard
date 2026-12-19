@@ -1,5 +1,6 @@
 import { q } from './db';
 import { mailProvider } from './mail';
+import { docxText, pptxText } from './office-text';
 
 /**
  * PDF pitch deckek olvasása: a játékmegkeresések / Asztalon-projektek leveleinek PDF-mellékleteiből szöveget nyerünk ki,
@@ -19,18 +20,36 @@ export async function pdfText(bytes: Uint8Array): Promise<{ text: string; pages:
   return { text, pages };
 }
 
-/** A worker hívja: még fel nem dolgozott PDF-mellékletek (utolsó 45 nap, csak pitch / Asztalon szálak). */
+/** Melléklet fajtája a neve / típusa alapján (Dani 2026-12-19: PDF mellett Word és PowerPoint is). */
+export function docKind(name: string, mime: string | null): 'pdf' | 'docx' | 'pptx' | null {
+  const n = name.toLowerCase();
+  if (n.endsWith('.pdf') || mime === 'application/pdf') return 'pdf';
+  if (n.endsWith('.docx') || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'docx';
+  if (n.endsWith('.pptx') || mime === 'application/vnd.openxmlformats-officedocument.presentationml.presentation') return 'pptx';
+  return null;
+}
+export async function docText(kind: 'pdf' | 'docx' | 'pptx', bytes: Uint8Array): Promise<{ text: string; pages: number | null }> {
+  if (kind === 'pdf') return pdfText(bytes);
+  if (kind === 'pptx') { const r = pptxText(Buffer.from(bytes)); return { text: r.text.slice(0, MAX_CHARS), pages: r.pages }; }
+  return { text: docxText(Buffer.from(bytes)).slice(0, MAX_CHARS), pages: null };
+}
+
+/**
+ * A worker hívja: még fel nem dolgozott PDF / Word / PowerPoint mellékletek (utolsó 45 nap). Dani 2026-12-19: minden (nem rejtett, nem belső)
+ * levelezésnél, nem csak a játékbeküldéseknél – a 2 óránként futó Claude is megkapja (pending), hogy a tartalmat is értelmezze.
+ */
 export async function decksPending(limit = 2, threadId: string | null = null): Promise<number> {
   const p = mailProvider();
   if (!p.fetchAttachment) return 0;
-  const rows = await q<{ id: string; provider_message_id: string; name: string; size: number }>(`
-    SELECT m.id, m.provider_message_id, a->>'name' AS name, coalesce((a->>'size')::int, 0) AS size
+  const rows = await q<{ id: string; provider_message_id: string; name: string; size: number; mime: string | null }>(`
+    SELECT m.id, m.provider_message_id, a->>'name' AS name, coalesce((a->>'size')::int, 0) AS size, a->>'mimeType' AS mime
     FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id LEFT JOIN projects pr ON pr.id = t.project_id,
          jsonb_array_elements(m.attachments) a
     WHERE m.direction = 'in'
       AND (t.id = $2::uuid OR ($2::uuid IS NULL AND m.sent_at > now() - interval '45 days' AND t.hidden_at IS NULL
-           AND (t.is_pitch OR (pr.kind = 'asztalon' AND pr.deleted_at IS NULL))))   -- kérésre (Újraértékelés) a megadott szálon mindig
-      AND (lower(a->>'name') LIKE '%.pdf' OR a->>'mimeType' = 'application/pdf')
+           AND NOT t.internal AND t.category = 'normal'))   -- kérésre (Újraértékelés) a megadott szálon mindig
+      AND (lower(a->>'name') ~ '\.(pdf|docx|pptx)$' OR a->>'mimeType' IN ('application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+           'application/vnd.openxmlformats-officedocument.presentationml.presentation'))
       AND NOT EXISTS (SELECT 1 FROM attachment_texts x WHERE x.message_id = m.id AND x.name = a->>'name')
     ORDER BY m.sent_at DESC LIMIT $1`, [limit, threadId]);
   let n = 0;
@@ -41,7 +60,9 @@ export async function decksPending(limit = 2, threadId: string | null = null): P
     try {
       const bytes = await p.fetchAttachment(r.provider_message_id, r.name, MAX_PDF_BYTES);
       if (!bytes) { await save('kihagyva', '', null, 'Nem tölthető le vagy túl nagy.'); continue; }
-      const t = await Promise.race([pdfText(bytes), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Időtúllépés')), 30_000))]);
+      const kind = docKind(r.name, r.mime);
+      if (!kind) { await save('kihagyva', '', null, 'Nem olvasható fájltípus.'); continue; }
+      const t = await Promise.race([docText(kind, bytes), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Időtúllépés')), 30_000))]);
       await save(t.text.trim() ? 'kesz' : 'kihagyva', t.text, t.pages, t.text.trim() ? null : 'Nincs kinyerhető szöveg (pl. csak képek).');
       n++;
     } catch (e) {

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { z } from 'zod';
 import { audit } from './audit';
 import { guardInventedFigures } from './ai/guard';
@@ -445,7 +446,7 @@ async function candidates(): Promise<Candidate[]> {
             s.status AS tried_status, s.message AS tried_message,
             (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
               AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
-            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending,
+            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND (j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve') OR (a.draft_version = d.version AND j.status = 'sikertelen'))) AS sending,   -- QA 2026-12-19: ember már jóváhagyta ezt a verziót, de nem ment ki → nem próbálja percenként újra
             coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text,
             d.closing,
             EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments qa ON qa.id = r.assignment_id WHERE r.game_id = t.game_id AND qa.status IN ('submitted', 'reviewed')) AS qa_tested,
@@ -516,8 +517,10 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   return r;
 }
 
-/** „Miért nem ment ki magától?” – a várakozó tervezetek és az okuk (Önállóság oldal; a chat is lekérheti). */
-export async function autoWaiting(now = new Date()): Promise<{ threadId: string; providerThreadId: string; subject: string; category: Category | null; categoryLabel: string | null;
+/** „Miért nem ment ki magától?” – a várakozó tervezetek és az okuk (Önállóság oldal; a chat is lekérheti).
+ *  QA 2026-12-19: egy oldalbetöltésen belül egyszer számol (React cache – a workerben nincs gyorsítótár). */
+export const autoWaiting = cache((): ReturnType<typeof autoWaitingRaw> => autoWaitingRaw());
+async function autoWaitingRaw(now = new Date()): Promise<{ threadId: string; providerThreadId: string; subject: string; category: Category | null; categoryLabel: string | null;
   reasons: { code: AutoBlock; label: string }[]; lastTry: string | null }[]> {
   const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
   const th = await getThresholds();
@@ -535,7 +538,7 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
   if (!cats.length) return res;
   const th = await getThresholds();
   await ensureWeeklySample();
-  const used = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM auto_sends WHERE created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' AND status <> 'elutasitva'`, [now]))!.n;
+  const used = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM auto_sends WHERE created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' AND status <> 'elutasitva' AND NOT dry_run`, [now]))!.n;   // QA 2026-12-19: a próbaüzem nem fogyasztja az éles napi limitet
   let left = th.dailyLimit - used;
   if (left <= 0) return res;
   const active = cats.map((c) => c.key);
@@ -547,7 +550,7 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     if (cat.dry_run) {
       await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,true,'proba',$5,$6,$7,$8)
                ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, 'Próbaüzem: nem küldtük el, ember dönt róla.', d.body, d.to_addrs, sample]);
-      res.dry++; left--; continue;
+      res.dry++; continue;
     }
     if (await emailStopped()) break;                                   // vészleállítás: nem rögzítünk semmit, később újrapróbálja
     if (!cat.changed_by) continue;
@@ -559,6 +562,10 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     // QA 2026-12-18: átmeneti / közben megváltozott helyzet (pl. ember épp jóváhagyta, közben módosult, a feltételek megváltoztak) – nem rögzítjük
     // „megpróbálta”-ként, és nem számítjuk önálló küldésnek; a következő kör a friss állapot szerint dönt
     if (r.code && SKIP_CODES.has(r.code)) continue;
+    // QA 2026-12-19: korábbi, ugyanilyen kulcsú jóváhagyás – a valódi küldési állapot számít (a sikertelen nem „elküldve”)
+    const priorJob = r.status === 'mar_jovahagyva' && r.jobId ? (await q1<{ status: string }>(`SELECT status FROM send_jobs WHERE id = $1`, [r.jobId]))?.status ?? null : null;
+    if (r.status === 'mar_jovahagyva' && priorJob !== 'sikertelen' && priorJob !== 'elkuldve') r.status = 'ellenorzes_alatt';
+    else if (priorJob === 'sikertelen') r.status = 'sikertelen';
     const status = r.status === 'elkuldve' || r.status === 'mar_jovahagyva' ? 'elkuldve' : r.status === 'ellenorzes_alatt' ? 'ellenorzes_alatt' : r.status === 'sikertelen' ? 'sikertelen' : 'elutasitva';
     await q(`INSERT INTO auto_sends (category, draft_id, draft_version, thread_id, dry_run, status, job_id, message, body, to_addrs, sample) VALUES ($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)
              ON CONFLICT (draft_id, draft_version) DO NOTHING`, [d.cat, d.id, d.version, d.thread_id, status, r.jobId ?? null, r.message.slice(0, 300), d.body, d.to_addrs, sample && status !== 'elutasitva']);
