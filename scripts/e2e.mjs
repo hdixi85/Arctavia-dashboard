@@ -1506,6 +1506,33 @@ try {
     await page.locator('[data-testid=creator-monthly]').screenshot({ path: `${SHOTS}/p25-creator-havi.png` });
   }
 
+  // Creator kézi összevonása (V1.8 11.: „kézi merge lehetőség”) – azonos üzleti e-mail → duplikátum-jelzés, összevonás, régi link átirányít
+  {
+    const mk = async (name, url, plat) => { const c = await one(`INSERT INTO creators (name, norm_name, business_email, email_source, origin) VALUES ($1, lower($1), 'merge@e2e.example', 'https://e2e.example/about', 'kezi') RETURNING id`, [name]);
+      await db.query(`INSERT INTO creator_channels (creator_id, platform, handle, url, norm_url, followers, source) VALUES ($1, $2, '', $3, $3, 1000, 'kezi')`, [c.id, plat, url]); return c.id; };
+    const keepId = await mk('E2E Merge Keep', 'https://www.youtube.com/@e2emergekeep', 'youtube');
+    const dropId = await mk('E2E Merge Drop', 'https://www.tiktok.com/@e2emergedrop', 'tiktok');
+    await page.goto(BASE + '/kreatorok/' + keepId);
+    await page.waitForSelector('[data-testid=creator-merge]', { timeout: 15000 }).catch(() => null);
+    check('creator-összevonás: lehetséges duplikátum jelezve (azonos e-mail), előre kiválasztva', ((await page.textContent('[data-testid=creator-dups]').catch(() => '')) ?? '').includes('E2E Merge Drop (azonos e-mail)')
+      && (await page.inputValue('[data-testid=merge-other]')) === dropId);
+    check('creator-összevonás: indok nélkül nem indítható', await page.isDisabled('[data-testid=merge-go]'));
+    await page.fill('[data-testid=merge-reason]', 'A YouTube-leírásban linkeli a TikTokját');
+    await page.evaluate(() => document.querySelector('[data-testid=creator-merge]')?.scrollIntoView({ block: 'start' }));   // az alsó fülsor ne takarja
+    await page.locator('[data-testid=creator-merge]').screenshot({ path: `${SHOTS}/p26-creator-osszevonas.png` });
+    await page.click('[data-testid=merge-go]');
+    await page.waitForSelector('[data-testid=creator-merge] [role=status]', { timeout: 15000 }).catch(() => null);
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=creator-channel]').length === 2, null, { timeout: 15000 }).catch(() => null);
+    const st = await one(`SELECT (SELECT count(*)::int FROM creator_channels WHERE creator_id = $1) AS ch, (SELECT deleted_at IS NOT NULL AND merged_into = $1 FROM creators WHERE id = $2) AS gone`, [keepId, dropId]);
+    check('creator-összevonás: a TikTok-csatorna átkerült, a másik rejtve, napló', st.ch === 2 && st.gone === true && (await page.locator('[data-testid=creator-channel]').count()) === 2
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'creator_merged' AND entity_id = $1`, [keepId])), JSON.stringify(st));
+    await page.goto(BASE + '/kreatorok/' + dropId);
+    check('creator-összevonás: a régi link a megtartott adatlapra visz', page.url().endsWith('/kreatorok/' + keepId), page.url());
+    await page.setViewportSize({ width: 360, height: 800 });
+    check('creator-összevonás: 360 px-en nincs vízszintes görgetés', await noOverflow());
+    await page.setViewportSize(devices['iPhone 13'].viewport);
+  }
+
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
   const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
   await page.goto(BASE + '/kreatorok');
@@ -1795,6 +1822,11 @@ try {
     const gm = await p2.evaluate(async (g) => (await fetch(`/api/games/${g}/mail`)).status, anyGame);
     check('Közreműködő: Játékok-kártyán nincs levelezés (sem gomb, sem levélszám, sem összefoglaló), a levél-API 403', (await p2.locator('[data-testid=game-card]').count()) > 0
       && !(await p2.isVisible('[data-testid=game-mail-toggle]')) && !(await p2.isVisible('[data-testid=game-card-mailcount]')) && !/Publishing pitch|Levélváltás:/.test(html) && gm === 403, String(gm));
+    {
+      const two = (await db.query(`SELECT id FROM creators WHERE deleted_at IS NULL ORDER BY created_at LIMIT 2`)).rows.map((r) => r.id);
+      const ms = await p2.evaluate(async ([a, b]) => (await fetch(`/api/creators/${a}/merge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ otherId: b, reason: 'próba' }) })).status, two);
+      check('Közreműködő: creator-összevonás API 403, és semmi nem változott', ms === 403 && (await one(`SELECT count(*)::int AS n FROM creators WHERE id = ANY($1) AND deleted_at IS NULL`, [two])).n === 2, String(ms));
+    }
     // Dani 2026-12-19 (A): a játék üzleti kalkulációját a Közreműködő nem látja és nem mentheti
     await p2.goto(BASE + `/jatekok/${anyGame}`);
     const fin = await p2.evaluate(async (g) => (await fetch(`/api/games/${g}/finance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs: {}, expectedVersion: null, dryRun: true }) })).status, anyGame);
