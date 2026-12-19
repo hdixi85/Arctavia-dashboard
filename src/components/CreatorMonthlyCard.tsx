@@ -9,16 +9,19 @@ const nf = new Intl.NumberFormat('hu-HU', { maximumFractionDigits: 0 });
 const monthName = (d: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'UTC', year: 'numeric', month: 'long' }).format(new Date(`${d}T12:00:00Z`));
 const dayName = (iso: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date(iso));
 const ORIGIN: Record<string, string> = { kezi: 'kézzel', csv: 'CSV-ből', youtube: 'YouTube-ról' };
+/** a jsonb nem őrzi a kulcsok sorrendjét → darabszám szerint csökkenő, egyezésnél név szerint */
+const byCount = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+const sentence = (t: string) => t.replace(/\.+$/, '') + '.';
 const sign = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${nf.format(Math.abs(n))}`;
 
 function Body({ d }: { d: CreatorMonthlyData }) {
   const f = d.followers, o = d.outreach;
   return <div className="small" style={{ marginTop: 6 }} data-testid="cm-body">
     <div data-testid="cm-list"><b>Lista:</b> {d.list.active} aktív creator ({d.list.blocked} tiltott / leiratkozott). Új a hónapban: {d.list.newTotal}
-      {d.list.newTotal ? ` (${Object.entries(d.list.newByOrigin).map(([k, v]) => `${v} ${ORIGIN[k] ?? k}`).join(', ')})` : ''}{d.list.blockedInMonth ? `; ${d.list.blockedInMonth} tiltás / leiratkozás` : ''}.</div>
+      {d.list.newTotal ? ` (${byCount(d.list.newByOrigin).map(([k, v]) => `${v} ${ORIGIN[k] ?? k}`).join(', ')})` : ''}{d.list.blockedInMonth ? `; ${d.list.blockedInMonth} tiltás / leiratkozás` : ''}.</div>
     {d.list.newCreators.length > 0 && <div className="tiny" style={{ overflowWrap: 'anywhere' }}>{d.list.newCreators.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Link className="lnk" href={`/kreatorok/${c.id}`}>{c.name}</Link></span>)}{d.list.newTotal > d.list.newCreators.length ? ` … és még ${d.list.newTotal - d.list.newCreators.length}` : ''}</div>}
-    <div data-testid="cm-refresh"><b>Havi frissítés:</b> {d.refresh.measuredInMonth} csatorna mérve a hónapban; {d.refresh.lastSuccessAt ? `utolsó teljes frissítés: ${dayName(d.refresh.lastSuccessAt)}` : 'teljes frissítés még nem volt'}{d.refresh.pending ? `; ${d.refresh.pending} csatorna még vár (a készítéskor)` : ''}.</div>
-    <div data-testid="cm-discovery"><b>Felkutatás:</b> {d.discovery.searches} keresés, {d.discovery.results} új találat (a korábban már megtaláltak nélkül){d.discovery.results ? ` (${Object.entries(d.discovery.byChannel).map(([k, v]) => `${k}: ${v}`).join(', ')})` : ''}.</div>
+    <div data-testid="cm-refresh"><b>Havi frissítés:</b> {sentence(`${d.refresh.measuredInMonth} csatorna mérve a hónapban; ${d.refresh.pending ? `${d.refresh.pending} csatorna még vár (a készítéskor); ` : ''}${d.refresh.lastSuccessAt ? `utolsó teljes frissítés: ${dayName(d.refresh.lastSuccessAt)}` : 'teljes frissítés még nem volt'}`)}</div>
+    <div data-testid="cm-discovery"><b>Felkutatás:</b> {d.discovery.searches} keresés, {d.discovery.results} új találat (a korábban már megtaláltak nélkül){d.discovery.results ? ` (${byCount(d.discovery.byChannel).map(([k, v]) => `${k}: ${v}`).join(', ')})` : ''}.</div>
     <div data-testid="cm-outreach"><b>Megkeresések:</b> {o.requested} kérés a Claude-nak, {o.sent} elküldve, {o.replied} válasz{o.failed ? `, ${o.failed} sikertelen küldés` : ''}.</div>
     <div data-testid="cm-followers" style={{ marginTop: 6 }}><b>Követőszám-változás</b>
       {f.prevMonth === null ? <span className="tiny muted"> – az első havi összefoglaló, nincs mihez mérni.</span>

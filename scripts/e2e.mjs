@@ -1495,7 +1495,7 @@ try {
     await page.goto(BASE + '/kreatorok?havi=1');
     const cm = ((await page.textContent('[data-testid=creator-monthly]').catch(() => '')) ?? '').replace(/\s/g, ' ');
     check('havi creator-összefoglaló: az értesítésből nyitva, a legutóbbi hónap (november) adataival', cm.includes('2026. november') && cm.includes('12 aktív creator') && cm.includes('2 YouTube-ról, 1 kézzel')
-      && cm.includes('7 új találat') && cm.includes('4 elküldve, 1 válasz') && cm.includes('9 csatorna összevetve') && /összesen \+1 ?240/.test(cm), cm.slice(0, 400));
+      && cm.includes('7 új találat') && cm.includes('youtube: 5, twitch: 2') && !cm.includes('..') && cm.includes('4 elküldve, 1 válasz') && cm.includes('9 csatorna összevetve') && /összesen \+1 ?240/.test(cm), cm.slice(0, 400));
     const cmUp = ((await page.textContent('[data-testid=cm-up]').catch(() => '')) ?? '').replace(/\s/g, ' ');
     check('követőszám-változás: növekedés és csökkenés külön', cmUp.includes('10 000 → 11 250') && /\+1 ?250/.test(cmUp)
       && ((await page.textContent('[data-testid=cm-down]').catch(() => '')) ?? '').includes('−10'), cmUp);
