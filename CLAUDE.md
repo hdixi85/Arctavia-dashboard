@@ -383,3 +383,6 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    YouTube-kommentek óránként a hivatalos API-val (kulccsal, csak olvasás), 30 nap után törölve (YouTube-szabályzat); a többi platform kézi felvétel. A Claude-nak átadás fiókonként, csak admin, indokkal, alapból KI.
    vitest 789/789, e2e 648/648; képernyőképek `kepernyokepek-21/`. **Összevonva (Dani: „Mehet”, 2026-12-19): PR #83**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/tartalmak/social`, `/tartalmak/social/fiokok` 307 (8 bájt), `POST /api/social/items` belépés nélkül 401, `GET /api/ingest/social` él, a pendingben `socialInbox`). A levélfeldolgozó ütemezett feladat promptja kiegészítve (3n Social Inbox, 2026-12-19). Következő szabad migrációszám: 079 vagy 082+ (előtte nézd meg mindkét ágat).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
+48. **Dani 2026-12-19: „Ilyen sorrendben”** – (1) kívánságlista élesbeli ellenőrzése (bizalmas, csak belépve látszik → Dani nézi meg: Beállítások → Saját eladási adatok);
+   (2) **tanulás a régi levelezésből** – kész a munkaágon: csak olvasó `GET /api/ingest/history` (`src/lib/history-learning.ts`; állapot `IMPLEMENTATION_STATUS.md` 73.); a kérdéseket a chatben teszem fel, szabály csak Dani utasítására (`chatAnswers`);
+   (3) Battle Chicks rossz címzett – gyökérok keresése.

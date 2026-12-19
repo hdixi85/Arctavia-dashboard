@@ -1013,6 +1013,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/social-inbox.test.ts` 15 teszt; mutáció 12/14 elkapva, a 2 nem elkapott más védelem miatt egyenértékű (pl. a megválaszolt komment külön lépésben is kikerül a sorból); e2e +23 ellenőrzés. Teljes: vitest 789/789, e2e 648/648. Képernyőképek: `kepernyokepek-21/`.
 - **Még nincs:** központi AI-chat a lista alján, tömeges jóváhagyás, keresés / dátum- és felelős-szűrő, mérőszámok, automatikus olvasás / küldés a többi platformon (hivatalos hozzáférés kell: Meta-app review, TikTok API for Business, Reddit-jóváhagyás, Discord bot).
 
+## 73. Tanulás a régi levelezésből – csak olvasó végpont (Dani 2026-12-14, 46A (2); 2026-12-19: „Ilyen sorrendben”) – munkaágon
+- **Cél:** a Claude lássa a korábbi levelezéseinket a mi válaszainkkal együtt, és ahol nem egyértelmű, hogyan döntött Dani, a chatben számozott kérdést tegyen fel. A válaszokból szabály CSAK Dani kifejezett utasítására lesz (a meglévő `POST /api/ingest/autonomy` `chatAnswers`).
+- **Végpont:** `GET /api/ingest/history?before=…&limit=…` (betöltési kulccsal, max. 30 / oldal, `next` a régebbi oldalhoz, `total`). Nincs POST, semmit nem ír.
+- **Mit ad:** azok a levelezések, amelyekben van bejövő levél ÉS emberi (nem AUTO) válaszunk; a rejtett, belső és tájékoztató kimarad. Levelezésenként a legutóbbi 10 levél (4000 karakter, kulcs kitakarva).
+  A mi leveleinknél `sentBy`: `app` (ember hagyta jóvá; `editedBeforeSend`, és ha átírta, `aiDraft` = amit a gép javasolt), `kivulrol` (nem az appból ment), `auto` (az app magától – ebből nem Dani döntését tanulja).
+- **Kód:** `src/lib/history-learning.ts`, `src/app/api/ingest/history/route.ts`; migráció nincs.
+- **Ellenőrzés:** `tests/history-learning.test.ts` 5 teszt (szűrés, sentBy / aiDraft, kulcs-kitakarás, lapozás, 401 kulcs nélkül, semmit nem ír); mutáció 4/4 elkapva.
+- Ütemezett futásban nem használjuk.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
