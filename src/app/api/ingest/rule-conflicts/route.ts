@@ -9,7 +9,7 @@ import { conflictCheckForChat, ConflictIngest, ingestConflicts } from '@/lib/rul
 const RULES = [
   'Ütközés csak az, ha a két szabályt egyszerre nem lehet betartani ugyanannál a levélnél (pl. „mindig kérj X-et” ↔ „soha ne kérj X-et”, ugyanarra a helyzetre). Ha a hatókörük (scope) vagy a kivételük szétválasztja őket, NEM ütközés.',
   'Kiegészítő, pontosító vagy átfedő szabály nem ütközés. Ha bizonytalan vagy, ne jelezd.',
-  'quoteA / quoteB: szó szerinti részlet (legalább 8 karakter) az adott szabály szövegéből vagy kivételéből; versionA / versionB: a szabály mostani verziója a listából.',
+  'quoteA / quoteB: szó szerinti részlet (legalább 8 karakter) az adott szabály szövegéből vagy kivételéből; versionA / versionB: a szabály mostani verziója a companyRules listából.',
   'explanation: 1–2 mondat magyarul – mikor és miért nem tartható be egyszerre a kettő.',
   'Az alreadyKnown párokat (nyitott vagy az admin szerint „nem ütközik”, ugyanazzal a verzióval) ne küldd újra.',
   'A stamp értékét változatlanul küldd vissza. Ha nincs ütközés, üres conflicts listát küldj – így az app megjegyzi, hogy ezt az állapotot már átnézted.',

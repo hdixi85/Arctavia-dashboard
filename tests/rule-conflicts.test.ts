@@ -54,6 +54,10 @@ describe('ütközés jelzése (Claude → app ellenőriz)', () => {
   it('idézet, verzió, aktív állapot ellenőrizve; duplikáció nincs; az érintett témák a hatókörből', async () => {
     const { a, b } = await pair();
     const va = await ver(a), vb = await ver(b);
+    const g = await (await confGET(req('/api/ingest/rule-conflicts'))).json() as { needed: boolean; companyRules: { id: string; version: number; text: string }[]; rules: unknown[] };
+    expect(g.needed).toBe(true);
+    expect(g.companyRules.map((r) => r.id).sort()).toEqual([a, b].sort());          // a szabálylista nem ütközik az utasításokkal (rules)
+    expect(g.rules.every((r) => typeof r === 'string')).toBe(true);
     const bad = await postConflicts([
       { ...conflict(a, va, b, vb), quoteA: 'always send the build first' },      // nincs a szabályban
       { ...conflict(a, va + 1, b, vb) },                                           // rossz verzió

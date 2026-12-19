@@ -49,7 +49,7 @@ export async function conflictCheckForChat() {
   const rules = await activeRules();
   const decided = await q<{ ruleA: string; versionA: number; ruleB: string; versionB: number; status: string }>(
     `SELECT rule_a AS "ruleA", version_a AS "versionA", rule_b AS "ruleB", version_b AS "versionB", status FROM rule_conflicts WHERE status IN ('nyitott', 'nem_utkozes')`);
-  return { needed: await conflictCheckNeeded(), stamp, rules, alreadyKnown: decided };
+  return { needed: await conflictCheckNeeded(), stamp, companyRules: rules, alreadyKnown: decided };
 }
 
 export const ConflictIngest = z.object({

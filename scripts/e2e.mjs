@@ -2583,7 +2583,7 @@ try {
       await page.click('[data-testid=rule-new-save]');
       await page.waitForSelector('[data-testid=rule]:has-text("soha ne kérj")');
       const g = await (await page.request.get(BASE + '/api/ingest/rule-conflicts', { headers: cAuth })).json();
-      const ra = g.rules.find((r) => r.text === 'Játék-pitchnél mindig kérj store linket.'), rb = g.rules.find((r) => r.text.startsWith('Játék-pitchnél soha'));
+      const ra = g.companyRules.find((r) => r.text === 'Játék-pitchnél mindig kérj store linket.'), rb = g.companyRules.find((r) => r.text.startsWith('Játék-pitchnél soha'));
       check('ütközés-ellenőrzés kell (a szabályok változtak), mindkét szabály a listában', g.needed === true && !!ra && !!rb);
       const fake = await (await page.request.post(BASE + '/api/ingest/rule-conflicts', { headers: cAuth, data: { stamp: g.stamp, conflicts: [{ ruleA: ra.id, versionA: ra.version, quoteA: 'mindig küldj buildet', ruleB: rb.id, versionB: rb.version, quoteB: 'soha ne kérj store linket', explanation: 'Kitalált idézet próbája – el kell utasítani.' }] } })).json();
       check('kitalált idézettel nem jelezhető ütközés', fake.accepted === 0);
