@@ -8,7 +8,7 @@ import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
 import { type Goal, GOAL_LABEL, MAX_FOLLOWUPS } from './outreach-goals';
-import { hasMissing, renderTemplate, type TemplateField } from './outreach-template';
+import { embargoText, hasMissing, renderTemplate, type TemplateField } from './outreach-template';
 import { creatorOptedOut, isOptedOut } from './optout';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
@@ -74,7 +74,7 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
   if (tpl && mode !== 'ai') {
     const ch = await q1<{ handle: string; url: string }>(`SELECT handle, url FROM creator_channels WHERE creator_id = $1 ORDER BY followers DESC NULLS LAST LIMIT 1`, [creatorId]);
     const data: Partial<Record<TemplateField, string | null>> = { nev: c!.name, csatorna: ch?.handle || null, peldavideo: ex?.title ?? null, peldavideo_link: ex?.url ?? null,
-      jatek: ctx.g.name, store_link: ctx.link || null, alairas: SIGNATURE[brand] };
+      jatek: ctx.g.name, store_link: ctx.link || null, alairas: SIGNATURE[brand], embargo: embargoText(embargo) };
     const subj = renderTemplate(tpl.subject, data), body = renderTemplate(tpl.body, data);
     const verbatim = { subject: subj.text.slice(0, 140), body: ensureSignature(body.text, brand), ex, mode: 'sablon' as Mode };
     // hiányzó adatnál nincs AI: a jelölés látható marad, és jóváhagyás előtt kézzel kell pótolni

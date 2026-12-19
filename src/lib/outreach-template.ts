@@ -14,6 +14,7 @@ export const TEMPLATE_FIELDS = {
   jatek: 'Játék',
   store_link: 'Store link',
   alairas: 'Aláírás',
+  embargo: 'Embargó időpontja',
 } as const;
 export type TemplateField = keyof typeof TEMPLATE_FIELDS;
 export const MISSING_PREFIX = '[[HIÁNYZIK: ';
@@ -31,6 +32,14 @@ export function renderTemplate(tpl: string, data: Partial<Record<TemplateField, 
     return String(v).trim();
   });
   return { text, missing: [...missing], unknown: [...unknown] };
+}
+
+/** Az embargó időpontja levélbe (angolul, UTC-ben, hogy a címzett időzónájától függetlenül egyértelmű legyen). */
+export function embargoText(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' UTC';
 }
 
 export const hasMissing = (s: string) => s.includes(MISSING_PREFIX);
