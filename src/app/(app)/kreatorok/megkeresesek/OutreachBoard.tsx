@@ -1,11 +1,12 @@
 'use client';
+import { GOAL_LABEL } from '@/lib/outreach-goals';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { OutreachDraft } from '@/lib/outreach';
 
-const GOAL: Record<string, string> = { bemutatkozas: 'Bemutatkozás', tesztkulcs: 'Tesztkulcs', preview: 'Preview', launch: 'Launch coverage', fizetett: 'Fizetett együttműködés' };
+const GOAL: Record<string, string> = GOAL_LABEL;
 export const STATUS: Record<string, [string, string]> = {
   piszkozat: ['Piszkozat', 'b-info'], jovahagyva: ['Jóváhagyva', 'b-ok'], kezi_atvetel: ['Kézi átvétel (nincs nyilvános kontakt)', 'b-warn'], sorban: ['Sorban – küldésre vár', 'b-info'],
   kuldes_alatt: ['Küldés alatt', 'b-info'], elkuldve: ['Elküldve', 'b-ok'], sikertelen: ['Sikertelen', 'b-bad'], ellenorizendo: ['Ellenőrizendő', 'b-warn'], valaszolt: ['Válaszolt', 'b-ok'],

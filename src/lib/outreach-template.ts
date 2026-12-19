@@ -1,3 +1,4 @@
+import { GoalEnum } from './outreach-goals';
 import { z } from 'zod';
 
 /**
@@ -39,5 +40,5 @@ export function fieldsUsed(tpl: string): string[] {
   return [...new Set([...tpl.matchAll(PLACEHOLDER)].map((m) => m[1].toLowerCase()))];
 }
 
-export const TemplateInput = z.object({ name: z.string().min(1).max(120), goal: z.enum(['bemutatkozas', 'tesztkulcs', 'preview', 'launch', 'fizetett']).nullable().optional(),
+export const TemplateInput = z.object({ name: z.string().min(1).max(120), goal: GoalEnum.nullable().optional(),
   language: z.string().max(10).optional(), subject: z.string().max(200), body: z.string().min(1).max(5000) });

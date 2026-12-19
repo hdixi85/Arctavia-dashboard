@@ -1,10 +1,11 @@
+import { GoalEnum } from '@/lib/outreach-goals';
 import { z } from 'zod';
 import { createOutreachDrafts } from '@/lib/outreach';
 import { body, route, UUID } from '@/lib/http';
 
 export const maxDuration = 300;
 /** Megkeresés-piszkozatok a kijelölt (akár az összes szűrt) creatornak – mindenki külön, szerkeszthető piszkozatot kap; semmi nem megy ki. */
-const B = z.object({ creatorIds: z.array(z.string().regex(UUID)).min(1).max(200), gameId: z.string().regex(UUID), goal: z.enum(['bemutatkozas', 'tesztkulcs', 'preview', 'launch', 'fizetett']),
+const B = z.object({ creatorIds: z.array(z.string().regex(UUID)).min(1).max(200), gameId: z.string().regex(UUID), goal: GoalEnum,
   brand: z.enum(['arctavia', 'xreal']), embargoAt: z.string().datetime().nullable().optional(), channel: z.enum(['email', 'x', 'instagram', 'discord', 'tiktok', 'egyeb']).optional(),
   templateId: z.string().regex(UUID).nullable().optional(), mode: z.enum(['ai', 'sablon', 'sablon_ai']).optional(), ccMark: z.boolean().optional() });
 export const POST = route(async (req, u) => {

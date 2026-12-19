@@ -1,4 +1,5 @@
 'use client';
+import { GOAL_LABEL } from '@/lib/outreach-goals';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -58,7 +59,8 @@ export function Row({ r, rank, extra }: { r: ResultRow & { topics?: string; yt_l
 
 type OkState = { status: string; draftId: string | null; note: string };
 type GameOpt = { id: string; name: string };
-const GOALS: [string, string][] = [['bemutatkozas', 'Bemutatkozás'], ['tesztkulcs', 'Tesztkulcs'], ['preview', 'Preview'], ['launch', 'Megjelenés (launch)'], ['fizetett', 'Fizetett együttműködés']];
+// új creatornál az első megkeresés céljai (utánkövetés / köszönet csak korábbi megkeresés után; embargós anyaghoz időpont kell – azt a Lista fülről)
+const GOALS: [string, string][] = (['bemutatkozas', 'tesztkulcs', 'preview', 'launch', 'fizetett', 'frissites'] as const).map((g) => [g, GOAL_LABEL[g]]);
 
 /** „OK – felvesz és megkeres” (Dani 2026-12-18): Creator-listára + a Claude megírja a levelet; kiküldés csak a Megkeresésekben, az „Elküldöm” gombbal. */
 function OkControl({ resultId, games, gameId, state }: { resultId: string; games: GameOpt[]; gameId: string | null; state?: OkState }) {

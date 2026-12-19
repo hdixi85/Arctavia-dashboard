@@ -45,7 +45,7 @@ export async function mergeCreators(keepId: string, dropId: string, reason: stri
       WHERE d.creator_id = $2 AND d.status = 'chatre_var' AND EXISTS (SELECT 1 FROM outreach_requests k WHERE k.creator_id = $1 AND k.game_id = d.game_id AND k.status = 'chatre_var')`,
       [keepId, dropId])).rowCount ?? 0;
     const moved: Record<string, number> = {};
-    for (const t of ['creator_channels', 'creator_contacts', 'creator_outreach', 'outreach_drafts', 'outreach_requests', 'influencer_results']) {
+    for (const t of ['creator_channels', 'creator_contacts', 'creator_outreach', 'outreach_drafts', 'outreach_requests', 'influencer_results', 'creator_deals']) {
       moved[t] = (await c.query(`UPDATE ${t} SET creator_id = $1 WHERE creator_id = $2`, [keepId, dropId])).rowCount ?? 0;
     }
     await c.query(`UPDATE creators SET country = $2, languages = $3, focus = $4, business_email = $5, email_source = $6, notes = $7, blocked = $8, blocked_reason = $9,
