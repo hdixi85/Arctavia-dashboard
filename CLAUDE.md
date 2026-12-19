@@ -381,5 +381,5 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (7) **Social Inbox váz (V1.8 14.3)** (Dani 2026-12-19: „Igen oke mehet”; jóváhagy Admin + Csapattag; YouTube-olvasás mehet kulccsal) – kész a munkaágon (migráció 078, `src/lib/social.ts`, `src/lib/social-shared.ts`,
    `/tartalmak/social`, `/api/social/*`, `/api/ingest/social`; leírás `docs/SOCIAL-INBOX.md`; állapot `IMPLEMENTATION_STATUS.md` 72.). Az app SEMMIT nem küld / posztol: kézi átadás („Elküldtem kézzel” = nem a platform igazolta).
    YouTube-kommentek óránként a hivatalos API-val (kulccsal, csak olvasás), 30 nap után törölve (YouTube-szabályzat); a többi platform kézi felvétel. A Claude-nak átadás fiókonként, csak admin, indokkal, alapból KI.
-   Élesítés után: a levélfeldolgozó ütemezett feladat promptjába Social lépés (`socialInbox` → `/api/ingest/social`). Összevonás csak Dani engedélyével.
+   vitest 789/789, e2e 648/648; képernyőképek `kepernyokepek-21/`. Élesítés után: a levélfeldolgozó ütemezett feladat promptjába Social lépés (`socialInbox` → `/api/ingest/social`). Összevonás csak Dani engedélyével.
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).

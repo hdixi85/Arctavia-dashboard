@@ -1010,6 +1010,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - worker: óránkénti letöltés + 30 napos törlés;
   - felület: `SocialInbox`, `SocialAccounts`, `/tartalmak/social`, `/tartalmak/social/fiokok`;
   - leírás: `docs/SOCIAL-INBOX.md`.
+- **Ellenőrzés:** `tests/social-inbox.test.ts` 15 teszt; mutáció 12/14 elkapva, a 2 nem elkapott más védelem miatt egyenértékű (pl. a megválaszolt komment külön lépésben is kikerül a sorból); e2e +23 ellenőrzés. Teljes: vitest 789/789, e2e 648/648. Képernyőképek: `kepernyokepek-21/`.
 - **Még nincs:** központi AI-chat a lista alján, tömeges jóváhagyás, keresés / dátum- és felelős-szűrő, mérőszámok, automatikus olvasás / küldés a többi platformon (hivatalos hozzáférés kell: Meta-app review, TikTok API for Business, Reddit-jóváhagyás, Discord bot).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
