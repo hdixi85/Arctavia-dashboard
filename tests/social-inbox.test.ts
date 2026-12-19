@@ -102,6 +102,7 @@ describe('adatbázis', () => {
     expect(chat.howTo.join(' ')).toMatch(/SEMMIT nem küldesz/);
     await setAiAllowed(a, false, '', admin);
     expect(await openForChat()).toBe(0);
+    expect((await listItems())[0].ai_pending).toBe(false);   // a tétel maga is kikerül a sorból (nem csak a szűrő rejti)
     expect((await socialForChat()).items).toHaveLength(0);
   });
 

@@ -962,7 +962,6 @@ try {
     check('mobilon nincs vízszintes túlcsordulás (Social Inbox)', await noOverflow());
     await shot('p21-social-inbox');
     // kézi átadás: „Elküldtem kézzel” (megerősítéssel) – az app nem küld
-    page.once('dialog', (d) => d.accept());
     await firstItem.locator('[data-testid=social-sent]').click();
     await page.waitForSelector('[data-testid=social-tile-elkuldve_kezzel]:has-text("1")', { timeout: 10000 }).catch(() => null);
     const sent = await one(`SELECT status, status_reason, handled_by FROM social_items WHERE id = $1`, [ytId]);
