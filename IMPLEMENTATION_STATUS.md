@@ -1082,7 +1082,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Indulósablon-szöveg: lásd 79. (Dani 2026-12-19: „írd meg a kezdő sablonokat”).
 - Migráció 092 (`creator_deals`, `outreach_template_versions`, a célok CHECK-jei). Ellenőrzés: `tests/creator-deals.test.ts` (6), `tests/outreach-goals.test.ts` (4); mutáció 15/15; e2e: rögzítés, teljesítés hirdetésjelöléssel, sablonverzió + visszaállítás, Közreműködő 403, 360 px.
 
-## 79. Kezdő levélsablonok creator-megkereséshez (V1.8 11. + 19.; Dani 2026-12-19: „írd meg a kezdő sablonokat”) – munkaágon
+## 79. Kezdő levélsablonok creator-megkereséshez (V1.8 11. + 19.; Dani 2026-12-19: „írd meg a kezdő sablonokat”) – összevonva, PR #94 (2026-12-19)
 - Migráció 093: 9 angol sablon, minden célhoz egy (Bemutatkozás, Preview, Embargós anyag, Tesztkulcs, Launch coverage, Fizetett együttműködés, Utánkövetés, Frissítés / DLC, Köszönet), név: „Kezdő – …”.
   Csak akkor kerül be, ha még nincs ilyen nevű sablon; a felületen szerkeszthető, törölhető (1. verzióként indul).
 - Csak mindig kitölthető mezők: {nev}, {jatek}, {alairas}; az embargós sablonban az új {embargo} mező (angolul, UTC-ben, pl. „10 January 2027 at 09:00 UTC”) – az embargós megkeresés időpont nélkül el sem készül.
