@@ -6,6 +6,8 @@ import { mailProvider } from '@/lib/mail';
 import { metrics, sendConfigProblems } from '@/lib/send';
 import { getFinanceSettings, getSendConfig } from '@/lib/settings';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
+import { MarketingCapForm } from './MarketingCapForm';
+import { portfolioCap } from '@/lib/marketing-budget';
 import { CompetitorAlertsForm } from './CompetitorAlertsForm';
 import { PublisherScoreForm } from './PublisherScoreForm';
 import { decisionStats, getPsSettings, suggestedAnchors } from '@/lib/publisher-score';
@@ -164,6 +166,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
         <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
+        {user.role === 'admin' && <>
+          <div className="section-title" id="marketing">Marketingbüdzsé – portfólió-plafon</div>
+          <div className="card"><MarketingCapForm cap={await portfolioCap()} /></div>
+        </>}
 
         {user.role === 'admin' && await (async () => {
           const cal = await ownCalibration();

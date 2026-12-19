@@ -316,3 +316,95 @@ export function rankProjects(list: RankInput[], w: Weights = DEFAULT_WEIGHTS): R
     return { id: x.id, score, parts, mainReason, decision, decisionWhy: why };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// 12 havi bontás + recoup-vízesés (V1.8 10.) – tiszta függvények, AI nem számol.
+//  - A forgatókönyv 12 havi nettó bevételi alapját a havi arányok (saját játékaink megjelenés utáni görbéje) osztják szét.
+//  - A közvetlen költség (órák, külső költség, tartalék) és a finanszírozás a 0. hónapban (induláskor) esik – ezt ki is írjuk.
+//  - A ki nem fizetett megtérülés hónapról hónapra továbbgörög (carry-forward); negatív havi nettó bevételnél NINCS rejtett
+//    feltételezés: a hónap Arctavia-része 0, a megtérülést nem csökkenti, és ezt külön figyelmeztetés mondja ki (szerződésfüggő).
+// ---------------------------------------------------------------------------------------------
+export type MonthRow = {
+  month: number;              // 0 = indulás (díj, költség), 1–12 = megjelenés utáni hónap
+  share: number;              // a 12 havi bevétel ekkora része (0. hónapban 0)
+  netBaseHuf: number;         // a hónap nettó bevételi alapja
+  recoupHuf: number;          // ebben a hónapban megtérült finanszírozás
+  recoupLeftHuf: number;      // a hónap végén még meg nem térült finanszírozás (továbbgörgetve)
+  arctaviaHuf: number;        // az Arctavia bevétele ebben a hónapban
+  costHuf: number;            // közvetlen költség + finanszírozás (csak a 0. hónapban)
+  cumulativeHuf: number;      // halmozott pénzmozgás (bevétel − költség)
+};
+export type MonthlyResult = {
+  status: 'ok' | 'nincs_gorbe' | 'adat_hianyzik';
+  note: string;               // miért nem készült, vagy milyen alapon
+  warnings: string[];
+  scenarios: Record<ScenarioName, { rows: MonthRow[]; breakEvenMonth: number | null; totalHuf: number } | null>;
+};
+export type WaterfallTerms = { structure: FinanceInputs['dealStructure']; advanceHuf: number; recoupSharePct: number; commissionPct: number; guaranteedHuf: number };
+
+/** Havonkénti vízesés: a nettó bevétel sorozatából a havi Arctavia-bevétel. Tesztelhető önmagában (a leírás két példája). */
+export function waterfall(netByMonth: number[], t: WaterfallTerms, directCostHuf: number): { rows: MonthRow[]; warnings: string[]; breakEvenMonth: number | null; totalHuf: number } {
+  const warnings: string[] = [];
+  const total12 = netByMonth.reduce((a, b) => a + Math.max(0, b), 0);
+  const c = t.commissionPct / 100, rs = t.recoupSharePct / 100;
+  const funded = t.structure === 'funded_recoup';
+  const cost0 = directCostHuf + (funded ? t.advanceHuf : 0);
+  // 0. hónap: a garantált / fix / külön díj indulásra esik (szerződésfüggő – feltételezésként kiírjuk a felületen)
+  const g = t.guaranteedHuf;
+  let cum = g - cost0;
+  const rows: MonthRow[] = [{ month: 0, share: 0, netBaseHuf: 0, recoupHuf: 0, recoupLeftHuf: funded ? t.advanceHuf : 0, arctaviaHuf: g, costHuf: cost0, cumulativeHuf: cum }];
+  let left = funded ? t.advanceHuf : 0, cumNet = 0, paidVar = 0, total = g;
+  let breakEven: number | null = cum >= 0 ? 0 : null;
+  netByMonth.forEach((nRaw, i) => {
+    const m = i + 1;
+    let n = nRaw;
+    if (n < 0) { warnings.push(`${m}. hónap: negatív nettó bevétel (${fmtHuf(n)}). A kezelése szerződésfüggő – itt az Arctavia-rész 0, a megtérülést nem csökkenti.`); n = 0; }
+    let recoup = 0, earn = 0;
+    if (funded) {
+      if (left > 0 && rs > 0) { recoup = Math.min(left, n * rs); left -= recoup; }
+      const consumed = rs > 0 ? recoup / rs : 0;
+      earn = recoup + Math.max(0, n - consumed) * c;
+    } else if (t.structure === 'fix_plus_pct') {
+      earn = n * c;
+    } else {
+      // garantált minimum: a halmozott részesedés beszámít; csak a minimum feletti rész fizetendő
+      cumNet += n;
+      const owed = Math.max(0, cumNet * c - g);
+      earn = owed - paidVar; paidVar = owed;
+    }
+    total += earn; cum += earn;
+    if (breakEven === null && cum >= 0) breakEven = m;
+    rows.push({ month: m, share: total12 > 0 ? n / total12 : 0, netBaseHuf: n, recoupHuf: recoup, recoupLeftHuf: left, arctaviaHuf: earn, costHuf: 0, cumulativeHuf: cum });
+  });
+  if (funded && left > 0) warnings.push(`A 12. hónap végén még ${fmtHuf(left)} finanszírozás nem térült meg (továbbgörgetve).`);
+  return { rows, warnings, breakEvenMonth: breakEven, totalHuf: total };
+}
+
+/**
+ * A computeFinance eredményének 12 havi bontása. curve: 12 havi arány (összege 1) a saját játékaink görbéjéből; null → nem bontunk
+ * (prémiumnál). F2P-nél a havi aktív felhasználó átlag, ezért egyenletes (és ezt kiírjuk).
+ */
+export function computeMonthly(inp: FinanceInputs, res: FinanceResult, curve: number[] | null): MonthlyResult {
+  const empty = { pesszimista: null, alap: null, optimista: null };
+  let shares: number[] | null = null, note = '';
+  if (inp.model === 'f2p') { shares = Array(12).fill(1 / 12); note = 'F2P: a havi aktív felhasználó átlagos érték, ezért a bevétel egyenletesen oszlik el a 12 hónapra.'; }
+  else if (curve && curve.length === 12 && Math.abs(curve.reduce((a, b) => a + b, 0) - 1) < 1e-6 && curve.every((x) => x >= 0)) { shares = curve; note = 'A havi arány a saját játékaink megjelenés utáni 12 hónapjának átlagos eladási görbéje.'; }
+  if (!shares) return { status: 'nincs_gorbe', note: 'Nincs olyan saját játékunk, amelynek megvan a megjelenés utáni teljes 12 havi eladási adata – havi bontás nem készül (nem találgatunk).', warnings: [], scenarios: empty };
+  if (res.errors.length || !res.scenarios.alap) return { status: 'adat_hianyzik', note: 'A havi bontáshoz előbb az alap forgatókönyv adatai kellenek.', warnings: [], scenarios: empty };
+  const funded = inp.dealStructure === 'funded_recoup';
+  const out = {} as MonthlyResult['scenarios'];
+  const warnings: string[] = [];
+  for (const name of SCENARIOS) {
+    const s = res.scenarios[name];
+    if (!s) { out[name] = null; continue; }
+    const terms: WaterfallTerms = {
+      structure: inp.dealStructure, advanceHuf: funded ? s.advanceHuf : 0,
+      recoupSharePct: funded ? (num(inp.recoupSharePct) ?? 100) : 100, commissionPct: num(inp.commissionPct) ?? 0, guaranteedHuf: s.guaranteedHuf,
+    };
+    const w = waterfall(shares.map((x) => s.netBaseHuf * x), terms, s.directCostHuf - (funded ? s.advanceHuf : 0));
+    if (name === 'alap') warnings.push(...w.warnings);
+    out[name] = { rows: w.rows, breakEvenMonth: w.breakEvenMonth, totalHuf: w.totalHuf };
+  }
+  warnings.push('A díj és a közvetlen költség (és a finanszírozás) az indulás hónapjában (0. hónap) szerepel.');
+  return { status: 'ok', note, warnings, scenarios: out };
+}
