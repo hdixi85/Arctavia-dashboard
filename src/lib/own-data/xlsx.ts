@@ -18,7 +18,7 @@ export class XlsxError extends Error { constructor(message: string) { super(mess
 
 type Entry = { name: string; method: number; flags: number; compSize: number; size: number; offset: number };
 
-function readZip(buf: Buffer): Map<string, Entry> {
+export function readZip(buf: Buffer): Map<string, Entry> {
   if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) throw new XlsxError('Ez nem .xlsx fájl (nem ZIP-formátumú). A régi .xls formátumot nem tudom olvasni – mentsd .xlsx-ként vagy CSV-ként.');
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -38,7 +38,7 @@ function readZip(buf: Buffer): Map<string, Entry> {
   return out;
 }
 
-function entryText(buf: Buffer, zip: Map<string, Entry>, name: string): string | null {
+export function entryText(buf: Buffer, zip: Map<string, Entry>, name: string): string | null {
   const e = zip.get(name);
   if (!e) return null;
   if (e.flags & 1) throw new XlsxError('A fájl jelszóval védett – mentsd el jelszó nélkül.');
@@ -56,7 +56,7 @@ function entryText(buf: Buffer, zip: Map<string, Entry>, name: string): string |
   return raw.toString('utf8');
 }
 
-const unescape = (s: string) => s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_, e: string) => {
+export const unescape = (s: string) => s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_, e: string) => {
   const k = e.toLowerCase();
   if (k === 'lt') return '<'; if (k === 'gt') return '>'; if (k === 'amp') return '&'; if (k === 'quot') return '"'; if (k === 'apos') return "'";
   const code = k.startsWith('#x') ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);

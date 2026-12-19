@@ -335,7 +335,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     const noReplyReason = history && state === 'nem_igenyel' && triage.needsReply ? HISTORY_REASON : triage.noReplyReason ?? '';
     await c.query(
       `UPDATE mail_threads SET category = $2, priority = $3, priority_reason = $4, state = $5, state_overridden = $8, snooze_until = NULL,
-         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14, is_pitch = is_pitch OR $15,
+         no_reply_suggested = $9, no_reply_reason = $10, topic = coalesce(nullif($11, ''), topic), gist = $12, links = $13, key_points = $14, is_pitch = (is_pitch OR $15) AND coalesce(mail_kind NOT IN ('adatlicenc', 'szolgaltatas'), true),   -- Dani 2026-12-19: nem játékról szóló ajánlat nem játékbeküldés
          project_id = coalesce(project_id, $6), project_suggestion = CASE WHEN project_id IS NULL AND $6::uuid IS NULL THEN $7::uuid ELSE NULL END,
          followup_count = 0, followup_for_message_id = NULL, ai_pending_at = NULL, ai_pending_reason = '', updated_at = now()
        WHERE id = $1`,
