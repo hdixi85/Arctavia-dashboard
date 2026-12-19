@@ -141,6 +141,66 @@ describe('adatbázis', () => {
     expect((await q1<{ c: boolean }>(`SELECT (secret->'sales'->>'complete')::boolean AS c FROM weekly_reports`))!.c).toBe(true);
   });
 
+  it('versenytárs-ár: azonos pénznemű pillanatképek között; eltérő pénznem vagy változatlan ár nem kerül be', async () => {
+    const price = (day: string, final: number, disc: number | null, cur = 'USD') =>
+      q(`UPDATE game_metrics SET final_price = $3, discount_pct = $4, currency = $5 WHERE game_id = $1 AND day = $2`, [rival, day, final, disc, cur]);
+    await price('2026-03-01', 19.99, 0); await price('2026-03-08', 14.99, 25);
+    const d = (await buildWeeklyReport(MON_0900)).data;
+    expect(d.competitorPrices).toEqual([{ gameId: rival, name: 'Rival VR', fromDay: '2026-03-01', toDay: '2026-03-08', currency: 'USD', priceFrom: 19.99, priceTo: 14.99, discountFrom: 0, discountTo: 25 }]);
+    expect(weeklyHeadline(d)).toContain('1 versenytárs ára változott');
+    await price('2026-03-08', 14.99, 25, 'EUR');   // más pénznem: nem hasonlítjuk össze
+    expect((await buildWeeklyReport(MON_0900)).data.competitorPrices).toEqual([]);
+    await price('2026-03-08', 19.99, 0);           // nem változott
+    expect((await buildWeeklyReport(MON_0900)).data.competitorPrices).toEqual([]);
+  });
+
+  it('versenytárs-bejelentés: csak a héten megjelent, csak versenytársé', async () => {
+    const ann = (game: string, gid: string, at: string) => q(`INSERT INTO game_announcements (game_id, store, gid, title, url, published_at) VALUES ($1, 'steam', $2, $3, $4, $5)`,
+      [game, gid, 'Patch ' + gid, 'https://store.steampowered.com/news/app/1/view/' + gid, at]);
+    await ann(rival, 'a1', '2026-03-04T10:00:00Z');
+    await ann(rival, 'a0', '2026-03-01T22:00:00Z');   // vasárnap 23:00 Budapest – előző hét
+    await ann(pitched, 'p1', '2026-03-04T10:00:00Z'); // nem versenytárs
+    const d = (await buildWeeklyReport(MON_0900)).data;
+    expect(d.competitorNews!.map((n) => n.title)).toEqual(['Patch a1']);
+    expect(d.competitorNewsTotal).toBe(1);
+    expect(weeklyHeadline(d)).toContain('1 versenytárs-bejelentés');
+  });
+
+  it('marketing: a héten rögzített tételek; visszatérítés levonva; visszavont és jóváhagyásra váró nincs benne', async () => {
+    const ent = (status: string, huf: number, at: string, extra = '') =>
+      q(`INSERT INTO marketing_entries (game_id, month, status, platform, amount, currency, amount_huf, created_at${extra ? ', ' + extra.split('=')[0] : ''})
+         VALUES ($1, '2026-03-01', $2, 'YouTube', $3, 'HUF', $3, $4${extra ? ", '" + extra.split('=')[1] + "'" : ''})`, [ownG, status, huf, at]);
+    await ent('elkoltott', 50_000, '2026-03-03T10:00:00Z');
+    await ent('tervezett', 20_000, '2026-03-04T10:00:00Z');
+    await ent('visszaterites', 5_000, '2026-03-05T10:00:00Z');
+    await ent('elkoltott', 99_000, '2026-03-05T10:00:00Z', 'approval=var');
+    await ent('elkoltott', 77_000, '2026-03-05T10:00:00Z', 'cancelled_at=2026-03-06T10:00:00Z');
+    await ent('elkoltott', 33_000, '2026-02-25T10:00:00Z');   // előző hét
+    const m = (await buildWeeklyReport(MON_0900)).data.marketing!;
+    expect(m.totalHuf).toBe(65_000);
+    expect(m.byStatus).toEqual({ tervezett: 20_000, lekotott: 0, elkoltott: 50_000, visszaterites: 5_000 });
+    expect(m.waiting).toBe(1);
+    expect(m.games).toEqual([{ gameId: ownG, name: 'Own Rocket VR', netHuf: 65_000, entries: 3 }]);
+  });
+
+  it('kívánságlista (BIZALMAS): a hét és az előző hét; teljes-e; adminnak frissül, nem adminnak nincs', async () => {
+    await q(`INSERT INTO steam_wl_apps (appid) VALUES (4444), (5555)`);
+    const wl = (appid: number, date: string, adds: number, del: number, pur = 0) =>
+      q(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES ($1, $2, $3, $4, $5, 0)`, [appid, date, adds, del, pur]);
+    await wl(4444, '2026-03-02', 10, 2, 1); await wl(5555, '2026-03-07', 5, 1); await wl(4444, '2026-02-24', 7, 0); await wl(4444, '2026-03-08', 1, 0);
+    await wl(4444, '2026-03-09', 100, 0);   // a hét után
+    let w = (await buildWeeklyReport(MON_0900)).secret.wishlist!;
+    expect(w).toMatchObject({ adds: 16, deletes: 3, purchases: 1, gifts: 0, prev: { adds: 7, deletes: 0, purchases: 0, gifts: 0 } });
+    expect(w.coverage).toBe('2026-03-07');   // a két alkalmazás közös utolsó napja (5555: 03-07)
+    expect(w.complete).toBe(false);
+    await weeklyReportTick(MON_0900);
+    expect((await recentWeeklyReports(false))[0].secret).toBeUndefined();
+    await wl(5555, '2026-03-08', 2, 0);
+    w = (await recentWeeklyReports(true))[0].secret!.wishlist!;
+    expect(w).toMatchObject({ adds: 18, complete: true, coverage: '2026-03-08' });
+    expect((await q1<{ c: boolean }>(`SELECT (secret->'wishlist'->>'complete')::boolean AS c FROM weekly_reports`))!.c).toBe(true);
+  });
+
   it('kimaradt hétfő: a hét későbbi napján pótolja (egyszer)', async () => {
     expect((await weeklyReportTick(new Date('2026-03-11T12:00:00Z'))).sent).toBe(true);   // szerda
     expect((await q1<{ w: string }>(`SELECT week_start::text AS w FROM weekly_reports`))!.w).toBe('2026-03-02');

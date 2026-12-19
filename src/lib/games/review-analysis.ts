@@ -4,6 +4,8 @@ import { addTodo } from '../projects';
 import { q, q1 } from '../db';
 import { steamReviewPage, type SteamReview } from '../market/sources';
 import { classifyLink } from './util';
+import { topicTrend, type TopicTrend } from './topic-trend';
+export { topicTrend, trendKey, type TopicMark, type TopicTrend } from './topic-trend';
 
 /**
  * Versenytársak – szöveges értékelés-elemzés (leírás 7.1, 2. rész).
@@ -255,7 +257,7 @@ export type VoiceView = {
   failed: { error: string; at: string } | null;
   project: { id: string; kind: string } | null;
   latest: (StoredResult & { id: string; finishedAt: string; sample: SampleGame[]; decisions: Record<number, string>; todos: Record<number, string>;
-    evidence: Record<string, { text: string; lang: string; votedUp: boolean; date: string }> }) | null;
+    evidence: Record<string, { text: string; lang: string; votedUp: boolean; date: string }>; trend: TopicTrend | null }) | null;
 };
 /** A felületnek: nyitott kérés, utolsó hiba, utolsó kész elemzés (bizonyíték-részletekkel). */
 export async function voiceView(gameId: string): Promise<VoiceView> {
@@ -275,7 +277,10 @@ export async function voiceView(gameId: string): Promise<VoiceView> {
       [pairs.map((p) => p[0]), pairs.map((p) => p[1])]) : [];
     latest = { ...k.result, id: k.id, finishedAt: new Date(k.finished_at).toISOString(), sample: k.sample.games, decisions: Object.fromEntries(dec.map((d) => [d.idx, d.status])),
       todos: Object.fromEntries(dec.filter((d) => d.todo_id).map((d) => [d.idx, d.todo_id!])),
-      evidence: Object.fromEntries(ev.map((e) => [e.review_id, { text: e.text.slice(0, 280), lang: e.lang, votedUp: e.voted_up, date: new Date(e.created_at).toISOString().slice(0, 10) }])) };
+      evidence: Object.fromEntries(ev.map((e) => [e.review_id, { text: e.text.slice(0, 280), lang: e.lang, votedUp: e.voted_up, date: new Date(e.created_at).toISOString().slice(0, 10) }])),
+      trend: null };
+    const prev = await q1<{ finished_at: Date; result: StoredResult }>(`SELECT finished_at, result FROM competitor_analyses WHERE game_id = $1 AND status = 'kesz' AND id <> $2 AND finished_at <= $3 ORDER BY finished_at DESC LIMIT 1`, [gameId, k.id, k.finished_at]);
+    latest.trend = topicTrend(k.result, prev?.result ?? null, prev ? new Date(prev.finished_at).toISOString() : null, k.sample.games.map((g) => g.gameId));
   }
   const project = await q1<{ id: string; kind: string }>(`SELECT id, kind FROM projects WHERE game_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
   return {

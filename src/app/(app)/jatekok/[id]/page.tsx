@@ -2,10 +2,11 @@ import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
 import { gameDetail, gameWithoutMail } from '@/lib/games';
-import { hasArea, isQaManager } from '@/lib/permissions';
+import { canEdit, hasArea, isQaManager } from '@/lib/permissions';
 import { gameQa } from '@/lib/qa';
 import { gameFinanceProps } from '@/lib/games/finance';
 import { competitorView } from '@/lib/games/competitors';
+import { suggestView } from '@/lib/games/competitor-suggest';
 import { voiceView } from '@/lib/games/review-analysis';
 import { monthlyForGame } from '@/lib/own-data';
 import { listPosts } from '@/lib/content';
@@ -29,7 +30,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <>
       <TopBar title={d.game.name} back="/jatekok" />
-      <GameView admin={u.role === 'admin'} marketing={canSendMail(u) ? JSON.parse(JSON.stringify(await budgetView(id))) : null} release={JSON.parse(JSON.stringify(await releaseView(id, u.role === 'admin')))} posts={JSON.parse(JSON.stringify(await listPosts({ gameId: id, limit: 5 })))} d={JSON.parse(JSON.stringify(d))} qa={isQaManager(u) ? JSON.parse(JSON.stringify(await gameQa(id, d.game.stage))) : null} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} voice={JSON.parse(JSON.stringify(await voiceView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={canSendMail(u) ? JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium', u.role === 'admin'))) : null} />
+      <GameView admin={u.role === 'admin'} marketing={canSendMail(u) ? JSON.parse(JSON.stringify(await budgetView(id))) : null} release={JSON.parse(JSON.stringify(await releaseView(id, u.role === 'admin')))} posts={JSON.parse(JSON.stringify(await listPosts({ gameId: id, limit: 5 })))} d={JSON.parse(JSON.stringify(d))} qa={isQaManager(u) ? JSON.parse(JSON.stringify(await gameQa(id, d.game.stage))) : null} competitors={JSON.parse(JSON.stringify(await competitorView(id)))} suggest={canEdit(u) ? JSON.parse(JSON.stringify(await suggestView(id))) : null} voice={JSON.parse(JSON.stringify(await voiceView(id)))} sales={u.role === 'admin' ? JSON.parse(JSON.stringify(await monthlyForGame(id))) : null} finance={canSendMail(u) ? JSON.parse(JSON.stringify(await gameFinanceProps(id, /f2p|free.to.play|ingyenes/i.test(d.game.genre) ? 'f2p' : 'premium', u.role === 'admin'))) : null} />
     </>
   );
 }

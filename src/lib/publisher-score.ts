@@ -4,7 +4,7 @@ import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { basisKeyOf, evaluationContext } from './evaluation';
 import { computeFinance } from './finance';
-import { latestGameFinance } from './games/finance';
+import { latestGameFinance, withMarketing } from './games/finance';
 import type { StoreCheck } from './inbox';
 import { financeDefaults } from './projects';
 import {
@@ -598,7 +598,7 @@ export async function financeFor(gameId: string | null) {
   const f = await latestGameFinance(gameId);
   if (!f) return null;
   const { defaults } = await financeDefaults();
-  const res = computeFinance(f.inputs, defaults);
+  const res = computeFinance(await withMarketing(gameId, f.inputs), defaults);   // a marketingköltés a mostani naplóból
   const s = res.scenarios;
   if (res.errors.length || !s.pesszimista || !s.alap || !s.optimista) return null;
   return { pesszimista: s.pesszimista.marginHuf, alap: s.alap.marginHuf, optimista: s.optimista.marginHuf, plannedHours: f.inputs.plannedHours ?? null, at: f.created_at };
@@ -735,13 +735,15 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
   return { changed: true, id };
 }
 
-/** Worker: azok a pontozott szálak, ahol a QA, a pénzügyi számítás vagy a beállítás frissebb az utolsó értékelésnél. */
+/** Worker: azok a pontozott szálak, ahol a QA, a pénzügyi számítás (a marketingnapló is) vagy a beállítás frissebb az utolsó értékelésnél. */
 export async function rescoreDue(limit = 10): Promise<number> {
   const due = await q<{ id: string }>(
     `SELECT t.id FROM mail_threads t JOIN LATERAL (SELECT greatest(s.created_at, s.rescored_at) AS created_at, s.ai_input IS NOT NULL AS v2 FROM publisher_scores s WHERE s.thread_id = t.id ORDER BY s.created_at DESC LIMIT 1) s ON s.v2
       WHERE t.hidden_at IS NULL AND (
         EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = t.game_id AND greatest(r.created_at, a.updated_at) > s.created_at)
         OR EXISTS (SELECT 1 FROM game_finance_versions f WHERE f.game_id = t.game_id AND f.created_at > s.created_at)
+        OR EXISTS (SELECT 1 FROM marketing_entries m WHERE m.game_id = t.game_id AND greatest(m.created_at, m.approved_at, m.cancelled_at) > s.created_at
+          AND EXISTS (SELECT 1 FROM game_finance_versions f2 WHERE f2.game_id = t.game_id))
         OR EXISTS (SELECT 1 FROM app_settings x WHERE (x.key IN ('publisher_score.settings', 'publisher_score.recalc') OR x.key LIKE 'finance.%') AND x.updated_at > s.created_at)
         OR EXISTS (SELECT 1 FROM sales_imports i WHERE i.loaded_at > s.created_at)
         OR EXISTS (SELECT 1 FROM steam_fin_runs r WHERE r.kind IN ('sync', 'wishlist') AND r.ok AND r.finished_at > s.created_at AND r.rows_loaded > 0))

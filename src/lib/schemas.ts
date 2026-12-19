@@ -21,6 +21,7 @@ export const FinanceInputSchema = z.object({
   vatPct: n, platformFeePct: n, refundPct: n, otherDeductionPct: n,
   dealStructure: z.enum(['fix_plus_pct', 'min_guarantee_recoup', 'funded_recoup']), advanceHuf: n.optional(), recoupSharePct: n.optional(), guaranteedFeeHuf: n, commissionPct: n, revenueBaseUncertain: z.boolean().optional(),
   plannedHours: n, hourlyCostHuf: n, externalCostHuf: n, reserveHuf: n, targetMarginPct: n, companyMinFeeHuf: n,
+  marketingHuf: n.optional(), marketingRecoupable: z.boolean().optional(),   // a marketingHuf-ot a szerver a naplóból írja felül
 });
 
 export const DecisionSchema = z.object({ title: z.string().min(1).max(300), side: ball, decider: shortText, owner: shortText, due: date.nullable() });

@@ -220,4 +220,11 @@ export async function budgetView(gameId: string, month?: string | null): Promise
   };
 }
 
+/** A játék teljes marketingköltése (minden hónap) a pénzügyi kalkulátorhoz: tervezett + lekötött + elköltött − visszatérítés (jóváhagyásra váró / elutasított / visszavont nélkül). */
+export async function gameMarketingTotal(gameId: string): Promise<{ usedHuf: number; by: Record<MkStatus, number> }> {
+  const rows = await q<{ status: MkStatus; amount_huf: string; approval: string; cancelled_at: unknown }>(`SELECT status, amount_huf, approval, cancelled_at FROM marketing_entries WHERE game_id = $1`, [gameId]);
+  const u = usage(rows);
+  return { usedHuf: u.used, by: u.by };
+}
+
 function fmt(x: number) { return `${Math.round(x).toLocaleString('hu-HU')} Ft`; }

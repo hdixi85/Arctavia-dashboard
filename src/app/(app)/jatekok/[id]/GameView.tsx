@@ -8,6 +8,7 @@ import { MarketingBudgetCard } from '@/components/MarketingBudgetCard';
 import type { BudgetView } from '@/lib/marketing-budget';
 import type { gameDetail } from '@/lib/games';
 import type { CompetitorView } from '@/lib/games/competitors';
+import type { SuggestView } from '@/lib/games/competitor-suggest';
 import { Competitors } from './Competitors';
 import { PlayerVoice } from './PlayerVoice';
 import type { VoiceView } from '@/lib/games/review-analysis';
@@ -27,7 +28,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing }: { d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest }: { d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -73,7 +74,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
 
       {qa && <QaSummary gameId={g.id} qa={qa} />}
 
-      {competitors && <Competitors gameId={g.id} v={competitors} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
+      {competitors && <Competitors gameId={g.id} v={competitors} sug={suggest} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
       {release && <ReleaseTracking r={release} admin={admin} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
