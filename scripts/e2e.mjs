@@ -1536,6 +1536,7 @@ try {
     await page.goto(BASE + '/kreatorok/' + keepId);
     await page.waitForSelector('[data-testid=creator-deals]', { timeout: 15000 }).catch(() => null);
     check('fizetett együttműködés: a rész látszik (admin), még üres', await page.isVisible('[data-testid=creator-deals]') && (await page.locator('[data-testid=deal-card]').count()) === 0);
+    await page.click('[data-testid=creator-deals] > summary');   // üres listánál becsukva indul
     await page.click('[data-testid=deal-new] summary');
     await page.fill('[data-testid=deal-deliverable]', '1 hosszú videó + 1 Shorts');
     await page.click('[data-testid=deal-save]');

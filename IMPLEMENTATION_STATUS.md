@@ -1065,6 +1065,23 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - „Lehetséges duplikátum” jelzés az adatlapon: azonos normalizált név vagy azonos üzleti e-mail (csak jelzés, összevonni ember dönt). Levelet nem küld, senkit nem keres meg.
 - Ellenőrzés: `tests/creator-merge.test.ts` 4 teszt (mezők, átkerülés, dupla kontakt / kérés, átirányítás, lánc, tiltás megmarad, indok / önmaga / ismétlés elutasítva, duplikátum-jelzés); mutáció 7/7; e2e: jelzés, indok nélkül tiltott gomb, összevonás a felületen, átirányítás, 360 px, Közreműködő 403.
 
+## 78. Fizetett creator-együttműködések naplója + sablonkönyvtár (V1.8 11., 19., 20.) – munkaágon
+**Fizetett együttműködés** (11.: „fizetett együttműködés költsége, ad disclosure, affiliate/UTM, státusz és teljesítés”; 20.: „Fizetett promóciónál megfelelő disclosure”):
+- Creator adatlap → „💰 Fizetett együttműködések”: játék, platform, vállalás, határidő, költség (nem kötelező), affiliate-link. Csak Admin / Csapattag látja és kezeli (költség; az API is: más szerep 403).
+- Követő link: ha nincs megadott affiliate-link, a játék bolti linkjéből UTM-link készül (`utm_source` = platform, `utm_medium` = creator, `utm_campaign` = játék, `utm_content` = creator).
+- Költség: „tervezett” tételként a játék marketingbüdzséjébe kerül (a határidő hónapjára) a meglévő szabályokkal – 80% figyelmeztetés, keret túllépése: admin indoklással jóváhagyja, csapattagé jóváhagyásra vár. Utólag is rögzíthető (egyszer).
+- Állapot: Egyeztetés alatt → Megállapodva → Teljesítve / Elmaradt; lezárt nem nyílik újra; lejárt határidőnél „késik”. Teljesítettnek csak megjelent tartalom linkjével ÉS ember által ellenőrzött hirdetésjelöléssel jelölhető
+  (a platformot az app nem nézi meg – nincs scraping); ezt az adatbázis is kikényszeríti. Elmaradtnál a büdzsététel nem változik magától (figyelmeztet).
+- Csak napló: az app nem fizet, nem köt szerződést, nem ír senkinek. Creator-összevonáskor az együttműködések a megtartott creatorhoz kerülnek. Napló: `creator_deal_*`.
+**Sablonkönyvtár** (11.: első kapcsolat, launch preview, embargó, review key, paid collaboration, follow-up, update/DLC, köszönet; 19.: verziózott sablonok):
+- Új célok: Embargós anyag, Utánkövetés, Frissítés / DLC, Köszönet (a meglévők mellé). A célok egy helyen (`src/lib/outreach-goals.ts`).
+- Utánkövetés: csak elküldött, válasz nélküli megkeresés után; az 1. az első levél után 5, a 2. 12 nappal; legfeljebb 2 (5.: „5 és 12 nap, max. 2”); válasz, tiltás, leiratkozás után nincs.
+  (A levelezés emlékeztetője ettől eltér – 3 munkanap –, erről Dani még nem döntött.) Köszönet: csak akinek ehhez a játékhoz már ment levél; rá nem vonatkozik a 30 napos szünet.
+- Embargós anyag: időpont nélkül nem készül, és nem hagyható jóvá. A Claude / AI utasítása: utánkövetésnél „ha nem aktuális, szóljon, és nem keressük tovább”; fizetettnél árat nem ír, de jelzi, hogy hirdetésként jelölni kell; pozitív értékelést soha nem kér.
+- Verziók: minden mentés új verzió (változatlan mentés nem), Sablonok → „Verziók”: megnézhető, visszaállítható (új verzióként, semmi nem vész el); napló.
+- Indulósablon-szöveget NEM töltöttem be (a leírás 19. fejezetének E és F szövege olyan mezőket használ, amit az app nem tud kitölteni) – Dani dönt.
+- Migráció 092 (`creator_deals`, `outreach_template_versions`, a célok CHECK-jei). Ellenőrzés: `tests/creator-deals.test.ts` (6), `tests/outreach-goals.test.ts` (4); mutáció 15/15; e2e: rögzítés, teljesítés hirdetésjelöléssel, sablonverzió + visszaállítás, Közreműködő 403, 360 px.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
