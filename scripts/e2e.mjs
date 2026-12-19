@@ -1518,6 +1518,7 @@ try {
       && (await page.inputValue('[data-testid=merge-other]')) === dropId);
     check('creator-összevonás: indok nélkül nem indítható', await page.isDisabled('[data-testid=merge-go]'));
     await page.fill('[data-testid=merge-reason]', 'A YouTube-leírásban linkeli a TikTokját');
+    await page.evaluate(() => document.querySelector('[data-testid=creator-merge]')?.scrollIntoView({ block: 'start' }));   // az alsó fülsor ne takarja
     await page.locator('[data-testid=creator-merge]').screenshot({ path: `${SHOTS}/p26-creator-osszevonas.png` });
     await page.click('[data-testid=merge-go]');
     await page.waitForSelector('[data-testid=creator-merge] [role=status]', { timeout: 15000 }).catch(() => null);
