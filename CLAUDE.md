@@ -388,5 +388,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    Meta-eladás: Dani 2026-12-18: „A” – havi CSV a Meta-dashboardról a Windows-gépén, Claude asztali app + Chrome-bővítmény ütemezett feladattal; ehhez előbb egy minta Meta havi CSV kell (Dani: „most nem”).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
 48. **Dani 2026-12-19: „Ilyen sorrendben”** – (1) kívánságlista élesbeli ellenőrzése (bizalmas, csak belépve látszik → Dani nézi meg: Beállítások → Saját eladási adatok);
-   (2) **tanulás a régi levelezésből** – kész a munkaágon: csak olvasó `GET /api/ingest/history` (`src/lib/history-learning.ts`; állapot `IMPLEMENTATION_STATUS.md` 73.); a kérdéseket a chatben teszem fel, szabály csak Dani utasítására (`chatAnswers`);
-   (3) Battle Chicks rossz címzett – gyökérok keresése.
+   (2) **tanulás a régi levelezésből** – **összevonva (Dani: „Mehet”, 2026-12-19): PR #85** (vitest 811/811, e2e 648/648; élesítés ellenőrizve: web + worker success, `/api/health` 200, a végpont 98 levelezést ad): csak olvasó `GET /api/ingest/history` (`src/lib/history-learning.ts`; állapot `IMPLEMENTATION_STATUS.md` 73.); a kérdéseket a chatben teszem fel, szabály csak Dani utasítására (`chatAnswers`);
+   (3) **Battle Chicks rossz címzett – gyökérok megvan (2026-12-19, a history-végpontból):** a levelezésben csak Zaya levele és a mi továbbításunk (info@ → xrealgames.com-os kollégák) van;
+   az app a továbbítást „válaszunknak” vette (a levelezés „megválaszolva” lett), majd az utánkövetés (`src/lib/followup.ts`) a továbbítás címzettjeinek írt emlékeztetőt, mert a `teamDomains()` (`src/lib/email.ts`)
+   alapból csak arctavia.games – az xrealgames.com nem „saját” (a `users.ts` `isExternal` viszont annak veszi). Javítás (hibajavító szál vagy itt – Dani dönt): xrealgames.com / xreal.games a saját domainek közé;
+   a csak csapatnak szóló kimenő levél (belső továbbítás) ne számítson válasznak, és ne legyen rá utánkövetés. Következő szabad migrációszám: 083.
