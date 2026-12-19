@@ -1098,12 +1098,22 @@ try {
     featureMatrix: [{ feature: 'Multiplayer', perGame: [{ gameId: rival.id, value: 'nem_ismert', reviewIds: [] }] }],
     unmetNeeds: [{ text: 'Több pálya', reviewIds: [vIds[0]] }],
     actions: [{ title: 'Tartalom bővítése a megjelenés előtt', kind: 'fejlesztes', impact: 'magas', certainty: 'kozepes', urgency: 'kozepes', effort: 'nagy', reason: 'A versenytársnál visszatérő panasz a rövid játékidő.', reviewIds: vIds.slice(0, 2) }] };
+  // előző kész elemzés (10 napja): a „tartalom / gyengeség” visszatérő, a „stabilitás / hiba” azóta eltűnt (leírás 7.1: új és visszatérő témák)
+  const vPrev = { ...vResult, actions: [], unmetNeeds: [], topics: [
+    { label: 'Kevés pálya', category: 'tartalom', kind: 'gyengeseg', perGame: [{ gameId: rival.id, mentions: 5, n: 40, reviewIds: [] }] },
+    { label: 'Összeomlás betöltéskor', category: 'stabilitas', kind: 'hiba', perGame: [{ gameId: rival.id, mentions: 4, n: 40, reviewIds: [] }] }] };
+  await db.query(`INSERT INTO competitor_analyses (game_id, status, requested_at, collected_at, finished_at, sample, result) VALUES ($1, 'kesz', now() - interval '10 days', now() - interval '10 days', now() - interval '10 days', $2, $3)`, [grId, JSON.stringify(vSample), JSON.stringify(vPrev)]);
   await db.query(`INSERT INTO competitor_analyses (game_id, status, requested_at, collected_at, finished_at, sample, result) VALUES ($1, 'kesz', now(), now(), now(), $2, $3)`, [grId, JSON.stringify(vSample), JSON.stringify(vResult)]);
   await page.reload();
   await page.waitForSelector('[data-testid=voice-summary]', { timeout: 10000 }).catch(() => null);
   check('AI-összefoglaló jelölve (a chat készítette)', ((await page.textContent('[data-testid=voice-summary]')) ?? '').includes('AI-összefoglaló'));
   const vTopic = (await page.textContent('[data-testid=voice-topic]')) ?? '';
   check('téma: az app által számolt darabszám és arány (3 / 50, 6%)', vTopic.includes('3 / 50 értékelés említi (6%)'), vTopic.slice(0, 160));
+  const vTrend = (await page.textContent('[data-testid=voice-topic-trend]').catch(() => '')) ?? '';
+  check('téma-változás: visszatérő, az előző elemzés számával (5 / 40, 13%)', vTrend.includes('visszatérő (előző: 5 / 40, 13%)'), vTrend);
+  await page.click('[data-testid=voice-gone] > summary').catch(() => null);
+  const vGone = (await page.textContent('[data-testid=voice-gone]').catch(() => '')) ?? '';
+  check('eltűnt téma külön listában (az előző elemzésben volt, most nem)', vGone.includes('Összeomlás betöltéskor') && vGone.includes('előző: 4 / 40') && !vGone.includes('Kevés pálya'), vGone.slice(0, 160));
   await page.click('[data-testid=voice-topic] [data-testid=voice-evidence] > summary');
   check('bizonyíték: idézet az értékelésből', ((await page.textContent('[data-testid=voice-topic] [data-testid=voice-evidence]')) ?? '').includes('Way too short'));
   check('funkció bizonyíték nélkül: „nem ismert”', ((await page.textContent('[data-testid=voice-feature]')) ?? '').includes('nem ismert'));
@@ -2962,7 +2972,7 @@ try {
     check('Heti riport: versenytárs-ár (19,99 → 14,99 USD, akció 0% → 25%)', wpr.includes('19,99 → 14,99 USD') && wpr.includes('akció 0% → 25%'), wpr);
     check('Heti riport: versenytárs-bejelentés linkkel', await page.isVisible('[data-testid=weekly-news] a[href*="store.steampowered.com/news"]:has-text("Winter Update 1.2")'));
     const wmk = sp(await page.textContent('[data-testid=weekly-marketing]').catch(() => ''));
-    check('Heti riport: marketing 65 000 Ft, bontással, 1 jóváhagyásra vár', wmk.includes('65 000 Ft') && wmk.includes('elköltött 50 000') && wmk.includes('visszatérítés −5 000') && wmk.includes('1 túlkeretes tétel'), wmk);
+    check('Heti riport: marketing 65 000 Ft, bontással, 1 jóváhagyásra vár', wmk.includes('65 000 Ft') && wmk.includes('elköltött 50 000') && /visszatérítés −5 ?000/.test(wmk) && wmk.includes('1 túlkeretes tétel'), wmk);
     const wwl = sp(await page.textContent('[data-testid=weekly-wishlist]').catch(() => ''));
     check('Heti riport: admin látja a kívánságlistát (+16, −3, nettó +13)', wwl.includes('+16 hozzáadás') && wwl.includes('−3 törlés') && wwl.includes('nettó +13'), wwl);
     check('Heti riport: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());

@@ -1041,6 +1041,11 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   Az app ellenőriz: csak bolti link, nem a saját játék, nem már versenytárs, nem korábban javasolt / elutasított, legfeljebb 8. „Felveszem” → versenytárs (a szokásos felvétellel); „Nem kell” → többé nem javasolja. Magától SOHA nem kerül a listára. Migráció 079 (a kimaradt szám – ne ütközzön a hibajavító szál 083-ával).
 - **Ellenőrzés:** `tests/finance-marketing.test.ts` 14, `tests/finance-roi.test.ts` 9, `tests/weekly-report.test.ts` +4, `tests/competitor-suggest.test.ts` 5 teszt; mutáció 5/5 + 2/2 + 4/4 + 4/4 elkapva; e2e: kalkulátor marketing / ROI / érzékenység, heti riport új blokkjai (csapattag a kívánságlistát nem látja), versenytárs-javaslat (kérés, javaslat, „Nem kell”, kulcs nélkül 401).
 
+- **Témák időbeli változása (7.1: „Különítsd el az új és visszatérő témákat”):** a „Mit mondanak a játékosok?” részben a legutóbbi kész elemzés témái az előző kész elemzéshez mérve: „új” vagy „visszatérő (előző: x / n, %)”, és lenyitható lista az eltűnt témákról.
+  Azonosítás: játékonként témakör + fajta (a téma címe futásonként más lehet; az azonos témakörbe eső címek említései összeadódnak). Előző elemzés nélkül nincs jelölés; eltűnt téma csak a mostani mintában is szereplő játéknál. Migráció nincs.
+  A patch előtti / utáni összevetés (szintén 7.1) még nincs: ahhoz a bejelentés dátumánál kettévágott minta kellene – következő lépés lehet.
+  Ellenőrzés: `tests/topic-trend.test.ts` 5 teszt, mutáció 5/5 elkapva; e2e: visszatérő téma az előző számmal, eltűnt téma a listában.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
