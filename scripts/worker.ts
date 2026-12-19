@@ -36,7 +36,7 @@ import { discoverDue, discoverYoutubeUploads, syncYoutubeStats, youtubeStatsDue 
 import { syncAllPlatforms } from '../src/lib/content/platforms';
 import { monthlyDue, requestReport } from '../src/lib/monthly-report';
 import { q1 } from '../src/lib/db';
-import { cleanupFreePartnerDomains, clearDetachedTopics, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
+import { cleanupFreePartnerDomains, clearDetachedTopics, detachNonGameThreads, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { recoverStuckJobs } from '../src/lib/send';
@@ -81,6 +81,8 @@ async function tick() {
     if (rs) console.log(new Date().toISOString(), 'javítás: újabb gyanús szál a takarított projekteknél:', rs);
     const tp = await clearDetachedTopics();
     if (tp) console.log(new Date().toISOString(), 'javítás: leválasztott szálak örökölt témája törölve:', tp);
+    const ng = await detachNonGameThreads();
+    if (ng) console.log(new Date().toISOString(), 'javítás: nem játékról szóló ajánlat leválasztva a játék-adatlapról:', ng);
     const hg = await hideEmptiedGames();
     if (hg) console.log(new Date().toISOString(), 'javítás: kiürült (rossz) játék-adatlap elrejtve:', hg);
   } catch (e) { jobError('partner domain javítás hiba', e); }

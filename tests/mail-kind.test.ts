@@ -6,7 +6,8 @@ import { createIngestKey, ingestBriefing, pendingForChat, DOC_CHARS } from '@/li
 import { docxText, pptxText } from '@/lib/office-text';
 import { docKind } from '@/lib/decks';
 import { resetSendAsCache } from '@/lib/send';
-import { linkThread } from '@/lib/games';
+import { linkThread, linkThreadsPending } from '@/lib/games';
+import { detachNonGameThreads } from '@/lib/project-links';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -102,5 +103,21 @@ describe('levélfajta és melléklet a chatnek', () => {
     expect(pt.documents[0].text).not.toContain('AB12C-3DE45-F6G7H');
     await ingestBriefing({ items: [item(t, { kind: { type: 'adatlicenc', quote: 'Our data licensing package' } })] }, keyId);
     expect((await q1<{ mail_kind: string }>(`SELECT mail_kind FROM mail_threads WHERE id = $1`, [t.id]))!.mail_kind).toBe('adatlicenc');
+  });
+
+  it('ha a beérkezéskor már játék-adatlap lett belőle: leválasztva, az üres adatlap elrejtve, az összevonási javaslat lezárva; a worker-kör idempotens', async () => {
+    await linkThreadsPending(50);
+    const t = await thr();
+    const gid = (await q1<{ game_id: string | null }>(`SELECT game_id FROM mail_threads WHERE id = $1`, [t.id]))!.game_id;
+    expect(gid).not.toBeNull();
+    await q(`UPDATE mail_messages SET body_text = body_text || E'\nWe offer data licensing of our player behaviour dataset.' WHERE id = $1`, [t.last_inbound_id]);
+    await ingestBriefing({ items: [item(t, { kind: { type: 'adatlicenc', quote: 'We offer data licensing of our player behaviour dataset' } })] }, keyId);
+    expect((await q1<{ game_id: string | null }>(`SELECT game_id FROM mail_threads WHERE id = $1`, [t.id]))!.game_id).toBeNull();
+    expect((await q1<{ outcome: string }>(`SELECT outcome FROM thread_game_reviews WHERE thread_id = $1 AND game_id = $2`, [t.id, gid]))!.outcome).toBe('rossz');
+    const g = (await q1<{ deleted_at: string | null; others: number }>(`SELECT deleted_at, (SELECT count(*)::int FROM mail_threads WHERE game_id = $1) AS others FROM games WHERE id = $1`, [gid]))!;
+    expect(g.others).toBe(0);
+    expect(g.deleted_at).not.toBeNull();                          // visszaállítható rejtés, nem törlés
+    expect(await detachNonGameThreads()).toBe(0);                   // újrafuttatva nincs teendő
+    expect(await linkThread(t.id)).toBeNull();                      // nem kötődik újra
   });
 });
