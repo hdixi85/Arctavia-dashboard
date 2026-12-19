@@ -979,7 +979,11 @@ try {
     await page.waitForSelector('[data-testid=social-item]');
     await shot('p21-social-elkuldve');
     // jogosultság: belépés nélkül 401 / átirányítás; az ingest kulcs nélkül 401
-    check('Social Inbox API belépés nélkül 401, ingest kulcs nélkül 401', (await fetch(BASE + '/api/social/items', { method: 'POST' })).status === 401 && (await fetch(BASE + '/api/ingest/social')).status === 401);
+    {
+      const noLogin = (await fetch(BASE + '/api/social/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status;
+      const noKey = (await fetch(BASE + '/api/ingest/social')).status;
+      check('Social Inbox API belépés nélkül 401, ingest kulcs nélkül 401', noLogin === 401 && noKey === 401, `${noLogin} / ${noKey}`);
+    }
     await page.goto(BASE + '/ma');
     check('Ma oldal: 💬 Social Inbox jelzés nincs, ha nincs nyitott tétel', !(await page.isVisible('[data-testid=ma-social]')));
   }
