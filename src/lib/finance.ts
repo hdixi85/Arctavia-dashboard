@@ -63,6 +63,8 @@ export type ScenarioResult = {
   recoupHuf: number; recouped: boolean | null; advanceHuf: number; developerNetHuf: number;
   directCostHuf: number; marginHuf: number; marginPct: number | null;
   marketingHuf: number; marketingRecoupHuf: number;   // marketingköltés (a közvetlen költségben benne) és ebből a bevételből megtérült rész
+  roiPct: number | null;            // megtérülés: fedezet / közvetlen költség (null, ha nincs költség)
+  profitPerHourHuf: number | null;  // fedezet / tervezett emberóra (null, ha nincs óra)
 };
 
 export type FinanceResult = {
@@ -209,6 +211,8 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
       grossConsumer: gross, grossConsumerHuf: grossHuf, netBaseHuf: netBase, guaranteedHuf: g, variableHuf: variableShown,
       arctaviaTotalHuf: total, directCostHuf: direct, marginHuf: margin, marginPct: total > 0 ? margin / total : null,
       recoupHuf: recoup, recouped, advanceHuf: adv, developerNetHuf: developerNet, marketingHuf: Math.max(0, mkt), marketingRecoupHuf: mktR,
+      roiPct: baseCost !== null && direct > 0 ? margin / direct : null,
+      profitPerHourHuf: baseCost !== null && hours !== null && hours > 0 ? margin / hours : null,
     };
   }
 
@@ -297,6 +301,35 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     },
     risk: { level, reasons, conditions },
   };
+}
+
+export type SensitivityRow = { key: string; label: string; marginHuf: number | null; roiPct: number | null; deltaHuf: number | null };
+/**
+ * Érzékenységvizsgálat (V1.8 10.) az alap forgatókönyvre: egy-egy bemenetet változtat, a többit változatlanul hagyja, és a teljes
+ * számítást újrafuttatja (ugyanaz a szerződési logika, nincs külön közelítés). Ha az alap forgatókönyv nem számolható, üres.
+ */
+export function sensitivity(inp: FinanceInputs, def: FinanceDefaults, step = 20): SensitivityRow[] {
+  const base = computeFinance(inp, def).scenarios.alap;
+  if (!base) return [];
+  const a = inp.scenarios?.alap ?? {};
+  const prem = inp.model === 'premium';
+  const volKey = prem ? 'units' : 'mau', priceKey = prem ? 'avgPrice' : 'spendPerPayerMonthly';
+  const withAlap = (k: string, f: number): FinanceInputs => {
+    const v = num((a as Record<string, unknown>)[k]);
+    return { ...inp, scenarios: { ...inp.scenarios, alap: { ...a, [k]: v === null ? v : v * f } } };
+  };
+  const hrs = num(inp.plannedHours), ext = num(inp.externalCostHuf);
+  const variants: [string, string, FinanceInputs][] = [
+    ['vol_down', `${prem ? 'Eladás' : 'Aktív játékos'} −${step}%`, withAlap(volKey, 1 - step / 100)],
+    ['vol_up', `${prem ? 'Eladás' : 'Aktív játékos'} +${step}%`, withAlap(volKey, 1 + step / 100)],
+    ['price_down', `${prem ? 'Átlagár' : 'Költés / fizető'} −${step}%`, withAlap(priceKey, 1 - step / 100)],
+    ['price_up', `${prem ? 'Átlagár' : 'Költés / fizető'} +${step}%`, withAlap(priceKey, 1 + step / 100)],
+    ['cost_up', `Órák és külső költség +${step}%`, { ...inp, plannedHours: hrs === null ? hrs : hrs * (1 + step / 100), externalCostHuf: ext === null ? ext : ext * (1 + step / 100) }],
+  ];
+  return variants.map(([key, label, v]) => {
+    const r = computeFinance(v, def).scenarios.alap;
+    return { key, label, marginHuf: r ? r.marginHuf : null, roiPct: r ? r.roiPct : null, deltaHuf: r ? r.marginHuf - base.marginHuf : null };
+  });
 }
 
 export function fmtHuf(x: number | null | undefined): string {

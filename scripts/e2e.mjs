@@ -898,6 +898,16 @@ try {
   await page.locator('[data-testid=fin-marketing]').screenshot({ path: `${SHOTS}/p22-kalkulator-marketing.png` });
   await page.locator('[data-testid=game-finance] [data-testid=finance-result]').screenshot({ path: `${SHOTS}/p22-kalkulator-eredmeny.png` });
   await page.uncheck('[data-testid=fin-mk-recoup]');
+  // 10c. ROI, fedezet / emberóra és érzékenység (V1.8 10.)
+  const roiTxt = (await page.textContent('[data-testid=fin-roi]').catch(() => '')) ?? '';
+  check('Kalkulátor: ROI és fedezet / emberóra az alap forgatókönyvre', /%$/.test(roiTxt.trim()) && await page.isVisible('[data-testid=fin-pph]') && await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Megtérülés (ROI")'), roiTxt);
+  await page.click('[data-testid=fin-sensitivity] > summary');
+  const sensRows = await page.locator('[data-testid=fin-sensitivity] tbody tr').count();
+  const sensTxt = (await page.textContent('[data-testid=fin-sensitivity]')) ?? '';
+  check('Kalkulátor: érzékenység 5 sorral (eladás ±20%, ár ±20%, költség +20%)', sensRows === 5 && sensTxt.includes('Eladás −20%') && sensTxt.includes('Órák és külső költség +20%'), `${sensRows} sor`);
+  check('mobilon nincs vízszintes túlcsordulás (érzékenység)', await noOverflow());
+  await page.locator('[data-testid=fin-sensitivity]').screenshot({ path: `${SHOTS}/p23-kalkulator-erzekenyseg.png` });
+  await page.click('[data-testid=fin-sensitivity] > summary');
   await page.click('[data-testid=mkt-add] > summary');
   await page.locator('[data-testid=mkt]').screenshot({ path: `${SHOTS}/p20-marketingbudzse.png` });
   await page.click('[data-testid=mkt-add] > summary');

@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { api } from './api';
-import { SCENARIOS, SCENARIO_LABEL, computeFinance, computeMonthly, fmtHuf, type FinanceDefaults, type FinanceInputs, type ScenarioName } from '@/lib/finance';
+import { SCENARIOS, SCENARIO_LABEL, computeFinance, computeMonthly, fmtHuf, sensitivity, type FinanceDefaults, type FinanceInputs, type ScenarioName } from '@/lib/finance';
 import { RISK_COLOR, RISK_LABEL } from '@/lib/labels';
 import { fmtDateTime } from '@/lib/time';
 
@@ -41,6 +41,8 @@ function toInputs(f: Form): FinanceInputs {
   return out;
 }
 
+const pct = (x: number) => `${Math.round(x * 100).toLocaleString('hu-HU')}%`;
+
 export function FinanceEditor(props: FinanceProps) {
   const router = useRouter();
   const [f, setF] = useState(() => toForm(props.inputs, props.model));
@@ -53,6 +55,7 @@ export function FinanceEditor(props: FinanceProps) {
   const mkHuf = props.marketing ? props.marketing.usedHuf : null;
   const calc = useMemo(() => ({ ...inputs, marketingHuf: mkHuf }), [inputs, mkHuf]);
   const res = useMemo(() => computeFinance(calc, props.defaults, props.marketEvidence), [calc, props.defaults, props.marketEvidence]);
+  const sens = useMemo(() => sensitivity(calc, props.defaults), [calc, props.defaults]);
   const curve = props.curve === 'rejtett' ? undefined : props.curve;
   const monthly = useMemo(() => (props.curve === undefined || props.curve === 'rejtett' ? null : computeMonthly(calc, res, curve?.shares ?? null)), [calc, res, curve, props.curve]);
   const mkRec = f.marketingRecoupable && (mkHuf ?? 0) > 0;
@@ -92,6 +95,8 @@ export function FinanceEditor(props: FinanceProps) {
           <dt>Minimum ügynöki díj</dt><dd data-testid="fin-minfee">{res.minFee.minFeeHuf !== null ? fmtHuf(res.minFee.minFeeHuf) : 'Adat hiányzik'}</dd>
           <dt>Javasolt minimum</dt><dd>{res.minFee.recommendedHuf !== null ? `${fmtHuf(res.minFee.recommendedHuf)}${res.minFee.recommendedBasis === 'ceges_minimum' ? ' (céges minimum)' : ''}` : 'Adat hiányzik'}</dd>
           {res.breakEvenUnits !== null && <><dt>Nullszalda (alap ár)</dt><dd>{res.breakEvenUnits.toLocaleString('hu-HU')} példány</dd></>}
+          {alap && alap.roiPct !== null && <><dt>Megtérülés (ROI, alap)</dt><dd data-testid="fin-roi" style={{ color: alap.roiPct < 0 ? 'var(--bad)' : undefined }}>{pct(alap.roiPct)}</dd></>}
+          {alap && alap.profitPerHourHuf !== null && <><dt>Fedezet / emberóra (alap)</dt><dd data-testid="fin-pph">{fmtHuf(alap.profitPerHourHuf)}</dd></>}
         </dl>
         {res.minFee.baseCostHuf !== null && (
           <p className="tiny muted" style={{ margin: 0 }}>Képlet: (órák × óraköltség + külső költség + tartalék{(mkHuf ?? 0) > 0 ? ' + marketing' : ''}) / (1 − célfedezet) = ({fmtHuf(res.minFee.hoursCostHuf)} + {fmtHuf(res.minFee.externalCostHuf)} + {fmtHuf(res.minFee.reserveHuf)}{(mkHuf ?? 0) > 0 ? ` + ${fmtHuf(mkHuf)}` : ''}){res.minFee.targetMarginPct !== null ? ` / (1 − ${res.minFee.targetMarginPct}%)` : ' / (1 − célfedezet: nincs megadva)'}</p>
@@ -116,8 +121,21 @@ export function FinanceEditor(props: FinanceProps) {
               {([[f.dealStructure === 'funded_recoup' ? 'Külön szolgáltatási díj' : 'Garantált / fix díj', 'guaranteedHuf'], [f.dealStructure === 'funded_recoup' ? 'Részesedés a megtérülés után' : 'Változó rész (revshare)', 'variableHuf'], ['Arctavia bevétele összesen', 'arctaviaTotalHuf'], ['Közvetlen költség' + (f.dealStructure === 'funded_recoup' ? ' + finanszírozás' : ''), 'directCostHuf'], ['Hozzájárulási eredmény (fedezet)', 'marginHuf']] as const).map(([l, k]) => (
                 <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
               ))}
+              <tr><td>Megtérülés (ROI = fedezet / közvetlen költség)</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n]?.roiPct != null ? pct(res.scenarios[n]!.roiPct!) : '—'}</td>)}</tr>
+              <tr><td>Fedezet / tervezett emberóra</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n]?.profitPerHourHuf != null ? fmtHuf(res.scenarios[n]!.profitPerHourHuf!) : '—'}</td>)}</tr>
             </tbody></table>
         </div>
+        {sens.length > 0 && (
+          <details className="box" data-testid="fin-sensitivity"><summary className="small">Érzékenység: mi van, ha… (alap forgatókönyv)</summary>
+            <p className="tiny muted" style={{ margin: '4px 0' }}>Egyszerre egy dolgot változtat 20%-kal, a többi marad; a teljes számítás (szerződés, megtérülés) újrafut. Alap fedezet: {alap ? fmtHuf(alap.marginHuf) : '—'}.</p>
+            <div style={{ overflowX: 'auto' }}><table className="fin"><thead><tr><th>Változás</th><th>Fedezet</th><th>Eltérés</th><th>ROI</th></tr></thead>
+              <tbody>{sens.map((r) => (
+                <tr key={r.key}><td>{r.label}</td>
+                  <td className="num" style={{ color: r.marginHuf !== null && r.marginHuf < 0 ? 'var(--bad)' : undefined }}>{r.marginHuf !== null ? fmtHuf(r.marginHuf) : '—'}</td>
+                  <td className="num">{r.deltaHuf !== null ? `${r.deltaHuf > 0 ? '+' : ''}${fmtHuf(r.deltaHuf)}` : '—'}</td>
+                  <td className="num">{r.roiPct !== null ? pct(r.roiPct) : '—'}</td></tr>))}</tbody></table></div>
+          </details>
+        )}
       </div>
 
 
