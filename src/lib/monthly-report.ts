@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { q, q1 } from './db';
 import { pushToUsers } from './push';
 import { budapestDay } from './time';
+import { addDays, steamCoverageDay } from './steam-financial';
 
 /**
  * Havi elemzés (leírás 15. + 14.1): az app kiszámolja a tényeket a saját adatokból (Steam-eladás, kívánságlista, kiment tartalmak),
@@ -39,7 +40,10 @@ export async function buildFacts(monthIn: string, now = new Date()) {
   const month = monthStart(monthIn);
   const next = addMonths(month, 1), prev = addMonths(month, -1), yearAgo = addMonths(month, -12);
   const today = budapestDay(now);
-  const complete = next <= today;
+  // QA 2026-12-19: a hónap csak akkor „lezárt”, ha a Steam-adat is megérkezett a hónap utolsó napjáig (csendes-óceáni idő); ha a Steamtől nincs adat, a naptár dönt
+  const steamUntil = await steamCoverageDay();
+  const lastDay = addDays(next, -1);
+  const complete = next <= today && (steamUntil === null || steamUntil >= lastDay);
   const [cur, prv, ya, wlCur, wlPrv, names, links, coverage, wlCoverage] = await Promise.all([
     salesBy(month, next), salesBy(prev, month), salesBy(yearAgo, addMonths(yearAgo, 1)), wlBy(month, next), wlBy(prev, month),
     q<{ ref: string; name: string }>(`SELECT ref, name FROM steam_fin_names WHERE kind = 'app'`),
@@ -120,7 +124,9 @@ export async function buildFacts(monthIn: string, now = new Date()) {
 
   return {
     month: month.slice(0, 7), generatedAt: now.toISOString(), monthComplete: complete, daysInMonth: daysIn(month),
-    coverage: { salesDaysLoaded: coverage?.done ?? 0, salesFirst: coverage?.first ?? null, salesLast: coverage?.last ?? null, wishlistDaysLoaded: wlCoverage?.days ?? 0 },
+    coverage: { salesDaysLoaded: coverage?.done ?? 0, salesFirst: coverage?.first ?? null, salesLast: coverage?.last ?? null, wishlistDaysLoaded: wlCoverage?.days ?? 0,
+      // a Steam csak a változott napokat adja – az eladás nélküli nap nem „hiányzik”; ez a nap a teljes adat vége (csendes-óceáni idő)
+      steamCompleteUntil: steamUntil },
     notes: [
       'Az eladási napok a Steam szerint csendes-óceáni idő, a kívánságlista GMT szerinti nap.',
       'Összegek USD-ben, ahogy a Steam adja; a visszaküldés negatív szám.',
@@ -168,7 +174,11 @@ export async function monthlyDue(now = new Date()): Promise<string | null> {
   if (day < run || (day === run && hour < 6)) return null;
   const prev = addMonths(day, -1);
   const ex = await q1(`SELECT 1 FROM monthly_reports WHERE kind = 'havi' AND month = $1`, [prev]);
-  return ex ? null : prev;
+  if (ex) return null;
+  // QA 2026-12-19: ha a Steam-adat még nem ért el a hónap végéig, legfeljebb 3 napot várunk rá (utána részleges jelöléssel készül)
+  const cov = await steamCoverageDay();
+  if (cov !== null && cov < addDays(day.slice(0, 8) + '01', -1) && day <= addDays(run, 3)) return null;
+  return prev;
 }
 
 export const MONTHLY_RULES = [

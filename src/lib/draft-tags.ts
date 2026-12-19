@@ -40,7 +40,9 @@ export function draftTags(body: string): DraftTag[] {
  * kimehet. Önálló küldést továbbra is megállít: összeg, pénznem, százalék, ár mellett szám, és minden pénzügyi kifejezés
  * (díj, költségvetés, bevétel, bevételmegosztás, jogdíj, finanszírozás, befektetés, fizetés, számla, előleg, minimumgarancia).
  */
-const MONEY_STRICT = new RegExp(`(${CUR}|${B}(${EN_FIN}|${HU_FIN})${E}|${B}(prices?|priced|pricing)${E}[^.\\n]{0,40}\\d)`, 'iu');
+/** QA 2026-12-19: kiírt pénznem, költség, bevételmegosztási arány, fizetés-ígéret, „30k” – ezek is pénzügyi ajánlatok. */
+const EN_FIN_MORE = 'dollars?|euros?|forints?|pounds|costs?|compensat\\p{L}*|(revenue|rev|profit|net)[- ]?splits?|\\d{1,2}\\s?/\\s?\\d{1,2}(\\s?(split|revenue|rev|share|in (your|our) favou?r))|pay(ing|s)? (you|for|out|up)|(we|i)( will| would| can| could|\'ll)? pay';
+const MONEY_STRICT = new RegExp(`(${CUR}|${B}(${EN_FIN}|${HU_FIN}|${EN_FIN_MORE})${E}|\\d{2,}\\s?k${E}|${B}(prices?|priced|pricing)${E}[^.\\n]{0,40}\\d)`, 'iu');
 /** Magyar „ár” + szám (a \b ékezetes betűnél nem működik, ezért Unicode-betűhatár). */
 const HU_PRICE_NUM = /(?<!\p{L})(ár|ára|árat|árát|áron|árak|árakat)(?!\p{L})[^.\n]{0,40}\d/iu;
 

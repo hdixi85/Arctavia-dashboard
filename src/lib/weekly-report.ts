@@ -164,6 +164,8 @@ export async function recentWeeklyReports(admin: boolean, limit = 4): Promise<We
   // a riport készítésekor még nem teljes eladási részt frissítjük (és elmentjük), amíg a Steam-adat a hét végéig meg nem érkezik
   for (const r of rows) {
     if (!r.secret?.sales || r.secret.sales.complete) continue;
+    // QA 2026-12-19: 14 napnál régebbi hétnél már nem kérdezzük újra minden betöltéskor (tartósan hiányzó Steam-nap esetén se fusson örökké)
+    if (Date.parse(`${r.data.weekEnd}T00:00:00Z`) < Date.now() - 14 * 86_400_000) continue;
     const sales = await weeklySales(r.week_start, r.data.weekEnd);
     if (JSON.stringify(sales) === JSON.stringify(r.secret.sales)) continue;
     r.secret = { ...r.secret, sales };

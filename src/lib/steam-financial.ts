@@ -188,6 +188,8 @@ export async function syncSteamSales(opts: { maxCalls?: number; by?: string | nu
           hwId = maxId;
           await pause(250);
         }
+        // QA 2026-12-19: ha a nap a lapkorlátba ütközött (nem a hívás-keretbe), ne töltse le újra és újra 10 percenként – hibásnak jelöljük (újrapróbálható)
+        if (!complete && pages >= MAX_PAGES_PER_DATE) throw new SteamError('TOO_LARGE', `A nap túl nagy (${MAX_PAGES_PER_DATE} lapnál több) – nem töltöttük be.`);
         if (!complete) break;   // a keret elfogyott: a nap marad várakozó, a következő futás folytatja (részleges adatot nem írunk)
         let dup = 0;
         await tx(async (c) => {

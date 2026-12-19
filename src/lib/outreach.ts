@@ -332,8 +332,22 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
   }
 }
 
+/**
+ * QA 2026-12-19: a worker újraindulása (pl. élesítés) küldés közben „küldés alatt” állapotban hagyhatja a megkeresést – örökre a napi limitbe számított,
+ * és nem volt visszaellenőrizhető. 15 perc után ellenőrizendő lesz, 5 perc után a worker visszaellenőrzi (újra soha nem küldi el magától).
+ */
+export async function recoverStuckOutreach(limit = 5): Promise<{ moved: number; reconciled: number }> {
+  const moved = await q(`UPDATE outreach_drafts SET status = 'ellenorizendo', last_error = 'A küldés megszakadt (pl. újraindulás) – visszaellenőrzés kell, nem küldjük újra automatikusan.', updated_at = now()
+    WHERE status = 'kuldes_alatt' AND updated_at < now() - interval '15 minutes' RETURNING id`);
+  const due = await q<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'ellenorizendo' AND updated_at < now() - interval '5 minutes' AND updated_at > now() - interval '2 days'
+    ORDER BY updated_at LIMIT $1`, [limit]);
+  let reconciled = 0;
+  for (const d of due) { try { await reconcileOutreach(d.id, null); reconciled++; } catch { /* a következő kör újra próbálja */ } }
+  return { moved: moved.length, reconciled };
+}
+
 /** Bizonytalan küldés visszaellenőrzése az elküldött levelek között. */
-export async function reconcileOutreach(id: string, userId: string) {
+export async function reconcileOutreach(id: string, userId: string | null) {
   const d = await q1<{ status: string; marker: string; to_email: string; subject: string }>(`SELECT status, marker, to_email, subject FROM outreach_drafts WHERE id = $1`, [id]);
   if (d?.status !== 'ellenorizendo') throw new ConflictError('NOT_UNCERTAIN', 'Ez a megkeresés nem ellenőrzés alatt áll.');
   const found = await mailProvider().findSentByMarker(d.marker, { to: [d.to_email], subject: d.subject });
