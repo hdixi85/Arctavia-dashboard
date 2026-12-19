@@ -53,10 +53,14 @@ export async function ytQuota(now = new Date()): Promise<Quota> {
 /** A közös YouTube-kvóta könyvelése (a projektkereső keresései a `searches`-be is beszámítanak – a napi 100 közös –, és külön a `projectSearches`-be). */
 export async function spendYt(now: Date, d: Partial<Omit<Quota, 'day'>>) { return spend(now, d); }
 async function spend(now: Date, d: Partial<Omit<Quota, 'day'>>) {
-  const cur = await ytQuota(now);
-  const next = { day: cur.day, searches: cur.searches + (d.searches ?? 0), units: cur.units + (d.units ?? 0), xrefUnits: cur.xrefUnits + (d.xrefUnits ?? 0),
-    projectSearches: (cur.projectSearches ?? 0) + (d.projectSearches ?? 0) };
-  await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('youtube.quota', $1, now()) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()`, [JSON.stringify(next)]);
+  // QA 2026-12-19: egyetlen atomi lépés (a worker párhuzamos feladatai és a webes gomb egyszerre is könyvelhet – olvasás + írás elveszítette a növelést)
+  const day = (await ytQuota(now)).day;
+  const add = { searches: d.searches ?? 0, units: d.units ?? 0, xrefUnits: d.xrefUnits ?? 0, projectSearches: d.projectSearches ?? 0 };
+  await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('youtube.quota', jsonb_build_object('day', $1::text, 'searches', $2::int, 'units', $3::int, 'xrefUnits', $4::int, 'projectSearches', $5::int), now())
+    ON CONFLICT (key) DO UPDATE SET updated_at = now(), value = CASE WHEN app_settings.value->>'day' = $1 THEN jsonb_build_object('day', $1::text,
+      'searches', coalesce((app_settings.value->>'searches')::int, 0) + $2, 'units', coalesce((app_settings.value->>'units')::int, 0) + $3,
+      'xrefUnits', coalesce((app_settings.value->>'xrefUnits')::int, 0) + $4, 'projectSearches', coalesce((app_settings.value->>'projectSearches')::int, 0) + $5)
+      ELSE EXCLUDED.value END`, [day, add.searches, add.units, add.xrefUnits, add.projectSearches]);
 }
 const quotaExceeded = (e: unknown) => /\b403\b/.test((e as Error).message) && /quota/i.test((e as Error).message);
 

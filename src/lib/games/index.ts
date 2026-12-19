@@ -127,7 +127,7 @@ export async function suggestMerge(a: string, b: string, reason: string) {
 // Szálak → játékok
 // ---------------------------------------------------------------------------------------------
 type ThreadInfo = { id: string; subject: string; topic: string | null; project_id: string | null; links: { label: string; url: string }[]; internal: boolean;
-  is_pitch: boolean; last_message_id: string | null; store_check: StoreCheck | null };
+  is_pitch: boolean; last_message_id: string | null; store_check: StoreCheck | null; mail_kind: string | null };
 
 /** A worker hívja: a még meg nem vizsgált (vagy azóta új levelet kapott) üzleti szálak hozzárendelése játékhoz. */
 export async function linkThreadsPending(limit = 10): Promise<number> {
@@ -142,7 +142,7 @@ export async function linkThreadsPending(limit = 10): Promise<number> {
 }
 
 export async function linkThread(threadId: string): Promise<string | null> {
-  const t = await q1<ThreadInfo>(`SELECT id, subject, topic, project_id, links, internal, is_pitch, last_message_id, store_check FROM mail_threads WHERE id = $1`, [threadId]);
+  const t = await q1<ThreadInfo>(`SELECT id, subject, topic, project_id, links, internal, is_pitch, last_message_id, store_check, mail_kind FROM mail_threads WHERE id = $1`, [threadId]);
   if (!t) return null;
   const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
   const done = async (gameId: string | null) => {
@@ -155,6 +155,9 @@ export async function linkThread(threadId: string): Promise<string | null> {
     }
     return gameId;
   };
+
+  // Dani 2026-12-19: nem játékról szóló üzleti ajánlat (adatlicenc, szolgáltatás) – nem lesz belőle játék-adatlap
+  if (t.mail_kind === 'adatlicenc' || t.mail_kind === 'szolgaltatas') return done(null);
 
   // Belső levelezés (pl. Márk tesztje): csak akkor kötjük, ha pontosan EGY ismert játék neve szerepel benne
   if (t.internal) {

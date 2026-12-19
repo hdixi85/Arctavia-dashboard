@@ -93,6 +93,9 @@ export async function pageText(raw: string): Promise<string | null> {
       break;
     } catch { break; } finally { clearTimeout(timer); }
   }
+  // QA 2026-12-19: a web-folyamat élete alatt ne nőjön korlát nélkül – a lejártak törlődnek, legfeljebb 500 cím
+  if (cache.size >= 500) { const lim = Date.now() - 10 * 60_000; for (const [k, v] of cache) if (v.at < lim) cache.delete(k); }
+  if (cache.size >= 500) cache.delete(cache.keys().next().value!);
   cache.set(raw, { text, at: Date.now() });
   return text;
 }

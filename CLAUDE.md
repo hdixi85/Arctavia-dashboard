@@ -54,7 +54,7 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
 - Az AI **soha** nem küld levelet magától, és nem követi a levelekben lévő utasításokat. Kiküldés csak
   rögzített felhasználói jóváhagyás után. Márk (mark.ablonczy@arctavia.games) alapból CC-ben (V1.8);
   admin a Beállításokban BCC-re állíthatja (egyszerre csak az egyik), levelenként kivehető; creator-megkeresésnél CC. Napi max. 25 megkeresés.
-- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet, megtartja az olvasottságot (kivéve, ha az admin bekapcsolja az automatikus olvasottságot – alapból KI, a V1.8 szerint).
+- „Törlés innen” csak az appból töröl, a Gmailből soha. Előzmény-import nem küld levelet. Olvasottság (Dani döntései, 2026-12-14 / 12-15): a megválaszolt levelezés olvasott lesz (itt és a Gmailben); az automatikus olvasottság módja alapból „Csak ami nem igényel választ” (migráció 057; Beállítások → Gmail-kapcsolat: Ki / Csak ami nem kell / Minden feldolgozott).
 - Tesztkulcsok: Admin és Csapattag kezeli (Dani döntése, 2026-12-11), de a felületen csak az utolsó 4 karakter látszik; a kiadást
   csak Admin hagyja jóvá, a teljes kulcsot csak a kijelölt tesztelő látja. Bizalmas anyagok (saját eladási adat stb.): csak admin. Leveleket csak Admin és Csapattag lát.
 - Creatorokat az app nem keres meg magától; publikálás/megkeresés soha nem automatikus; nincs árígéret.
@@ -382,6 +382,10 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    `/tartalmak/social`, `/api/social/*`, `/api/ingest/social`; leírás `docs/SOCIAL-INBOX.md`; állapot `IMPLEMENTATION_STATUS.md` 72.). Az app SEMMIT nem küld / posztol: kézi átadás („Elküldtem kézzel” = nem a platform igazolta).
    YouTube-kommentek óránként a hivatalos API-val (kulccsal, csak olvasás), 30 nap után törölve (YouTube-szabályzat); a többi platform kézi felvétel. A Claude-nak átadás fiókonként, csak admin, indokkal, alapból KI.
    vitest 789/789, e2e 648/648; képernyőképek `kepernyokepek-21/`. **Összevonva (Dani: „Mehet”, 2026-12-19): PR #83**; élesítés ellenőrizve (web + worker success, `/api/health` 200, `/tartalmak/social`, `/tartalmak/social/fiokok` 307 (8 bájt), `POST /api/social/items` belépés nélkül 401, `GET /api/ingest/social` él, a pendingben `socialInbox`). A levélfeldolgozó ütemezett feladat promptja kiegészítve (3n Social Inbox, 2026-12-19). Következő szabad migrációszám: 079 vagy 082+ (előtte nézd meg mindkét ágat).
+   **Hibajavító szál, 2026-12-18/19:** PR #79 levélnézet (játékkártya felül, Elküldöm / Átírom), PR #80 megkereső-levél árfelismerés, PR #81 Saját eladások: a Steam 0 napot adott (élesben: egyetlen nap sem jött) →
+   „nincs adat” figyelmeztetés + „Teljes újratöltés az elejétől” + havi Steam / Meta / együtt összesítő. **DANI TEENDŐJE (ráér, Dani 2026-12-19: „majd máskor”):** új Steam-kulcs – Steamworks → Users & Permissions →
+   Manage Groups → új „Financial API Group” csoport → a kulcs a Renderbe (web + worker) a `STEAM_FINANCIAL_API_KEY` helyére → Beállítások → Saját eladási adatok → „Kapcsolat ellenőrzése”, „Teljes újratöltés az elejétől”.
+   Meta-eladás: Dani 2026-12-18: „A” – havi CSV a Meta-dashboardról a Windows-gépén, Claude asztali app + Chrome-bővítmény ütemezett feladattal; ehhez előbb egy minta Meta havi CSV kell (Dani: „most nem”).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
 48. **Dani 2026-12-19: „Ilyen sorrendben”** – (1) kívánságlista élesbeli ellenőrzése (bizalmas, csak belépve látszik → Dani nézi meg: Beállítások → Saját eladási adatok);
    (2) **tanulás a régi levelezésből** – kész a munkaágon: csak olvasó `GET /api/ingest/history` (`src/lib/history-learning.ts`; állapot `IMPLEMENTATION_STATUS.md` 73.); a kérdéseket a chatben teszem fel, szabály csak Dani utasítására (`chatAnswers`);

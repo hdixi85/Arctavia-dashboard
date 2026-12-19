@@ -82,7 +82,7 @@ export const TOOLS: Tool[] = [
       if (!id) return { hiba: 'Érvénytelen azonosító.' };
       const t = await q1<{ subject: string; topic: string; state: string; game: string | null; internal: boolean; hidden: boolean }>(
         `SELECT t.subject, t.topic, t.state, g.name AS game, t.internal, t.hidden_at IS NOT NULL AS hidden FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id WHERE t.id = $1`, [id]);
-      if (!t || t.hidden) return { hiba: 'Nincs ilyen levelezés.' };
+      if (!t || t.hidden || t.internal) return { hiba: 'Nincs ilyen levelezés.' };   // a belső levelezés a keresőben sem jelenik meg (QA 2026-12-19)
       const msgs = await q<{ direction: string; from_addr: string; from_name: string; sent_at: string; body_text: string }>(
         `SELECT * FROM (SELECT direction, from_addr, from_name, sent_at, body_text FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at DESC LIMIT 6) x ORDER BY sent_at`, [id]);
       const d = await q1<{ body: string; to_addrs: string[]; cc_addrs: string[] }>(`SELECT body, to_addrs, cc_addrs FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [id]);

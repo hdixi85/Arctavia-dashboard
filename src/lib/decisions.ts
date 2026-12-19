@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { q } from './db';
 import { autoWaiting, type AutoBlock } from './autonomy';
 
@@ -73,8 +74,9 @@ export async function storeProposal(threadId: string, p: { action: ProposalActio
     WHERE id = $1`, [threadId, v.action, v.why, v.humanReason]);
 }
 
-/** Minden levelezés, ahol a kész tervezet nem megy ki magától – ember dönt. Kulcs: threadId. */
-export async function humanDecisions(): Promise<Map<string, DecisionInfo>> {
+/** Minden levelezés, ahol a kész tervezet nem megy ki magától – ember dönt. Kulcs: threadId. (Egy oldalbetöltésen belül egyszer számol – QA 2026-12-19.) */
+export const humanDecisions = cache(humanDecisionsRaw);
+async function humanDecisionsRaw(): Promise<Map<string, DecisionInfo>> {
   const waiting = (await autoWaiting()).filter((w) => w.reasons.length > 0 && w.reasons.some((r) => !TRANSIENT.has(r.code)));
   const out = new Map<string, DecisionInfo>();
   if (!waiting.length) return out;
