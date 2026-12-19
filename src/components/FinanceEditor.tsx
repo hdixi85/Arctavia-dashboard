@@ -15,6 +15,8 @@ export type FinanceProps = {
   marketEvidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros'; model: 'premium' | 'f2p'; readOnly?: boolean;
   /** 12 havi bontás: a saját játékaink görbéje (BIZALMAS – csak admin kapja); 'rejtett' = nem admin, null = nincs elég saját adat */
   curve?: { shares: number[]; games: { name: string; source: 'steam' | 'import' }[] } | null | 'rejtett';
+  /** Játéknál: a marketingbüdzsé naplójának összege (tervezett + lekötött + elköltött − visszatérítés); projektnél nincs. */
+  marketing?: { usedHuf: number; by: { tervezett: number; lekotott: number; elkoltott: number; visszaterites: number } } | null;
 };
 
 const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'otherDeductionPct', 'guaranteedFeeHuf', 'commissionPct', 'advanceHuf', 'recoupSharePct', 'plannedHours',
@@ -22,7 +24,7 @@ const NUM_FIELDS = ['fxRateToHuf', 'vatPct', 'platformFeePct', 'refundPct', 'oth
 type NumField = (typeof NUM_FIELDS)[number];
 const SC_FIELDS = { premium: [['units', 'Eladott példány (12 hó)'], ['avgPrice', 'Realizált átlagár']], f2p: [['mau', 'Havi aktív felhasználó (MAU)'], ['payerPct', 'Fizetői arány (%)'], ['spendPerPayerMonthly', 'Havi költés / fizető']] } as const;
 
-type Form = { model: 'premium' | 'f2p'; currency: string; fxDate: string; dealStructure: FinanceInputs['dealStructure']; revenueBaseUncertain: boolean;
+type Form = { model: 'premium' | 'f2p'; currency: string; fxDate: string; dealStructure: FinanceInputs['dealStructure']; revenueBaseUncertain: boolean; marketingRecoupable: boolean;
   n: Record<NumField, string>; sc: Record<ScenarioName, Record<string, string>> };
 const s = (x: number | null | undefined) => (x === null || x === undefined ? '' : String(x));
 const toNum = (x: string) => { const t = x.replace(/\s/g, '').replace(',', '.'); return t === '' ? null : Number(t); };
@@ -30,11 +32,11 @@ const toNum = (x: string) => { const t = x.replace(/\s/g, '').replace(',', '.');
 function toForm(inp: FinanceInputs | null, model: 'premium' | 'f2p'): Form {
   const n = Object.fromEntries(NUM_FIELDS.map((k) => [k, s(inp?.[k] as number | null | undefined)])) as Record<NumField, string>;
   const sc = Object.fromEntries(SCENARIOS.map((name) => [name, Object.fromEntries(Object.entries(inp?.scenarios?.[name] ?? {}).map(([k, v]) => [k, s(v as number)]))])) as Form['sc'];
-  return { model: inp?.model ?? model, currency: inp?.currency ?? 'EUR', fxDate: inp?.fxDate ?? '', dealStructure: inp?.dealStructure ?? 'fix_plus_pct', revenueBaseUncertain: !!inp?.revenueBaseUncertain, n, sc };
+  return { model: inp?.model ?? model, currency: inp?.currency ?? 'EUR', fxDate: inp?.fxDate ?? '', dealStructure: inp?.dealStructure ?? 'fix_plus_pct', revenueBaseUncertain: !!inp?.revenueBaseUncertain, marketingRecoupable: !!inp?.marketingRecoupable, n, sc };
 }
 function toInputs(f: Form): FinanceInputs {
   const scenarios = Object.fromEntries(SCENARIOS.map((name) => [name, Object.fromEntries(SC_FIELDS[f.model].map(([k]) => [k, toNum(f.sc[name]?.[k] ?? '')]))])) as FinanceInputs['scenarios'];
-  const out: FinanceInputs = { model: f.model, currency: f.currency.toUpperCase(), fxDate: f.fxDate || null, dealStructure: f.dealStructure, revenueBaseUncertain: f.revenueBaseUncertain, scenarios };
+  const out: FinanceInputs = { model: f.model, currency: f.currency.toUpperCase(), fxDate: f.fxDate || null, dealStructure: f.dealStructure, revenueBaseUncertain: f.revenueBaseUncertain, marketingRecoupable: f.marketingRecoupable, scenarios };
   for (const k of NUM_FIELDS) (out as Record<string, unknown>)[k] = toNum(f.n[k]);
   return out;
 }
@@ -47,9 +49,13 @@ export function FinanceEditor(props: FinanceProps) {
   const [busy, setBusy] = useState(false);
   const inputs = useMemo(() => toInputs(f), [f]);
   const badNumber = NUM_FIELDS.some((k) => f.n[k] !== '' && !Number.isFinite(toNum(f.n[k])));
-  const res = useMemo(() => computeFinance(inputs, props.defaults, props.marketEvidence), [inputs, props.defaults, props.marketEvidence]);
+  // a marketingköltés a játék marketingnaplójából jön (a szerver mentéskor ugyanezt írja be), a felhasználó nem írja be kézzel
+  const mkHuf = props.marketing ? props.marketing.usedHuf : null;
+  const calc = useMemo(() => ({ ...inputs, marketingHuf: mkHuf }), [inputs, mkHuf]);
+  const res = useMemo(() => computeFinance(calc, props.defaults, props.marketEvidence), [calc, props.defaults, props.marketEvidence]);
   const curve = props.curve === 'rejtett' ? undefined : props.curve;
-  const monthly = useMemo(() => (props.curve === undefined || props.curve === 'rejtett' ? null : computeMonthly(inputs, res, curve?.shares ?? null)), [inputs, res, curve, props.curve]);
+  const monthly = useMemo(() => (props.curve === undefined || props.curve === 'rejtett' ? null : computeMonthly(calc, res, curve?.shares ?? null)), [calc, res, curve, props.curve]);
+  const mkRec = f.marketingRecoupable && (mkHuf ?? 0) > 0;
   const [mScen, setMScen] = useState<ScenarioName>('alap');
   const dirty = JSON.stringify(inputs) !== JSON.stringify(props.inputs ? toInputs(toForm(props.inputs, props.model)) : null);
   const setN = (k: NumField, v: string) => setF({ ...f, n: { ...f.n, [k]: v } });
@@ -88,7 +94,7 @@ export function FinanceEditor(props: FinanceProps) {
           {res.breakEvenUnits !== null && <><dt>Nullszalda (alap ár)</dt><dd>{res.breakEvenUnits.toLocaleString('hu-HU')} példány</dd></>}
         </dl>
         {res.minFee.baseCostHuf !== null && (
-          <p className="tiny muted" style={{ margin: 0 }}>Képlet: (órák × óraköltség + külső költség + tartalék) / (1 − célfedezet) = ({fmtHuf(res.minFee.hoursCostHuf)} + {fmtHuf(res.minFee.externalCostHuf)} + {fmtHuf(res.minFee.reserveHuf)}){res.minFee.targetMarginPct !== null ? ` / (1 − ${res.minFee.targetMarginPct}%)` : ' / (1 − célfedezet: nincs megadva)'}</p>
+          <p className="tiny muted" style={{ margin: 0 }}>Képlet: (órák × óraköltség + külső költség + tartalék{(mkHuf ?? 0) > 0 ? ' + marketing' : ''}) / (1 − célfedezet) = ({fmtHuf(res.minFee.hoursCostHuf)} + {fmtHuf(res.minFee.externalCostHuf)} + {fmtHuf(res.minFee.reserveHuf)}{(mkHuf ?? 0) > 0 ? ` + ${fmtHuf(mkHuf)}` : ''}){res.minFee.targetMarginPct !== null ? ` / (1 − ${res.minFee.targetMarginPct}%)` : ' / (1 − célfedezet: nincs megadva)'}</p>
         )}
         {res.risk.reasons.length > 0 && <div><div className="small bold">Miért kockázatos?</div><ul className="small" data-testid="risk-reasons" style={{ margin: '4px 0', paddingLeft: 18 }}>{res.risk.reasons.map((r) => <li key={r}>{r}</li>)}</ul></div>}
         {res.risk.conditions.length > 0 && <div><div className="small bold">Feltételek a továbblépéshez</div><ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{res.risk.conditions.map((r) => <li key={r}>{r}</li>)}</ul></div>}
@@ -103,7 +109,8 @@ export function FinanceEditor(props: FinanceProps) {
                 <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
               ))}
               <tr><td colSpan={4} className="tiny muted">Az Arctavia eredménye</td></tr>
-              {(f.dealStructure === 'funded_recoup' ? [['Finanszírozás (kiadás)', 'advanceHuf'], ['Megtérülés (recoup)', 'recoupHuf']] as const : []).map(([l, k]) => (
+              {([...((mkHuf ?? 0) > 0 ? [['Marketingköltés (a közvetlen költségben)', 'marketingHuf']] as const : []), ...(mkRec ? [['Marketing megtérülése (elsőként)', 'marketingRecoupHuf']] as const : []),
+                ...(f.dealStructure === 'funded_recoup' ? [['Finanszírozás (kiadás)', 'advanceHuf'], ['Megtérülés (recoup)', 'recoupHuf']] as const : [])]).map(([l, k]) => (
                 <tr key={k}><td>{l}</td>{SCENARIOS.map((n) => <td key={n} className="num">{res.scenarios[n] ? fmtHuf(res.scenarios[n]![k]) : '—'}</td>)}</tr>
               ))}
               {([[f.dealStructure === 'funded_recoup' ? 'Külön szolgáltatási díj' : 'Garantált / fix díj', 'guaranteedHuf'], [f.dealStructure === 'funded_recoup' ? 'Részesedés a megtérülés után' : 'Változó rész (revshare)', 'variableHuf'], ['Arctavia bevétele összesen', 'arctaviaTotalHuf'], ['Közvetlen költség' + (f.dealStructure === 'funded_recoup' ? ' + finanszírozás' : ''), 'directCostHuf'], ['Hozzájárulási eredmény (fedezet)', 'marginHuf']] as const).map(([l, k]) => (
@@ -125,9 +132,10 @@ export function FinanceEditor(props: FinanceProps) {
               <div className="row">{SCENARIOS.map((n) => <button key={n} type="button" className={`btn small ${mScen === n ? 'primary' : 'ghost'}`} onClick={() => setMScen(n)} data-testid={`fin-monthly-${n}`}>{SCENARIO_LABEL[n]}</button>)}</div>
               {monthly.scenarios[mScen] ? (
                 <div style={{ overflowX: 'auto' }}>
-                  <table className="fin" data-testid="fin-monthly-table"><thead><tr><th>Hónap</th><th>Arány</th><th>Nettó alap</th>{inputs.dealStructure === 'funded_recoup' && <><th>Megtérült</th><th>Még hátra</th></>}<th>Arctavia</th><th>Költség</th><th>Halmozott</th></tr></thead>
+                  <table className="fin" data-testid="fin-monthly-table"><thead><tr><th>Hónap</th><th>Arány</th><th>Nettó alap</th>{mkRec && <><th>Marketing megtérült</th><th>Marketing hátra</th></>}{inputs.dealStructure === 'funded_recoup' && <><th>Megtérült</th><th>Még hátra</th></>}<th>Arctavia</th><th>Költség</th><th>Halmozott</th></tr></thead>
                     <tbody>{monthly.scenarios[mScen]!.rows.map((r) => (
                       <tr key={r.month} data-testid="fin-monthly-row"><td>{r.month === 0 ? 'Indulás' : `${r.month}.`}</td><td className="num">{r.month === 0 ? '—' : `${(r.share * 100).toFixed(1)}%`}</td><td className="num">{fmtHuf(r.netBaseHuf)}</td>
+                        {mkRec && <><td className="num">{fmtHuf(r.mktRecoupHuf)}</td><td className="num">{fmtHuf(r.mktLeftHuf)}</td></>}
                         {inputs.dealStructure === 'funded_recoup' && <><td className="num">{fmtHuf(r.recoupHuf)}</td><td className="num">{fmtHuf(r.recoupLeftHuf)}</td></>}
                         <td className="num">{fmtHuf(r.arctaviaHuf)}</td><td className="num">{r.costHuf ? fmtHuf(-r.costHuf) : '—'}</td>
                         <td className="num" style={{ color: r.cumulativeHuf < 0 ? 'var(--bad)' : undefined }}>{fmtHuf(r.cumulativeHuf)}</td></tr>))}</tbody></table>
@@ -167,6 +175,13 @@ export function FinanceEditor(props: FinanceProps) {
             <div className="grid2">{field('plannedHours', 'Tervezett órák')}{field('hourlyCostHuf', 'Óraköltség (Ft)', props.defaults.hourlyCostHuf ? `${Math.round(props.defaults.hourlyCostHuf)} (beállítás)` : '')}</div>
             <p className="tiny muted" style={{ margin: 0 }}>Beállított óraköltség: {hourlyBasis}.</p>
             <div className="grid2">{field('externalCostHuf', 'Külső költség (Ft)', '0')}{field('reserveHuf', 'Tartalék (Ft)', '0')}</div>
+            {props.marketing && (
+              <div className="box stack" data-testid="fin-marketing" style={{ gap: 4 }}>
+                <div className="small"><b>Marketingköltés: {fmtHuf(props.marketing.usedHuf)}</b> <span className="muted">– a Marketingbüdzsé tételeiből (minden hónap)</span></div>
+                <div className="tiny muted">Tervezett {fmtHuf(props.marketing.by.tervezett)} · lekötött {fmtHuf(props.marketing.by.lekotott)} · elköltött {fmtHuf(props.marketing.by.elkoltott)} · visszatérítés {fmtHuf(props.marketing.by.visszaterites)}. A jóváhagyásra váró, elutasított és visszavont tétel nem számít. Ne írd be a külső költségbe is.</div>
+                <label className="checkline small"><input type="checkbox" checked={f.marketingRecoupable} onChange={(e) => setF({ ...f, marketingRecoupable: e.target.checked })} data-testid="fin-mk-recoup" />A szerződés szerint a marketingköltés elsőként megtérül a bevételből</label>
+              </div>
+            )}
             <div className="grid2">{field('targetMarginPct', 'Célfedezet (%)', props.defaults.targetMarginPct !== null ? `${props.defaults.targetMarginPct} (beállítás)` : 'nincs beállítva')}
               {field('companyMinFeeHuf', 'Céges minimumdíj (Ft)', props.defaults.companyMinFeeHuf !== null ? `${props.defaults.companyMinFeeHuf} (beállítás)` : 'nincs beállítva')}</div>
             {badNumber && <div className="alert bad small">Valamelyik mezőben nem szám szerepel.</div>}

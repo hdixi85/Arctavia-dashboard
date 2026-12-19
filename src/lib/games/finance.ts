@@ -4,6 +4,13 @@ import type { FinanceInputs } from '../finance';
 import { financeDefaults } from '../projects';
 import { addEvent } from './index';
 import { ownLaunchCurve } from '../launch-curve';
+import { gameMarketingTotal } from '../marketing-budget';
+
+/** A kalkulátor bemenete a játék marketingnaplójából vett marketingköltéssel (a kliens / régi verzió értéke helyett – mindig a mostani napló számít). */
+export async function withMarketing(gameId: string, inputs: FinanceInputs): Promise<FinanceInputs> {
+  const m = await gameMarketingTotal(gameId);
+  return { ...inputs, marketingHuf: m.usedHuf };
+}
 
 /** Üzleti kalkulátor a játékadatlapon: a projektekével azonos, determinisztikus számítás (az AI nem számol), verziózva. */
 export async function latestGameFinance(gameId: string) {
@@ -28,11 +35,11 @@ export async function gameMarketEvidence(gameId: string): Promise<'nincs' | 'gye
   return n >= 500 ? 'eros' : n >= 50 ? 'kozepes' : n > 0 ? 'gyenge' : 'nincs';
 }
 export async function gameFinanceProps(gameId: string, businessModel: 'premium' | 'f2p', admin = false) {
-  const [f, d, ev, curve] = await Promise.all([latestGameFinance(gameId), financeDefaults(), gameMarketEvidence(gameId), admin ? ownLaunchCurve() : Promise.resolve('rejtett' as const)]);
+  const [f, d, ev, curve, mk] = await Promise.all([latestGameFinance(gameId), financeDefaults(), gameMarketEvidence(gameId), admin ? ownLaunchCurve() : Promise.resolve('rejtett' as const), gameMarketingTotal(gameId)]);
   return {
     projectId: gameId, endpoint: `/api/games/${gameId}/finance`, title: 'Üzleti elemzés', inputs: f?.inputs ?? null, version: f?.version ?? null, savedAt: f?.created_at ?? null,
     defaults: d.defaults, basis: { teamMonthlyCostHuf: d.settings.teamMonthlyCostHuf, teamSize: d.settings.teamSize, hoursPerPersonMonth: d.settings.hoursPerPersonMonth },
-    marketEvidence: ev, model: businessModel, curve,
+    marketEvidence: ev, model: businessModel, curve, marketing: mk,
   };
 }
 export { q };

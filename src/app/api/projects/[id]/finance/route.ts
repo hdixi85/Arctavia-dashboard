@@ -16,9 +16,11 @@ export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, u, { p
   const p = await q1<{ market_evidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros' }>('SELECT market_evidence FROM projects WHERE id = $1 AND deleted_at IS NULL', [id]);
   if (!p) return Response.json({ error: 'Nincs ilyen projekt.' }, { status: 404 });
   const { defaults } = await financeDefaults();
-  const result = computeFinance(b.data.inputs, defaults, p.market_evidence);   // előnézet: mentés nélkül is újraszámol
+  // projektnek nincs marketingnaplója (az játékonként van) – a kliens által küldött marketingösszeg nem számít
+  const inputs = { ...b.data.inputs, marketingHuf: null, marketingRecoupable: false };
+  const result = computeFinance(inputs, defaults, p.market_evidence);   // előnézet: mentés nélkül is újraszámol
   if (b.data.dryRun) return Response.json({ result });
   if (result.errors.length) return Response.json({ error: result.errors.join(' '), result }, { status: 400 });
-  const version = await saveFinance(id, b.data.inputs, u.id, b.data.expectedVersion);
+  const version = await saveFinance(id, inputs, u.id, b.data.expectedVersion);
   return Response.json({ version, result });
 });
