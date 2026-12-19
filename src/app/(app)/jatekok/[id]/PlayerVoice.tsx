@@ -2,7 +2,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import { trendKey, type VoiceView } from '@/lib/games/review-analysis';
+import type { VoiceView } from '@/lib/games/review-analysis';
+import { trendKey } from '@/lib/games/topic-trend';
 
 /**
  * Versenytársak 2. rész (leírás 7.1): mit írnak a játékosok a Steam-értékelésekben.

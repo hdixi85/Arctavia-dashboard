@@ -1044,7 +1044,17 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Témák időbeli változása (7.1: „Különítsd el az új és visszatérő témákat”):** a „Mit mondanak a játékosok?” részben a legutóbbi kész elemzés témái az előző kész elemzéshez mérve: „új” vagy „visszatérő (előző: x / n, %)”, és lenyitható lista az eltűnt témákról.
   Azonosítás: játékonként témakör + fajta (a téma címe futásonként más lehet; az azonos témakörbe eső címek említései összeadódnak). Előző elemzés nélkül nincs jelölés; eltűnt téma csak a mostani mintában is szereplő játéknál. Migráció nincs.
   A patch előtti / utáni összevetés (szintén 7.1) még nincs: ahhoz a bejelentés dátumánál kettévágott minta kellene – következő lépés lehet.
-  Ellenőrzés: `tests/topic-trend.test.ts` 5 teszt, mutáció 5/5 elkapva; e2e: visszatérő téma az előző számmal, eltűnt téma a listában.
+  Ellenőrzés: `tests/topic-trend.test.ts` 5 teszt, mutáció 5/5 elkapva; e2e: visszatérő téma az előző számmal, eltűnt téma a listában. A tiszta függvények külön fájlban (`src/lib/games/topic-trend.ts`), mert a kliensoldali komponens is használja (adatbázis-kód nélkül).
+
+## 76. Havi creator-összefoglaló (V1.8 16.: „havi creator discovery/refresh digest”; 11.: havi listafrissítés) – munkaágon
+- A hónap 2-án 9:00 (Budapest; `CREATOR_MONTHLY_TIME`) után egyszer, az előző naptári hónapról (a havi listafrissítés a hónap 1-jén indul); ha a futás kimaradt, a hónap későbbi napján pótolja.
+  Creatorok fül tetején „👥 Havi creator-összefoglaló” (alapból becsukva; az értesítésből `/kreatorok?havi=1` nyitva) + korábbi hónapok; értesítés (app + push) Admin / Csapattagnak.
+- Tartalom, MINDEN szám az adatbázisból: aktív / tiltott creatorok, új creatorok a hónapban forrás szerint (névvel, max. 10), tiltás / leiratkozás a hónapban; havi frissítés (mért csatornák, utolsó teljes frissítés, még váró csatornák);
+  felkutatás (keresések, ÚJ találatok – a demó és a korábban már megtalált nélkül); megkeresések (kérés a Claude-nak, elküldve, válasz, sikertelen küldés);
+  követőszám-változás: a két összefoglaló készítésekor rögzített csatornánkénti érték különbsége (a csatorna adatlapján szereplő szám) – az első összefoglalónál nincs összevetés; legnagyobb növekedés (5) és csökkenés (3).
+- Levelet NEM küld (a leírás e-mailes változata opcionális – nincs megépítve), senkit nem keres meg, AI nem kell. A „külön belső címzettlista” egyszerűsítve: Admin + Csapattag (Dani dönthet másképp).
+- Migráció 090 (`creator_monthly_reports`; a pillanatkép külön oszlopban, a felület nem kapja meg) – szándékosan nem 083, hogy a hibajavító szál számozásával ne ütközzön.
+- Ellenőrzés: `tests/creator-monthly.test.ts` 4 teszt (évváltás, időpont, egyszeri futás, értesítés csak Admin / Csapattagnak, demó / ismert találat kizárva, követőszám-különbség a következő hónapban); mutáció 6/7 elkapva (a 7. – `<` helyett `<=` az előző riport keresésénél – nem valódi hiány: egy hónap csak egyszer készül); e2e: becsukva / nyitva, számok, növekedés–csökkenés, korábbi hónap, 360 px.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

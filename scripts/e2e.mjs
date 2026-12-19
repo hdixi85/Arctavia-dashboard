@@ -1478,6 +1478,33 @@ try {
     check('kézi frissítés kulcs nélkül: elutasítva (400)', process.env.YOUTUBE_API_KEY ? true : r.status() === 400, String(r.status()));
     await page.locator('[data-testid=creator-refresh]').screenshot({ path: `${SHOTS}/93-creator-frissites.png` });
   }
+  {
+    // Havi creator-összefoglaló (V1.8 16.): a worker készíti a hónap 2-án – itt a mentett riportot mutatja (semmit nem számol újra)
+    const cmData = (month, extra) => ({ month, monthEnd: month.slice(0, 8) + '28',
+      list: { active: 12, blocked: 1, newTotal: 3, newByOrigin: { youtube: 2, kezi: 1 }, newCreators: [{ id: '00000000-0000-0000-0000-000000000001', name: 'Zz Havi Creator' }], blockedInMonth: 1 },
+      refresh: { lastSuccessAt: '2026-12-01T09:00:00Z', pending: 0, measuredInMonth: 9 },
+      followers: { prevMonth: null, prevAt: null, compared: 0, totalDelta: 0, up: [], down: [] },
+      discovery: { results: 7, byChannel: { youtube: 5, twitch: 2 }, searches: 2 },
+      outreach: { requested: 2, sent: 4, replied: 1, failed: 0 }, ...extra });
+    await db.query(`INSERT INTO creator_monthly_reports (month, headline, data) VALUES ('2026-10-01', 'Októberi fő mondat.', $1), ('2026-11-01', 'Múlt hónapban 3 új creator került a listára, 4 megkeresés ment ki.', $2) ON CONFLICT (month) DO NOTHING`,
+      [JSON.stringify(cmData('2026-10-01')), JSON.stringify(cmData('2026-11-01', { followers: { prevMonth: '2026-10-01', prevAt: '2026-10-02T08:00:00Z', compared: 9, totalDelta: 1240,
+        up: [{ creatorId: '00000000-0000-0000-0000-000000000001', name: 'Zz Havi Creator', platform: 'youtube', from: 10000, to: 11250, delta: 1250 }],
+        down: [{ creatorId: '00000000-0000-0000-0000-000000000002', name: 'Zz Csökkenő', platform: 'youtube', from: 5000, to: 4990, delta: -10 }] } }))]);
+    await page.goto(BASE + '/kreatorok');
+    check('havi creator-összefoglaló: alapból becsukva', await page.isVisible('[data-testid=creator-monthly]') && !(await page.isVisible('[data-testid=cm-body]')));
+    await page.goto(BASE + '/kreatorok?havi=1');
+    const cm = ((await page.textContent('[data-testid=creator-monthly]').catch(() => '')) ?? '').replace(/\s/g, ' ');
+    check('havi creator-összefoglaló: az értesítésből nyitva, a legutóbbi hónap (november) adataival', cm.includes('2026. november') && cm.includes('12 aktív creator') && cm.includes('2 YouTube-ról, 1 kézzel')
+      && cm.includes('7 új találat') && cm.includes('4 elküldve, 1 válasz') && cm.includes('9 csatorna összevetve') && /összesen \+1 ?240/.test(cm), cm.slice(0, 400));
+    const cmUp = ((await page.textContent('[data-testid=cm-up]').catch(() => '')) ?? '').replace(/\s/g, ' ');
+    check('követőszám-változás: növekedés és csökkenés külön', cmUp.includes('10 000 → 11 250') && /\+1 ?250/.test(cmUp)
+      && ((await page.textContent('[data-testid=cm-down]').catch(() => '')) ?? '').includes('−10'), cmUp);
+    check('korábbi hónap lenyitható', ((await page.textContent('[data-testid=cm-older]').catch(() => '')) ?? '').includes('Októberi fő mondat.'));
+    await page.setViewportSize({ width: 360, height: 800 });
+    check('havi creator-összefoglaló: 360 px-en nincs vízszintes görgetés', await noOverflow());
+    await page.setViewportSize(devices['iPhone 13'].viewport);
+    await page.locator('[data-testid=creator-monthly]').screenshot({ path: `${SHOTS}/p25-creator-havi.png` });
+  }
 
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
   const outBefore = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
