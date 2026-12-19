@@ -43,7 +43,10 @@ export async function scanSpam(opts: { force?: boolean; days?: number; viaChat?:
   await q(`INSERT INTO app_settings (key, value) VALUES ('spam.last_scan', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date().toISOString())]);
   const seen = new Set((await q<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM spam_candidates WHERE provider = $1`, [p.name])).map((r) => r.provider_thread_id));
   const all = await p.fetchSpam(opts.days ?? 14, seen);                 // a már átnézett szálakat le sem tölti
-  const fresh = all.filter((i) => !seen.has(i.providerThreadId));
+  const fresh0 = all.filter((i) => !seen.has(i.providerThreadId));
+  // 2026-12-19 (DUSTWIRE): ismert levelezésbe érkezett, de a Spam mappába került levél ne vesszen el – az emlékeztető megáll, és szólunk
+  const knownReplies = await knownThreadSpam(p.name, fresh0);
+  const fresh = fresh0.filter((i) => !knownReplies.has(i.providerThreadId));
   const cands = await prefilter(fresh);
   let flagged = 0;
   // a kiszűrteket is megjegyezzük (legit=false), hogy ne nézzük át újra
@@ -79,6 +82,34 @@ export async function scanSpam(opts: { force?: boolean; days?: number; viaChat?:
     await pushToAll({ title: 'Lehet fontos levél a spamben', body: `${flagged} levél valószínűleg nem spam.`, url: '/levelek?f=spam' }).catch(() => {});
   }
   return { checked: fresh.length, flagged };
+}
+
+/**
+ * Ismert (az appban már meglévő) levelezésbe érkezett spam-címkés levél: a partner válasza lehet. Áthelyezni továbbra is csak ember dönt
+ * („Nem spam”), de: (1) a levél a Spam-ellenőrzés listájára kerül „valószínűleg valódi” jelöléssel; (2) a levelezés ki nem küldött, kézzel nem átírt
+ * emlékeztető-tervezete elavul, és erre a levelünkre nem készül új emlékeztető; (3) értesítés Admin / Csapattagnak.
+ */
+export async function knownThreadSpam(provider: string, items: SpamItem[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!items.length) return out;
+  const known = await q<{ id: string; provider_thread_id: string; subject: string }>(`SELECT id, provider_thread_id, subject FROM mail_threads
+     WHERE provider_thread_id = ANY($1) AND hidden_at IS NULL AND NOT internal`, [items.map((i) => i.providerThreadId)]);
+  for (const t of known) {
+    const i = items.find((x) => x.providerThreadId === t.provider_thread_id)!;
+    const ins = await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8)
+        ON CONFLICT DO NOTHING RETURNING id`, [provider, i.providerThreadId, i.from, i.fromName, i.subject.slice(0, 300), i.bodyText.replace(/\s+/g, ' ').slice(0, 300), i.sentAt,
+        'Egy futó levelezésünkbe érkezett – valószínűleg a partner válasza. Tedd vissza („Nem spam”), hogy a levelezésben is megjelenjen.']);
+    out.add(t.provider_thread_id);
+    if (!ins.length) continue;
+    await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' AND source = 'utankovetes' AND NOT edited`, [t.id]);
+    await q(`UPDATE mail_threads SET followup_for_message_id = last_message_id WHERE id = $1`, [t.id]);
+    await audit({ action: 'spam_known_thread', entityType: 'thread', entityId: t.id, details: { from: i.from } });
+    const title = 'Válasz került a spambe';
+    const body = `„${t.subject.slice(0, 80)}” – a partner levele a Spam mappába került. Az emlékeztetőt megállítottam; tedd vissza („Nem spam”).`;
+    await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/levelek?f=spam' FROM users WHERE active AND role IN ('admin', 'csapattag')`, [title, body]).catch(() => {});
+    await pushToAll({ title, body, url: '/levelek?f=spam' }).catch(() => {});
+  }
+  return out;
 }
 
 export async function openSpamCandidates(): Promise<SpamCandidate[]> {
