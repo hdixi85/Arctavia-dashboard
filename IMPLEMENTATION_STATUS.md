@@ -33,7 +33,7 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67.); Social Inbox váz (72., munkaágon): YouTube-kommentek kulccsal, többi kézi felvétel, Claude-javaslat, kézi átadás; lásd lent | Social Inbox: automatikus olvasás / küldés a többi platformon, központi AI-chat, mérőszámok; TikTok-letöltés |
+| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67.); Social Inbox váz (72., élesben, PR #83): YouTube-kommentek kulccsal, többi kézi felvétel, Claude-javaslat, kézi átadás; lásd lent | Social Inbox: automatikus olvasás / küldés a többi platformon, központi AI-chat, mérőszámok; TikTok-letöltés |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
@@ -978,7 +978,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/marketing-budget.test.ts` 11 teszt (80%, túllépés, indok, Csapattag-jóváhagyás, plafon, visszatérítés, deviza, párhuzamos rögzítés, jogosultság, nincs kiküldés); mutáció a két új fájlra 17/17 (+1/1 a jóváhagyáskori plafon-figyelmeztetésre); e2e: keret, 85% → figyelmeztetés, túllépés jóváhagyás nélkül nem rögzül, indokkal igen. Képernyőképek: `kepernyokepek-20/p20-marketingbudzse.png`, `p20-marketing-uj-tetel.png`.
 - **A 70–71. együtt:** vitest 768/768, e2e 625/625. Átnézéskor javítva: 360 px-en a „Partner” mező kilógott (a mezők nem kapták meg az app stílusát), és a jóváhagyott túlkeret szövege „túllépi” lett „túllépné” helyett.
 
-## 72. Social Inbox váz (V1.8 14.3; Dani 2026-12-19: „Igen oke mehet”) – munkaágon
+## 72. Social Inbox váz (V1.8 14.3; Dani 2026-12-19: „Igen oke mehet”) – élesben (PR #83, 2026-12-19)
 
 - **Dani döntései (2026-12-19):** a válaszokat Admin és Csapattag hagyja jóvá (a marketinges szerep a végén jön); a YouTube-kommentek olvasása mehet, ha megvan a kulcs.
 - **Mit tud:** Tartalmak → „💬 Social Inbox” (csak Admin / Csapattag), Ma fejléc „💬 N” jelzés, ha van nyitott tétel.
@@ -1012,6 +1012,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   - leírás: `docs/SOCIAL-INBOX.md`.
 - **Ellenőrzés:** `tests/social-inbox.test.ts` 15 teszt; mutáció 12/14 elkapva, a 2 nem elkapott más védelem miatt egyenértékű (pl. a megválaszolt komment külön lépésben is kikerül a sorból); e2e +23 ellenőrzés. Teljes: vitest 789/789, e2e 648/648. Képernyőképek: `kepernyokepek-21/`.
 - **Még nincs:** központi AI-chat a lista alján, tömeges jóváhagyás, keresés / dátum- és felelős-szűrő, mérőszámok, automatikus olvasás / küldés a többi platformon (hivatalos hozzáférés kell: Meta-app review, TikTok API for Business, Reddit-jóváhagyás, Discord bot).
+
+## 73. Tanulás a régi levelezésből – csak olvasó végpont (Dani 2026-12-14, 46A (2); 2026-12-19: „Ilyen sorrendben”) – munkaágon
+- **Cél:** a Claude lássa a korábbi levelezéseinket a mi válaszainkkal együtt, és ahol nem egyértelmű, hogyan döntött Dani, a chatben számozott kérdést tegyen fel. A válaszokból szabály CSAK Dani kifejezett utasítására lesz (a meglévő `POST /api/ingest/autonomy` `chatAnswers`).
+- **Végpont:** `GET /api/ingest/history?before=…&limit=…` (betöltési kulccsal, max. 30 / oldal, `next` a régebbi oldalhoz, `total`). Nincs POST, semmit nem ír.
+- **Mit ad:** azok a levelezések, amelyekben van bejövő levél ÉS emberi (nem AUTO) válaszunk; a rejtett, belső és tájékoztató kimarad. Levelezésenként a legutóbbi 10 levél (4000 karakter, kulcs kitakarva).
+  A mi leveleinknél `sentBy`: `app` (ember hagyta jóvá; `editedBeforeSend`, és ha átírta, `aiDraft` = amit a gép javasolt), `kivulrol` (nem az appból ment), `auto` (az app magától – ebből nem Dani döntését tanulja).
+- **Kód:** `src/lib/history-learning.ts`, `src/app/api/ingest/history/route.ts`; migráció nincs.
+- **Ellenőrzés:** `tests/history-learning.test.ts` 5 teszt (szűrés, sentBy / aiDraft, kulcs-kitakarás, lapozás, 401 kulcs nélkül, semmit nem ír); mutáció 4/4 elkapva.
+- Ütemezett futásban nem használjuk.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
