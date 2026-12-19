@@ -1056,6 +1056,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Migráció 090 (`creator_monthly_reports`; a pillanatkép külön oszlopban, a felület nem kapja meg) – szándékosan nem 083, hogy a hibajavító szál számozásával ne ütközzön.
 - Ellenőrzés: `tests/creator-monthly.test.ts` 4 teszt (évváltás, időpont, egyszeri futás, értesítés csak Admin / Csapattagnak, demó / ismert találat kizárva, követőszám-különbség a következő hónapban); mutáció 6/7 elkapva (a 7. – `<` helyett `<=` az előző riport keresésénél – nem valódi hiány: egy hónap csak egyszer készül); e2e: becsukva / nyitva, számok, növekedés–csökkenés, korábbi hónap, 360 px.
 
+## 77. Creator kézi összevonása (V1.8 11.: „Azonos személy több csatornája közös creator_id, csatornaspecifikus azonosítókkal; kézi merge lehetőség”) – munkaágon
+- Creator adatlap → „Összevonás másik creatorral”: ez a creator marad, a kiválasztott beleolvad. Indok kötelező, megerősítő ablak („nem vonható vissza”). Csak Admin / Csapattag (az API is ellenőrzi: más szerep 403).
+- Átkerül: csatornák (a mérésekkel, videókkal együtt), kontaktok (az azonos fajta + érték dupla kimarad), megkeresések, piszkozatok, Claude-kérések, keresési találatok.
+  Ha mindkettőnél van nyitott Claude-kérés ugyanarra a játékra, a megszűnőé „kihagyva” lesz (különben két levél készülne ugyanannak a személynek).
+- Biztonság: ha bármelyik tiltólistán van / leiratkozott, az egyesített is tiltott marad. Üzleti e-mail a forrásával együtt (a megtartotté elsőbbséget kap); nyelv / téma unió; a megszűnő jegyzete a nevével jelölve.
+- A megszűnő creator rejtve marad (`deleted_at` + `merged_into`, migráció 091 – szándékosan nem 083); a régi link a megtartott adatlapra visz; napló: `creator_merged` (indok, mi került át).
+- „Lehetséges duplikátum” jelzés az adatlapon: azonos normalizált név vagy azonos üzleti e-mail (csak jelzés, összevonni ember dönt). Levelet nem küld, senkit nem keres meg.
+- Ellenőrzés: `tests/creator-merge.test.ts` 4 teszt (mezők, átkerülés, dupla kontakt / kérés, átirányítás, lánc, tiltás megmarad, indok / önmaga / ismétlés elutasítva, duplikátum-jelzés); mutáció 7/7; e2e: jelzés, indok nélkül tiltott gomb, összevonás a felületen, átirányítás, 360 px, Közreműködő 403.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
