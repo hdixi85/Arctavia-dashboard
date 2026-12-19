@@ -13,6 +13,7 @@ import { ownFinance } from '@/lib/own-finance';
 import { OwnFinanceCard } from '@/components/OwnFinanceCard';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
+import { socialCounts } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,11 +32,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const weekly = staff ? await recentWeeklyReports(u.role === 'admin', 4).catch(() => []) : [];
   // saját eladások (V1.8 15., Dani 2026-12-18): BIZALMAS – csak adminnak kérjük le és rendereljük
   const finance = u.role === 'admin' ? await ownFinance().catch(() => null) : null;
+  // Social Inbox (14.3): nyitott kommentek / üzenetek – Admin / Csapattag
+  const social = staff ? await socialCounts().catch(() => null) : null;
+  const socialOpen = social ? social.uj + social.valaszra_var : 0;
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
       <TopBar title={`Ma · ${day}`}>
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
+        {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>
       <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}

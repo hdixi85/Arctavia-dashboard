@@ -4,7 +4,7 @@ import { hubTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { contentAnalytics } from '@/lib/content/analytics';
 import { PLATFORM_LABEL, metricLabel } from '@/lib/content/shared';
-import { hasArea } from '@/lib/permissions';
+import { canSendMail, hasArea } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +25,7 @@ export default async function Page() {
         <div className="row" style={{ gap: 6 }}>
           <Link href="/tartalmak" className="chip2" data-testid="content-view-list">Lista</Link>
           <span className="chip2 on" data-testid="content-view-stats">📊 Kimutatás</span>
+          {canSendMail(u) && <Link href="/tartalmak/social" className="chip2">💬 Social Inbox</Link>}
         </div>
         <div className="tiny muted">Minden szám a mentett mérésekből (a platform hivatalos adata vagy kézi beírás). Amit nem mértünk, az „—”, nem nulla; becslés nincs.</div>
 

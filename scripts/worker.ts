@@ -27,6 +27,7 @@ import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
+import { purgeOldSocial, socialSyncDue, syncYoutubeComments } from '../src/lib/social';
 import { processOutbox } from '../src/lib/slack/outbox';
 import { processInbox } from '../src/lib/slack/inbound';
 import { remeasurePending } from '../src/lib/creators';
@@ -301,6 +302,7 @@ async function slack() {
   finally { slackBusy = false; }
 }
 let steamBusy = false;
+let lastSocialPurge = 0;
 /** Saját Steam-eladások és kívánságlista (15.1): naponta + Admin „Letöltés most” kérésre; csak az új/változott napokat tölti le. Levelet nem küld, nem publikál. */
 async function steam() {
   if (steamBusy) return;
@@ -326,6 +328,15 @@ async function steamParts() {
     const pl = await syncAllPlatforms();
     if (Object.keys(pl).length) console.log(new Date().toISOString(), 'posztszámok:', JSON.stringify(pl));
   } catch (e) { jobError('tartalom-mérés hiba', e); }
+  try {
+    // Social Inbox (14.3): a saját YouTube-csatorna kommentjei óránként (hivatalos API, kulccsal, csak olvasás) + a YouTube-szabályzat szerinti 30 napos törlés
+    if (await socialSyncDue()) console.log(new Date().toISOString(), 'Social Inbox – YouTube-kommentek:', JSON.stringify(await syncYoutubeComments()));
+    if (Date.now() - lastSocialPurge > 3_600_000) {
+      lastSocialPurge = Date.now();
+      const n = await purgeOldSocial();
+      if (n) console.log(new Date().toISOString(), 'Social Inbox – 30 napnál régebbi YouTube-tétel törölve:', n);
+    }
+  } catch (e) { jobError('Social Inbox hiba', e); }
   try {
     // havi elemzés: minden hónap 2-án (ha hétvége, az utána következő hétfőn) az előző hónapra (a szöveget a chat írja a reggeli futásban)
     const m = await monthlyDue();

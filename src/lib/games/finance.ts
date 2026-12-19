@@ -3,6 +3,7 @@ import { ConflictError } from '../errors';
 import type { FinanceInputs } from '../finance';
 import { financeDefaults } from '../projects';
 import { addEvent } from './index';
+import { ownLaunchCurve } from '../launch-curve';
 
 /** Üzleti kalkulátor a játékadatlapon: a projektekével azonos, determinisztikus számítás (az AI nem számol), verziózva. */
 export async function latestGameFinance(gameId: string) {
@@ -26,12 +27,12 @@ export async function gameMarketEvidence(gameId: string): Promise<'nincs' | 'gye
   const n = m?.n ?? 0;
   return n >= 500 ? 'eros' : n >= 50 ? 'kozepes' : n > 0 ? 'gyenge' : 'nincs';
 }
-export async function gameFinanceProps(gameId: string, businessModel: 'premium' | 'f2p') {
-  const [f, d, ev] = await Promise.all([latestGameFinance(gameId), financeDefaults(), gameMarketEvidence(gameId)]);
+export async function gameFinanceProps(gameId: string, businessModel: 'premium' | 'f2p', admin = false) {
+  const [f, d, ev, curve] = await Promise.all([latestGameFinance(gameId), financeDefaults(), gameMarketEvidence(gameId), admin ? ownLaunchCurve() : Promise.resolve('rejtett' as const)]);
   return {
     projectId: gameId, endpoint: `/api/games/${gameId}/finance`, title: 'Üzleti elemzés', inputs: f?.inputs ?? null, version: f?.version ?? null, savedAt: f?.created_at ?? null,
     defaults: d.defaults, basis: { teamMonthlyCostHuf: d.settings.teamMonthlyCostHuf, teamSize: d.settings.teamSize, hoursPerPersonMonth: d.settings.hoursPerPersonMonth },
-    marketEvidence: ev, model: businessModel,
+    marketEvidence: ev, model: businessModel, curve,
   };
 }
 export { q };
