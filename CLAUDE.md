@@ -385,5 +385,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **Hibajavító szál, 2026-12-18/19:** PR #79 levélnézet (játékkártya felül, Elküldöm / Átírom), PR #80 megkereső-levél árfelismerés, PR #81 Saját eladások: a Steam 0 napot adott (élesben: egyetlen nap sem jött) →
    „nincs adat” figyelmeztetés + „Teljes újratöltés az elejétől” + havi Steam / Meta / együtt összesítő. **DANI TEENDŐJE (ráér, Dani 2026-12-19: „majd máskor”):** új Steam-kulcs – Steamworks → Users & Permissions →
    Manage Groups → új „Financial API Group” csoport → a kulcs a Renderbe (web + worker) a `STEAM_FINANCIAL_API_KEY` helyére → Beállítások → Saját eladási adatok → „Kapcsolat ellenőrzése”, „Teljes újratöltés az elejétől”.
+   **PR #84 (hibajavító szál, 2026-12-19, Dani: „Igen”):** teljes rendszerteszt 1–2. kör (kitöltetlen rész, pénzügy-szűrő, megszakadt megkeresés, próbaüzem-limit, Ma oldal gyorsítás, havi elemzés
+   Steam-lefedettség, YouTube-keret, MCP belső levél) + tartalomértés: PDF / Word / PowerPoint melléklet a Claude-nak (`documents`, max. 8000 kar. / szál), levélfajta `kind` idézettel; adatlicenc / szolgáltatás-ajánlat →
+   nem igényel választ, nem játék (Dani: „A”, máshonnan intézi); migráció 082 – a következő szabad szám 083. vitest 806/806, e2e 648/648; élesítés ellenőrizve; az ütemezett feladat promptja kiegészítve.
+   Nyitott kérdések Daninak: (A) játék üzleti kalkulációja a Közreműködőnek / Olvasónak is szerkeszthető / látható – csak Admin + Csapattag legyen? (B) „· saját” jelölés nem-adminnak bizalmas-e? (C) nettó USD játékon belüli vásárlással vagy nélküle?
    Meta-eladás: Dani 2026-12-18: „A” – havi CSV a Meta-dashboardról a Windows-gépén, Claude asztali app + Chrome-bővítmény ütemezett feladattal; ehhez előbb egy minta Meta havi CSV kell (Dani: „most nem”).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
