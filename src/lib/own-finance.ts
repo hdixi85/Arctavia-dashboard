@@ -1,5 +1,5 @@
 import { q } from './db';
-import { changePct, commonLastDay, prevMonth, sumIn, windows, type Window } from './own-finance-util';
+import { changePct, commonLastDay, dayAdd, prevMonth, sumIn, windows, type Window } from './own-finance-util';
 import { steamCoverageDay } from './steam-financial';
 
 /**
@@ -19,7 +19,12 @@ export type WlSum = { adds: number; deletes: number; purchases: number };
 export type GameRow = { appid: string; name: string; gameId: string | null; units: number; usd: number; prevUsd: number; usdPct: number | null };
 export type CsvRow = { platform: string; currency: string | null; month: string; units: number | null; net: number | null;
   prev: { month: string; units: number | null; net: number | null } | null; unitsPct: number | null; netPct: number | null };
+export type PlatformMonth = { units: number | null; net: number | null; currency: string | null; source: 'api' | 'csv' };
+/** Havi összesítő (Dani 2026-12-18: „Meta és Steam is külön és egyben is”). Közös összeg csak azonos pénznemnél – átváltás (becslés) nincs. */
+export type MonthRow = { month: string; partialTo: string | null; steam: PlatformMonth | null; meta: PlatformMonth[];
+  total: { units: number | null; net: number; currency: string } | null; totalNote: string | null };
 export type OwnFinance = {
+  monthly: MonthRow[];
   steam: { coverage: string; periods: Cmp<Money>[]; games: GameRow[] } | null;
   wishlist: { last: string; periods: Cmp<WlSum>[]; lagging: { appid: string; name: string; last: string }[] } | null;
   csv: CsvRow[];
@@ -103,5 +108,28 @@ export async function ownFinance(): Promise<OwnFinance> {
       unitsPct: p && units !== null && p.units !== null ? changePct(units, p.units) : null,
       netPct: p && net !== null && nn(p.net) !== null ? changePct(net, nn(p.net)!) : null });
   }
-  return { steam, wishlist, csv };
+  // havi összesítő: Steam (automatikus letöltés; ha abban a hónapban nincs, a feltöltött Steam-CSV) + Meta (feltöltött CSV) + együtt
+  const steamApi = coverage ? await q<{ month: string; units: number; usd: string }>(
+    `SELECT to_char(date, 'YYYY-MM') AS month, coalesce(sum(net_units_sold) FILTER (WHERE coalesce(line_item_type, '') !~* 'micro'), 0)::int AS units,
+       coalesce(sum(net_sales_usd), 0)::text AS usd FROM steam_fin_rows WHERE date <= $1::date GROUP BY 1`, [coverage]) : [];
+  const ym = (m: string) => m.slice(0, 7);
+  const months = [...new Set([...steamApi.map((r) => r.month), ...csvRows.map((r) => ym(r.month))])].sort().reverse().slice(0, 3);
+  const monthly: MonthRow[] = months.map((m) => {
+    const api = steamApi.find((r) => r.month === m);
+    const steamCsv = csvRows.filter((r) => r.platform === 'steam' && ym(r.month) === m);
+    const steamM: PlatformMonth | null = api ? { units: n(api.units), net: round2(n(api.usd)), currency: 'USD', source: 'api' }
+      : steamCsv.length === 1 ? { units: steamCsv[0].units, net: nn(steamCsv[0].net), currency: steamCsv[0].currency, source: 'csv' } : null;
+    const meta: PlatformMonth[] = csvRows.filter((r) => r.platform === 'meta' && ym(r.month) === m).map((r) => ({ units: r.units, net: nn(r.net), currency: r.currency, source: 'csv' }));
+    const parts = [...(steamM ? [steamM] : []), ...meta];
+    const curs = new Set(parts.map((x) => (x.currency ?? '').toUpperCase()));
+    let total: MonthRow['total'] = null, totalNote: string | null = null;
+    if (steamCsv.length > 1 && !api) totalNote = 'A Steam-CSV-ben ebben a hónapban több pénznem van – nem összegzem.';
+    else if (parts.length < 2) totalNote = null;
+    else if (curs.size !== 1 || curs.has('')) totalNote = 'Eltérő vagy hiányzó pénznem – közös összeget nem számolok (átváltás becslés volna).';
+    else if (parts.some((x) => x.net === null)) totalNote = 'Valamelyik platformnál hiányzik a nettó összeg.';
+    else total = { units: parts.every((x) => x.units !== null) ? parts.reduce((a, x) => a + x.units!, 0) : null, net: round2(parts.reduce((a, x) => a + x.net!, 0)), currency: [...curs][0] };
+    const partialTo = api && coverage && ym(coverage) === m && dayAdd(coverage, 1).slice(0, 7) === m ? coverage : null;
+    return { month: m, partialTo, steam: steamM, meta, total, totalNote };
+  });
+  return { steam, wishlist, csv, monthly };
 }

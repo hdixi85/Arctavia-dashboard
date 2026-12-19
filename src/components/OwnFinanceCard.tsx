@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { Cmp, Money, OwnFinance, WlSum } from '@/lib/own-finance';
+import type { Cmp, Money, MonthRow, OwnFinance, PlatformMonth, WlSum } from '@/lib/own-finance';
 
 /**
  * 💰 Saját eladások a Ma oldalon (BIZALMAS, csak admin – a szülő oldal csak adminnak kéri le és rendereli).
@@ -33,9 +33,21 @@ function WlRow({ c }: { c: Cmp<WlSum> }) {
   </div>;
 }
 
+const amount = (x: PlatformMonth) => `${x.units !== null ? `${nf.format(x.units)} db` : 'darab nincs'} · ${x.net !== null ? `nettó ${uf.format(x.net)}${x.currency ? ` ${x.currency}` : ''}` : 'nettó nincs'}`;
+function MonthBlock({ r }: { r: MonthRow }) {
+  return <div data-testid="fin-month">
+    <b>{month(r.month)}</b>{r.partialTo && <span className="tiny muted"> (folyamatban, {day(r.partialTo)}-ig)</span>}
+    <div>Steam: {r.steam ? <>{amount(r.steam)}{r.steam.source === 'csv' && <span className="tiny muted"> (feltöltött fájl)</span>}</> : <span className="muted">nincs adat</span>}</div>
+    <div>Meta Quest: {r.meta.length ? r.meta.map((x, i) => <span key={i}>{i ? ' + ' : ''}{amount(x)}</span>) : <span className="muted">nincs adat (havi fájl kell)</span>}</div>
+    {r.total && <div data-testid="fin-month-total"><b>Együtt: {r.total.units !== null ? `${nf.format(r.total.units)} db · ` : ''}nettó {uf.format(r.total.net)} {r.total.currency}</b></div>}
+    {r.totalNote && <div className="tiny b-warn">{r.totalNote}</div>}
+  </div>;
+}
+
 export function OwnFinanceCard({ f }: { f: OwnFinance }) {
   const head = f.steam?.periods.find((p) => p.len === 7);
-  const empty = !f.steam && !f.wishlist && !f.csv.length;
+  const monthly = f.monthly ?? [];
+  const empty = !f.steam && !f.wishlist && !f.csv.length && !monthly.length;
   return (
     <details className="exec" data-testid="fin-card" style={{ marginTop: 8 }}>
       <summary style={{ cursor: 'pointer' }}><b>💰 Saját eladások</b> <span className="tiny muted">· bizalmas, csak admin</span><br />
@@ -43,7 +55,13 @@ export function OwnFinanceCard({ f }: { f: OwnFinance }) {
           ? <>Steam, utolsó 7 nap: {nf.format(head.cur.units)} db · nettó {usd(head.cur.usd)}<Pct p={head.usdPct} /></>
           : empty ? 'Még nincs saját eladási adat.' : 'Steam-eladás még nincs letöltve.'}</span> <span className="tiny lnk">Megnyitom</span></summary>
       <div className="small stack" style={{ gap: 8, marginTop: 6 }} data-testid="fin-body">
-        {empty && <div className="tiny muted" data-testid="fin-empty">Steam-letöltés vagy havi CSV kell hozzá: Beállítások → Saját eladási adatok.</div>}
+        {empty && <div className="tiny muted" data-testid="fin-empty">Steam-letöltés vagy havi CSV kell hozzá: Beállítások → Saját eladási adatok. Ha a Steam-letöltés fut, de adat nem jön, ott látod az okát.</div>}
+
+        {monthly.length > 0 && <section className="stack" style={{ gap: 6 }} data-testid="fin-monthly">
+          <div className="sec">Havonta – Steam, Meta és együtt</div>
+          {monthly.map((r) => <MonthBlock key={r.month} r={r} />)}
+          <div className="tiny muted">Steam: az automatikus letöltésből (ha abban a hónapban nincs, a feltöltött fájlból); Meta: a feltöltött havi fájlból. Közös összeg csak azonos pénznemnél – átváltás nincs.</div>
+        </section>}
 
         {f.steam && <section className="stack" style={{ gap: 6 }}>
           <div className="sec">Steam-eladás</div>
