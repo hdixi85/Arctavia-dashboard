@@ -76,6 +76,24 @@ describe('Elavult tervezet (közben új partnerlevél jött)', () => {
     expect((await pendingForChat()).threads.some((x) => x.providerThreadId === s.providerThreadId)).toBe(false);   // nem kerül vissza újra
   });
 
+  it('2026-12-19: új levélre átírt tervezetről lekerül a régi levél kockázati jelölése és határideje; ugyanarra a levélre írt szövegnél megmarad', async () => {
+    const s = await makeStale();
+    const risky = `UPDATE drafts SET risk_flags = '{szerzodes}', risk_note = 'régi levél', decision_deadline = '2026-12-31' WHERE id = $1`;
+    const flags = async () => (await q1<{ risk_flags: string[]; risk_note: string; decision_deadline: string | null }>(`SELECT risk_flags, risk_note, decision_deadline FROM drafts WHERE id = $1`, [s.draftId]))!;
+    await q(risky, [s.draftId]);
+    const { id: keyId } = await createIngestKey(uid, 'teszt');
+    await ingestBriefing({ items: [item(s.providerThreadId, s.newInProvider)] }, keyId);
+    expect((await draft(s.draftId)).reply_to_message_id).toBe(s.newIn);
+    expect(await flags()).toEqual({ risk_flags: [], risk_note: '', decision_deadline: null });
+    // ugyanarra (a legutolsó) levélre: a jelölés a partner leveléről szól → marad
+    await q(risky, [s.draftId]);
+    await q(`DELETE FROM briefing_items WHERE thread_id = $1`, [s.threadId]);
+    const r = await ingestBriefing({ items: [item(s.providerThreadId, s.newInProvider, { reply: 'Hi Lena,\n\nThanks again, we are reviewing the page.\n\nBest,\nDani' })] }, keyId);
+    expect(r.results[0]).toMatchObject({ ok: true });
+    expect((await draft(s.draftId)).body).toContain('Thanks again');
+    expect(await flags()).toEqual({ risk_flags: ['szerzodes'], risk_note: 'régi levél', decision_deadline: '2026-12-31' });
+  });
+
   it('beragadt eset (Battle Chicks): az összefoglaló már megvan a legutolsó levélhez, de a tervezet elavult → mégis a chat sorába kerül', async () => {
     const s = await makeStale();
     const lm = (await q1<{ last_message_id: string }>(`SELECT last_message_id FROM mail_threads WHERE id = $1`, [s.threadId]))!.last_message_id;
