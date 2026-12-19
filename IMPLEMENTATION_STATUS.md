@@ -1013,7 +1013,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Ellenőrzés:** `tests/social-inbox.test.ts` 15 teszt; mutáció 12/14 elkapva, a 2 nem elkapott más védelem miatt egyenértékű (pl. a megválaszolt komment külön lépésben is kikerül a sorból); e2e +23 ellenőrzés. Teljes: vitest 789/789, e2e 648/648. Képernyőképek: `kepernyokepek-21/`.
 - **Még nincs:** központi AI-chat a lista alján, tömeges jóváhagyás, keresés / dátum- és felelős-szűrő, mérőszámok, automatikus olvasás / küldés a többi platformon (hivatalos hozzáférés kell: Meta-app review, TikTok API for Business, Reddit-jóváhagyás, Discord bot).
 
-## 73. Tanulás a régi levelezésből – csak olvasó végpont (Dani 2026-12-14, 46A (2); 2026-12-19: „Ilyen sorrendben”) – munkaágon
+## 73. Tanulás a régi levelezésből – csak olvasó végpont (Dani 2026-12-14, 46A (2); 2026-12-19: „Ilyen sorrendben”) – élesben (PR #85, 2026-12-19)
 - **Cél:** a Claude lássa a korábbi levelezéseinket a mi válaszainkkal együtt, és ahol nem egyértelmű, hogyan döntött Dani, a chatben számozott kérdést tegyen fel. A válaszokból szabály CSAK Dani kifejezett utasítására lesz (a meglévő `POST /api/ingest/autonomy` `chatAnswers`).
 - **Végpont:** `GET /api/ingest/history?before=…&limit=…` (betöltési kulccsal, max. 30 / oldal, `next` a régebbi oldalhoz, `total`). Nincs POST, semmit nem ír.
 - **Mit ad:** azok a levelezések, amelyekben van bejövő levél ÉS emberi (nem AUTO) válaszunk; a rejtett, belső és tájékoztató kimarad. Levelezésenként a legutóbbi 10 levél (4000 karakter, kulcs kitakarva).
@@ -1021,6 +1021,15 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** `src/lib/history-learning.ts`, `src/app/api/ingest/history/route.ts`; migráció nincs.
 - **Ellenőrzés:** `tests/history-learning.test.ts` 5 teszt (szűrés, sentBy / aiDraft, kulcs-kitakarás, lapozás, 401 kulcs nélkül, semmit nem ír); mutáció 4/4 elkapva.
 - Ütemezett futásban nem használjuk.
+- **Eredmény (Dani 2026-12-19):** 10 kérdés a 110 saját (Gmailből küldött) válasza és a 159 közös szabály összevetéséből → 8 új aktív közös szabály (167). Lásd 74.
+
+## 74. Ingyen példány más játékából → magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”) – munkaágon
+- **Mit csinál:** ha valaki egy NEM általunk kiadott játékból (pl. GTA VI) kér ingyen példányt / kulcsot / ajándékot, a chat a briefingben `spam = {verdict: "spam", reason, freeCopyOf: "<játék neve a levélből>"}`-t ad, és az app **kattintás nélkül** elrejti
+  (ugyanaz, mint a kézi „Spam” döntés: Elrejtett fül, „Nem igényel választ”, a tervezet elvetve; az automatikus olvasottság a szokásos módon). Tudatos eltérés a 41. pont „elrejteni ember dönt” szabályától – csak erre az egy esetre.
+- **Óvatosság (az app ellenőrzi, nem csak a chat):** csak admin kulcsával; még nem írtunk ennek a feladónak és ebbe a levelezésbe; a kért játék neve szó szerint szerepel a levélben; a játék nem a miénk (nincs hozzá saját eladási adat vagy kiadható kulcs).
+  Ha bármelyik nem teljesül, csak a szokásos spam-javaslat marad (ember dönt). Feladói szabály nem készül. A Gmailből semmi nem törlődik, és nem kerül a Gmail Spam mappájába (az 30 nap után törölne). Napló: `auto_spam_free_copy`.
+- **Kód:** `autoSpamFreeCopy` a `src/lib/spam.ts`-ben, `SpamSuggestion.freeCopyOf`, a briefing-betöltés (`src/lib/ingest.ts`) és a chat utasítása; migráció nincs.
+- **Ellenőrzés:** `tests/spam-chat.test.ts` +4 teszt (elrejti; saját játék; ismert feladó; név nincs a levélben / nincs freeCopyOf); mutáció 3/3 elkapva.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
