@@ -99,12 +99,12 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
 
 export type CreateOpts = { channel?: OutreachChannel; templateId?: string | null; mode?: Mode; ccMark?: boolean };
 
-/** Utánkövetés napjai az első elküldött megkeresés után (V1.8 5.: „follow-up javaslat 5 és 12 nap, max. 2”). */
-export const FOLLOWUP_DAYS = [5, 12] as const;
+/** Utánkövetés napjai az első elküldött megkeresés után. V1.8 5.: „5 és 12 nap, max. 2” – Dani döntése (2026-12-19, tudatos eltérés): creatornál egy utánkövetés, a 12. napon. */
+export const FOLLOWUP_DAYS = [12] as const;
 
 /**
  * Miért nem készülhet megkeresés (null = készülhet): tiltólista, leiratkozás, nyitott megkeresés / chatre váró kérés ehhez a játékhoz, 30 napon belüli megkeresés.
- * Cél szerint (V1.8 11.): az utánkövetés csak elküldött, válasz nélküli megkeresés után mehet, legfeljebb 2-szer (5. és 12. nap);
+ * Cél szerint (V1.8 11.): az utánkövetés csak elküldött, válasz nélküli megkeresés után mehet, egyszer, a 12. napon (Dani 2026-12-19);
  * a köszönet csak annak, akit ehhez a játékhoz már megkerestünk (rá nem vonatkozik a 30 napos szünet).
  */
 export async function outreachSkipReason(cid: string, gameId: string, goal: Goal = 'bemutatkozas'): Promise<string | null> {
@@ -125,10 +125,10 @@ export async function outreachSkipReason(cid: string, gameId: string, goal: Goal
     if (!h?.first_sent) return `${c.name}: ehhez a játékhoz még nem ment ki megkeresés – ${goal === 'utankovetes' ? 'utánkövetés' : 'köszönet'} csak utána.`;
     if (goal === 'koszonet') return null;
     if (h.replied) return `${c.name}: már válaszolt – utánkövetés nem kell.`;
-    if (h.followups >= MAX_FOLLOWUPS) return `${c.name}: már ${MAX_FOLLOWUPS} utánkövetés kiment – több nem (a leírás szerint ezután szünet).`;
+    if (h.followups >= MAX_FOLLOWUPS) return `${c.name}: már kiment ${MAX_FOLLOWUPS === 1 ? 'az' : MAX_FOLLOWUPS} utánkövetés – több nem.`;
     const days = FOLLOWUP_DAYS[h.followups];
     const due = new Date(new Date(h.first_sent).getTime() + days * 86_400_000);
-    if (due.getTime() > Date.now()) return `${c.name}: a(z) ${h.followups + 1}. utánkövetés az első megkeresés után ${days} nappal mehet (${due.toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' })}).`;
+    if (due.getTime() > Date.now()) return `${c.name}: ${MAX_FOLLOWUPS === 1 ? 'az' : `a(z) ${h.followups + 1}.`} utánkövetés az első megkeresés után ${days} nappal mehet (${due.toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' })}).`;
     return null;
   }
   const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);

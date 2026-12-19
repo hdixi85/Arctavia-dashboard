@@ -30,6 +30,7 @@ import { buildUntested } from './build-detect';
  */
 export { CATEGORIES, CAT_LABEL, type Category } from './autonomy-categories';
 import { CATEGORIES, CAT_LABEL, GATE_OPTIONAL, PROBA_OPTIONAL, type Category } from './autonomy-categories';
+import { conflictCategories } from './rule-conflicts';
 /** A chatnek: mikor melyik kategória (és mikor egyik sem). */
 export const CAT_HELP: Record<Category, string> = {
   elso_pitch: 'Új játékot küldtek be (első megkeresés), és a válasz köszönet + a következő lépés (pl. mit nézünk meg, mit kérünk); általunk ajánlott összeg, ár, feltétel nélkül (a játék tervezett eladási árának megkérdezése rendben van).',
@@ -416,6 +417,7 @@ export const AUTO_BLOCK_LABEL = {
   futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
   coach: 'Nyitott „Mit változtassak?” kérés.',
   spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
+  szabaly_utkozes: 'Két közös szabály ellentmond egymásnak ebben a témában – amíg nem döntesz róla (Levelek → Szabályok), nem megy ki magától.',
   nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az előszűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
   lezaras_feltetel: 'Lezárás, de a feltételei nem teljesülnek (nincs ellenőrzött indoklás, vagy a játékot már tesztelték, „Kell” döntés van, kipróbálatlan build, illetve az előszűrésen átment) – ember dönt.',
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
@@ -435,7 +437,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** a bejövő (utolsó) levél szövege – a jogi szavak szerveroldali ellenőrzéséhez (2026-12-17, 5A) */
   inbound_text?: string;
   /** lezárás (Dani 2026-12-18): a chat ellenőrzött indoklása; a játékhoz van-e beküldött emberi teszt; „Kell” döntés; a legutóbbi előszűrés */
-  closing?: unknown; qa_tested?: boolean; kell?: boolean; prescreen?: string | null };
+  closing?: unknown; qa_tested?: boolean; kell?: boolean; prescreen?: string | null;
+  /** nyitott szabály-ütközés érinti a témáját (Dani 2026-12-19: „álljon meg a küldés”) */
+  rule_conflict?: boolean };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -456,7 +460,8 @@ async function candidates(): Promise<Candidate[]> {
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
     const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas' || r.cat === 'lezaras').map((r) => r.thread_id));
-    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id) }));
+    const conflictCats = await conflictCategories();
+    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
   });
 }
 
@@ -513,6 +518,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.futo) r.push('futo_projekt');
   if (d.coach_open) r.push('coach');
   if (d.spam) r.push('spam_gyanu');
+  if (d.rule_conflict) r.push('szabaly_utkozes');
   if (!r.length && new Date(d.updated_at).getTime() > now.getTime() - graceMinutes * 60_000) r.push('varakozas');
   return r;
 }

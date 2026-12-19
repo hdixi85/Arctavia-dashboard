@@ -1090,6 +1090,25 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Tartalmi szabályok: márkanév nincs a szövegben (az aláírás adja); ár / díj / garancia nincs; pozitív értékelést nem kér; fizetettnél „clearly disclosed as sponsored”; utánkövetésnél a leírás 19. F mondata („let us know and we won't keep following up”).
 - Ellenőrzés: `tests/outreach-goals.test.ts` (minden cél, minden mező kitölthető, nincs kitöltendő rész / ár / márkanév / értékelés-kérés, embargós sablon szó szerint jóváhagyható); mutáció 7/7; e2e: a 9 sablon a Sablonok fülön.
 
+## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – munkaágon
+- Dani döntései (2026-12-19): „Mehet, álljon meg a küldés, és creatornak 12 napnál egy utánkövetés”.
+- **Ütköző szabályok:** ha a közös szabályok változtak, a pendingben `ruleConflicts.needed = true`; a Claude a `/api/ingest/rule-conflicts` végponton lekéri az aktív közös szabályokat,
+  és az egymásnak ellentmondó párokat szó szerinti idézettel küldi vissza mindkettőből. Az app ellenőrzi az idézetet, az aktív állapotot és a verziót; ugyanazt a párt nem nyitja meg kétszer,
+  és az admin által „nem ütközik”-nek jelölt párt (ugyanazzal a verzióval) sem. Az ujjlenyomat csak akkor mentődik, ha közben nem változott szabály.
+- **Megáll az önálló küldés** (új ok: `szabaly_utkozes`): amíg egy érvényes ütközés nyitott, az érintett témá(k)ban semmi nem megy ki magától; ha valamelyik szabály minden levélre szól
+  (vagy a hatóköre nem egy téma neve), minden témában. Értesítés az adminnak (app + push).
+- **Döntés** (Levelek → Szabályok, „⚠️ Ütköző szabályok”, csak admin): 1. / 2. kikapcsolása, 1. / 2. átírása, „Nem ütközik”. Ha egy szabály változik (átírás, ki- / bekapcsolás,
+  visszaállítás), a jelzés magától lezárul („elavult”), és a következő ellenőrzés újranézi. Migráció 094 (`rule_conflicts`, `reply_rules.evidence`, `reply_rules.conflicts`).
+- **Javaslatnál jelzett ütközés:** a „Mit változtassak?” szabályjavaslatánál és a javításokból jött javaslatnál a Claude `conflictsWith`-ben jelezheti; csak a szó szerint ellenőrzött hivatkozás
+  marad meg, a kártyán figyelmeztetés látszik, és bekapcsoláskor nyitott ütközés lesz belőle.
+- **Szabályjavaslat ismétlődő javításból:** javítás = egy tervezet kézi átírása (az előtte lévő AI-változathoz képest) vagy egy elkészült „Mit változtassak?” kérés, az utolsó feldolgozás óta
+  (legfeljebb 30 napra visszamenőleg). A pendingben `ruleSuggestions.newCorrections`; 2-től a Claude a `/api/ingest/rule-suggestions` végponton kéri le, és javaslatot küld, ha ugyanaz a javítás
+  legalább 2 különböző levelezésben megismétlődik. Minden bizonyíték szó szerinti idézet, kézi átírásnál olyan rész, ami csak az egyik változatban van (tehát tényleg javítás). Duplikált szöveg nem kerül be.
+  A javaslat közös szabály-JAVASLAT (gazda nélkül): csak admin kapcsolhatja be; a kártyán a forrás (levelezés + idézet) látszik. Értesítés az adminnak. Levelet nem küld.
+- **Creator-utánkövetés:** egy utánkövetés, az első megkeresés után 12 nappal (`FOLLOWUP_DAYS = [12]`, `MAX_FOLLOWUPS = 1`). Tudatos eltérés a leírás 5. fejezetétől (5. és 12. nap, max. 2) – Dani döntése.
+  A levelezés 3 munkanapos emlékeztetője nem változott.
+- Ellenőrzés: `tests/rule-conflicts.test.ts` (11 teszt), `tests/outreach-goals.test.ts` (12 napos utánkövetés); mutáció 15/15; e2e: ütközés a Szabályok oldalon, kitalált idézet elutasítva, „2. kikapcsolása”, a javaslat forrása.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
