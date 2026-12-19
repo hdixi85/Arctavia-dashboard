@@ -1,6 +1,7 @@
 import { CATEGORIES, CAT_HELP, calibrationForChat, setDraftCategory, shadowCounts } from './autonomy';
 import type { Category } from './autonomy-categories';
 import { quoteFound } from './tracking';
+import { detachNonGameThreads } from './project-links';
 import { MAX_PER_THREAD, openTitles, pendingTaskChecks, storeTaskSuggestions, TaskSuggestionSchema, type StoreResult } from './task-suggestions';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -278,6 +279,8 @@ async function storeMailKind(providerThreadId: string, k: z.infer<typeof MailKin
   if (!quoteFound(k.quote, [...msgs.map((m) => m.body_text), msgs[0]?.subject ?? '', ...docs.map((d) => d.text)])) return false;
   // nem játékról szóló ajánlat: nem játékbeküldés (nem lesz belőle játék-adatlap / Publisher Score)
   await q(`UPDATE mail_threads SET mail_kind = $2, mail_kind_quote = $3, is_pitch = CASE WHEN $4 THEN false ELSE is_pitch END WHERE id = $1`, [t.id, k.type, k.quote, NON_GAME_OFFERS.has(k.type)]);
+  // ha a beérkezéskor már játék-adatlap lett belőle, leválasztjuk, és az üres adatlapot elrejtjük (Dani 2026-12-19)
+  if (NON_GAME_OFFERS.has(k.type)) await detachNonGameThreads(t.id);
   return true;
 }
 
