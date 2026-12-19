@@ -884,6 +884,20 @@ try {
   check('Marketingbüdzsé: admin-jóváhagyással (indokkal) rögzül, „Túllépve” jelzés', mApproved?.approval === 'jovahagyva' && /Megjelenési hét/.test(mApproved?.approval_reason ?? '') && await page.isVisible('[data-testid=mkt-level]:has-text("Túllépve")'), JSON.stringify(mApproved));
   check('Marketingbüdzsé: nem fizet, nem küld (nincs új kiküldési sor)', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sendJobsBefore);
   check('mobilon nincs vízszintes túlcsordulás (marketingbüdzsé)', await noOverflow());
+  // 10b. A marketingköltés a kalkulátorba (V1.8 10.): a napló összege közvetlen költség; „elsőként megtérül” csak szerződés szerint (kapcsoló)
+  await page.reload();
+  await page.waitForSelector('[data-testid=game-finance]');
+  await page.click('[data-testid=game-finance] details:has([data-testid=fin-marketing]) > summary');
+  const finMk = (await page.textContent('[data-testid=fin-marketing]')) ?? '';
+  check('Kalkulátor: marketingköltés a naplóból (85 000 + 20 000 = 105 000 Ft), kézzel nem írható', finMk.includes('105 000 Ft') && (await page.locator('[data-testid=fin-marketing] input[type=text]').count()) === 0, finMk.slice(0, 160));
+  check('Kalkulátor: „Marketingköltés (a közvetlen költségben)” sor az eredményben', await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketingköltés (a közvetlen költségben)")'));
+  check('Kalkulátor: megtérülés-sor csak a kapcsolóval', !(await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketing megtérülése")')));
+  await page.check('[data-testid=fin-mk-recoup]');
+  check('Kalkulátor: „elsőként megtérül” kapcsoló → megtérülés-sor', await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketing megtérülése")'));
+  check('mobilon nincs vízszintes túlcsordulás (kalkulátor marketinggel)', await noOverflow());
+  await page.locator('[data-testid=fin-marketing]').screenshot({ path: `${SHOTS}/p22-kalkulator-marketing.png` });
+  await page.locator('[data-testid=game-finance] [data-testid=finance-result]').screenshot({ path: `${SHOTS}/p22-kalkulator-eredmeny.png` });
+  await page.uncheck('[data-testid=fin-mk-recoup]');
   await page.click('[data-testid=mkt-add] > summary');
   await page.locator('[data-testid=mkt]').screenshot({ path: `${SHOTS}/p20-marketingbudzse.png` });
   await page.click('[data-testid=mkt-add] > summary');
