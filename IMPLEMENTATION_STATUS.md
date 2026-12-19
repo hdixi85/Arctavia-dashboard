@@ -1023,7 +1023,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Ütemezett futásban nem használjuk.
 - **Eredmény (Dani 2026-12-19):** 10 kérdés a 110 saját (Gmailből küldött) válasza és a 159 közös szabály összevetéséből → 8 új aktív közös szabály (167). Lásd 74.
 
-## 74. Ingyen példány más játékából → magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”) – munkaágon
+## 74. Ingyen példány más játékából → magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”) – élesben (PR #87, 2026-12-19)
 - **Mit csinál:** ha valaki egy NEM általunk kiadott játékból (pl. GTA VI) kér ingyen példányt / kulcsot / ajándékot, a chat a briefingben `spam = {verdict: "spam", reason, freeCopyOf: "<játék neve a levélből>"}`-t ad, és az app **kattintás nélkül** elrejti
   (ugyanaz, mint a kézi „Spam” döntés: Elrejtett fül, „Nem igényel választ”, a tervezet elvetve; az automatikus olvasottság a szokásos módon). Tudatos eltérés a 41. pont „elrejteni ember dönt” szabályától – csak erre az egy esetre.
 - **Óvatosság (az app ellenőrzi, nem csak a chat):** csak admin kulcsával; még nem írtunk ennek a feladónak és ebbe a levelezésbe; a kért játék neve szó szerint szerepel a levélben; a játék nem a miénk (nincs hozzá saját eladási adat vagy kiadható kulcs).
