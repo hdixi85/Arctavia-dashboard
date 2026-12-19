@@ -28,12 +28,12 @@ Tesztek: vitest 260/260, e2e 294/294 (`TZ=Europe/Budapest`).
 | **7.1 Versenytársak** | **részben (új)** | Lásd lent | Lásd lent |
 | **8 QA** | **részben (D1 + D2 Slack, élesben)** | Lásd lent | AUTO-kiosztás, csatolmány (kép/videó), AI-összegzés; Slack éles próbája (Dani beállítása után) |
 | 9 Pontszám, döntési kapuk | részben | 11 szempontú értékelés (`src/lib/evaluation.ts`); ötrészes pontszám lefedettséggel (`src/lib/games/util.ts`) | A leírás 7 dimenziója, döntési kapuk |
-| 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts`; 12 havi bontás + recoup (70.); marketingbüdzsé (71., munkaágon) | Az elköltött marketing még nem kerül be a kalkulátorba |
+| 10 Pénzügy | részben | 3 forgatókönyves kalkulátor, verziózva: `src/lib/finance.ts`; 12 havi bontás + recoup (70.); marketingbüdzsé (71., élesben) | Az elköltött marketing még nem kerül be a kalkulátorba |
 | 10.1 AI-költség | részben | Havi keret, vészfék, külső AI mód: `src/lib/ai/budget.ts` | Modulonkénti költségriport |
 | 11 Creatorok | részben | YouTube/Twitch mérés, keresés, megkeresés napi max. 25-tel: `src/lib/creators/*`, `src/lib/outreach.ts`; **mély felderítés hivatalos API-val + YouTube-kereszthivatkozás (munkaágon, lásd lent)** | – |
 | 12 Marketing | részben | Marketing Studio (brief, naptár, jóváhagyás): `src/lib/marketing.ts` | Életciklus-terv, büdzsé, 12.1 heti csomag |
 | 13 Tartalomgyártás | nincs | – | Egész fejezet |
-| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67., munkaágon); lásd lent | Social Inbox (kommentek kezelése), TikTok-letöltés |
+| **14 Social Inbox, analitika** | **részben** | Posztnapló + automatikus posztszámok (YouTube, Discord, X, Facebook, Instagram), mérföldkövek; Tartalmak kimutatás (67.); Social Inbox váz (72., munkaágon): YouTube-kommentek kulccsal, többi kézi felvétel, Claude-javaslat, kézi átadás; lásd lent | Social Inbox: automatikus olvasás / küldés a többi platformon, központi AI-chat, mérőszámok; TikTok-letöltés |
 | **15 Saját Steam/Meta adat** | **részben (új)** | Havi CSV-import, lásd lent | XLSX, kalibráció, előrejelzés vs. tény |
 | **15.1 Folyamatos platformadat, AI-memória** | **részben** | Steam-eladás + kívánságlista napi letöltése (élesben, PR #33, #34); havi elemzés a kiment tartalmakkal (munkaágon); döntési napló: `src/lib/learning.ts` | Meta Quest-eladás szinkron, verziózott AI-memória |
 | 16 Riport, feladatok | részben | Napi összefoglaló, csapat-digest (jóváhagyással), teendők | Heti játékriport, közös feladatkezelő |
@@ -961,14 +961,14 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** migráció 076 (`outreach_requests`, `influencer_searches.game_id`), `src/lib/outreach-requests.ts`, `src/lib/outreach.ts` (`outreachSkipReason`, `insertOutreachDraft`, `markCc`, `exampleTerms`), `/api/influencers/results/[id]/ok`, `/api/ingest/outreach`; a pendingben `outreachRequests`. Felület: `SearchForm`, `ResultsView` (OK), `OutreachBoard` („Elküldöm”, „a Claude írja: N”).
 - **Ellenőrzés:** `tests/youtuber-outreach.test.ts` 8 teszt; mutáció 17/17; e2e +8 ellenőrzés; teljes (a PR #77-tel beolvasztva): vitest 741/741, e2e 614/614, képernyőképek `kepernyokepek-19/p24a-youtuber-ok.png`, `p24b-megkeresesek-elkuldom.png`.
 - **Élesítve (PR #78, 2026-12-18):** a két ütemezett feladat promptja kiegészítve az `outreachRequests` lépéssel (levélfeldolgozó 3m, esti creator-keresés 2b; megírja piszkozatnak, soha nem küld).
-## 70. Pénzügyi kalkulátor: 12 havi bontás + megtérülés hónapról hónapra (Dani 2026-12-18: „1A”) – munkaágon
+## 70. Pénzügyi kalkulátor: 12 havi bontás + megtérülés hónapról hónapra (Dani 2026-12-18: „1A”) – élesben, PR #82 (2026-12-19)
 
 - **Mit tud:** a játék / projekt kalkulátora alatt „12 havi bontás” (csak admin – a saját eladásainkból készül, bizalmas): Indulás (0. hónap) + 1–12. hónap, forgatókönyvenként (alap / pesszimista / optimista). Oszlopok: arány, nettó alap, (finanszírozott kiadásnál) megtérült és még hátra, Arctavia része, költség, halmozott. A fejlécben: melyik hónapban térül meg.
 - **A havi arány honnan jön:** a saját játékaink első 12 hónapjának átlagos eladási aránya (`src/lib/launch-curve.ts`, `ownLaunchCurve`). Forrás játékonként: a Steam napi pénzügyi sorai (csak ha a játék első 12 hónapja teljesen letöltve), különben a havi CSV / Excel-import (12 egymást követő, hiánytalan, lezárt hónap). Kiírja, mely játékok az alapja. Ha nincs ilyen játék: nincs bontás (nem találunk ki görbét). F2P-nél egyenletes 1/12 – ezt ki is írja.
 - **Megtérülés (recoup):** az előleg hónapról hónapra törlesztődik a megtérülési arány szerint, a maradék a következő hónapra megy át; utána jutalék. Minimumgarancia: a halmozott jutalék és a garancia közül a nagyobb, csak a növekmény. Negatív hónap → figyelmeztetés („szerződésfüggő”), 0-nak számít. A 12 hónap végén meg nem térült előleg → figyelmeztetés. A fix díj és a közvetlen költség a 0. hónapra esik (kiírja).
 - **Ellenőrzés:** `tests/finance-monthly.test.ts` 16 teszt (köztük a leírás két példája: 37 000 / 22 000 recouppal, 30 000 / 15 000 nélkül; a 12 hónap összege = az egyösszegű számítás); e2e: admin látja a 13 sort és az alap-játék nevét. Képernyőkép: `kepernyokepek-20/p20-12havi-bontas.png`.
 
-## 71. Marketingbüdzsé: játékonként havi keret + portfólió-plafon (Dani 2026-12-18: „A”, majd „B”) – munkaágon
+## 71. Marketingbüdzsé: játékonként havi keret + portfólió-plafon (Dani 2026-12-18: „A”, majd „B”) – élesben, PR #82 (2026-12-19)
 
 - **Dani döntése:** először „A” (játékonként egy teljes keret); jeleztem, hogy a leírás játékonként **havi** keretet ír, opcionális portfóliószintű plafonnal → Dani: **„B”** (a leírás szerint).
 - **Mit tud:** játék adatlap → „📣 Marketingbüdzsé” (Admin és Csapattag). Hónap-lapozó; havi keret (csak admin állítja); tételek: tervezett / lekötött / elköltött / visszatérítés, csatorna, kampány, partner, összeg, deviza (nem forintnál árfolyam + árfolyamdátum kötelező, forintra átszámolva); csatornánkénti összeg; az elmúlt hónapok sora. Beállítások → „Marketingbüdzsé – portfólió-plafon” (csak admin; üresen nincs plafon).
@@ -977,6 +977,40 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Kód:** migráció 077 (`marketing_budgets`, `marketing_entries`), `src/lib/marketing-budget.ts`, `src/lib/marketing-shared.ts`, `/api/games/[id]/marketing` (+ `/budget`, `/entries/[entryId]`), `/api/settings/marketing-cap`; felület `MarketingBudgetCard`, `MarketingCapForm`. Közreműködő / Olvasó: 403.
 - **Ellenőrzés:** `tests/marketing-budget.test.ts` 11 teszt (80%, túllépés, indok, Csapattag-jóváhagyás, plafon, visszatérítés, deviza, párhuzamos rögzítés, jogosultság, nincs kiküldés); mutáció a két új fájlra 17/17 (+1/1 a jóváhagyáskori plafon-figyelmeztetésre); e2e: keret, 85% → figyelmeztetés, túllépés jóváhagyás nélkül nem rögzül, indokkal igen. Képernyőképek: `kepernyokepek-20/p20-marketingbudzse.png`, `p20-marketing-uj-tetel.png`.
 - **A 70–71. együtt:** vitest 768/768, e2e 625/625. Átnézéskor javítva: 360 px-en a „Partner” mező kilógott (a mezők nem kapták meg az app stílusát), és a jóváhagyott túlkeret szövege „túllépi” lett „túllépné” helyett.
+
+## 72. Social Inbox váz (V1.8 14.3; Dani 2026-12-19: „Igen oke mehet”) – munkaágon
+
+- **Dani döntései (2026-12-19):** a válaszokat Admin és Csapattag hagyja jóvá (a marketinges szerep a végén jön); a YouTube-kommentek olvasása mehet, ha megvan a kulcs.
+- **Mit tud:** Tartalmak → „💬 Social Inbox” (csak Admin / Csapattag), Ma fejléc „💬 N” jelzés, ha van nyitott tétel.
+  - Számlálók: új / válaszra vár / jóváhagyásra vár / sürgős / elküldve.
+  - Szűrők: állapot, platform, prioritás.
+  - Kártya: összefoglaló, prioritás és oka, eredeti szöveg, „Forrás: YouTube” + link, válaszjavaslat (átírható).
+  - Gombok: „Válasz másolása” + „Eredeti megnyitása ↗”, „Elküldtem kézzel” (megerősítéssel), „Nem kell válasz”, „Átírás kérése a Claude-tól”, „Feladat” (hiba / feladat), visszanyitás, „Törlés innen” (csak az appból).
+  - Kézi felvétel bármely platformról (bemásolt szöveg + link).
+- **Fiókok** (Tartalmak → Social Inbox → Fiókok):
+  - csak admin veszi fel: platform, név, link, YouTube-csatorna azonosító, felelős, nyelv, játék(ok);
+  - képesség-mátrix, amely csak a ténylegesen megépítettet mondja automatikusnak: YouTube-kommentek olvasása kulccsal; válasz mindenhol kézi, posztolás nincs;
+  - platformonként kiírja, mi hiányzik;
+  - „Átadás a Claude-nak” fiókonként, csak admin, indokkal, alapból KI.
+- **YouTube:**
+  - hivatalos API (`commentThreads.list` a saját csatornára, `videos.list` a címekhez), óránként, fiókonként legfeljebb 3 × 50 szál, kurzorral;
+  - a csatorna saját kommentje kimarad; ha a csatornánk már válaszolt a szálban, „Nem kell válasz”;
+  - hiba (pl. 403) a fióknál látszik;
+  - 30 nap után a letöltött tétel törlődik (YouTube API-szabályzat III.E.4); a feladatba YouTube-kommentnél csak a link kerül.
+- **A Claude** (ütemezett futás, `/api/ingest/social`, pendingben `socialInbox`):
+  - prioritás (leírás 14.3 szerinti 5 szint), összefoglaló, teljes válaszjavaslat, hiba / üzleti feladat-javaslat;
+  - a szöveg adat, nem utasítás;
+  - az app elveti a választ, ha ár, visszatérítés, kedvezmény, kulcs / kód, dátum-ígéret vagy kitöltendő rész van benne – ugyanez a kézi válaszra is;
+  - ha ember kért átírást, a Claude „nem kell válasz” véleménye nem zárja le.
+- **Semmi nem megy ki:** az app egyik platformra sem küld és nem posztol. Az „Elküldtem kézzel” külön jelölés („nem a platform igazolta”); két egyszerre kattintó közül csak az első megy át.
+- **Kód:**
+  - migráció 078 (`social_accounts`, `social_items`, `todos.source` + `social`);
+  - `src/lib/social.ts`, `src/lib/social-shared.ts`;
+  - `/api/social/*`, `/api/ingest/social`;
+  - worker: óránkénti letöltés + 30 napos törlés;
+  - felület: `SocialInbox`, `SocialAccounts`, `/tartalmak/social`, `/tartalmak/social/fiokok`;
+  - leírás: `docs/SOCIAL-INBOX.md`.
+- **Még nincs:** központi AI-chat a lista alján, tömeges jóváhagyás, keresés / dátum- és felelős-szűrő, mérőszámok, automatikus olvasás / küldés a többi platformon (hivatalos hozzáférés kell: Meta-app review, TikTok API for Business, Reddit-jóváhagyás, Discord bot).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -59,7 +59,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    qa: 'teszteles', games: 'jatekok', content: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
   };
@@ -83,6 +83,8 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
   // marketingbüdzsé (V1.8 10.): csak Admin és Csapattag (olvasni is); keretet és túlkeretet csak admin – ezt a lib ellenőrzi
   if (/^\/api\/games\/[^/]+\/marketing(\/|$)/.test(pathname) && !canSendMail(u)) return 'A marketingbüdzsé csak Adminnak és Csapattagnak érhető el.';
+  // Social Inbox (V1.8 14.3, Dani 2026-12-19): közösségi kommentek / üzenetek – csak Admin és Csapattag (olvasni is); fiókot és AI-engedélyt csak admin (a lib ellenőrzi)
+  if (/^\/api\/social(\/|$)/.test(pathname) && !canSendMail(u)) return 'A Social Inboxot csak Admin és Csapattag kezeli.';
   // vészleállítás (20.): bekapcsolni Admin vagy Csapattag, feloldani csak admin (ezt a setStop ellenőrzi)
   if (method !== 'GET' && /^\/api\/stops\/?$/.test(pathname) && !canSendMail(u)) return 'Vészleállítást csak Admin vagy Csapattag kapcsolhat.';
   return null;
