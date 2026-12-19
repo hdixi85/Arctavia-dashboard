@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { computeFinance } from '@/lib/finance';
-import { gameMarketEvidence, saveGameFinance } from '@/lib/games/finance';
+import { gameMarketEvidence, saveGameFinance, withMarketing } from '@/lib/games/finance';
 import { financeDefaults } from '@/lib/projects';
 import { FinanceInputSchema } from '@/lib/schemas';
 import { badId, body, route } from '@/lib/http';
@@ -14,8 +14,10 @@ export const PUT = route<{ params: Promise<{ id: string }> }>(async (req, u, { p
   if (!canSendMail(u)) return Response.json({ error: 'Ehhez nincs jogosultságod.' }, { status: 403 });
   const b = B.safeParse(await body(req));
   if (badId(id) || !b.success) return Response.json({ error: 'Érvénytelen bemenet.' }, { status: 400 });
-  const result = computeFinance(b.data.inputs, (await financeDefaults()).defaults, await gameMarketEvidence(id));
+  // a marketingköltés mindig a játék marketingnaplójából jön (a kliens értéke nem számít); a mentett verzió ezt az értéket rögzíti
+  const inputs = await withMarketing(id, b.data.inputs);
+  const result = computeFinance(inputs, (await financeDefaults()).defaults, await gameMarketEvidence(id));
   if (b.data.dryRun) return Response.json({ result });
   if (result.errors.length) return Response.json({ error: result.errors.join(' '), result }, { status: 400 });
-  return Response.json({ version: await saveGameFinance(id, b.data.inputs, u.id, b.data.expectedVersion), result });
+  return Response.json({ version: await saveGameFinance(id, inputs, u.id, b.data.expectedVersion), result });
 });

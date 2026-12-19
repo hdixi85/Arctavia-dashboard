@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { VoiceView } from '@/lib/games/review-analysis';
+import { trendKey } from '@/lib/games/topic-trend';
 
 /**
  * Versenytársak 2. rész (leírás 7.1): mit írnak a játékosok a Steam-értékelésekben.
@@ -93,11 +94,16 @@ export function PlayerVoice({ gameId, v, hasCompetitors }: { gameId: string; v: 
           <b>Témák</b>
           {l.topics.map((t, i) => <div key={i} className="stack" style={{ gap: 2 }} data-testid="voice-topic">
             <div style={{ overflowWrap: 'anywhere' }}><b>{t.label}</b> <span className="tiny muted">({KIND[t.kind] ?? t.kind})</span></div>
-            {t.perGame.map((p) => <div key={p.gameId} className="tiny" data-testid="voice-topic-game">
+            {t.perGame.map((p) => { const m = l.trend?.marks[trendKey(p.gameId, t.category, t.kind)]; return <div key={p.gameId} className="tiny" data-testid="voice-topic-game">
               {name(p.gameId)}: {p.mentions} / {p.n} értékelés említi ({p.n ? Math.round((p.mentions / p.n) * 100) : 0}%)
-            </div>)}
+              {m && p.mentions > 0 && <span data-testid="voice-topic-trend" className={m.status === 'uj' ? 'b-warn' : 'muted'}> · {m.status === 'uj' ? 'új' : `visszatérő (előző: ${m.prevMentions} / ${m.prevN}${m.prevN ? `, ${Math.round(((m.prevMentions ?? 0) / m.prevN) * 100)}%` : ''})`}</span>}
+            </div>; })}
             <Evidence ids={t.perGame.flatMap((p) => p.reviewIds.slice(0, 1))} l={l} />
           </div>)}
+          {l.trend && l.trend.gone.length > 0 && <details className="tiny" data-testid="voice-gone"><summary>Az előző elemzésben szerepelt, most nem ({l.trend.gone.length})</summary>
+            {l.trend.gone.map((g, i) => <div key={i} style={{ overflowWrap: 'anywhere' }}>{name(g.gameId)}: {g.label} ({KIND[g.kind] ?? g.kind}) – előző: {g.mentions} / {g.n}</div>)}
+          </details>}
+          {l.trend && <div className="tiny muted">Új / visszatérő: az előző elemzéshez ({new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date(l.trend.prevAt))}) képest, témakör és fajta szerint. A minta mindkétszer korlátozott – a változás jelzés, nem bizonyíték.</div>}
         </div>}
 
         {(l.unmetNeeds.length > 0 || l.featureMatrix.length > 0) && <div className="card stack small" style={{ gap: 6, minWidth: 0 }} data-testid="voice-needs">

@@ -1023,13 +1023,38 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Ütemezett futásban nem használjuk.
 - **Eredmény (Dani 2026-12-19):** 10 kérdés a 110 saját (Gmailből küldött) válasza és a 159 közös szabály összevetéséből → 8 új aktív közös szabály (167). Lásd 74.
 
-## 74. Ingyen példány más játékából → magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”) – munkaágon
+## 74. Ingyen példány más játékából → magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”) – élesben (PR #87, 2026-12-19)
 - **Mit csinál:** ha valaki egy NEM általunk kiadott játékból (pl. GTA VI) kér ingyen példányt / kulcsot / ajándékot, a chat a briefingben `spam = {verdict: "spam", reason, freeCopyOf: "<játék neve a levélből>"}`-t ad, és az app **kattintás nélkül** elrejti
   (ugyanaz, mint a kézi „Spam” döntés: Elrejtett fül, „Nem igényel választ”, a tervezet elvetve; az automatikus olvasottság a szokásos módon). Tudatos eltérés a 41. pont „elrejteni ember dönt” szabályától – csak erre az egy esetre.
 - **Óvatosság (az app ellenőrzi, nem csak a chat):** csak admin kulcsával; még nem írtunk ennek a feladónak és ebbe a levelezésbe; a kért játék neve szó szerint szerepel a levélben; a játék nem a miénk (nincs hozzá saját eladási adat vagy kiadható kulcs).
   Ha bármelyik nem teljesül, csak a szokásos spam-javaslat marad (ember dönt). Feladói szabály nem készül. A Gmailből semmi nem törlődik, és nem kerül a Gmail Spam mappájába (az 30 nap után törölne). Napló: `auto_spam_free_copy`.
 - **Kód:** `autoSpamFreeCopy` a `src/lib/spam.ts`-ben, `SpamSuggestion.freeCopyOf`, a briefing-betöltés (`src/lib/ingest.ts`) és a chat utasítása; migráció nincs.
 - **Ellenőrzés:** `tests/spam-chat.test.ts` +4 teszt (elrejti; saját játék; ismert feladó; név nincs a levélben / nincs freeCopyOf); mutáció 3/3 elkapva.
+
+## 75. Kisebb hiányok 1. csomag: marketing a kalkulátorban, ROI + érzékenység, heti riport bővítése, hasonló versenytárs (Dani 2026-12-19: „Mehet az 1-3”, „Akkor menjenek a kisebb hiányok”) – munkaágon
+- **Marketingköltés a kalkulátorba (V1.8 10.):** a játék marketingbüdzsé-naplójának összege (tervezett + lekötött + elköltött − visszatérítés, minden hónap) közvetlen költség; a szerver tölti ki (a kliens értéke nem számít), projektnél nincs.
+  Kapcsoló: „A szerződés szerint a marketingköltés elsőként megtérül” (alapból KI, nincs rejtett feltételezés) → R = min(N, C), a többi szabály a maradékon (a leírás példája: 37 000 / 22 000, recoup nélkül 30 000 / 15 000); a 12 havi bontásban hónapról hónapra görgetve. A Publisher Score pénzügyi része is ezzel számol, és új marketingtételnél újrapontoz.
+- **ROI, fedezet / emberóra, érzékenység (V1.8 10.):** forgatókönyvenként ROI = fedezet / közvetlen költség (finanszírozásnál + előleg), fedezet / tervezett óra; „Érzékenység: mi van, ha…” – az alap forgatókönyvben egyszerre egy bemenet változik 20%-kal (eladás ±, ár ±, órák és külső költség +), a teljes számítás újrafut.
+  Szerepenkénti óradíj és USD alapdeviza: Dani dönt (most egy óradíj és HUF).
+- **Heti riport (7.1, 16.):** + versenytárs-árváltozás (csak azonos pénznemű pillanatképek között), + a héten megjelent versenytárs-bejelentések (linkkel), + a héten rögzített marketing (napló; visszavont / jóváhagyásra váró nélkül; Admin / Csapattag), + saját Steam-kívánságlista (BIZALMAS, csak admin; amíg nem teljes, frissül). A régi riportok változatlanok.
+- **Hasonló versenytárs javaslata (7.1):** Versenytársak fül → „Kérek javaslatot” → a Claude a következő feldolgozáskor bolti linkkel (Steam / Meta Quest) és indoklással javasol (`/api/ingest/competitor-suggestions`, pendingben `competitorSuggestions`).
+  Az app ellenőriz: csak bolti link, nem a saját játék, nem már versenytárs, nem korábban javasolt / elutasított, legfeljebb 8. „Felveszem” → versenytárs (a szokásos felvétellel); „Nem kell” → többé nem javasolja. Magától SOHA nem kerül a listára. Migráció 079 (a kimaradt szám – ne ütközzön a hibajavító szál 083-ával).
+- **Ellenőrzés:** `tests/finance-marketing.test.ts` 14, `tests/finance-roi.test.ts` 9, `tests/weekly-report.test.ts` +4, `tests/competitor-suggest.test.ts` 5 teszt; mutáció 5/5 + 2/2 + 4/4 + 4/4 elkapva; e2e: kalkulátor marketing / ROI / érzékenység, heti riport új blokkjai (csapattag a kívánságlistát nem látja), versenytárs-javaslat (kérés, javaslat, „Nem kell”, kulcs nélkül 401).
+
+- **Témák időbeli változása (7.1: „Különítsd el az új és visszatérő témákat”):** a „Mit mondanak a játékosok?” részben a legutóbbi kész elemzés témái az előző kész elemzéshez mérve: „új” vagy „visszatérő (előző: x / n, %)”, és lenyitható lista az eltűnt témákról.
+  Azonosítás: játékonként témakör + fajta (a téma címe futásonként más lehet; az azonos témakörbe eső címek említései összeadódnak). Előző elemzés nélkül nincs jelölés; eltűnt téma csak a mostani mintában is szereplő játéknál. Migráció nincs.
+  A patch előtti / utáni összevetés (szintén 7.1) még nincs: ahhoz a bejelentés dátumánál kettévágott minta kellene – következő lépés lehet.
+  Ellenőrzés: `tests/topic-trend.test.ts` 5 teszt, mutáció 5/5 elkapva; e2e: visszatérő téma az előző számmal, eltűnt téma a listában. A tiszta függvények külön fájlban (`src/lib/games/topic-trend.ts`), mert a kliensoldali komponens is használja (adatbázis-kód nélkül).
+
+## 76. Havi creator-összefoglaló (V1.8 16.: „havi creator discovery/refresh digest”; 11.: havi listafrissítés) – munkaágon
+- A hónap 2-án 9:00 (Budapest; `CREATOR_MONTHLY_TIME`) után egyszer, az előző naptári hónapról (a havi listafrissítés a hónap 1-jén indul); ha a futás kimaradt, a hónap későbbi napján pótolja.
+  Creatorok fül tetején „👥 Havi creator-összefoglaló” (alapból becsukva; az értesítésből `/kreatorok?havi=1` nyitva) + korábbi hónapok; értesítés (app + push) Admin / Csapattagnak.
+- Tartalom, MINDEN szám az adatbázisból: aktív / tiltott creatorok, új creatorok a hónapban forrás szerint (névvel, max. 10), tiltás / leiratkozás a hónapban; havi frissítés (mért csatornák, utolsó teljes frissítés, még váró csatornák);
+  felkutatás (keresések, ÚJ találatok – a demó és a korábban már megtalált nélkül); megkeresések (kérés a Claude-nak, elküldve, válasz, sikertelen küldés);
+  követőszám-változás: a két összefoglaló készítésekor rögzített csatornánkénti érték különbsége (a csatorna adatlapján szereplő szám) – az első összefoglalónál nincs összevetés; legnagyobb növekedés (5) és csökkenés (3).
+- Levelet NEM küld (a leírás e-mailes változata opcionális – nincs megépítve), senkit nem keres meg, AI nem kell. A „külön belső címzettlista” egyszerűsítve: Admin + Csapattag (Dani dönthet másképp).
+- Migráció 090 (`creator_monthly_reports`; a pillanatkép külön oszlopban, a felület nem kapja meg) – szándékosan nem 083, hogy a hibajavító szál számozásával ne ütközzön.
+- Ellenőrzés: `tests/creator-monthly.test.ts` 4 teszt (évváltás, időpont, egyszeri futás, értesítés csak Admin / Csapattagnak, demó / ismert találat kizárva, követőszám-különbség a következő hónapban); mutáció 6/7 elkapva (a 7. – `<` helyett `<=` az előző riport keresésénél – nem valódi hiány: egy hónap csak egyszer készül); e2e: becsukva / nyitva, számok, növekedés–csökkenés, korábbi hónap, 360 px.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

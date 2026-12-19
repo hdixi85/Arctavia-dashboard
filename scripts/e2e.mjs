@@ -884,6 +884,30 @@ try {
   check('Marketingbüdzsé: admin-jóváhagyással (indokkal) rögzül, „Túllépve” jelzés', mApproved?.approval === 'jovahagyva' && /Megjelenési hét/.test(mApproved?.approval_reason ?? '') && await page.isVisible('[data-testid=mkt-level]:has-text("Túllépve")'), JSON.stringify(mApproved));
   check('Marketingbüdzsé: nem fizet, nem küld (nincs új kiküldési sor)', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sendJobsBefore);
   check('mobilon nincs vízszintes túlcsordulás (marketingbüdzsé)', await noOverflow());
+  // 10b. A marketingköltés a kalkulátorba (V1.8 10.): a napló összege közvetlen költség; „elsőként megtérül” csak szerződés szerint (kapcsoló)
+  await page.reload();
+  await page.waitForSelector('[data-testid=game-finance]');
+  await page.click('[data-testid=game-finance] details:has([data-testid=fin-marketing]) > summary');
+  const finMk = ((await page.textContent('[data-testid=fin-marketing]')) ?? '').replace(/\s/g, ' ');   // a hu-HU ezres elválasztó nem törő szóköz
+  check('Kalkulátor: marketingköltés a naplóból (85 000 + 20 000 = 105 000 Ft), kézzel nem írható', finMk.includes('105 000 Ft') && (await page.locator('[data-testid=fin-marketing] input[type=text]').count()) === 0, finMk.slice(0, 160));
+  check('Kalkulátor: „Marketingköltés (a közvetlen költségben)” sor az eredményben', await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketingköltés (a közvetlen költségben)")'));
+  check('Kalkulátor: megtérülés-sor csak a kapcsolóval', !(await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketing megtérülése")')));
+  await page.check('[data-testid=fin-mk-recoup]');
+  check('Kalkulátor: „elsőként megtérül” kapcsoló → megtérülés-sor', await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketing megtérülése")'));
+  check('mobilon nincs vízszintes túlcsordulás (kalkulátor marketinggel)', await noOverflow());
+  await page.locator('[data-testid=fin-marketing]').screenshot({ path: `${SHOTS}/p22-kalkulator-marketing.png` });
+  await page.locator('[data-testid=game-finance] [data-testid=finance-result]').screenshot({ path: `${SHOTS}/p22-kalkulator-eredmeny.png` });
+  await page.uncheck('[data-testid=fin-mk-recoup]');
+  // 10c. ROI, fedezet / emberóra és érzékenység (V1.8 10.)
+  const roiTxt = (await page.textContent('[data-testid=fin-roi]').catch(() => '')) ?? '';
+  check('Kalkulátor: ROI és fedezet / emberóra az alap forgatókönyvre', /%$/.test(roiTxt.trim()) && await page.isVisible('[data-testid=fin-pph]') && await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Megtérülés (ROI")'), roiTxt);
+  await page.click('[data-testid=fin-sensitivity] > summary');
+  const sensRows = await page.locator('[data-testid=fin-sensitivity] tbody tr').count();
+  const sensTxt = (await page.textContent('[data-testid=fin-sensitivity]')) ?? '';
+  check('Kalkulátor: érzékenység 5 sorral (eladás ±20%, ár ±20%, költség +20%)', sensRows === 5 && sensTxt.includes('Eladás −20%') && sensTxt.includes('Órák és külső költség +20%'), `${sensRows} sor`);
+  check('mobilon nincs vízszintes túlcsordulás (érzékenység)', await noOverflow());
+  await page.locator('[data-testid=fin-sensitivity]').screenshot({ path: `${SHOTS}/p23-kalkulator-erzekenyseg.png` });
+  await page.click('[data-testid=fin-sensitivity] > summary');
   await page.click('[data-testid=mkt-add] > summary');
   await page.locator('[data-testid=mkt]').screenshot({ path: `${SHOTS}/p20-marketingbudzse.png` });
   await page.click('[data-testid=mkt-add] > summary');
@@ -993,6 +1017,26 @@ try {
   await page.waitForSelector('[data-testid=competitors]');
   check('Versenytársak: üres állapotban felvételre biztat (nem vesz fel magától)', ((await page.textContent('[data-testid=comp-summary]')) ?? '').includes('Még nincs versenytárs')
     && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  // 7.1 hasonló versenytárs javaslata: kérés a Claude-nak; a javaslat NEM kerül magától a listára (ember dönt)
+  await page.click('[data-testid=comp-suggest-ask]');
+  await page.waitForSelector('[data-testid=comp-suggest-pending]', { timeout: 10000 }).catch(() => null);
+  const sreq = await one(`SELECT id FROM competitor_suggest_requests WHERE game_id = $1 AND done_at IS NULL`, [grId]);
+  check('Hasonló versenytárs: „Kérek javaslatot” → kérés a Claude-nak, a gomb helyén „a következő feldolgozáskor keres”', !!sreq && await page.isVisible('[data-testid=comp-suggest-pending]'));
+  // a Claude betöltését szimuláljuk (a betöltés ellenőrzéseit a vitest fedi)
+  await db.query(`UPDATE competitor_suggest_requests SET done_at = now() WHERE id = $1`, [sreq.id]);
+  await db.query(`INSERT INTO competitor_suggestions (game_id, request_id, url, url_key, name, reason) VALUES ($1, $2, 'https://store.steampowered.com/app/987650/', 'steam:987650', 'Suggested Rival E2E', 'Hasonló VR futójáték a Steamen, hasonló árkategóriában.')`, [grId, sreq.id]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=comp-suggestion]');
+  const stxt = (await page.textContent('[data-testid=comp-suggestion]')) ?? '';
+  check('Hasonló versenytárs: javaslat bolti linkkel és indoklással, Felveszem / Nem kell; a listán még nincs', stxt.includes('Suggested Rival E2E') && stxt.includes('Hasonló VR futójáték')
+    && await page.isVisible('[data-testid=comp-suggestion] a[href="https://store.steampowered.com/app/987650/"]') && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  check('Hasonló versenytárs: a betöltő végpont kulcs nélkül 401', (await page.request.get(BASE + '/api/ingest/competitor-suggestions')).status() === 401);
+  check('mobilon nincs vízszintes túlcsordulás (versenytárs-javaslat)', await noOverflow());
+  await page.locator('[data-testid=comp-suggest]').screenshot({ path: `${SHOTS}/p24-versenytars-javaslat.png` });
+  await page.click('[data-testid=comp-suggestion-reject]');
+  await page.waitForSelector('[data-testid=comp-suggestion]', { state: 'detached', timeout: 10000 }).catch(() => null);
+  check('Hasonló versenytárs: „Nem kell” → elutasítva, eltűnik, nem lett versenytárs', (await one(`SELECT status FROM competitor_suggestions WHERE game_id = $1`, [grId]))?.status === 'elutasitva'
+    && !(await page.isVisible('[data-testid=comp-suggestion]')) && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
   await page.fill('[data-testid=comp-input]', 'Zzqx Frost Rival E2E');
   await page.click('[data-testid=comp-add]');
   await page.waitForSelector('[data-testid=comp-candidates]', { timeout: 20000 });
@@ -1054,12 +1098,22 @@ try {
     featureMatrix: [{ feature: 'Multiplayer', perGame: [{ gameId: rival.id, value: 'nem_ismert', reviewIds: [] }] }],
     unmetNeeds: [{ text: 'Több pálya', reviewIds: [vIds[0]] }],
     actions: [{ title: 'Tartalom bővítése a megjelenés előtt', kind: 'fejlesztes', impact: 'magas', certainty: 'kozepes', urgency: 'kozepes', effort: 'nagy', reason: 'A versenytársnál visszatérő panasz a rövid játékidő.', reviewIds: vIds.slice(0, 2) }] };
+  // előző kész elemzés (10 napja): a „tartalom / gyengeség” visszatérő, a „stabilitás / hiba” azóta eltűnt (leírás 7.1: új és visszatérő témák)
+  const vPrev = { ...vResult, actions: [], unmetNeeds: [], topics: [
+    { label: 'Kevés pálya', category: 'tartalom', kind: 'gyengeseg', perGame: [{ gameId: rival.id, mentions: 5, n: 40, reviewIds: [] }] },
+    { label: 'Összeomlás betöltéskor', category: 'stabilitas', kind: 'hiba', perGame: [{ gameId: rival.id, mentions: 4, n: 40, reviewIds: [] }] }] };
+  await db.query(`INSERT INTO competitor_analyses (game_id, status, requested_at, collected_at, finished_at, sample, result) VALUES ($1, 'kesz', now() - interval '10 days', now() - interval '10 days', now() - interval '10 days', $2, $3)`, [grId, JSON.stringify(vSample), JSON.stringify(vPrev)]);
   await db.query(`INSERT INTO competitor_analyses (game_id, status, requested_at, collected_at, finished_at, sample, result) VALUES ($1, 'kesz', now(), now(), now(), $2, $3)`, [grId, JSON.stringify(vSample), JSON.stringify(vResult)]);
   await page.reload();
   await page.waitForSelector('[data-testid=voice-summary]', { timeout: 10000 }).catch(() => null);
   check('AI-összefoglaló jelölve (a chat készítette)', ((await page.textContent('[data-testid=voice-summary]')) ?? '').includes('AI-összefoglaló'));
   const vTopic = (await page.textContent('[data-testid=voice-topic]')) ?? '';
   check('téma: az app által számolt darabszám és arány (3 / 50, 6%)', vTopic.includes('3 / 50 értékelés említi (6%)'), vTopic.slice(0, 160));
+  const vTrend = (await page.textContent('[data-testid=voice-topic-trend]').catch(() => '')) ?? '';
+  check('téma-változás: visszatérő, az előző elemzés számával (5 / 40, 13%)', vTrend.includes('visszatérő (előző: 5 / 40, 13%)'), vTrend);
+  await page.click('[data-testid=voice-gone] > summary').catch(() => null);
+  const vGone = (await page.textContent('[data-testid=voice-gone]').catch(() => '')) ?? '';
+  check('eltűnt téma külön listában (az előző elemzésben volt, most nem)', vGone.includes('Összeomlás betöltéskor') && vGone.includes('előző: 4 / 40') && !vGone.includes('Kevés pálya'), vGone.slice(0, 160));
   await page.click('[data-testid=voice-topic] [data-testid=voice-evidence] > summary');
   check('bizonyíték: idézet az értékelésből', ((await page.textContent('[data-testid=voice-topic] [data-testid=voice-evidence]')) ?? '').includes('Way too short'));
   check('funkció bizonyíték nélkül: „nem ismert”', ((await page.textContent('[data-testid=voice-feature]')) ?? '').includes('nem ismert'));
@@ -1423,6 +1477,33 @@ try {
     const r = await page.request.post(BASE + '/api/creators/refresh', { data: {} });
     check('kézi frissítés kulcs nélkül: elutasítva (400)', process.env.YOUTUBE_API_KEY ? true : r.status() === 400, String(r.status()));
     await page.locator('[data-testid=creator-refresh]').screenshot({ path: `${SHOTS}/93-creator-frissites.png` });
+  }
+  {
+    // Havi creator-összefoglaló (V1.8 16.): a worker készíti a hónap 2-án – itt a mentett riportot mutatja (semmit nem számol újra)
+    const cmData = (month, extra) => ({ month, monthEnd: month.slice(0, 8) + '28',
+      list: { active: 12, blocked: 1, newTotal: 3, newByOrigin: { youtube: 2, kezi: 1 }, newCreators: [{ id: '00000000-0000-0000-0000-000000000001', name: 'Zz Havi Creator' }], blockedInMonth: 1 },
+      refresh: { lastSuccessAt: '2026-12-01T09:00:00Z', pending: 0, measuredInMonth: 9 },
+      followers: { prevMonth: null, prevAt: null, compared: 0, totalDelta: 0, up: [], down: [] },
+      discovery: { results: 7, byChannel: { youtube: 5, twitch: 2 }, searches: 2 },
+      outreach: { requested: 2, sent: 4, replied: 1, failed: 0 }, ...extra });
+    await db.query(`INSERT INTO creator_monthly_reports (month, headline, data) VALUES ('2026-10-01', 'Októberi fő mondat.', $1), ('2026-11-01', 'Múlt hónapban 3 új creator került a listára, 4 megkeresés ment ki.', $2) ON CONFLICT (month) DO NOTHING`,
+      [JSON.stringify(cmData('2026-10-01')), JSON.stringify(cmData('2026-11-01', { followers: { prevMonth: '2026-10-01', prevAt: '2026-10-02T08:00:00Z', compared: 9, totalDelta: 1240,
+        up: [{ creatorId: '00000000-0000-0000-0000-000000000001', name: 'Zz Havi Creator', platform: 'youtube', from: 10000, to: 11250, delta: 1250 }],
+        down: [{ creatorId: '00000000-0000-0000-0000-000000000002', name: 'Zz Csökkenő', platform: 'youtube', from: 5000, to: 4990, delta: -10 }] } }))]);
+    await page.goto(BASE + '/kreatorok');
+    check('havi creator-összefoglaló: alapból becsukva', await page.isVisible('[data-testid=creator-monthly]') && !(await page.isVisible('[data-testid=cm-body]')));
+    await page.goto(BASE + '/kreatorok?havi=1');
+    const cm = ((await page.textContent('[data-testid=creator-monthly]').catch(() => '')) ?? '').replace(/\s/g, ' ');
+    check('havi creator-összefoglaló: az értesítésből nyitva, a legutóbbi hónap (november) adataival', cm.includes('2026. november') && cm.includes('12 aktív creator') && cm.includes('2 YouTube-ról, 1 kézzel')
+      && cm.includes('7 új találat') && cm.includes('youtube: 5, twitch: 2') && !cm.includes('..') && cm.includes('4 elküldve, 1 válasz') && cm.includes('9 csatorna összevetve') && /összesen \+1 ?240/.test(cm), cm.slice(0, 400));
+    const cmUp = ((await page.textContent('[data-testid=cm-up]').catch(() => '')) ?? '').replace(/\s/g, ' ');
+    check('követőszám-változás: növekedés és csökkenés külön', cmUp.includes('10 000 → 11 250') && /\+1 ?250/.test(cmUp)
+      && ((await page.textContent('[data-testid=cm-down]').catch(() => '')) ?? '').includes('−10'), cmUp);
+    check('korábbi hónap lenyitható', ((await page.textContent('[data-testid=cm-older]').catch(() => '')) ?? '').includes('Októberi fő mondat.'));
+    await page.setViewportSize({ width: 360, height: 800 });
+    check('havi creator-összefoglaló: 360 px-en nincs vízszintes görgetés', await noOverflow());
+    await page.setViewportSize(devices['iPhone 13'].viewport);
+    await page.locator('[data-testid=creator-monthly]').screenshot({ path: `${SHOTS}/p25-creator-havi.png` });
   }
 
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
@@ -2898,8 +2979,12 @@ try {
     const data = { weekStart: '2026-12-07', weekEnd: '2026-12-13', at: new Date().toISOString(), mail: { inbound: 14, outbound: 9, auto: 4, pitches: 2 },
       decisions: { kell: 1, nemKell: 0, tovabbiAdat: 0, erdekel: 1, nemErdekel: 0 },
       games: [{ gameId: own.id, name: 'E2E Release Own', inbound: 3, outbound: 2, scoreBefore: 55, scoreAfter: 62, decisions: ['Döntés: Kell'] }], gamesTotal: 1,
-      competitors: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', reviewsFrom: 100, reviewsTo: 130, delta: 30, pctFrom: 90, pctTo: 91 }], competitorsTotal: 1 };
-    const secret = { sales: { coverage: '2026-12-13', complete: true, rows: [{ appid: '900077', name: 'E2E Release Own', gameId: own.id, units: 7, usd: 70.5, prevUnits: 5, prevUsd: 50 }] } };
+      competitors: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', reviewsFrom: 100, reviewsTo: 130, delta: 30, pctFrom: 90, pctTo: 91 }], competitorsTotal: 1,
+      competitorPrices: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', currency: 'USD', priceFrom: 19.99, priceTo: 14.99, discountFrom: 0, discountTo: 25 }],
+      competitorNews: [{ gameId: own.id, name: 'E2E Rival', title: 'Winter Update 1.2', url: 'https://store.steampowered.com/news/app/1/view/1', publishedAt: '2026-12-10T10:00:00Z' }], competitorNewsTotal: 1,
+      marketing: { totalHuf: 65000, byStatus: { tervezett: 20000, lekotott: 0, elkoltott: 50000, visszaterites: 5000 }, waiting: 1, games: [{ gameId: own.id, name: 'E2E Release Own', netHuf: 65000, entries: 3 }] } };
+    const secret = { sales: { coverage: '2026-12-13', complete: true, rows: [{ appid: '900077', name: 'E2E Release Own', gameId: own.id, units: 7, usd: 70.5, prevUnits: 5, prevUsd: 50 }] },
+      wishlist: { coverage: '2026-12-13', complete: true, adds: 16, deletes: 3, purchases: 1, gifts: 0, prev: { adds: 7, deletes: 0, purchases: 0, gifts: 0 } } };
     await one(`INSERT INTO weekly_reports (week_start, headline, data, secret) VALUES ('2026-12-07', 'Múlt héten 14 levél jött, 9 ment ki (4 magától), 1 játéknál történt valami.', $1, $2) RETURNING 1`, [JSON.stringify(data), JSON.stringify(secret)]);
     await page.goto(BASE + '/ma?heti=1');
     await page.waitForSelector('[data-testid=weekly-card]');
@@ -2909,6 +2994,14 @@ try {
     check('Heti riport: versenytárs-delta (100 → 130, +30)', ((await page.textContent('[data-testid=weekly-competitors]')) ?? '').includes('+30'));
     const ws = (await page.textContent('[data-testid=weekly-sales]')) ?? '';
     check('Heti riport: admin látja a saját eladást (7 db · 70,50 USD; előző hét 5 db)', ws.includes('7 db') && ws.includes('70,50 USD') && ws.includes('5 db'), ws);
+    const sp = (t) => (t ?? '').replace(/\s/g, ' ');
+    const wpr = sp(await page.textContent('[data-testid=weekly-prices]').catch(() => ''));
+    check('Heti riport: versenytárs-ár (19,99 → 14,99 USD, akció 0% → 25%)', wpr.includes('19,99 → 14,99 USD') && wpr.includes('akció 0% → 25%'), wpr);
+    check('Heti riport: versenytárs-bejelentés linkkel', await page.isVisible('[data-testid=weekly-news] a[href*="store.steampowered.com/news"]:has-text("Winter Update 1.2")'));
+    const wmk = sp(await page.textContent('[data-testid=weekly-marketing]').catch(() => ''));
+    check('Heti riport: marketing 65 000 Ft, bontással, 1 jóváhagyásra vár', wmk.includes('65 000 Ft') && wmk.includes('elköltött 50 000') && /visszatérítés −5 ?000/.test(wmk) && wmk.includes('1 túlkeretes tétel'), wmk);
+    const wwl = sp(await page.textContent('[data-testid=weekly-wishlist]').catch(() => ''));
+    check('Heti riport: admin látja a kívánságlistát (+16, −3, nettó +13)', wwl.includes('+16 hozzáadás') && wwl.includes('−3 törlés') && wwl.includes('nettó +13'), wwl);
     check('Heti riport: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     await page.locator('[data-testid=weekly-card]').screenshot({ path: `${SHOTS}/p19a-ma-heti-riport.png` });
     const ctxW = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
@@ -2922,7 +3015,8 @@ try {
     await pw.goto(BASE + '/ma?heti=1');
     await pw.waitForSelector('[data-testid=weekly-card]');
     const whtml = await pw.content();
-    check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50'));
+    check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50') && !whtml.includes('weekly-wishlist') && !whtml.includes('hozzáadás'));
+    check('Csapattag: a heti marketing-naplót látja (Admin / Csapattag)', await pw.isVisible('[data-testid=weekly-marketing]'));
     await ctxW.close();
   }
 

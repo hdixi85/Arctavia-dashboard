@@ -41,6 +41,13 @@ export type FinanceInputs = {
   reserveHuf?: number | null;          // külön becsült tartalék
   targetMarginPct?: number | null;     // üres → beállítás
   companyMinFeeHuf?: number | null;    // üres → beállítás
+  /**
+   * Marketingköltés (HUF) a játék marketingbüdzsé-naplójából: tervezett + lekötött + elköltött − visszatérítés (a jóváhagyásra váró / elutasított
+   * / visszavont tétel nem). A szerver tölti ki a naplóból (a kliens értéke nem számít) – az Arctavia közvetlen költsége (V1.8 10.).
+   */
+  marketingHuf?: number | null;
+  /** A szerződés szerint a marketingköltés a nettó bevételből ELSŐKÉNT megtérül (V1.8 10. vízesés-példa). Alap: nem (nincs rejtett feltételezés). */
+  marketingRecoupable?: boolean;
 };
 
 export type FinanceDefaults = {
@@ -55,6 +62,9 @@ export type ScenarioResult = {
   guaranteedHuf: number; variableHuf: number; arctaviaTotalHuf: number;
   recoupHuf: number; recouped: boolean | null; advanceHuf: number; developerNetHuf: number;
   directCostHuf: number; marginHuf: number; marginPct: number | null;
+  marketingHuf: number; marketingRecoupHuf: number;   // marketingköltés (a közvetlen költségben benne) és ebből a bevételből megtérült rész
+  roiPct: number | null;            // megtérülés: fedezet / közvetlen költség (null, ha nincs költség)
+  profitPerHourHuf: number | null;  // fedezet / tervezett emberóra (null, ha nincs óra)
 };
 
 export type FinanceResult = {
@@ -74,6 +84,33 @@ export type FinanceResult = {
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 const pctOk = (x: number | null, max = 100) => x === null || (x >= 0 && x < max);
+
+type ShareTerms = { funded: boolean; advance: number; recoupShare: number; commission: number | null; g: number; structure: FinanceInputs['dealStructure']; mktRecoup: number };
+/**
+ * Az Arctavia része egy nettó bevételi alapból (12 hónap egyben). Ha a marketing a szerződés szerint elsőként megtérül (mktRecoup > 0):
+ * R = min(N, C) az Arctaviáé, és a többi szabály a maradék (N − R) alapon fut (V1.8 10.: receipt = R + s × (N − R)).
+ */
+function arctaviaShare(netBase: number, t: ShareTerms) {
+  const mktR = Math.min(Math.max(0, netBase), t.mktRecoup);
+  const n = netBase - mktR;
+  let total: number, variableShown: number, recoup = 0, recouped: boolean | null = null;
+  if (t.funded) {
+    // recoup-sorrend: a nettó bevétel recoup-aránya az előleg megtérüléséig az Arctaviáé, utána a részesedés a maradékból
+    const rs = t.recoupShare / 100;
+    const consumed = rs > 0 ? Math.min(n, t.advance / rs) : n;
+    recoup = Math.min(t.advance, n * rs);
+    recouped = t.advance === 0 || n * rs >= t.advance;
+    const shareBase = Math.max(0, n - consumed);
+    variableShown = t.commission !== null ? shareBase * (t.commission / 100) : 0;
+    total = recoup + variableShown + t.g;
+  } else {
+    const variable = t.commission !== null ? n * (t.commission / 100) : 0;
+    // fix + %: összeadódik; garantált minimum: a jutalékba beszámít (a kettő közül a nagyobb)
+    total = t.structure === 'fix_plus_pct' ? t.g + variable : Math.max(t.g, variable);
+    variableShown = t.structure === 'fix_plus_pct' ? variable : Math.max(0, total - t.g);
+  }
+  return { total: total + mktR, variableShown, recoup, recouped, mktR };
+}
 
 export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketEvidence: 'nincs' | 'gyenge' | 'kozepes' | 'eros' = 'nincs'): FinanceResult {
   const errors: string[] = [];
@@ -120,6 +157,11 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
   const external = num(inp.externalCostHuf) ?? 0;
   const reserve = num(inp.reserveHuf) ?? 0;
   if (external < 0 || reserve < 0) errors.push('A költség és a tartalék nem lehet negatív.');
+  const mkt = num(inp.marketingHuf) ?? 0;
+  if (mkt < 0) errors.push('A marketingköltés nem lehet negatív.');
+  const mktRecoup = !!inp.marketingRecoupable && mkt > 0;
+  if (mkt > 0) assumptions.push(`Marketingköltés a marketingbüdzsé naplójából: ${fmtHuf(mkt)} (tervezett + lekötött + elköltött − visszatérítés) – közvetlen költségként számolva.`);
+  if (mktRecoup) assumptions.push(`A marketingköltés a szerződés szerint elsőként megtérül a nettó bevételből${funded ? ', az előleg előtt (a sorrend szerződésfüggő)' : ''}.`);
   let target = num(inp.targetMarginPct);
   if (target === null) target = def.targetMarginPct;
   if (target === null) missing.push('Célfedezet (%)');
@@ -128,7 +170,7 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
 
   // ---------- Költség és minimum díj ----------
   const hoursCost = hours !== null && hourly !== null ? hours * hourly : null;
-  const baseCost = hoursCost !== null ? hoursCost + external + reserve : null;
+  const baseCost = hoursCost !== null ? hoursCost + external + reserve + Math.max(0, mkt) : null;
   const minFee = baseCost !== null && target !== null ? baseCost / (1 - target / 100) : null;
   let recommended: number | null = null;
   let basis: 'szamitott' | 'ceges_minimum' | null = null;
@@ -158,31 +200,19 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     const grossHuf = gross * fx;
     const netBase = grossHuf * netFactor;
     const g = guaranteed ?? 0;
-    let total: number, variableShown: number, recoup = 0, recouped: boolean | null = null, shareBase = netBase;
-    if (funded) {
-      // recoup-sorrend: a nettó bevétel recoup-aránya az előleg megtérüléséig az Arctaviáé, utána a részesedés a maradékból
-      const adv = advance ?? 0, rs = recoupShare / 100;
-      const consumed = rs > 0 ? Math.min(netBase, adv / rs) : netBase;
-      recoup = Math.min(adv, netBase * rs);
-      recouped = adv === 0 || netBase * rs >= adv;
-      shareBase = Math.max(0, netBase - consumed);
-      variableShown = commission !== null ? shareBase * (commission / 100) : 0;
-      total = recoup + variableShown + g;
-    } else {
-      const variable = commission !== null ? netBase * (commission / 100) : 0;
-      // fix + %: összeadódik; garantált minimum: a jutalékba beszámít (a kettő közül a nagyobb)
-      total = inp.dealStructure === 'fix_plus_pct' ? g + variable : Math.max(g, variable);
-      variableShown = inp.dealStructure === 'fix_plus_pct' ? variable : Math.max(0, total - g);
-    }
+    const a = arctaviaShare(netBase, { funded, advance: advance ?? 0, recoupShare, commission, g, structure: inp.dealStructure, mktRecoup: mktRecoup ? mkt : 0 });
+    const { total, variableShown, recoup, recouped, mktR } = a;
     const adv = funded ? (advance ?? 0) : 0;
-    const direct = (baseCost ?? 0) + adv;                 // a finanszírozás kiadás, a megtérülés bevétel
+    const direct = (baseCost ?? 0) + adv;                 // a finanszírozás kiadás, a megtérülés bevétel; a marketing a baseCost-ban
     const margin = total - direct;
     // a fejlesztőnél marad: a nettó alap mínusz az Arctavia részesedése (a külön díjat a fejlesztő a saját zsebéből fizeti, nem a bevételből)
     const developerNet = netBase - (total - g) + (funded ? adv : 0);
     scen[name] = {
       grossConsumer: gross, grossConsumerHuf: grossHuf, netBaseHuf: netBase, guaranteedHuf: g, variableHuf: variableShown,
       arctaviaTotalHuf: total, directCostHuf: direct, marginHuf: margin, marginPct: total > 0 ? margin / total : null,
-      recoupHuf: recoup, recouped, advanceHuf: adv, developerNetHuf: developerNet,
+      recoupHuf: recoup, recouped, advanceHuf: adv, developerNetHuf: developerNet, marketingHuf: Math.max(0, mkt), marketingRecoupHuf: mktR,
+      roiPct: baseCost !== null && direct > 0 ? margin / direct : null,
+      profitPerHourHuf: baseCost !== null && hours !== null && hours > 0 ? margin / hours : null,
     };
   }
 
@@ -207,6 +237,21 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     const need = inp.dealStructure === 'fix_plus_pct' ? baseCost - g : baseCost;
     if (perUnit > 0) breakEvenUnits = need <= 0 ? 0 : Math.ceil(need / perUnit);
     if (inp.dealStructure === 'min_guarantee_recoup' && g >= baseCost) breakEvenUnits = 0;
+  }
+  // Megtérülő marketingnél a darabonkénti képlet nem érvényes (az első C forint 100%-ban az Arctaviáé): a nullszaldót a megosztási
+  // függvényből keressük (a bevétel a darabszámmal nem csökken, ezért felezéses keresés pontos).
+  if (mktRecoup && inp.model === 'premium' && baseCost !== null && fx !== null && platform !== null && num(alapIn.avgPrice) && (!funded || advance !== null)) {
+    const perUnit = num(alapIn.avgPrice)! * fx * netFactor;
+    const terms: ShareTerms = { funded, advance: advance ?? 0, recoupShare, commission, g: guaranteed ?? 0, structure: inp.dealStructure, mktRecoup: mkt };
+    const need = baseCost + (funded ? advance ?? 0 : 0);
+    const ok = (u: number) => arctaviaShare(u * perUnit, terms).total >= need - 1e-6;
+    breakEvenUnits = null;
+    if (ok(0)) breakEvenUnits = 0;
+    else if (perUnit > 0 && ok(1e9)) {
+      let lo = 0, hi = 1e9;
+      while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (ok(mid)) hi = mid; else lo = mid; }
+      breakEvenUnits = hi;
+    }
   }
 
   // ---------- Kockázat ----------
@@ -256,6 +301,35 @@ export function computeFinance(inp: FinanceInputs, def: FinanceDefaults, marketE
     },
     risk: { level, reasons, conditions },
   };
+}
+
+export type SensitivityRow = { key: string; label: string; marginHuf: number | null; roiPct: number | null; deltaHuf: number | null };
+/**
+ * Érzékenységvizsgálat (V1.8 10.) az alap forgatókönyvre: egy-egy bemenetet változtat, a többit változatlanul hagyja, és a teljes
+ * számítást újrafuttatja (ugyanaz a szerződési logika, nincs külön közelítés). Ha az alap forgatókönyv nem számolható, üres.
+ */
+export function sensitivity(inp: FinanceInputs, def: FinanceDefaults, step = 20): SensitivityRow[] {
+  const base = computeFinance(inp, def).scenarios.alap;
+  if (!base) return [];
+  const a = inp.scenarios?.alap ?? {};
+  const prem = inp.model === 'premium';
+  const volKey = prem ? 'units' : 'mau', priceKey = prem ? 'avgPrice' : 'spendPerPayerMonthly';
+  const withAlap = (k: string, f: number): FinanceInputs => {
+    const v = num((a as Record<string, unknown>)[k]);
+    return { ...inp, scenarios: { ...inp.scenarios, alap: { ...a, [k]: v === null ? v : v * f } } };
+  };
+  const hrs = num(inp.plannedHours), ext = num(inp.externalCostHuf);
+  const variants: [string, string, FinanceInputs][] = [
+    ['vol_down', `${prem ? 'Eladás' : 'Aktív játékos'} −${step}%`, withAlap(volKey, 1 - step / 100)],
+    ['vol_up', `${prem ? 'Eladás' : 'Aktív játékos'} +${step}%`, withAlap(volKey, 1 + step / 100)],
+    ['price_down', `${prem ? 'Átlagár' : 'Költés / fizető'} −${step}%`, withAlap(priceKey, 1 - step / 100)],
+    ['price_up', `${prem ? 'Átlagár' : 'Költés / fizető'} +${step}%`, withAlap(priceKey, 1 + step / 100)],
+    ['cost_up', `Órák és külső költség +${step}%`, { ...inp, plannedHours: hrs === null ? hrs : hrs * (1 + step / 100), externalCostHuf: ext === null ? ext : ext * (1 + step / 100) }],
+  ];
+  return variants.map(([key, label, v]) => {
+    const r = computeFinance(v, def).scenarios.alap;
+    return { key, label, marginHuf: r ? r.marginHuf : null, roiPct: r ? r.roiPct : null, deltaHuf: r ? r.marginHuf - base.marginHuf : null };
+  });
 }
 
 export function fmtHuf(x: number | null | undefined): string {
@@ -330,6 +404,8 @@ export type MonthRow = {
   netBaseHuf: number;         // a hónap nettó bevételi alapja
   recoupHuf: number;          // ebben a hónapban megtérült finanszírozás
   recoupLeftHuf: number;      // a hónap végén még meg nem térült finanszírozás (továbbgörgetve)
+  mktRecoupHuf: number;       // ebben a hónapban megtérült marketingköltés (csak ha a szerződés szerint elsőként megtérül)
+  mktLeftHuf: number;         // a hónap végén még meg nem térült marketingköltés (továbbgörgetve)
   arctaviaHuf: number;        // az Arctavia bevétele ebben a hónapban
   costHuf: number;            // közvetlen költség + finanszírozás (csak a 0. hónapban)
   cumulativeHuf: number;      // halmozott pénzmozgás (bevétel − költség)
@@ -340,7 +416,7 @@ export type MonthlyResult = {
   warnings: string[];
   scenarios: Record<ScenarioName, { rows: MonthRow[]; breakEvenMonth: number | null; totalHuf: number } | null>;
 };
-export type WaterfallTerms = { structure: FinanceInputs['dealStructure']; advanceHuf: number; recoupSharePct: number; commissionPct: number; guaranteedHuf: number };
+export type WaterfallTerms = { structure: FinanceInputs['dealStructure']; advanceHuf: number; recoupSharePct: number; commissionPct: number; guaranteedHuf: number; marketingRecoupHuf?: number };
 
 /** Havonkénti vízesés: a nettó bevétel sorozatából a havi Arctavia-bevétel. Tesztelhető önmagában (a leírás két példája). */
 export function waterfall(netByMonth: number[], t: WaterfallTerms, directCostHuf: number): { rows: MonthRow[]; warnings: string[]; breakEvenMonth: number | null; totalHuf: number } {
@@ -352,13 +428,17 @@ export function waterfall(netByMonth: number[], t: WaterfallTerms, directCostHuf
   // 0. hónap: a garantált / fix / külön díj indulásra esik (szerződésfüggő – feltételezésként kiírjuk a felületen)
   const g = t.guaranteedHuf;
   let cum = g - cost0;
-  const rows: MonthRow[] = [{ month: 0, share: 0, netBaseHuf: 0, recoupHuf: 0, recoupLeftHuf: funded ? t.advanceHuf : 0, arctaviaHuf: g, costHuf: cost0, cumulativeHuf: cum }];
+  let leftM = Math.max(0, t.marketingRecoupHuf ?? 0);
+  const rows: MonthRow[] = [{ month: 0, share: 0, netBaseHuf: 0, recoupHuf: 0, recoupLeftHuf: funded ? t.advanceHuf : 0, mktRecoupHuf: 0, mktLeftHuf: leftM, arctaviaHuf: g, costHuf: cost0, cumulativeHuf: cum }];
   let left = funded ? t.advanceHuf : 0, cumNet = 0, paidVar = 0, total = g;
   let breakEven: number | null = cum >= 0 ? 0 : null;
   netByMonth.forEach((nRaw, i) => {
     const m = i + 1;
     let n = nRaw;
     if (n < 0) { warnings.push(`${m}. hónap: negatív nettó bevétel (${fmtHuf(n)}). A kezelése szerződésfüggő – itt az Arctavia-rész 0, a megtérülést nem csökkenti.`); n = 0; }
+    const gross = n;
+    // megtérülő marketing: a hónap nettó bevételéből elsőként (100%), a maradék megy tovább a szerződés szerinti szabályokra
+    const mR = Math.min(n, leftM); leftM -= mR; n -= mR;
     let recoup = 0, earn = 0;
     if (funded) {
       if (left > 0 && rs > 0) { recoup = Math.min(left, n * rs); left -= recoup; }
@@ -372,11 +452,13 @@ export function waterfall(netByMonth: number[], t: WaterfallTerms, directCostHuf
       const owed = Math.max(0, cumNet * c - g);
       earn = owed - paidVar; paidVar = owed;
     }
+    earn += mR;
     total += earn; cum += earn;
     if (breakEven === null && cum >= 0) breakEven = m;
-    rows.push({ month: m, share: total12 > 0 ? n / total12 : 0, netBaseHuf: n, recoupHuf: recoup, recoupLeftHuf: left, arctaviaHuf: earn, costHuf: 0, cumulativeHuf: cum });
+    rows.push({ month: m, share: total12 > 0 ? gross / total12 : 0, netBaseHuf: gross, recoupHuf: recoup, recoupLeftHuf: left, mktRecoupHuf: mR, mktLeftHuf: leftM, arctaviaHuf: earn, costHuf: 0, cumulativeHuf: cum });
   });
   if (funded && left > 0) warnings.push(`A 12. hónap végén még ${fmtHuf(left)} finanszírozás nem térült meg (továbbgörgetve).`);
+  if (leftM > 0) warnings.push(`A 12. hónap végén még ${fmtHuf(leftM)} marketingköltés nem térült meg (továbbgörgetve).`);
   return { rows, warnings, breakEvenMonth: breakEven, totalHuf: total };
 }
 
@@ -400,11 +482,12 @@ export function computeMonthly(inp: FinanceInputs, res: FinanceResult, curve: nu
     const terms: WaterfallTerms = {
       structure: inp.dealStructure, advanceHuf: funded ? s.advanceHuf : 0,
       recoupSharePct: funded ? (num(inp.recoupSharePct) ?? 100) : 100, commissionPct: num(inp.commissionPct) ?? 0, guaranteedHuf: s.guaranteedHuf,
+      marketingRecoupHuf: inp.marketingRecoupable ? s.marketingHuf : 0,
     };
     const w = waterfall(shares.map((x) => s.netBaseHuf * x), terms, s.directCostHuf - (funded ? s.advanceHuf : 0));
     if (name === 'alap') warnings.push(...w.warnings);
     out[name] = { rows: w.rows, breakEvenMonth: w.breakEvenMonth, totalHuf: w.totalHuf };
   }
-  warnings.push('A díj és a közvetlen költség (és a finanszírozás) az indulás hónapjában (0. hónap) szerepel.');
+  warnings.push(`A díj és a közvetlen költség${(res.scenarios.alap?.marketingHuf ?? 0) > 0 ? ' (a marketingköltéssel együtt)' : ''} (és a finanszírozás) az indulás hónapjában (0. hónap) szerepel.`);
   return { status: 'ok', note, warnings, scenarios: out };
 }
