@@ -253,7 +253,13 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
   const thread = await q1<ThreadRow & { internal: boolean; unread: boolean }>('SELECT * FROM mail_threads WHERE id = $1', [threadId]);
   if (!thread || !thread.last_message_id) return { draftCreated: false, invalidated: 0 };
   const messages = await q<MessageRow>('SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at', [threadId]);
-  const last = messages[messages.length - 1];
+  // 2026-12-19 (Battle Chicks): a csak a csapatnak szóló kimenő levél (pl. belső továbbítás a kollégáknak) nem válasz a partnernek –
+  // a levelezés állapota a többi levél szerint dől el (különben „megválaszolt” lett, és a kollégáknak ment volna emlékeztető)
+  // (csak a közös postafiókból – info@ – küldött levélre; egy csapattag saját címéről írt válaszát nem vizsgáljuk át)
+  const internalOut = (m: MessageRow) => m.direction === 'out' && normEmail(m.from_addr) === normEmail(cfg.fromAddress) && [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])].length > 0
+    && [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])].every((a) => isTeamAddress(a));
+  const visible = messages.filter((m) => !internalOut(m));
+  const last = visible[visible.length - 1] ?? messages[messages.length - 1];
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
 
   // Csapaton belüli levelezés (pl. Márk visszajelzése): nem kell rá válasz, nincs AI-tervezet; a projektépítés használja
