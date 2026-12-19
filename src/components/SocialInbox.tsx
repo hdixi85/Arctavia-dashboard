@@ -44,7 +44,7 @@ function Item({ it, assignees }: { it: ItemRow; assignees: { id: string; name: s
       <div className="tiny muted">{it.account_name}{it.game_name ? ` · ${it.game_name}` : ''}{it.post_title ? ` · ${it.post_title}` : ''} · {it.author_name || 'ismeretlen'} · {when(it.published_at ?? it.created_at)}</div>
       <blockquote className="small" style={{ margin: 0, padding: '6px 8px', borderLeft: '3px solid var(--line)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} data-testid="social-text">{it.text}</blockquote>
       {it.source === 'youtube_api' && <div className="tiny muted" data-testid="social-yt-attr">Forrás: YouTube{it.permalink && <> · <a href={it.permalink} target="_blank" rel="noopener noreferrer">megnyitás a YouTube-on</a></>}</div>}
-      {it.source === 'kezi' && it.permalink && <div className="tiny"><a href={it.permalink} target="_blank" rel="noopener noreferrer">Eredeti megnyitása</a> · kézzel felvéve</div>}
+      {it.source === 'kezi' && <div className="tiny muted">Kézzel felvéve{!open && it.permalink && <> · <a href={it.permalink} target="_blank" rel="noopener noreferrer">eredeti</a></>}</div>}
       {it.suggested_task && open && <div className="alert warn small" data-testid="social-suggest-task">A Claude szerint {it.suggested_task === 'bug' ? 'hibajelzés' : 'érdemi üzleti megkeresés'} – érdemes feladatot csinálni belőle.</div>}
       {it.status_reason && <div className="tiny muted" data-testid="social-reason">{it.status_reason}{it.handled_by_name ? ` (${it.handled_by_name}, ${when(it.handled_at)})` : ''}</div>}
       {it.ai_pending && <div className="tiny muted" data-testid="social-ai-wait">A Claude a következő ütemezett futásban nézi át.</div>}

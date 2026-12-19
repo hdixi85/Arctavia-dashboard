@@ -905,6 +905,7 @@ try {
     await page.click('[data-testid=sacc-save]');
     await page.waitForSelector('[data-testid=sacc-item]', { timeout: 10000 }).catch(() => null);
     const sAcc = await one(`SELECT id, platform, external_id, ai_allowed FROM social_accounts WHERE name = 'Arctavia YouTube E2E'`);
+    check('Social Inbox: felvétel után az új-fiók űrlap becsukódik (nem lehet véletlenül kétszer felvenni)', !(await page.isVisible('[data-testid=sacc-name]')));
     check('Social Inbox: fiók felvéve (admin), AI alapból KI', sAcc?.platform === 'youtube' && sAcc?.external_id?.length === 24 && sAcc?.ai_allowed === false, JSON.stringify(sAcc));
     const capRead = await page.getAttribute('[data-testid=sacc-caps] [data-cap=read_comments]', 'data-state');
     const capPub = await page.getAttribute('[data-testid=sacc-caps] [data-cap=publish]', 'data-state');

@@ -15,7 +15,7 @@ const when = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZ
 type Form = { platform: SocialPlatform; name: string; url: string; externalId: string; gameIds: string[]; ownerId: string; language: string; active: boolean };
 const empty: Form = { platform: 'youtube', name: '', url: '', externalId: '', gameIds: [], ownerId: '', language: 'en', active: true };
 
-function AccountForm({ pid, initial, games, people, onSave, busy, saveLabel }: { pid: string; initial: Form; games: { id: string; name: string }[]; people: { id: string; name: string }[]; onSave: (f: Form) => void; busy: boolean; saveLabel: string }) {
+function AccountForm({ pid, initial, games, people, onSave, busy, saveLabel }: { pid: string; initial: Form; games: { id: string; name: string }[]; people: { id: string; name: string }[]; onSave: (f: Form) => unknown; busy: boolean; saveLabel: string }) {
   const [f, setF] = useState(initial);
   return (
     <div className="stack" style={{ marginTop: 6 }}>
@@ -49,6 +49,7 @@ export function SocialAccounts({ accounts, admin, games, people, hasYoutubeKey }
   const [msg, setMsg] = useState<{ t: 'ok' | 'bad'; m: string } | null>(null);
   const [edit, setEdit] = useState<string | null>(null);
   const [aiNote, setAiNote] = useState<Record<string, string>>({});
+  const [addKey, setAddKey] = useState(0);   // sikeres felvétel után új (üres, becsukott) űrlap – ne lehessen véletlenül kétszer felvenni
   const call = async (url: string, body: Record<string, unknown>, ok: string) => {
     setBusy(true);
     const r = await api<{ error?: string }>(url, 'POST', body);
@@ -90,8 +91,8 @@ export function SocialAccounts({ accounts, admin, games, people, hasYoutubeKey }
             : <div className="row"><button className="btn ghost small" onClick={() => setEdit(a.id)} data-testid="sacc-edit">Szerkesztés</button></div>)}
         </div>
       ))}
-      {admin && <details className="box" data-testid="sacc-add"><summary className="small">+ Új fiók (csak admin)</summary>
-        <AccountForm pid="saa" initial={empty} games={games} people={people} busy={busy} saveLabel="Fiók felvétele" onSave={(f) => call('/api/social/accounts', payload(f), 'Fiók felvéve.')} /></details>}
+      {admin && <details key={addKey} className="box" data-testid="sacc-add"><summary className="small">+ Új fiók (csak admin)</summary>
+        <AccountForm pid="saa" initial={empty} games={games} people={people} busy={busy} saveLabel="Fiók felvétele" onSave={async (f) => { if (await call('/api/social/accounts', payload(f), 'Fiók felvéve.')) setAddKey((k) => k + 1); }} /></details>}
       <p className="tiny muted" style={{ margin: 0 }}>Az app egyik platformra sem küld és nem posztol: a válaszokat ember küldi el a platformon (kézi átadás). Jelszót vagy tokent itt nem kell megadni.</p>
     </div>
   );

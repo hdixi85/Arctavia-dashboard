@@ -33,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   };
   // számlálók a leírás szerint (14.3): új, válaszra vár, jóváhagyásra vár (van kész válaszjavaslat), sürgős, elküldve
   const tiles: { k: SocialStatus | 'nyitott' | 'jovahagyasra'; l: string; n: number; prio?: SocialPriority }[] = [
-    { k: 'uj', l: 'Új', n: counts.uj }, { k: 'valaszra_var', l: 'Válaszra vár', n: counts.valaszra_var }, { k: 'jovahagyasra', l: 'Jóváhagyásra vár', n: counts.jovahagyasra },
+    { k: 'uj', l: 'Új', n: counts.uj }, { k: 'valaszra_var', l: 'Válaszra vár', n: counts.valaszra_var }, { k: 'jovahagyasra', l: 'Jóvá\u00ADhagyásra vár', n: counts.jovahagyasra },
     { k: 'nyitott', l: 'Sürgős', n: counts.surgos, prio: 'surgos' }, { k: 'elkuldve_kezzel', l: 'Elküldve', n: counts.elkuldve },
   ];
   return (
@@ -49,7 +49,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
         <div className="tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 }} data-testid="social-tiles">
           {tiles.map((t) => (
             <Link key={t.l} href={link({ allapot: t.k, prio: t.prio })} className="card" style={{ padding: '6px 2px', textAlign: 'center', minWidth: 0 }} data-testid={`social-tile-${t.prio ?? t.k}`}>
-              <div style={{ fontSize: 18, fontWeight: 700, color: t.prio === 'surgos' && t.n > 0 ? 'var(--bad)' : undefined }}>{t.n}</div><div className="tiny muted" style={{ lineHeight: 1.15, overflowWrap: 'anywhere' }}>{t.l}</div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: t.prio === 'surgos' && t.n > 0 ? 'var(--bad)' : undefined }}>{t.n}</div><div className="tiny muted" style={{ lineHeight: 1.15, hyphens: 'manual' }}>{t.l}</div>
             </Link>))}
         </div>
         {counts.ai_var > 0 && <div className="tiny muted" data-testid="social-ai-count">{counts.ai_var} tétel vár a Claude-ra (a következő ütemezett futásban nézi át).</div>}
