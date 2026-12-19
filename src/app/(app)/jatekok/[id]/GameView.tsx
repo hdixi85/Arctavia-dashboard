@@ -27,7 +27,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing }: { d: D; finance: FinanceProps; marketing: BudgetView | null; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing }: { d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -107,7 +107,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
         <Link className="lnk tiny" href={`/tartalmak?game=${g.id}`} data-testid="game-content-link">Összes tartalom és új felvétele →</Link>
       </div>
 
-      <div data-testid="game-finance"><FinanceEditor {...finance} /></div>
+      {finance && <div data-testid="game-finance"><FinanceEditor {...finance} /></div>}
       {marketing && <MarketingBudgetCard gameId={g.id} admin={admin} initial={marketing} />}
       <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
 

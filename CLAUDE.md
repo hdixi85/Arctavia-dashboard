@@ -388,7 +388,8 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    **PR #84 (hibajavító szál, 2026-12-19, Dani: „Igen”):** teljes rendszerteszt 1–2. kör (kitöltetlen rész, pénzügy-szűrő, megszakadt megkeresés, próbaüzem-limit, Ma oldal gyorsítás, havi elemzés
    Steam-lefedettség, YouTube-keret, MCP belső levél) + tartalomértés: PDF / Word / PowerPoint melléklet a Claude-nak (`documents`, max. 8000 kar. / szál), levélfajta `kind` idézettel; adatlicenc / szolgáltatás-ajánlat →
    nem igényel választ, nem játék (Dani: „A”, máshonnan intézi); migráció 082 – a következő szabad szám 083. vitest 806/806, e2e 648/648; élesítés ellenőrizve; az ütemezett feladat promptja kiegészítve.
-   Nyitott kérdések Daninak: (A) játék üzleti kalkulációja a Közreműködőnek / Olvasónak is szerkeszthető / látható – csak Admin + Csapattag legyen? (B) „· saját” jelölés nem-adminnak bizalmas-e? (C) nettó USD játékon belüli vásárlással vagy nélküle?
+   Dani döntései (2026-12-19: „A így jó, B oké, C nálunk még nincs játékon belüli vásárlás”): (A) játék / Asztalon-projekt üzleti kalkulációja csak Admin + Csapattag (látni és menteni; a mentés-API 403);
+   (B) a „· saját” jelölés és az első eladásból vett megjelenési nap / visszaszámolt értékelésszám csak adminnak; (C) nincs teendő (a két nettó USD ma azonos). Munkaágon, összevonás Dani engedélyével.
    Meta-eladás: Dani 2026-12-18: „A” – havi CSV a Meta-dashboardról a Windows-gépén, Claude asztali app + Chrome-bővítmény ütemezett feladattal; ehhez előbb egy minta Meta havi CSV kell (Dani: „most nem”).
    Következő: marketinges szerep a végén (Dani állítja be a jogosultságokat).
 48. **Dani 2026-12-19: „Ilyen sorrendben”** – (1) kívánságlista élesbeli ellenőrzése (bizalmas, csak belépve látszik → Dani nézi meg: Beállítások → Saját eladási adatok);
