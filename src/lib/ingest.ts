@@ -21,7 +21,7 @@ import { pendingNegatives, pendingRecaps, RECAP_MIN_MESSAGES } from './chat-revi
 import { autoReadTick } from './auto-read';
 import { activeCompanyRules } from './coach';
 import { latestScores, scoreBrief, threadsToScore } from './publisher-score';
-import { setSpamSuggestion, SpamSuggestion, spamFolderOpen } from './spam';
+import { autoSpamFreeCopy, setSpamSuggestion, SpamSuggestion, spamFolderOpen } from './spam';
 import { moneyOffer } from './draft-tags';
 import { buildUntested } from './build-detect';
 import { threadMedia } from './featured';
@@ -178,7 +178,7 @@ export async function pendingForChat() {
       `„Eddig” összefoglaló (recapsNeeded): a ${RECAP_MIN_MESSAGES}+ levelű levelezésekhez 2–3 magyar mondat arról, miről beszéltünk eddig és hol tart; küldd a /api/ingest/review címre: {recaps:[{providerThreadId, lastMessageId, text}]}. Számot csak akkor írj, ha a levelekben szó szerint szerepel – különben az app elutasítja.`,
       'Negatív jelzések (negativesToCheck): egy kulcsszó-kereső jelezte, hogy romlanak a feltételek. Olvasd el a leveleket: ha valós → {projectId, verdict:"valos", label:"1–3 szó, szám nélkül, pl. alacsonyabb díj"}; ha téves (pl. az „exclusive” itt mást jelent) → {projectId, verdict:"teves", reason:"rövid indoklás"}; a /api/ingest/review címre, negatives tömbben. Bizonytalanságnál inkább valós.',
       'Válaszszabályok (replyRules): az Arctavia által jóváhagyott közös szabályok – minden választervnél tartsd be, ha a scope illik a levélre (üres scope = minden levél); az exceptions eseteiben nem kell. Ezeknél csak a fenti szabályok erősebbek.',
-      'Spam-gyanú (spam mező, minden szálnál megadható): ha a levél kéretlen tömeges ajánlat, átverés / adathalászat-gyanús, díjért „referral”, nem nekünk szóló vagy automata kéretlen levél → spam = {verdict: "spam", reason: "rövid magyar indoklás"}; ha bizonytalan, gyanús, de lehet valódi → {verdict: "ketes", reason}; ha valódi, nekünk szóló levél (pl. játékbeküldés, partner, creator) → spam = null. Ez csak javaslat: elrejteni ember dönt, a Gmailből semmi nem törlődik. Spamnél needsReply = false, autoCategory = null.',
+      'Spam-gyanú (spam mező, minden szálnál megadható): ha a levél kéretlen tömeges ajánlat, átverés / adathalászat-gyanús, díjért „referral”, nem nekünk szóló vagy automata kéretlen levél → spam = {verdict: "spam", reason: "rövid magyar indoklás"}; ha bizonytalan, gyanús, de lehet valódi → {verdict: "ketes", reason}; ha valódi, nekünk szóló levél (pl. játékbeküldés, partner, creator) → spam = null. Ez csak javaslat: elrejteni ember dönt, a Gmailből semmi nem törlődik. Spamnél needsReply = false, autoCategory = null. KIVÉTEL (Dani 2026-12-19): ha a levél ingyen példányt, kulcsot vagy ajándékot kér egy NEM általunk kiadott játékból (pl. GTA VI), add meg a kért játék nevét is, szó szerint a levélből: spam = {verdict: "spam", reason, freeCopyOf: "GTA VI"} – ilyenkor az app magától elrejti (ha még nem leveleztünk a feladóval, és a játék nem a miénk). Creator kulcskérése a MI játékunkra soha nem ez.',
       'Rutin-kategória (autoCategories): minden választervnél add meg az autoCategory mezőt (a kulcsok egyikét), ha a levél és a válasz pontosan illik a leírásra; ha nem rutin, bizonytalan, valódi tárgyalás, szerződés, új címzett vagy kétes megkeresés: autoCategory = null. Az, hogy a PARTNER pénzt, finanszírozást, bevételmegosztást vagy feltételeket kér, önmagában NEM ok a null-ra (Dani 2026-12-16): ha a válaszunk erre érdemben nem felel (anyagbekérés, „a részletekről az értékelés után beszélünk”, vagy elutasítás), a téma megadható – a válaszban pénzügyi szó, összeg, igen / nem ne legyen. FIGYELEM: a bekapcsolt témában az így jelölt válasz ember jóváhagyása NÉLKÜL kimegy (a többi ember elé kerül). „Új címzett” = olyan cím, akinek MI írnánk először (nem írt nekünk ebben a levelezésben); ha valaki nekünk írt (pl. beküldte a játékát), és mi neki válaszolunk, az NEM új címzett – az első pitch-re adott válasz is lehet „elso_pitch”. Ha a válaszban azt kérdezzük, mennyi lesz a játék tervezett ára, az nem pénzügyi ajánlat; összeget, díjat, feltételt viszont ne írj. Többedik levélváltásnál se kérj emberi döntést pusztán a sorszám miatt (a leírás szerint): ha a partner anyagot küldött vagy kérdez, és a válasz csak megköszöni és jelzi, hogy átnézzük → „koszono”; pénzügyi / feltétel-kérdésnél is „koszono” (a válasz: köszönjük, átnézzük, a részletekről az értékelés után beszélünk), és ilyenkor kötelező egy feladat-javaslat a döntésről (tasks: kind = "dontes_elokeszites", priority = "magas"; az app is felveszi, ha kimarad); null csak valódi tárgyalásnál, szerződésnél, rendezvénynél, kiadói együttműködésnél és a replyRules „ember dönt” eseteinél. „elutasitas” CSAK akkor, ha a szál publisherScore mezőjében prescreen = "nem_ment_at". Szerződés, NDA, kizárólagosság, term sheet vagy szándéknyilatkozat a levélben (a partner saját szövegében) → autoCategory = null, ember dönt (Dani 2026-12-17: 5A, 2026-12-18: 1A); a válaszban ezeket a szavakat ne írd le. Lezárás („lezaras”, Dani 2026-12-18): csak a `when` leírás szerint, és kötelező a closing mező: {kind: "nem_halad" (a partner legalább 3 levelet írt – partnerMessages –, és amit kétszer kértünk, nem jött meg; evidence = legalább 2 szó szerinti idézet a MI leveleinkből, amelyekben kértük) | "nem_relevans" (evidence = legalább 1 szó szerinti idézet a levelezésből, ami mutatja, hogy már nem releváns)}. Az app ellenőrzi; ha nem stimmel, a válasz téma nélkül, emberhez kerül.',
       'Önállóság (autonomy): ha shadowTestsOpen > 0 vagy calibrationRequests > 0, kérd le a fetch címen, és küldd az eredményt a submit címre (a ott kapott howTo szerint). Levél nem megy ki belőle.',
       '„Mit változtassak?” (coachRequests): ha open > 0, kérd le a fetch címen a kéréseket, és küldd az eredményt a submit címre (a ott kapott howTo szerint).',
@@ -285,7 +285,7 @@ async function storeMailKind(providerThreadId: string, k: z.infer<typeof MailKin
 }
 
 export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: string) {
-  const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult }[] = [];
+  const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult; autoSpam?: { hidden: boolean; reason?: string } }[] = [];
   const ids: string[] = [];
   for (const it of input.items) {
     const { providerThreadId, lastInboundMessageId, autoCategory: cat0, tasks, spam, proposal: proposal0, closing, kind, ...ai0 } = it;
@@ -334,6 +334,8 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     if (r.ok && r.written && r.draftId && cat === 'lezaras') await q(`UPDATE drafts SET closing = $2 WHERE id = $1`, [r.draftId, JSON.stringify(closing)]);
     // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
     if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
+    // Dani 2026-12-19 („Igen”): ingyen példány egy NEM általunk kiadott játékból → magától spam (az app maga is ellenőriz, lásd autoSpamFreeCopy)
+    const autoSpam = (r.ok || r.stored) && r.threadId && spam?.verdict === 'spam' && spam.freeCopyOf ? await autoSpamFreeCopy(r.threadId, spam.freeCopyOf, keyId) : undefined;
     // döntési kártya (Dani 2026-12-17): a Claude javaslata – csak a mostani bejövő levélre szól; számot csak a levelezésből
     if ((r.ok || r.stored) && r.threadId && proposal !== undefined) await storeProposal(r.threadId, proposal);
     // Dani 2026-12-18 (6A): első pitch / anyagbekérés + pénzkérés → ugyanígy (a döntés feladatként megmarad).
@@ -345,7 +347,7 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // feladat-javaslat: az összefoglalóval együtt (akkor is, ha a választerv nem volt teljes); új levélnél nem
     const taskRes = (r.ok || r.stored) && r.threadId && tasks2 !== undefined ? await storeTaskSuggestions(r.threadId, tasks2) : undefined;
     if ((r.ok || r.stored) && r.threadId) ids.push(r.threadId); // az összefoglaló akkor is látszik, ha a választerv nem volt teljes
-    results.push({ providerThreadId, ok: r.ok, reason: r.reason ?? closingNote, ...(r.noReply ? { noReply: true } : {}), ...(taskRes ? { tasks: taskRes } : {}) });
+    results.push({ providerThreadId, ok: r.ok, reason: r.reason ?? closingNote, ...(r.noReply ? { noReply: true } : {}), ...(taskRes ? { tasks: taskRes } : {}), ...(autoSpam ? { autoSpam } : {}) });
   }
   if (ids.length) await q(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES (NULL, $1, $2)`, [`Chat-összefoglaló (${ids.length})`, ids]);
   await audit({ action: 'ingest_briefing', entityType: 'ingest_key', entityId: keyId, details: { ok: ids.length, skipped: results.length - ids.length } });

@@ -7,6 +7,7 @@ import { mailProvider } from './mail';
 import type { SpamItem } from './mail/types';
 import { pushToAll } from './push';
 import { maskKeys } from './keys';
+import { normTitle } from './market/sources';
 import { z } from 'zod';
 
 /**
@@ -131,7 +132,9 @@ export async function ingestSpamFolder(input: z.infer<typeof SpamIngest>, keyId:
   return { results, flagged };
 }
 
-export const SpamSuggestion = z.object({ verdict: z.enum(['spam', 'ketes']), reason: z.string().trim().min(3).max(300) });
+export const SpamSuggestion = z.object({ verdict: z.enum(['spam', 'ketes']), reason: z.string().trim().min(3).max(300),
+  /** Dani 2026-12-19: ingyen példányt kér egy NEM általunk kiadott játékból – a kért játék neve, szó szerint a levélből (→ magától spam, lásd autoSpamFreeCopy) */
+  freeCopyOf: z.string().trim().min(2).max(80).optional() });
 /**
  * Beérkezett levél: a chat spam- vagy kétes-gyanút jelez (a választerv-betöltéssel együtt). null = nem spam → a még el nem döntött javaslat törlődik.
  * Amiről ember már döntött, azt nem írja felül.
@@ -168,4 +171,36 @@ export async function decideInboxSpam(threadId: string, isSpam: boolean, alsoSen
     await q(`UPDATE mail_threads SET spam_verdict = NULL, spam_reason = '', spam_decided = 'nem_spam', spam_decided_at = now(), spam_decided_by = $2 WHERE id = $1`, [threadId, userId]);
   }
   await audit({ userId, action: isSpam ? 'inbox_spam_confirmed' : 'inbox_spam_rejected', entityType: 'thread', entityId: threadId, details: { alsoSender: isSpam && alsoSender } });
+}
+
+/**
+ * Dani 2026-12-19 („Tegye be a spambe” → „Igen”): ha valaki egy NEM általunk kiadott játékból (pl. GTA VI) kér ingyen példányt, kulcsot vagy ajándékot,
+ * a levelezés magától spam lesz (elrejtve, „Nem igényel választ”, a tervezet elvetve) – kattintás nélkül. A Gmailből semmi nem törlődik és nem kerül
+ * a Gmail Spam mappájába (az 30 nap után töröl). Szűk és óvatos: a chat ítéletén túl az app is ellenőrzi, hogy
+ *  - még nem írtunk ennek a feladónak (és ebbe a levelezésbe sem);
+ *  - a kért játék neve szó szerint szerepel a levélben;
+ *  - a játék nem a miénk (saját eladási adat vagy kiadható kulcs tartozik hozzá) – creator kulcskérése a MI játékunkra soha nem kerül ide.
+ * Ha bármelyik nem teljesül, csak a szokásos javaslat marad (ember dönt). Visszanyitható: Levelek → Elrejtett.
+ */
+export async function autoSpamFreeCopy(threadId: string, game: string, keyId: string): Promise<{ hidden: boolean; reason?: string }> {
+  const owner = await q1<{ id: string }>(`SELECT u.id FROM ingest_keys k JOIN users u ON u.id = k.created_by WHERE k.id = $1 AND u.active AND u.role = 'admin'`, [keyId]);
+  if (!owner) return { hidden: false, reason: 'Csak admin kulcsával rejt el magától.' };
+  const t = await q1<{ category: string; hidden_at: string | null; spam_decided: string | null; subject: string; from_addr: string | null }>(
+    `SELECT t.category, t.hidden_at, t.spam_decided, t.subject, m.from_addr FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId]);
+  if (!t || !t.from_addr || t.category !== 'normal' || t.hidden_at || t.spam_decided) return { hidden: false, reason: 'A levelezésről már döntöttek, vagy nincs bejövő levél.' };
+  if (await q1(`SELECT 1 FROM mail_messages WHERE thread_id = $1 AND direction = 'out' LIMIT 1`, [threadId])) return { hidden: false, reason: 'Ebbe a levelezésbe már írtunk – ember dönt.' };
+  const from = normEmail(t.from_addr);
+  if (await q1(`SELECT 1 FROM mail_messages WHERE direction = 'out' AND ($1 = ANY(SELECT lower(trim(regexp_replace(x, '^.*<([^>]+)>.*$', '\\1'))) FROM unnest(to_addrs || cc_addrs) x)) LIMIT 1`, [from]))
+    return { hidden: false, reason: 'Ennek a feladónak már írtunk – ember dönt.' };
+  const g = normTitle(game);
+  if (g.length < 3) return { hidden: false, reason: 'Túl rövid játéknév.' };
+  const texts = (await q<{ body_text: string }>(`SELECT body_text FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [threadId])).map((m) => m.body_text);
+  if (![t.subject, ...texts].some((x) => ` ${normTitle(x)} `.includes(` ${g} `))) return { hidden: false, reason: 'A kért játék neve nem szerepel szó szerint a levélben.' };
+  const own = await q<{ norm_name: string; aliases: string[] }>(`SELECT g.norm_name, g.aliases FROM games g
+      WHERE EXISTS (SELECT 1 FROM sales_monthly s WHERE s.game_id = g.id) OR EXISTS (SELECT 1 FROM game_keys k WHERE k.game_id = g.id)`);
+  const ownNames = own.flatMap((o) => [o.norm_name, ...o.aliases]).map(normTitle).filter((n) => n.length >= 3);
+  if (ownNames.some((n) => ` ${g} `.includes(` ${n} `) || ` ${n} `.includes(` ${g} `))) return { hidden: false, reason: 'Saját játékunkra kér példányt – ember dönt.' };
+  await decideInboxSpam(threadId, true, false, owner.id);
+  await audit({ userId: owner.id, action: 'auto_spam_free_copy', entityType: 'thread', entityId: threadId, details: { game, keyId } });
+  return { hidden: true };
 }
