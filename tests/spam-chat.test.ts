@@ -158,3 +158,73 @@ describe('Beérkezett levél – a chat spam-gyanút jelez, ember dönt', () => 
     expect((await q1<{ category: string }>(`SELECT category FROM mail_threads WHERE provider_thread_id = 'spc-new-thread'`))!.category).toBe('normal');
   });
 });
+
+describe('Ingyen példány más játékából – magától spam (Dani 2026-12-19: „Tegye be a spambe” → „Igen”)', () => {
+  async function inbound(th: string, from: string, subject: string, body: string) {
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread)
+      VALUES ($1, $2, 'in', $3, 'X', '{info@arctavia.games}', '{}', $4, $5, '{}', now(), true)`, [`${th}-m`, th, from, subject, body]);
+  }
+  async function thread(th: string) {
+    return (await q1<{ id: string; p: string; m: string }>(`SELECT t.id, t.provider_thread_id AS p, m.provider_message_id AS m FROM mail_threads t
+      JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.provider_thread_id = $1`, [th]))!;
+  }
+  async function load(th: string, freeCopyOf?: string) {
+    const { id: keyId } = await createIngestKey(uid, 'teszt');
+    const t = await thread(th);
+    const r = await ingestBriefing({ items: [{ ...base, needsReply: false, reply: '', providerThreadId: t.p, lastInboundMessageId: t.m,
+      spam: { verdict: 'spam', reason: 'Ingyen példányt kér egy nem általunk kiadott játékból.', ...(freeCopyOf ? { freeCopyOf } : {}) } }] }, keyId);
+    return { t, r };
+  }
+  const state = async (id: string) => (await q1<{ category: string; state: string; spam_decided: string | null; spam_verdict: string | null }>(
+    `SELECT category, state, spam_decided, spam_verdict FROM mail_threads WHERE id = $1`, [id]))!;
+  const GTA = 'Hello, I am a gamer. GTA VI is not your game, but could you send me a free copy of GTA VI? Thank you!';
+  beforeEach(async () => { await setAiMode('kulso'); });
+
+  it('ismeretlen feladó, nem a mi játékunk → elrejtve (nem igényel választ), levél nem megy ki, naplózva; a Gmailből semmi nem törlődik', async () => {
+    await inbound('fc-1', 'kid@gamer.example', 'A small request', GTA);
+    await syncInbox();
+    const out0 = await outCount();
+    const { t, r } = await load('fc-1', 'GTA VI');
+    expect(r.results[0].autoSpam).toEqual({ hidden: true });
+    expect(await state(t.id)).toMatchObject({ category: 'tajekoztato', state: 'nem_igenyel', spam_decided: 'spam' });
+    expect(await inboxSpamSuggestions()).toEqual([]);
+    expect(await outCount()).toBe(out0);
+    expect(await q1(`SELECT 1 FROM audit_log WHERE action = 'auto_spam_free_copy' AND entity_id = $1`, [t.id])).toBeTruthy();
+    expect(await q1(`SELECT 1 FROM demo_mailbox WHERE provider_thread_id = 'fc-1'`)).toBeTruthy();
+    // feladói szabály nem készül: ugyanennek a feladónak egy másik levele nem rejtődik el magától
+    expect(await q1(`SELECT 1 FROM sender_rules WHERE pattern = 'kid@gamer.example'`)).toBeNull();
+  });
+
+  it('saját játékunkra (eladási adat vagy kiadható kulcs tartozik hozzá) → nem rejti el, csak javaslat marad', async () => {
+    const g = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name, origin) VALUES ('Zero Caliber', 'zero caliber', 'kezi') RETURNING id`))!.id;
+    await q(`INSERT INTO sales_monthly (game_id, platform, month) VALUES ($1, 'steam', '2026-11-01')`, [g]);
+    await inbound('fc-2', 'kid2@gamer.example', 'Free key please', 'Hi, could I get a free copy of Zero Caliber for my channel?');
+    await syncInbox();
+    const { t, r } = await load('fc-2', 'Zero Caliber');
+    expect(r.results[0].autoSpam).toMatchObject({ hidden: false });
+    expect(await state(t.id)).toMatchObject({ category: 'normal', spam_decided: null, spam_verdict: 'spam' });
+    expect((await inboxSpamSuggestions()).map((x) => x.id)).toContain(t.id);
+  });
+
+  it('akinek már írtunk → nem rejti el (ember dönt)', async () => {
+    await q(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at)
+      VALUES ('fc-3-old', 'fc-3-old', 'out', 'info@arctavia.games', 'Arctavia', '{"Known Person <known@studio.example>"}', '{}', 'Earlier', 'Hi, thanks.', '{}', now() - interval '3 days')`);
+    await inbound('fc-3', 'known@studio.example', 'A request', GTA);
+    await syncInbox();
+    const { t, r } = await load('fc-3', 'GTA VI');
+    expect(r.results[0].autoSpam).toMatchObject({ hidden: false });
+    expect((await state(t.id)).spam_decided).toBeNull();
+  });
+
+  it('a játék neve nem szerepel a levélben, vagy nincs freeCopyOf → nem rejti el', async () => {
+    await inbound('fc-4', 'kid4@gamer.example', 'A small request', GTA);
+    await inbound('fc-5', 'kid5@gamer.example', 'A small request', GTA);
+    await syncInbox();
+    const a = await load('fc-4', 'Cyberpunk 2077');
+    expect(a.r.results[0].autoSpam).toMatchObject({ hidden: false });
+    expect((await state(a.t.id)).spam_decided).toBeNull();
+    const b = await load('fc-5');
+    expect(b.r.results[0].autoSpam).toBeUndefined();
+    expect((await state(b.t.id)).spam_decided).toBeNull();
+  });
+});
