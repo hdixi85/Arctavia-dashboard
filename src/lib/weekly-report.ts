@@ -8,23 +8,33 @@ import { budapestParts, fromBudapest } from './tz';
 /**
  * Heti belső játékriport (V1.8 16. + 7.1 versenytárs-delta; Dani 2026-12-18: esti csomag 3. része – hétfő 8:30, Ma oldal + értesítés).
  * Az előző hét (hétfő 0:00 – vasárnap 24:00, Budapest) játékonként: levelek (be / ki), Publisher Score változása, döntések;
- * versenytársak: Steam-értékelésszám változása (csak azonos szűrésű pillanatképek között); saját eladás (BIZALMAS, csak admin).
+ * versenytársak: Steam-értékelésszám változása (csak azonos szűrésű pillanatképek között), árváltozás (azonos pénznemű pillanatképek között)
+ * és a héten megjelent hivatalos Steam-bejelentések; a héten rögzített marketingköltés (napló, Admin / Csapattag látja);
+ * saját eladás és kívánságlista (BIZALMAS, csak admin).
  * MINDEN szám az adatbázisból (nincs AI, nincs becslés). Levelet nem küld, semmit nem dönt el.
  */
 export type WeeklyGame = { gameId: string; name: string; inbound: number; outbound: number; scoreBefore: number | null; scoreAfter: number | null; decisions: string[] };
 export type WeeklyCompetitor = { gameId: string; name: string; fromDay: string; toDay: string; reviewsFrom: number; reviewsTo: number; delta: number; pctFrom: number | null; pctTo: number | null };
+export type WeeklyPrice = { gameId: string; name: string; fromDay: string; toDay: string; currency: string; priceFrom: number; priceTo: number; discountFrom: number | null; discountTo: number | null };
+export type WeeklyNews = { gameId: string; name: string; title: string; url: string; publishedAt: string };
+export type WeeklyMarketing = { totalHuf: number; byStatus: Record<'tervezett' | 'lekotott' | 'elkoltott' | 'visszaterites', number>; waiting: number;
+  games: { gameId: string; name: string; netHuf: number; entries: number }[] };
 export type WeeklyData = {
   weekStart: string; weekEnd: string; at: string;
   mail: { inbound: number; outbound: number; auto: number; pitches: number };
   decisions: { kell: number; nemKell: number; tovabbiAdat: number; erdekel: number; nemErdekel: number };
   games: WeeklyGame[]; gamesTotal: number;
   competitors: WeeklyCompetitor[]; competitorsTotal: number;
+  // 2026-12-19-től (a régebbi riportokban nincs)
+  competitorPrices?: WeeklyPrice[]; competitorNews?: WeeklyNews[]; competitorNewsTotal?: number; marketing?: WeeklyMarketing;
 };
 export type WeeklySales = { appid: string; name: string; gameId: string | null; units: number; usd: number; prevUnits: number; prevUsd: number };
-export type WeeklySecret = { sales: { coverage: string | null; complete: boolean; rows: WeeklySales[] } };
+export type WeeklyWishlist = { coverage: string | null; complete: boolean; adds: number; deletes: number; purchases: number; gifts: number;
+  prev: { adds: number; deletes: number; purchases: number; gifts: number } };
+export type WeeklySecret = { sales: { coverage: string | null; complete: boolean; rows: WeeklySales[] }; wishlist?: WeeklyWishlist };
 export type WeeklyReport = { week_start: string; created_at: string; headline: string; data: WeeklyData; secret?: WeeklySecret };
 
-const MAX_GAMES = 15, MAX_COMPETITORS = 10;
+const MAX_GAMES = 15, MAX_COMPETITORS = 10, MAX_NEWS = 10;
 const DECISION_LABEL: Record<string, string> = { kell: 'Döntés: Kell', nem_kell: 'Döntés: Nem kell', tovabbi_adat: 'Döntés: További adat kell', erdekel: 'Felderítés: Érdekel', nem_erdekel: 'Felderítés: Nem érdekel' };
 
 /** A riport hete: az előző hétfő 0:00-tól ennek a hétnek a hétfő 0:00-jáig (Budapest), és mikortól készülhet (ez a hétfő, `at`). */
@@ -41,11 +51,13 @@ export function reportWeek(now: Date, at = '08:30') {
 }
 
 /** Rövid fő mondat – ez megy az értesítésbe is (bizalmas szám nincs benne). */
-export function weeklyHeadline(d: Pick<WeeklyData, 'mail' | 'gamesTotal' | 'decisions' | 'competitorsTotal'>): string {
+export function weeklyHeadline(d: Pick<WeeklyData, 'mail' | 'gamesTotal' | 'decisions' | 'competitorsTotal' | 'competitorPrices' | 'competitorNewsTotal'>): string {
   const dec = d.decisions.kell + d.decisions.nemKell + d.decisions.tovabbiAdat;
+  const prices = d.competitorPrices?.length ?? 0, news = d.competitorNewsTotal ?? 0;
   return [`Múlt héten ${d.mail.inbound} levél jött, ${d.mail.outbound} ment ki (${d.mail.auto} magától)`,
     `${d.gamesTotal} játéknál történt valami`, d.mail.pitches ? `${d.mail.pitches} új játékbeküldés` : '',
-    dec ? `${dec} játékdöntés` : '', d.competitorsTotal ? `${d.competitorsTotal} versenytárs értékelésszáma változott` : ''].filter(Boolean).join(', ') + '.';
+    dec ? `${dec} játékdöntés` : '', d.competitorsTotal ? `${d.competitorsTotal} versenytárs értékelésszáma változott` : '',
+    prices ? `${prices} versenytárs ára változott` : '', news ? `${news} versenytárs-bejelentés` : ''].filter(Boolean).join(', ') + '.';
 }
 
 export async function buildWeeklyReport(now = new Date(), at = '08:30'): Promise<{ data: WeeklyData; secret: WeeklySecret }> {
@@ -103,11 +115,47 @@ export async function buildWeeklyReport(now = new Date(), at = '08:30'): Promise
     WHERE g.origin = 'versenytars' AND g.merged_into IS NULL AND g.deleted_at IS NULL AND b.reviews_total <> a.reviews_total
     ORDER BY abs(b.reviews_total - a.reviews_total) DESC, g.name`, [w.weekStart, w.weekEnd]);
 
-  const secret: WeeklySecret = { sales: await weeklySales(w.weekStart, w.weekEnd) };
+  // versenytárs-ár: ugyanaz az ablak, mint az értékeléseknél, de csak azonos pénznemű pillanatképek között (nincs átváltás)
+  const prices = (await q<WeeklyPrice & { priceFrom: string; priceTo: string }>(`
+    SELECT g.id AS "gameId", g.name, a.day::text AS "fromDay", b.day::text AS "toDay", a.currency, a.final_price::text AS "priceFrom", b.final_price::text AS "priceTo",
+      a.discount_pct AS "discountFrom", b.discount_pct AS "discountTo"
+     FROM games g
+     JOIN LATERAL (SELECT day, final_price, discount_pct, currency FROM game_metrics WHERE game_id = g.id AND store = 'steam' AND final_price IS NOT NULL AND currency IS NOT NULL
+        AND day <= $1::date AND day >= $1::date - 3 ORDER BY day DESC LIMIT 1) a ON true
+     JOIN LATERAL (SELECT day, final_price, discount_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' AND final_price IS NOT NULL AND currency = a.currency
+        AND day <= $2::date AND day > $1::date ORDER BY day DESC LIMIT 1) b ON true
+    WHERE g.origin = 'versenytars' AND g.merged_into IS NULL AND g.deleted_at IS NULL
+      AND (b.final_price <> a.final_price OR coalesce(b.discount_pct, 0) <> coalesce(a.discount_pct, 0))
+    ORDER BY g.name`, [w.weekStart, w.weekEnd])).map((r) => ({ ...r, priceFrom: Number(r.priceFrom), priceTo: Number(r.priceTo) }));
+  // a héten megjelent hivatalos Steam-bejelentések (versenytársak)
+  const news = await q<WeeklyNews>(`
+    SELECT g.id AS "gameId", g.name, a.title, a.url, a.published_at AS "publishedAt" FROM game_announcements a JOIN games g ON g.id = a.game_id
+    WHERE g.origin = 'versenytars' AND g.merged_into IS NULL AND g.deleted_at IS NULL AND a.published_at >= $1 AND a.published_at < $2
+    ORDER BY a.published_at DESC, g.name`, P);
+  // marketing: a héten rögzített (nem visszavont, nem jóváhagyásra váró / elutasított) tételek; a visszatérítés levonódik
+  const mk = await q<{ game_id: string; name: string; status: keyof WeeklyMarketing['byStatus']; huf: string; n: number }>(`
+    SELECT e.game_id, g.name, e.status, sum(e.amount_huf)::text AS huf, count(*)::int AS n FROM marketing_entries e JOIN games g ON g.id = e.game_id
+    WHERE e.cancelled_at IS NULL AND e.approval NOT IN ('var', 'elutasitva') AND e.created_at >= $1 AND e.created_at < $2
+    GROUP BY e.game_id, g.name, e.status`, P);
+  const mkWait = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM marketing_entries WHERE cancelled_at IS NULL AND approval = 'var' AND created_at >= $1 AND created_at < $2`, P))!.n;
+  const byStatus: WeeklyMarketing['byStatus'] = { tervezett: 0, lekotott: 0, elkoltott: 0, visszaterites: 0 };
+  const mkGames = new Map<string, { gameId: string; name: string; netHuf: number; entries: number }>();
+  for (const r of mk) {
+    const v = Number(r.huf);
+    byStatus[r.status] += v;
+    const gm = mkGames.get(r.game_id) ?? { gameId: r.game_id, name: r.name, netHuf: 0, entries: 0 };
+    gm.netHuf += r.status === 'visszaterites' ? -v : v; gm.entries += r.n;
+    mkGames.set(r.game_id, gm);
+  }
+  const marketing: WeeklyMarketing = { totalHuf: byStatus.tervezett + byStatus.lekotott + byStatus.elkoltott - byStatus.visszaterites, byStatus, waiting: mkWait,
+    games: [...mkGames.values()].sort((a, b) => b.netHuf - a.netHuf || a.name.localeCompare(b.name)) };
+
+  const secret: WeeklySecret = { sales: await weeklySales(w.weekStart, w.weekEnd), wishlist: await weeklyWishlist(w.weekStart, w.weekEnd) };
 
   return {
     data: { weekStart: w.weekStart, weekEnd: w.weekEnd, at: now.toISOString(), mail, decisions,
-      games: games.slice(0, MAX_GAMES), gamesTotal: games.length, competitors: comp.slice(0, MAX_COMPETITORS), competitorsTotal: comp.length },
+      games: games.slice(0, MAX_GAMES), gamesTotal: games.length, competitors: comp.slice(0, MAX_COMPETITORS), competitorsTotal: comp.length,
+      competitorPrices: prices.slice(0, MAX_COMPETITORS), competitorNews: news.slice(0, MAX_NEWS), competitorNewsTotal: news.length, marketing },
     secret,
   };
 }
@@ -140,6 +188,23 @@ export async function weeklySales(weekStart: string, weekEnd: string): Promise<W
 }
 
 /**
+ * BIZALMAS: saját Steam-kívánságlista a hét napjaira (GMT nap, a Steam leírása szerint) és az előző hétre, minden saját alkalmazásra összesítve.
+ * A lefedettség az alkalmazások közös utolsó napja (ahol mind megvan); amíg az nem éri el a hét végét, a rész nem teljes.
+ */
+export async function weeklyWishlist(weekStart: string, weekEnd: string): Promise<WeeklyWishlist | undefined> {
+  const cov = await q1<{ last: string | null; apps: number }>(`SELECT min(last)::text AS last, count(*)::int AS apps FROM (SELECT appid, max(date) AS last FROM steam_wl_days GROUP BY appid) x`);
+  if (!cov?.apps) return undefined;
+  const r = (await q1<Record<string, number>>(`SELECT
+      coalesce(sum(adds) FILTER (WHERE date >= $1::date), 0)::int AS adds, coalesce(sum(deletes) FILTER (WHERE date >= $1::date), 0)::int AS deletes,
+      coalesce(sum(purchases) FILTER (WHERE date >= $1::date), 0)::int AS purchases, coalesce(sum(gifts) FILTER (WHERE date >= $1::date), 0)::int AS gifts,
+      coalesce(sum(adds) FILTER (WHERE date < $1::date), 0)::int AS p_adds, coalesce(sum(deletes) FILTER (WHERE date < $1::date), 0)::int AS p_deletes,
+      coalesce(sum(purchases) FILTER (WHERE date < $1::date), 0)::int AS p_purchases, coalesce(sum(gifts) FILTER (WHERE date < $1::date), 0)::int AS p_gifts
+     FROM steam_wl_days WHERE date BETWEEN $1::date - 7 AND $2::date`, [weekStart, weekEnd]))!;
+  return { coverage: cov.last, complete: !!cov.last && cov.last >= weekEnd, adds: r.adds, deletes: r.deletes, purchases: r.purchases, gifts: r.gifts,
+    prev: { adds: r.p_adds, deletes: r.p_deletes, purchases: r.p_purchases, gifts: r.p_gifts } };
+}
+
+/**
  * Hétfőn `at` (alapból 8:30, Budapest) után EGYSZER az előző hétről (a hét első napja az elsődleges kulcs). Ha a hétfői futás kimaradt
  * (pl. a szerver nem futott), a hét későbbi napján pótolja. Értesítés Admin / Csapattagnak + push; a bizalmas rész nincs benne.
  */
@@ -164,6 +229,14 @@ export async function recentWeeklyReports(admin: boolean, limit = 4): Promise<We
   let cov: { v: string | null } | undefined;
   // a riport készítésekor még nem teljes eladási részt frissítjük (és elmentjük), amíg a Steam-adat a hét végéig meg nem érkezik
   for (const r of rows) {
+    // kívánságlista (2026-12-19-től): amíg nem teljes, frissítjük (olcsó, legfeljebb 14 nap összege)
+    if (r.secret?.wishlist && !r.secret.wishlist.complete) {
+      const wl = await weeklyWishlist(r.week_start, r.data.weekEnd);
+      if (wl && JSON.stringify(wl) !== JSON.stringify(r.secret.wishlist)) {
+        r.secret = { ...r.secret, wishlist: wl };
+        await q(`UPDATE weekly_reports SET secret = $2 WHERE week_start = $1`, [r.week_start, JSON.stringify(r.secret)]);
+      }
+    }
     if (!r.secret?.sales || r.secret.sales.complete) continue;
     // QA 2026-12-19: csak ha a Steam-adat azóta bővült – különben (pl. tartósan hiányzó nap) ne számoljon újra minden betöltéskor
     cov ??= { v: await steamCoverageDay() };

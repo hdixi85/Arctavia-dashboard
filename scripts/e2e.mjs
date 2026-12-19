@@ -888,7 +888,7 @@ try {
   await page.reload();
   await page.waitForSelector('[data-testid=game-finance]');
   await page.click('[data-testid=game-finance] details:has([data-testid=fin-marketing]) > summary');
-  const finMk = (await page.textContent('[data-testid=fin-marketing]')) ?? '';
+  const finMk = ((await page.textContent('[data-testid=fin-marketing]')) ?? '').replace(/\s/g, ' ');   // a hu-HU ezres elválasztó nem törő szóköz
   check('Kalkulátor: marketingköltés a naplóból (85 000 + 20 000 = 105 000 Ft), kézzel nem írható', finMk.includes('105 000 Ft') && (await page.locator('[data-testid=fin-marketing] input[type=text]').count()) === 0, finMk.slice(0, 160));
   check('Kalkulátor: „Marketingköltés (a közvetlen költségben)” sor az eredményben', await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketingköltés (a közvetlen költségben)")'));
   check('Kalkulátor: megtérülés-sor csak a kapcsolóval', !(await page.isVisible('[data-testid=game-finance] table.fin tr:has-text("Marketing megtérülése")')));
@@ -2922,8 +2922,12 @@ try {
     const data = { weekStart: '2026-12-07', weekEnd: '2026-12-13', at: new Date().toISOString(), mail: { inbound: 14, outbound: 9, auto: 4, pitches: 2 },
       decisions: { kell: 1, nemKell: 0, tovabbiAdat: 0, erdekel: 1, nemErdekel: 0 },
       games: [{ gameId: own.id, name: 'E2E Release Own', inbound: 3, outbound: 2, scoreBefore: 55, scoreAfter: 62, decisions: ['Döntés: Kell'] }], gamesTotal: 1,
-      competitors: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', reviewsFrom: 100, reviewsTo: 130, delta: 30, pctFrom: 90, pctTo: 91 }], competitorsTotal: 1 };
-    const secret = { sales: { coverage: '2026-12-13', complete: true, rows: [{ appid: '900077', name: 'E2E Release Own', gameId: own.id, units: 7, usd: 70.5, prevUnits: 5, prevUsd: 50 }] } };
+      competitors: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', reviewsFrom: 100, reviewsTo: 130, delta: 30, pctFrom: 90, pctTo: 91 }], competitorsTotal: 1,
+      competitorPrices: [{ gameId: own.id, name: 'E2E Rival', fromDay: '2026-12-06', toDay: '2026-12-13', currency: 'USD', priceFrom: 19.99, priceTo: 14.99, discountFrom: 0, discountTo: 25 }],
+      competitorNews: [{ gameId: own.id, name: 'E2E Rival', title: 'Winter Update 1.2', url: 'https://store.steampowered.com/news/app/1/view/1', publishedAt: '2026-12-10T10:00:00Z' }], competitorNewsTotal: 1,
+      marketing: { totalHuf: 65000, byStatus: { tervezett: 20000, lekotott: 0, elkoltott: 50000, visszaterites: 5000 }, waiting: 1, games: [{ gameId: own.id, name: 'E2E Release Own', netHuf: 65000, entries: 3 }] } };
+    const secret = { sales: { coverage: '2026-12-13', complete: true, rows: [{ appid: '900077', name: 'E2E Release Own', gameId: own.id, units: 7, usd: 70.5, prevUnits: 5, prevUsd: 50 }] },
+      wishlist: { coverage: '2026-12-13', complete: true, adds: 16, deletes: 3, purchases: 1, gifts: 0, prev: { adds: 7, deletes: 0, purchases: 0, gifts: 0 } } };
     await one(`INSERT INTO weekly_reports (week_start, headline, data, secret) VALUES ('2026-12-07', 'Múlt héten 14 levél jött, 9 ment ki (4 magától), 1 játéknál történt valami.', $1, $2) RETURNING 1`, [JSON.stringify(data), JSON.stringify(secret)]);
     await page.goto(BASE + '/ma?heti=1');
     await page.waitForSelector('[data-testid=weekly-card]');
@@ -2933,6 +2937,14 @@ try {
     check('Heti riport: versenytárs-delta (100 → 130, +30)', ((await page.textContent('[data-testid=weekly-competitors]')) ?? '').includes('+30'));
     const ws = (await page.textContent('[data-testid=weekly-sales]')) ?? '';
     check('Heti riport: admin látja a saját eladást (7 db · 70,50 USD; előző hét 5 db)', ws.includes('7 db') && ws.includes('70,50 USD') && ws.includes('5 db'), ws);
+    const sp = (t) => (t ?? '').replace(/\s/g, ' ');
+    const wpr = sp(await page.textContent('[data-testid=weekly-prices]').catch(() => ''));
+    check('Heti riport: versenytárs-ár (19,99 → 14,99 USD, akció 0% → 25%)', wpr.includes('19,99 → 14,99 USD') && wpr.includes('akció 0% → 25%'), wpr);
+    check('Heti riport: versenytárs-bejelentés linkkel', await page.isVisible('[data-testid=weekly-news] a[href*="store.steampowered.com/news"]:has-text("Winter Update 1.2")'));
+    const wmk = sp(await page.textContent('[data-testid=weekly-marketing]').catch(() => ''));
+    check('Heti riport: marketing 65 000 Ft, bontással, 1 jóváhagyásra vár', wmk.includes('65 000 Ft') && wmk.includes('elköltött 50 000') && wmk.includes('visszatérítés −5 000') && wmk.includes('1 túlkeretes tétel'), wmk);
+    const wwl = sp(await page.textContent('[data-testid=weekly-wishlist]').catch(() => ''));
+    check('Heti riport: admin látja a kívánságlistát (+16, −3, nettó +13)', wwl.includes('+16 hozzáadás') && wwl.includes('−3 törlés') && wwl.includes('nettó +13'), wwl);
     check('Heti riport: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     await page.locator('[data-testid=weekly-card]').screenshot({ path: `${SHOTS}/p19a-ma-heti-riport.png` });
     const ctxW = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
@@ -2946,7 +2958,8 @@ try {
     await pw.goto(BASE + '/ma?heti=1');
     await pw.waitForSelector('[data-testid=weekly-card]');
     const whtml = await pw.content();
-    check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50'));
+    check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50') && !whtml.includes('weekly-wishlist') && !whtml.includes('hozzáadás'));
+    check('Csapattag: a heti marketing-naplót látja (Admin / Csapattag)', await pw.isVisible('[data-testid=weekly-marketing]'));
     await ctxW.close();
   }
 
