@@ -241,6 +241,25 @@ async function resetThreadGame(c: Tx, threadId: string, gameId: string) {
   return { events: ev.rowCount ?? 0, facts: fa.rowCount ?? 0, links: links.length, contacts: co.rowCount ?? 0, projects: pr.rowCount ?? 0, hiddenGame: hidden };
 }
 
+/**
+ * Dani 2026-12-19: a nem játékról szóló üzleti ajánlat (adatlicenc, szolgáltatás) – a Claude idézettel igazolt levélfajtája szerint – nem játék:
+ * ha a levél beérkezésekor már lett belőle játék-adatlap, a szálat leválasztjuk róla (a szál adatai lekerülnek), és a kiürült adatlapot elrejtjük
+ * (visszaállítható; az összevonási javaslatai lezárulnak). Idempotens: a worker 5 percenként is lefuttatja (a régebbi esetekre is).
+ */
+export async function detachNonGameThreads(threadId: string | null = null): Promise<number> {
+  const rows = await q<{ id: string; game_id: string; mail_kind: string }>(`SELECT id, game_id, mail_kind FROM mail_threads
+     WHERE mail_kind IN ('adatlicenc', 'szolgaltatas') AND game_id IS NOT NULL AND ($1::uuid IS NULL OR id = $1::uuid) LIMIT 50`, [threadId]);
+  let n = 0;
+  for (const r of rows) {
+    try {
+      await decideGameReview(r.id, r.game_id, 'rossz', r.mail_kind === 'adatlicenc' ? 'Adatlicenc-ajánlat, nem játék (a Claude idézettel igazolt levélfajtája szerint).'
+        : 'Szolgáltatás-ajánlat, nem játék (a Claude idézettel igazolt levélfajtája szerint).');
+      n++;
+    } catch { /* közben megváltozott – a következő kör újra nézi */ }
+  }
+  return n;
+}
+
 /** Döntés a szál játékáról (a chat Dani kérésére, vagy ember). Rossznál takarítás; mindkettő naplózva. */
 export async function decideGameReview(threadId: string, gameId: string, outcome: 'jo' | 'rossz', reason: string, by: { userId?: string | null; keyId?: string } = {}) {
   return tx(async (c) => {
