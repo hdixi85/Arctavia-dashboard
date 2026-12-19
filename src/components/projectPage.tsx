@@ -3,6 +3,7 @@ import { TopBar } from '@/components/TopBar';
 import { ProjectView } from '@/components/ProjectView';
 import { financeDefaults, getProject, openSuggestions, withoutMail } from '@/lib/projects';
 import { requirePageUser } from '@/lib/auth';
+import { canSendMail } from '@/lib/permissions';
 import { hasArea } from '@/lib/permissions';
 import { listAnalyses } from '@/lib/market';
 import { evaluationForProject } from '@/lib/evaluation';
@@ -23,7 +24,8 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
   const [suggestions0, analyses, evaluation, ps] = await Promise.all([openSuggestions(id), listAnalyses(id), evaluationForProject(id), psBriefForProject(id)]);
   const suggestions = mail ? suggestions0 : [];
   let finance;
-  if (d.project.kind === 'asztalon') {
+  // Dani 2026-12-19 (A): az üzleti kalkulációt (csapatköltség, forgatókönyvek) csak Admin és Csapattag látja / szerkeszti
+  if (d.project.kind === 'asztalon' && canSendMail(user)) {
     const { settings, defaults } = await financeDefaults();
     finance = {
       projectId: id, inputs: d.finance?.inputs ?? null, version: d.finance?.version ?? null, savedAt: d.finance?.created_at ?? null, defaults,
