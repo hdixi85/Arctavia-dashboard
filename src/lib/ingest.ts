@@ -143,6 +143,8 @@ export async function pendingForChat() {
         to: m.to_addrs, cc: m.cc_addrs, sentAt: m.sent_at, attachments: (m.attachments ?? []).map((a) => a.name), body: maskKeys(m.body_text).slice(0, 6000) })) })),
     influencerRequests,
     competitorAnalyses: analyses.map((x) => ({ id: x.id, game: x.game, requestedAt: x.requested_at, fetch: `/api/ingest/competitors/${x.id}`, submit: '/api/ingest/competitors' })),
+    // hasonló versenytárs javaslata (leírás 7.1, kérésre): bolti link + indoklás – csak javaslat, versenytárs emberi elfogadással lesz
+    competitorSuggestions: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM competitor_suggest_requests WHERE done_at IS NULL`))!.n, fetch: '/api/ingest/competitor-suggestions', submit: '/api/ingest/competitor-suggestions' },
     recapsNeeded: recaps,
     negativesToCheck: negs,
     // 5.2: a közös (admin által jóváhagyott) válaszszabályok – minden választervnél betartandók; és a „Mit változtassak?” kérések száma
@@ -173,6 +175,7 @@ export async function pendingForChat() {
       'Teljes, azonnal küldhető választ írj (V1.8): ne hagyj [kitöltendő] részt, {{változót}} vagy TODO-t – az ilyen választervet az app elutasítja. Ismeretlen név esetén „Hi,” (magyarul „Kedves Partnerünk!”); a hiányzó, nem szükséges dátumot hagyd el.',
       'Ne ígérj árat, díjat, dátumot, határidőt vagy eredményt. Ha adat kell, a partnertől kérd be a levélben (pl. demó, store link, platform). Ha nem kell válasz: needsReply = false, a reply üres – az app ilyenkor lezárja a levelezést, és olvasott lesz (Dani 2026-12-16). Nem kell válasz, ha a levél csak tájékoztat, és nem kérdez, nem kér semmit (pl. „for your reference”, portfólió, hírlevél), vagy ha ugyanaz a feladó ugyanarról már egy újabb levelezésben folytatja (oda megy a válasz). Aláírás: „Best regards,\\nThe Arctavia Team” / „Üdvözlettel,\\nAz Arctavia csapat”.',
       'Versenytárs-elemzés (competitorAnalyses): a mintát a fetch címen kérd le, az eredményt a submit címre küldd; a ott kapott szabályokat tartsd be.',
+      'Hasonló versenytárs (competitorSuggestions, ha open > 0): a kéréseket és a szabályokat a fetch címen kérd le, webkereséssel keress hasonló játékot, és a bolti linket + indoklást a submit címre küldd. Csak javaslat – a versenytársak közé ember veszi fel.',
       'Havi elemzés (monthlyReports): a tényeket a fetch címen kérd le, a szöveget a submit címre küldd; csak a tények számait használd, ok-okozatot ne állíts. A tények bizalmasak.',
       `„Eddig” összefoglaló (recapsNeeded): a ${RECAP_MIN_MESSAGES}+ levelű levelezésekhez 2–3 magyar mondat arról, miről beszéltünk eddig és hol tart; küldd a /api/ingest/review címre: {recaps:[{providerThreadId, lastMessageId, text}]}. Számot csak akkor írj, ha a levelekben szó szerint szerepel – különben az app elutasítja.`,
       'Negatív jelzések (negativesToCheck): egy kulcsszó-kereső jelezte, hogy romlanak a feltételek. Olvasd el a leveleket: ha valós → {projectId, verdict:"valos", label:"1–3 szó, szám nélkül, pl. alacsonyabb díj"}; ha téves (pl. az „exclusive” itt mást jelent) → {projectId, verdict:"teves", reason:"rövid indoklás"}; a /api/ingest/review címre, negatives tömbben. Bizonytalanságnál inkább valós.',

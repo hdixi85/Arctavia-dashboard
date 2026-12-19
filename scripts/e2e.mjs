@@ -1017,6 +1017,26 @@ try {
   await page.waitForSelector('[data-testid=competitors]');
   check('Versenytársak: üres állapotban felvételre biztat (nem vesz fel magától)', ((await page.textContent('[data-testid=comp-summary]')) ?? '').includes('Még nincs versenytárs')
     && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  // 7.1 hasonló versenytárs javaslata: kérés a Claude-nak; a javaslat NEM kerül magától a listára (ember dönt)
+  await page.click('[data-testid=comp-suggest-ask]');
+  await page.waitForSelector('[data-testid=comp-suggest-pending]', { timeout: 10000 }).catch(() => null);
+  const sreq = await one(`SELECT id FROM competitor_suggest_requests WHERE game_id = $1 AND done_at IS NULL`, [grId]);
+  check('Hasonló versenytárs: „Kérek javaslatot” → kérés a Claude-nak, a gomb helyén „a következő feldolgozáskor keres”', !!sreq && await page.isVisible('[data-testid=comp-suggest-pending]'));
+  // a Claude betöltését szimuláljuk (a betöltés ellenőrzéseit a vitest fedi)
+  await db.query(`UPDATE competitor_suggest_requests SET done_at = now() WHERE id = $1`, [sreq.id]);
+  await db.query(`INSERT INTO competitor_suggestions (game_id, request_id, url, url_key, name, reason) VALUES ($1, $2, 'https://store.steampowered.com/app/987650/', 'steam:987650', 'Suggested Rival E2E', 'Hasonló VR futójáték a Steamen, hasonló árkategóriában.')`, [grId, sreq.id]);
+  await page.reload();
+  await page.waitForSelector('[data-testid=comp-suggestion]');
+  const stxt = (await page.textContent('[data-testid=comp-suggestion]')) ?? '';
+  check('Hasonló versenytárs: javaslat bolti linkkel és indoklással, Felveszem / Nem kell; a listán még nincs', stxt.includes('Suggested Rival E2E') && stxt.includes('Hasonló VR futójáték')
+    && await page.isVisible('[data-testid=comp-suggestion] a[href="https://store.steampowered.com/app/987650/"]') && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
+  check('Hasonló versenytárs: a betöltő végpont kulcs nélkül 401', (await page.request.get(BASE + '/api/ingest/competitor-suggestions')).status() === 401);
+  check('mobilon nincs vízszintes túlcsordulás (versenytárs-javaslat)', await noOverflow());
+  await page.locator('[data-testid=comp-suggest]').screenshot({ path: `${SHOTS}/p24-versenytars-javaslat.png` });
+  await page.click('[data-testid=comp-suggestion-reject]');
+  await page.waitForSelector('[data-testid=comp-suggestion]', { state: 'detached', timeout: 10000 }).catch(() => null);
+  check('Hasonló versenytárs: „Nem kell” → elutasítva, eltűnik, nem lett versenytárs', (await one(`SELECT status FROM competitor_suggestions WHERE game_id = $1`, [grId]))?.status === 'elutasitva'
+    && !(await page.isVisible('[data-testid=comp-suggestion]')) && !(await one(`SELECT 1 AS x FROM game_competitors WHERE game_id = $1`, [grId])));
   await page.fill('[data-testid=comp-input]', 'Zzqx Frost Rival E2E');
   await page.click('[data-testid=comp-add]');
   await page.waitForSelector('[data-testid=comp-candidates]', { timeout: 20000 });

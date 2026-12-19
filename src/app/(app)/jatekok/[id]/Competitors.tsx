@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { CompetitorCard, CompetitorView, StoreSnap } from '@/lib/games/competitors';
+import type { SuggestView } from '@/lib/games/competitor-suggest';
 
 /**
  * Versenytársak (leírás 7.1) a játék adatlapján: kézi lista, a saját játék és a versenytársak nyilvános bolti mutatói
@@ -110,7 +111,7 @@ function summary(v: CompetitorView): string[] {
 }
 
 export type TopAction = { title: string; kind: string; decision: string | null };
-export function Competitors({ gameId, v, top }: { gameId: string; v: CompetitorView; top: TopAction[] }) {
+export function Competitors({ gameId, v, top, sug }: { gameId: string; v: CompetitorView; top: TopAction[]; sug?: SuggestView | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -180,6 +181,23 @@ export function Competitors({ gameId, v, top }: { gameId: string; v: CompetitorV
             <button className="btn ghost small" onClick={() => setCands(null)}>Mégse</button>
           </div>
           <div className="tiny muted">Meta Quest-játékot a meta.com-os linkjével vehetsz fel.</div>
+        </div>}
+        {sug && <div className="box stack" style={{ gap: 4 }} data-testid="comp-suggest">
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <b className="small">💡 Hasonló játékok javaslata</b>
+            {sug.pending ? <span className="tiny muted" data-testid="comp-suggest-pending">A Claude a következő feldolgozáskor keres (kérve: {dayFmt(sug.pending.requestedAt)}).</span>
+              : <button className="btn ghost small" disabled={busy} onClick={() => act({ action: 'hasonlo_keres' }, 'Kérés elküldve: a Claude a következő feldolgozáskor hasonló játékokat keres.')} data-testid="comp-suggest-ask">Kérek javaslatot</button>}
+          </div>
+          {sug.open.map((s) => <div key={s.id} className="stack" style={{ gap: 2, borderTop: '1px solid var(--line)', paddingTop: 4 }} data-testid="comp-suggestion">
+            <a className="lnk small" href={s.url} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: 'anywhere' }}>{s.name}</a>
+            <div className="tiny" style={{ overflowWrap: 'anywhere' }}>{s.reason}</div>
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn small" disabled={busy} onClick={() => act({ action: 'hasonlo_dontes', suggestionId: s.id, decision: 'elfogadva' }, `${s.name} felvéve a versenytársak közé.`)} data-testid="comp-suggestion-accept">Felveszem</button>
+              <button className="btn ghost small" disabled={busy} onClick={() => act({ action: 'hasonlo_dontes', suggestionId: s.id, decision: 'elutasitva' }, 'Rendben, ezt többé nem javasolja.')} data-testid="comp-suggestion-reject">Nem kell</button>
+            </div>
+          </div>)}
+          {!sug.open.length && !sug.pending && sug.lastNote && <div className="tiny muted">Legutóbb: {sug.lastNote}</div>}
+          <div className="tiny muted">Csak javaslat: a versenytársak közé csak a „Felveszem” gombbal kerül. A Claude a bolti oldal alapján indokol; a számokat a felvétel után az app gyűjti.</div>
         </div>}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <button className="btn ghost small" disabled={busy} onClick={refresh} data-testid="comp-refresh">↻ Adatok frissítése</button>
