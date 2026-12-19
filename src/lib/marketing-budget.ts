@@ -88,6 +88,11 @@ export type AddResult = { id: string; approval: 'nem' | 'var' | 'jovahagyva'; wa
 
 /** Új tétel: havi zárral (párhuzamos rögzítés sem lépheti át a keretet). */
 export async function addEntry(gameId: string, inp: EntryInput, user: Who): Promise<AddResult> {
+  return tx((c) => addEntryIn(c, gameId, inp, user));
+}
+
+/** Ugyanaz egy már futó tranzakcióban (pl. a fizetett creator-együttműködés költsége a megállapodással együtt kerül be). */
+export async function addEntryIn(c: Tx, gameId: string, inp: EntryInput, user: Who): Promise<AddResult> {
   if (user.role !== 'admin' && user.role !== 'csapattag') throw new ConflictError('FORBIDDEN', 'Marketingkiadást csak Admin vagy Csapattag rögzíthet.');
   const cur = (inp.currency || '').toUpperCase().trim();
   if (!/^[A-Z]{3}$/.test(cur)) throw new ConflictError('INVALID', 'A deviza 3 betűs kód legyen (pl. HUF, EUR, USD).');
@@ -101,7 +106,7 @@ export async function addEntry(gameId: string, inp: EntryInput, user: Who): Prom
   }
   const amountHuf = Math.round(inp.amount * fx * 100) / 100;
   const m = monthOf(inp.month);
-  const res = await tx(async (c) => {
+  {
     if (!(await c.query(`SELECT 1 FROM games WHERE id = $1 AND merged_into IS NULL`, [gameId])).rowCount) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
     // havi zár: a keret- és a plafon-ellenőrzés így nem versenyezhet egy másik rögzítéssel
     await c.query(`SELECT pg_advisory_xact_lock(hashtext('marketing:' || $1))`, [m]);
@@ -143,8 +148,7 @@ export async function addEntry(gameId: string, inp: EntryInput, user: Who): Prom
     await audit({ userId: user.id, action: approval === 'jovahagyva' ? 'marketing_entry_over_budget_approved' : 'marketing_entry_added', entityType: 'marketing_entry', entityId: id,
       details: { gameId, month: m, status: inp.status, amountHuf, approval } }, c);
     return { id, approval, warnings };
-  });
-  return res;
+  }
 }
 
 /** Tétel módosítása: állapotváltás (a visszatérítés külön tétel), visszavonás, túlkeret jóváhagyása / elutasítása (csak admin). */

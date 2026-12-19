@@ -83,6 +83,8 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
   // marketingbüdzsé (V1.8 10.): csak Admin és Csapattag (olvasni is); keretet és túlkeretet csak admin – ezt a lib ellenőrzi
   if (/^\/api\/games\/[^/]+\/marketing(\/|$)/.test(pathname) && !canSendMail(u)) return 'A marketingbüdzsé csak Adminnak és Csapattagnak érhető el.';
+  // fizetett creator-együttműködések (V1.8 11.): költséget mutat → csak Admin és Csapattag (olvasni is)
+  if (/^\/api\/creators\/[^/]+\/deals(\/|$)/.test(pathname) && !canSendMail(u)) return 'A fizetett együttműködéseket csak Admin és Csapattag kezeli.';
   // Social Inbox (V1.8 14.3, Dani 2026-12-19): közösségi kommentek / üzenetek – csak Admin és Csapattag (olvasni is); fiókot és AI-engedélyt csak admin (a lib ellenőrzi)
   if (/^\/api\/social(\/|$)/.test(pathname) && !canSendMail(u)) return 'A Social Inboxot csak Admin és Csapattag kezeli.';
   // vészleállítás (20.): bekapcsolni Admin vagy Csapattag, feloldani csak admin (ezt a setStop ellenőrzi)

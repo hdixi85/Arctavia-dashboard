@@ -1,4 +1,5 @@
 'use client';
+import { GOAL_LABEL, GOALS } from '@/lib/outreach-goals';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -126,7 +127,7 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
           {!sp.g && <div className="tiny b-warn">Előbb válaszd ki fent a játékot („Játékhoz illesztés”).</div>}
           <div className="grid2">
             <select value={o.goal} onChange={(e) => setO({ ...o, goal: e.target.value })} aria-label="Cél" data-testid="o-goal">
-              <option value="bemutatkozas">Bemutatkozás</option><option value="tesztkulcs">Tesztkulcs</option><option value="preview">Preview</option><option value="launch">Launch coverage</option><option value="fizetett">Fizetett együttműködés (árígéret nélkül)</option></select>
+              {GOALS.map((g) => <option key={g} value={g}>{GOAL_LABEL[g]}{g === 'fizetett' ? ' (árígéret nélkül)' : g === 'utankovetes' ? ' (csak válasz nélküli után, max. 2)' : ''}</option>)}</select>
             <select value={o.brand} onChange={(e) => setO({ ...o, brand: e.target.value })} aria-label="Márka"><option value="arctavia">Arctavia</option><option value="xreal">XREAL Games</option></select>
             <select value={o.channel} onChange={(e) => setO({ ...o, channel: e.target.value })} aria-label="Csatorna" data-testid="o-channel">
               <option value="email">E-mail (az appból küldhető)</option><option value="x">X – kézi küldés</option><option value="instagram">Instagram – kézi küldés</option><option value="discord">Discord – kézi küldés</option><option value="tiktok">TikTok – kézi küldés</option><option value="egyeb">Egyéb – kézi küldés</option></select>
