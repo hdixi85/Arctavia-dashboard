@@ -1531,6 +1531,32 @@ try {
     await page.setViewportSize({ width: 360, height: 800 });
     check('creator-összevonás: 360 px-en nincs vízszintes görgetés', await noOverflow());
     await page.setViewportSize(devices['iPhone 13'].viewport);
+
+    // Fizetett együttműködés (V1.8 11. + 20.): rögzítés UTM-linkkel, megállapodás, teljesítés csak megjelent linkkel + ellenőrzött hirdetésjelöléssel
+    await page.goto(BASE + '/kreatorok/' + keepId);
+    await page.waitForSelector('[data-testid=creator-deals]', { timeout: 15000 }).catch(() => null);
+    check('fizetett együttműködés: a rész látszik (admin), még üres', await page.isVisible('[data-testid=creator-deals]') && (await page.locator('[data-testid=deal-card]').count()) === 0);
+    await page.click('[data-testid=deal-new] summary');
+    await page.fill('[data-testid=deal-deliverable]', '1 hosszú videó + 1 Shorts');
+    await page.click('[data-testid=deal-save]');
+    await page.waitForSelector('[data-testid=deal-card]', { timeout: 15000 }).catch(() => null);
+    const dl = await one(`SELECT id, status, tracking_url FROM creator_deals WHERE creator_id = $1`, [keepId]);
+    check('fizetett együttműködés: rögzítve, „Egyeztetés alatt”', dl?.status === 'egyeztetes' && ((await page.textContent('[data-testid=deal-status]').catch(() => '')) ?? '').includes('Egyeztetés alatt'), JSON.stringify(dl));
+    await page.click('[data-testid=deal-agree]');
+    await page.waitForSelector('[data-testid=deal-content]', { timeout: 15000 }).catch(() => null);
+    await page.fill('[data-testid=deal-content]', 'https://www.youtube.com/watch?v=e2edeal');
+    check('fizetett együttműködés: hirdetésjelölés-ellenőrzés nélkül nem jelölhető teljesítettnek', await page.isDisabled('[data-testid=deal-done]'));
+    await page.check('[data-testid=deal-disclosure]');
+    await page.evaluate(() => document.querySelector('[data-testid=creator-deals]')?.scrollIntoView({ block: 'start' }));
+    await page.locator('[data-testid=creator-deals]').screenshot({ path: `${SHOTS}/p27-fizetett-egyuttmukodes.png` });
+    await page.click('[data-testid=deal-done]');
+    await page.waitForFunction(() => (document.querySelector('[data-testid=deal-status]')?.textContent ?? '').includes('Teljesítve'), null, { timeout: 15000 }).catch(() => null);
+    const dd = await one(`SELECT status, content_url, disclosure_checked_at IS NOT NULL AS disc FROM creator_deals WHERE id = $1`, [dl.id]);
+    check('fizetett együttműködés: teljesítve, link + ellenőrzött hirdetésjelölés mentve, napló', dd.status === 'teljesitve' && dd.disc === true && dd.content_url === 'https://www.youtube.com/watch?v=e2edeal'
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'creator_deal_delivered' AND entity_id = $1`, [keepId])), JSON.stringify(dd));
+    await page.setViewportSize({ width: 360, height: 800 });
+    check('fizetett együttműködés: 360 px-en nincs vízszintes görgetés', await noOverflow());
+    await page.setViewportSize(devices['iPhone 13'].viewport);
   }
 
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
@@ -1644,6 +1670,20 @@ try {
   await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=tpl-card]', { timeout: 10000 }).catch(() => null);
   check('sablon mentve', (await page.locator('[data-testid=tpl-card]').count()) === 1);
+  // V1.8 19.: verziózott sablon – szerkesztés új verzió, a régi visszaállítható
+  await page.click('[data-testid=tpl-edit]');
+  await page.fill('[data-testid=tpl-body]', 'Hi {nev}, here is {jatek} – v2.\n\n{alairas}');
+  await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
+  await page.waitForFunction(() => (document.querySelector('[data-testid=tpl-card]')?.textContent ?? '').includes('v2'), null, { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid=tpl-versions]');
+  await page.waitForSelector('[data-testid=tpl-version-list] details', { timeout: 10000 }).catch(() => null);
+  check('sablonverziók: 2 verzió, a mostani jelölve', (await page.locator('[data-testid=tpl-version-list] details').count()) === 2 && ((await page.textContent('[data-testid=tpl-version-list]')) ?? '').includes('v2 (mostani)'));
+  await page.locator('[data-testid=tpl-version-list] details').nth(1).locator('summary').click();
+  await page.locator('[data-testid=templates]').screenshot({ path: `${SHOTS}/p28-sablon-verziok.png` });
+  await page.locator('[data-testid=tpl-restore]').click();
+  await page.waitForFunction(() => (document.querySelector('[data-testid=tpl-msg]')?.textContent ?? '').includes('visszaállítva'), null, { timeout: 10000 }).catch(() => null);
+  const tv = await one(`SELECT version, body FROM outreach_templates WHERE name = 'E2E intro'`);
+  check('sablonverziók: az 1. verzió visszaállítva, új (3.) verzióként', tv.version === 3 && !tv.body.includes('v2'), JSON.stringify(tv));
   check('al-oldalon van vissza gomb', await page.isVisible('[data-testid=back]'));
   const qq = (await one(`SELECT id FROM creators WHERE name = 'Quest Queen'`)).id;
   await page.goto(BASE + '/kreatorok/' + qq);
@@ -1826,6 +1866,9 @@ try {
       const two = (await db.query(`SELECT id FROM creators WHERE deleted_at IS NULL ORDER BY created_at LIMIT 2`)).rows.map((r) => r.id);
       const ms = await p2.evaluate(async ([a, b]) => (await fetch(`/api/creators/${a}/merge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ otherId: b, reason: 'próba' }) })).status, two);
       check('Közreműködő: creator-összevonás API 403, és semmi nem változott', ms === 403 && (await one(`SELECT count(*)::int AS n FROM creators WHERE id = ANY($1) AND deleted_at IS NULL`, [two])).n === 2, String(ms));
+      const dg = await p2.evaluate(async (a) => (await fetch(`/api/creators/${a}/deals`)).status, two[0]);
+      await p2.goto(BASE + '/kreatorok/' + two[0]);
+      check('Közreműködő: fizetett együttműködést (költség) nem lát – API 403, az adatlapon nincs', dg === 403 && !(await p2.isVisible('[data-testid=creator-deals]')), String(dg));
     }
     // Dani 2026-12-19 (A): a játék üzleti kalkulációját a Közreműködő nem látja és nem mentheti
     await p2.goto(BASE + `/jatekok/${anyGame}`);
