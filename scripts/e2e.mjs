@@ -1714,6 +1714,10 @@ try {
     const gm = await p2.evaluate(async (g) => (await fetch(`/api/games/${g}/mail`)).status, anyGame);
     check('Közreműködő: Játékok-kártyán nincs levelezés (sem gomb, sem levélszám, sem összefoglaló), a levél-API 403', (await p2.locator('[data-testid=game-card]').count()) > 0
       && !(await p2.isVisible('[data-testid=game-mail-toggle]')) && !(await p2.isVisible('[data-testid=game-card-mailcount]')) && !/Publishing pitch|Levélváltás:/.test(html) && gm === 403, String(gm));
+    // Dani 2026-12-19 (A): a játék üzleti kalkulációját a Közreműködő nem látja és nem mentheti
+    await p2.goto(BASE + `/jatekok/${anyGame}`);
+    const fin = await p2.evaluate(async (g) => (await fetch(`/api/games/${g}/finance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs: {}, expectedVersion: null, dryRun: true }) })).status, anyGame);
+    check('Közreműködő: a játék üzleti kalkulációja nem látszik, mentése 403', !(await p2.isVisible('[data-testid=game-finance]')) && fin === 403, String(fin));
   }
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());

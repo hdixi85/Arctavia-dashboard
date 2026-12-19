@@ -122,6 +122,9 @@ describe('adatbázis', () => {
     const nonAdmin = (await releaseView(own, false))!;
     expect(nonAdmin.admin).toBeUndefined();
     expect(nonAdmin.points.every((p) => !('sales' in p) && !('ratio' in p))).toBe(true);
+    // Dani 2026-12-19 (B): hogy a játék a miénk, nem-adminnak bizalmas
+    expect(a.own).toBe(true);
+    expect(nonAdmin.own).toBe(false);
     // nem saját (tárgyalt) játéknál nincs eladás-mező adminnak sem
     const p = (await releaseView(pitched, true))!;
     expect(p.points.every((x) => x.sales === undefined)).toBe(true);

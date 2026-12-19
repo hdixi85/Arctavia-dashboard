@@ -111,10 +111,12 @@ async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[
   }
   const out: ReleaseRow[] = [];
   for (const g of gs) {
-    const rel = g.release_on ?? (g.own && g.steam_appid ? firstSale.get(g.steam_appid) ?? null : null);
+    // Dani 2026-12-19 (B): hogy melyik játék a miénk, bizalmas – nem-adminnak nincs „saját” jelölés, és az első eladás napja sem lehet megjelenési nap
+    const rel = g.release_on ?? (admin && g.own && g.steam_appid ? firstSale.get(g.steam_appid) ?? null : null);
     if (!rel) continue;
     const ms = metrics.filter((m) => m.game_id === g.id);
-    const h = hist.find((x) => x.game_id === g.id && x.release_on === rel) ?? null;
+    // a visszaszámolt értékelésszám csak saját játéknál van – nem-adminnak ebből se derüljön ki, hogy saját (Dani 2026-12-19: B)
+    const h = admin || !g.own ? hist.find((x) => x.game_id === g.id && x.release_on === rel) ?? null : null;
     const gSales = g.steam_appid ? sales.get(g.steam_appid) ?? [] : [];
     const points: MPoint[] = RELEASE_OFFSETS.map((offset) => {
       const day = addDays(rel, offset), isReached = reached(rel, offset, today);
@@ -132,7 +134,7 @@ async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[
       return p;
     });
     const row: ReleaseRow = {
-      id: g.id, name: g.name, releaseOn: rel, releaseFrom: g.release_on ? 'bolt' : 'elso_eladas', own: g.own, hasSteam: !!g.steam_appid, hasQuest: g.has_quest, points,
+      id: g.id, name: g.name, releaseOn: rel, releaseFrom: g.release_on ? 'bolt' : 'elso_eladas', own: admin && g.own, hasSteam: !!g.steam_appid, hasQuest: g.has_quest, points,
       history: h ? { status: h.status, counted: h.counted, summaryTotal: h.summary_total, countedAt: new Date(h.counted_at).toISOString(), note: h.note } : null,
     };
     if (admin) {
