@@ -1065,7 +1065,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - „Lehetséges duplikátum” jelzés az adatlapon: azonos normalizált név vagy azonos üzleti e-mail (csak jelzés, összevonni ember dönt). Levelet nem küld, senkit nem keres meg.
 - Ellenőrzés: `tests/creator-merge.test.ts` 4 teszt (mezők, átkerülés, dupla kontakt / kérés, átirányítás, lánc, tiltás megmarad, indok / önmaga / ismétlés elutasítva, duplikátum-jelzés); mutáció 7/7; e2e: jelzés, indok nélkül tiltott gomb, összevonás a felületen, átirányítás, 360 px, Közreműködő 403.
 
-## 78. Fizetett creator-együttműködések naplója + sablonkönyvtár (V1.8 11., 19., 20.) – munkaágon
+## 78. Fizetett creator-együttműködések naplója + sablonkönyvtár (V1.8 11., 19., 20.) – összevonva, PR #93
 **Fizetett együttműködés** (11.: „fizetett együttműködés költsége, ad disclosure, affiliate/UTM, státusz és teljesítés”; 20.: „Fizetett promóciónál megfelelő disclosure”):
 - Creator adatlap → „💰 Fizetett együttműködések”: játék, platform, vállalás, határidő, költség (nem kötelező), affiliate-link. Csak Admin / Csapattag látja és kezeli (költség; az API is: más szerep 403).
 - Követő link: ha nincs megadott affiliate-link, a játék bolti linkjéből UTM-link készül (`utm_source` = platform, `utm_medium` = creator, `utm_campaign` = játék, `utm_content` = creator).
@@ -1079,8 +1079,16 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   (A levelezés emlékeztetője ettől eltér – 3 munkanap –, erről Dani még nem döntött.) Köszönet: csak akinek ehhez a játékhoz már ment levél; rá nem vonatkozik a 30 napos szünet.
 - Embargós anyag: időpont nélkül nem készül, és nem hagyható jóvá. A Claude / AI utasítása: utánkövetésnél „ha nem aktuális, szóljon, és nem keressük tovább”; fizetettnél árat nem ír, de jelzi, hogy hirdetésként jelölni kell; pozitív értékelést soha nem kér.
 - Verziók: minden mentés új verzió (változatlan mentés nem), Sablonok → „Verziók”: megnézhető, visszaállítható (új verzióként, semmi nem vész el); napló.
-- Indulósablon-szöveget NEM töltöttem be (a leírás 19. fejezetének E és F szövege olyan mezőket használ, amit az app nem tud kitölteni) – Dani dönt.
+- Indulósablon-szöveg: lásd 79. (Dani 2026-12-19: „írd meg a kezdő sablonokat”).
 - Migráció 092 (`creator_deals`, `outreach_template_versions`, a célok CHECK-jei). Ellenőrzés: `tests/creator-deals.test.ts` (6), `tests/outreach-goals.test.ts` (4); mutáció 15/15; e2e: rögzítés, teljesítés hirdetésjelöléssel, sablonverzió + visszaállítás, Közreműködő 403, 360 px.
+
+## 79. Kezdő levélsablonok creator-megkereséshez (V1.8 11. + 19.; Dani 2026-12-19: „írd meg a kezdő sablonokat”) – munkaágon
+- Migráció 093: 9 angol sablon, minden célhoz egy (Bemutatkozás, Preview, Embargós anyag, Tesztkulcs, Launch coverage, Fizetett együttműködés, Utánkövetés, Frissítés / DLC, Köszönet), név: „Kezdő – …”.
+  Csak akkor kerül be, ha még nincs ilyen nevű sablon; a felületen szerkeszthető, törölhető (1. verzióként indul).
+- Csak mindig kitölthető mezők: {nev}, {jatek}, {alairas}; az embargós sablonban az új {embargo} mező (angolul, UTC-ben, pl. „10 January 2027 at 09:00 UTC”) – az embargós megkeresés időpont nélkül el sem készül.
+  Példavideó és bolti link szándékosan nincs bennük (nem minden creatornál / játéknál van – hiányzó mezőnél a megkeresés nem hagyható jóvá).
+- Tartalmi szabályok: márkanév nincs a szövegben (az aláírás adja); ár / díj / garancia nincs; pozitív értékelést nem kér; fizetettnél „clearly disclosed as sponsored”; utánkövetésnél a leírás 19. F mondata („let us know and we won't keep following up”).
+- Ellenőrzés: `tests/outreach-goals.test.ts` (minden cél, minden mező kitölthető, nincs kitöltendő rész / ár / márkanév / értékelés-kérés, embargós sablon szó szerint jóváhagyható); mutáció 7/7; e2e: a 9 sablon a Sablonok fülön.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
