@@ -1123,7 +1123,7 @@ Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám
 - A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
 - Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
-## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – munkaágon
+## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – ÖSSZEVONVA (PR #98, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána kell nézni a kiadónak; „nagyon kicsi” = legfeljebb 3 Steam-játék („1. Ok”), „nagyon friss” = az első játéka legfeljebb 90 napos
 („max 90 napos”); „steamen is lehet külön, questen is lehet külön, és ha mindkettőn rajta van, akkor is jó”.
 - **Források (migráció 095, alapból KI, admin kapcsolja):** `steam_released` – a Steam bolt nyilvános keresője (VR, csak játékok): (1) a legújabb megjelenések oldalanként, amíg az oldalon van
