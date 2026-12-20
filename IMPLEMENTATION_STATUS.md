@@ -1202,7 +1202,7 @@ Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja m
 - 3. lépés: emlékek (`voice_memories`, „jegyezd meg…”, személyes, törölhető), az előző beszélgetés vége összefüggésnek, „☀️ Napi összefoglaló” + 1–3 javasolt teendő.
 - Migráció 101 (`voice_actions`, `voice_memories`, feladat-forrás „hang”); worker „Hangasszisztens: jóváhagyott levelek” (30 mp). Leírás: `docs/HANGASSZISZTENS.md`.
 - Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
-- Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740. Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
+- Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
