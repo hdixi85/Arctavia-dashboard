@@ -441,4 +441,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    4) lead-benchmark: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (tudatos eltérés az 5–15-től);
    5) marketing-életciklus + publikálás: „kulon ful … kulon nagy subagent”; 6) szerződés / árfolyam / adatvédelem / staging: „utoljara”; 7) tartalomgyártás: „eloszor a sajat jatekainkra … egyesevel … kulon sub agent”.
    Sorrend: 1 → 2 → 3 → 4, aztán 5 és 7 (külön fül / agent), a 6. a végén. Élesítés továbbra is csak Dani itt adott engedélyével.
-   Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 098+ (a mainben már van 083 és 090–097 – előtte nézd meg mindkét ágat).
+   Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 098, 099, 101+ (a mainben már van 083 és 090–097; a **100-at a hangasszisztens szál lefoglalta** – `100_voice.sql`, ág `claude/hangasszisztens`; előtte nézd meg az összes ágat).
