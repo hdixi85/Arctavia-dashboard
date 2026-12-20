@@ -72,7 +72,8 @@ export function storeLinesOf(sc: StoreCheck | null): string {
     if (s) parts.push(`store=Steam; name=${s.name}; price=${s.price ?? 'n/a'}; release=${s.comingSoon ? 'coming soon' : s.releaseDate ?? 'n/a'}; genres=${s.genres.join('/')}; vr=${s.vr}`,
       s.reviews ? `reviews=${s.reviews.total}; positivePct=${s.reviews.pct ?? 'n/a'}; reviewEvidence=${reviewStrength(s.reviews.total).label}` : 'reviews=n/a',
       i.charts?.last30 ? `steamPlayersLast30DaysAvg=${i.charts.last30.avg ?? 'n/a'}; peak=${i.charts.last30.peak ?? 'n/a'}` : '',
-      s.shortDescription ? `storeDescription=${s.shortDescription}` : '', s.developers?.length ? `developers=${s.developers.join(', ')}` : '');
+      s.shortDescription ? `storeDescription=${s.shortDescription}` : '', s.developers?.length ? `developers=${s.developers.join(', ')}` : '',
+      s.publishers?.length ? `publishers=${s.publishers.join(', ')}` : '', s.earlyAccess ? 'earlyAccess=true' : '');
     if (qd) parts.push(`store=Meta Quest (vrdb.app); rating=${qd.rating ?? 'n/a'}; ratings=${qd.ratingCount ?? 'n/a'}; release=${qd.releaseDate ?? 'n/a'}`);
     const sq = i.sq;
     if (sq) parts.push(`store=${sq.meta ? 'Meta Quest' : 'SideQuest'} (data: SideQuest listing); name=${sq.name}; status=${sq.comingSoon ? 'coming soon' : 'released'}; release=${sq.releaseDate ? `${sq.releaseDate} (SideQuest listing date – often a placeholder or outdated, do not rely on it)` : 'n/a'}; earlyAccess=${sq.earlyAccess}`,

@@ -25,6 +25,7 @@ export type GameRow = {
   rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
   /** felderített Quest-játék (migráció 067): VR-jelleg, kiadó (külön a fejlesztőtől), a chat profilja (fejlesztő / stúdió forrással), „Érdekel / Nem érdekel” (módosítható) */
   scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; meta_check?: unknown; meta_checked_at?: string | null; publisher?: string; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null;
+  release_watch?: 'megjelent' | 'early_access' | null; release_watch_on?: string | null; release_watch_ea?: boolean; publisher_check?: unknown;
   scout_decided_at?: string | null; scout_decided_by?: string | null;
 };
 
@@ -415,16 +416,27 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
 
 /**
  * Az „Új vizsgált játékok” köre (Dani 2026-12-17): Quest VR-játék (felderítés / kézi link / CSV), levelezés nélkül – a csapat döntésétől függetlenül;
- * továbbá a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18: „Jelenjenek”) – csak ha projektkereső-találathoz kötött.
+ * továbbá a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18: „Jelenjenek”) – csak ha projektkereső-találathoz kötött;
+ * továbbá a megjelent / Early Access figyelés játéka (Dani 2026-12-20: Steamen vagy Questen, vagy mindkettőn).
  */
 export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv')
-  AND ('Quest' = ANY(g.platforms) OR (g.origin = 'scout' AND EXISTS (SELECT 1 FROM project_leads pl0 WHERE pl0.game_id = g.id AND pl0.status = 'jatek')))
+  AND ('Quest' = ANY(g.platforms) OR g.release_watch IS NOT NULL OR (g.origin = 'scout' AND EXISTS (SELECT 1 FROM project_leads pl0 WHERE pl0.game_id = g.id AND pl0.status = 'jatek')))
   AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
 /** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
 export type ScoutFilter = 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
+/** A projektkereső állapot-szűrője (Dani 2026-12-20): hamarosan megjelenő / az elmúlt 90 napban megjelent / Early Access / valószínűleg kiadó nélküli. */
+export type WatchFilter = 'hamarosan' | 'megjelent' | 'early_access' | 'nincs_kiado';
+export const WATCH_FILTERS: WatchFilter[] = ['hamarosan', 'megjelent', 'early_access', 'nincs_kiado'];
+export function watchWhere(f: WatchFilter): string {
+  if (f === 'megjelent') return `g.release_watch_on >= current_date - 90`;
+  if (f === 'early_access') return `g.release_watch_ea`;
+  if (f === 'nincs_kiado') return `coalesce((g.publisher_check->>'likelyNone')::boolean, false)`;
+  return `(g.release_state = 'hamarosan' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.store_check->'items') = 'array' THEN g.store_check->'items' ELSE '[]'::jsonb END) i0
+      WHERE i0->'sq'->>'comingSoon' = 'true' OR i0->'steam'->>'comingSoon' = 'true'))`;
+}
 export const scoutWhere = (f: ScoutFilter) => (f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
-export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter }): Promise<GameListItem[]> {
+export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
@@ -435,6 +447,7 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
   if (f.scout) where.push(scoutWhere(f.scout));
+  if (f.watch) where.push(watchWhere(f.watch));
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
   if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));

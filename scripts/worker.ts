@@ -20,7 +20,8 @@ import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
 import { digestAuto } from '../src/lib/digest';
 import { linkThreadsPending, rebuildPending } from '../src/lib/games';
-import { checkMetaPages, scoutQuestAll, scoutSteamLists } from '../src/lib/games/scout';
+import { checkMetaPages, scoutSteamLists } from '../src/lib/games/scout';
+import { checkPublishers, scoutAll } from '../src/lib/games/release-watch';
 import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
@@ -107,9 +108,16 @@ async function tick() {
   try {
     // Új vizsgált Quest-játékok (Dani 2026-12-17): naponta egyszer – Meta Quest „Coming soon” + SideQuest (a SideQuest adatszolgáltatásából, csak ha az admin bekapcsolta),
     // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
-    const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources WHERE key IN ('steam_vr', 'sq_meta', 'sq_native')`);
-    if (vr?.due) console.log(new Date().toISOString(), 'Quest-felderítés:', JSON.stringify(await scoutQuestAll()));
+    // + megjelent / Early Access VR-játékok (Dani 2026-12-20): Steam (Quest-változat nem kell) és Meta Quest (a SideQuest adatszolgáltatásából)
+    const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources
+      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released')`);
+    if (vr?.due) console.log(new Date().toISOString(), 'VR-felderítés:', JSON.stringify(await scoutAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
+  try {
+    // kiadó-ellenőrzés a figyelt (megjelent / Early Access) játékoknál: 5 percenként legfeljebb 5 játék, 30 naponta újra (a Steam nyilvános keresője)
+    const r = await checkPublishers(5);
+    if (r.checked || r.blocked) console.log(new Date().toISOString(), 'Kiadó-ellenőrzés:', JSON.stringify(r));
+  } catch (e) { jobError('kiadó-ellenőrzés hiba', e); }
   try {
     // Projektkereső (Dani 2026-12-17): YouTube-videók naponta egyszer (hivatalos API, csak ha az admin bekapcsolta; a napi keresési keretből legfeljebb 20)
     const r = await scanYoutubeProjects();
