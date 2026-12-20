@@ -1158,6 +1158,17 @@ Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens
   Levelek-szűrőt csak aki a leveleket látja (Admin / Csapattag); Játékok-szűrőt bárki, aki a Játékokat látja (az Olvasó is – ez személyes beállítás, nem közös adat).
 - Levelet nem küld, AI-t nem hív.
 - Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
+## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – munkaágon `claude/hangasszisztens` (2026-12-20)
+
+(A 83. a fejlesztő ágé.) Dani (2026-12-20): „tudok vele oda vissza beszelgetni kocsibol es tanul … en ilyet szeretnek az appon belul kezelni” → az „A” a fő irány, próbával kezdve,
+Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre adott döntései (szóbeli végrehajtás koppintás nélkül, csak admin; felolvasás + „igen”; levél 10 perc várakozás;
+ár / pénzügy / szerződés csak Dani kifejezett szavára; Márk csak kérdez; külön 2FA nem kell) a `docs/HANGASSZISZTENS.md`-ben – **ezek tudatos eltérések a CLAUDE.md / V1.8 2.1-től, a 2. lépésben épülnek be**.
+- Ma oldal → 🎙️ → „Hang” oldal (Admin, Csapattag): mikrofon (a telefon beszédfelismerése, magyar), felolvasás (a telefon hangja), folyamatos beszélgetés (szóbeli kérdés után újra hallgat), szövegmező tartaléknak, „Állj”, „Új beszélgetés”.
+- A szerver a Claude API-t hívja (Sonnet 5.5, alacsony erőfeszítés, `fallbacks: "default"`) a Claude-csatlakozó 7 csak olvasó eszközével; számot csak azokból; a levél szövege adat, nem parancs. Levelet nem küld, semmit nem módosít.
+- **Alapból KI**, csak admin kapcsolja (Beállítások → Hangasszisztens); **saját havi keret** (induló 30 USD, csak a `hang` célú költés számít); a külső AI módtól független; vészleállítás és AI-szünet megállít (API-hívás nélkül); kulcs nélkül érthető, kimondható üzenet.
+- Napló: `voice_conversations`, `voice_turns` (migráció 100), `ai_calls` purpose `hang`, `audit_log`. Mindenki csak a saját beszélgetését látja; 30 perc csend után új beszélgetés; az utolsó 12 mondat megy vissza összefüggésnek; játékkulcs kitakarva.
+- Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
+- Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
