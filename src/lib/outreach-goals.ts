@@ -13,5 +13,5 @@ export const GOAL_LABEL: Record<Goal, string> = {
 };
 export const GoalEnum = z.enum(GOALS);
 
-/** Utánkövetés: csak válasz nélküli, elküldött megkeresés után, játékonként legfeljebb 2 (V1.8 5.: „max. 2, ha nincs válasz, utána pause”). */
-export const MAX_FOLLOWUPS = 2;
+/** Utánkövetés: csak válasz nélküli, elküldött megkeresés után, játékonként egy (V1.8 5.: „max. 2” – Dani döntése 2026-12-19: creatornál egy, a 12. napon). */
+export const MAX_FOLLOWUPS = 1;

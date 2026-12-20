@@ -11,6 +11,7 @@ import { isAdmin, type Who as PWho } from './permissions';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
 import { restartCounting } from './autonomy-reset';
+import { ConflictRef, insertConflict, staleConflictsFor, verifyConflictRefs, type StoredConflictRef } from './rule-conflicts';
 
 /**
  * 5.2 – beszélgetéses iteráció és utasítások megjegyzése.
@@ -149,7 +150,9 @@ export const CoachIngest = z.object({
       body: z.string().min(1).max(20000),
       lang: z.enum(['en', 'hu']).default('en'),
     })).max(25).default([]),
-    rule: z.object({ text: z.string().trim().min(5).max(500), scope: z.string().trim().max(200).default(''), exceptions: z.string().trim().max(300).default('') }).nullable().optional(),
+    rule: z.object({ text: z.string().trim().min(5).max(500), scope: z.string().trim().max(200).default(''), exceptions: z.string().trim().max(300).default(''),
+      /** ütközés egy meglévő aktív közös szabállyal (V1.8 P12 „conflict”) – szó szerinti idézettel mindkettőből; az app ellenőrzi */
+      conflictsWith: z.array(ConflictRef).max(5).optional() }).nullable().optional(),
   })).min(1).max(20),
 });
 type DraftIn = z.infer<typeof CoachIngest>['items'][number]['drafts'][number];
@@ -167,11 +170,12 @@ export async function ingestCoach(input: z.infer<typeof CoachIngest>, keyId: str
     for (const d of it.drafts) drafts.push({ threadId: d.threadId, ...(await applyCoachDraft(r, d)) });
     const anyOk = drafts.some((d) => d.ok);
     const status = !it.drafts.length || anyOk ? 'kesz' : 'hiba';
+    const conflicts = it.rule ? await verifyConflictRefs(it.rule.text, it.rule.conflictsWith) : [];
     await tx(async (c) => {
       await c.query(`UPDATE coach_requests SET status = $2, answer = $3, result = $4, answered_at = now() WHERE id = $1 AND status = 'var'`, [r.id, status, it.answer, JSON.stringify(drafts)]);
       if (it.rule) {
-        const ins = await c.query<{ id: string }>(`INSERT INTO reply_rules (text, scope, exceptions, kind, owner_id, status, proposed_by, source_request_id) VALUES ($1,$2,$3,$4,$5,'javaslat','ai',$6) RETURNING id`,
-          [it.rule.text, it.rule.scope, it.rule.exceptions, r.role === 'admin' ? 'vallalati' : 'szemelyes', r.user_id, r.id]);
+        const ins = await c.query<{ id: string }>(`INSERT INTO reply_rules (text, scope, exceptions, kind, owner_id, status, proposed_by, source_request_id, conflicts) VALUES ($1,$2,$3,$4,$5,'javaslat','ai',$6,$7) RETURNING id`,
+          [it.rule.text, it.rule.scope, it.rule.exceptions, r.role === 'admin' ? 'vallalati' : 'szemelyes', r.user_id, r.id, JSON.stringify(conflicts)]);
         await ruleVersion(c, ins.rows[0].id, null);
       }
     });
@@ -229,9 +233,11 @@ async function applyCoachDraft(r: { id: string; thread_id: string | null; target
 // Válaszszabályok (verziózott)
 // ---------------------------------------------------------------------------------------------
 export type Rule = { id: string; text: string; scope: string; exceptions: string; kind: 'vallalati' | 'szemelyes'; owner_id: string | null; owner_name: string | null; status: string; version: number;
-  proposed_by: string; approved_by_name: string | null; approved_at: string | null; created_at: string; updated_at: string };
+  proposed_by: string; approved_by_name: string | null; approved_at: string | null; created_at: string; updated_at: string;
+  /** a javításokból jött javaslat forrása (rule-suggest.ts) és a jelzett ütközés */
+  evidence: { kind: string; id: string; quote: string; threadId: string | null; subject: string }[]; conflicts: StoredConflictRef[] };
 
-async function ruleVersion(c: Tx, ruleId: string, userId: string | null) {
+export async function ruleVersion(c: Tx, ruleId: string, userId: string | null) {
   await c.query(`INSERT INTO reply_rule_versions (rule_id, version, text, scope, exceptions, status, changed_by) SELECT id, version, text, scope, exceptions, status, $2 FROM reply_rules WHERE id = $1`, [ruleId, userId]);
 }
 
@@ -266,7 +272,11 @@ export async function decideSuggestion(id: string, action: 'kozos' | 'sajat' | '
     if (r.kind === 'vallalati' && r.proposed_by === 'ember' && !isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Közös szabályt csak admin aktiválhat.');
     if (action === 'elvet') await c.query(`UPDATE reply_rules SET status = 'elvetve', version = version + 1, updated_at = now() WHERE id = $1`, [id]);
     else if (action === 'sajat') await c.query(`UPDATE reply_rules SET kind = 'szemelyes', owner_id = $2, status = 'aktiv', version = version + 1, approved_by = $2, approved_at = now(), updated_at = now() WHERE id = $1`, [id, u.id]);
-    else if (isAdmin(u)) { await c.query(`UPDATE reply_rules SET kind = 'vallalati', status = 'aktiv', version = version + 1, approved_by = $2, approved_at = now(), updated_at = now() WHERE id = $1`, [id, u.id]); await restartCounting('Új közös szabály', c, [r.scope]); }
+    else if (isAdmin(u)) {
+      await c.query(`UPDATE reply_rules SET kind = 'vallalati', status = 'aktiv', version = version + 1, approved_by = $2, approved_at = now(), updated_at = now() WHERE id = $1`, [id, u.id]);
+      await restartCounting('Új közös szabály', c, [r.scope]);
+      await openSuggestedConflicts(c, id, r.version + 1);
+    }
     else await c.query(`UPDATE reply_rules SET kind = 'vallalati', owner_id = $2, proposed_by = 'ember', version = version + 1, updated_at = now() WHERE id = $1`, [id, u.id]);   // az adminhoz kerül jóváhagyásra
     await ruleVersion(c, id, u.id);
     await audit({ userId: u.id, action: 'reply_rule_suggestion', entityType: 'reply_rule', entityId: id, details: { action } }, c);
@@ -297,23 +307,55 @@ export async function updateRule(id: string, u: Who, p: { text: string; scope: s
     if (!mayEdit(r, u)) throw new ConflictError('FORBIDDEN', r.kind === 'vallalati' ? 'Közös szabályt csak admin módosíthat.' : 'Ez más személyes szabálya.');
     if (r.version !== p.expectVersion) throw new ConflictError('VERSION_CONFLICT', 'A szabályt közben módosították – frissítsd az oldalt.');
     await c.query(`UPDATE reply_rules SET text = $2, scope = $3, exceptions = $4, version = version + 1, updated_at = now() WHERE id = $1`, [id, text, p.scope.trim().slice(0, 200), p.exceptions.trim().slice(0, 300)]);
+    await staleConflictsFor(c, id);
     if (r.kind === 'vallalati' && r.status === 'aktiv') await restartCounting('Közös szabály módosult', c, [r.scope, p.scope]);
     await ruleVersion(c, id, u.id);
     await audit({ userId: u.id, action: 'reply_rule_updated', entityType: 'reply_rule', entityId: id, details: { version: r.version + 1 } }, c);
   });
 }
 
+/** A javaslatnál jelzett (és akkor ellenőrzött) ütközés bekapcsoláskor nyitott ütközés lesz – megállítja az érintett témák önálló küldését,
+ *  amíg az admin nem dönt. Ha a másik szabály azóta változott, az idézet-ellenőrzés kiszűri (azt a rendszeres ellenőrzés nézi újra). */
+async function openSuggestedConflicts(c: Tx, id: string, version: number) {
+  const refs = (await c.query<{ conflicts: StoredConflictRef[] }>(`SELECT conflicts FROM reply_rules WHERE id = $1`, [id])).rows[0]?.conflicts ?? [];
+  for (const x of refs) await insertConflict(c, { id, version, quote: x.newQuote }, { id: x.ruleId, version: x.version, quote: x.quote }, x.explanation, 'javaslat');
+}
+
 /** Be- / kikapcsolás. Közös szabály bekapcsolása (a Csapattag javaslatáé is): csak admin. */
 export async function setRuleStatus(id: string, u: Who, status: 'aktiv' | 'inaktiv') {
+  await tx((c) => setRuleStatusIn(c, id, u, status));
+}
+
+async function setRuleStatusIn(c: Tx, id: string, u: Who, status: 'aktiv' | 'inaktiv') {
+  const r = await lockRule(c, id);
+  if (!mayEdit(r, u)) throw new ConflictError('FORBIDDEN', r.kind === 'vallalati' ? 'Közös szabályt csak admin kapcsolhat.' : 'Ez más személyes szabálya.');
+  if (r.status === 'elvetve') throw new ConflictError('ALREADY', 'Elvetett szabály nem kapcsolható be.');
+  await c.query(`UPDATE reply_rules SET status = $2, version = version + 1, updated_at = now(), approved_by = CASE WHEN $2 = 'aktiv' THEN $3::uuid ELSE approved_by END,
+      approved_at = CASE WHEN $2 = 'aktiv' THEN now() ELSE approved_at END WHERE id = $1`, [id, status, u.id]);
+  if (r.kind === 'vallalati' && r.status !== status) await restartCounting(status === 'aktiv' ? 'Közös szabály bekapcsolva' : 'Közös szabály kikapcsolva', c, [r.scope]);
+  await staleConflictsFor(c, id);
+  if (r.kind === 'vallalati' && status === 'aktiv') await openSuggestedConflicts(c, id, r.version + 1);
+  await ruleVersion(c, id, u.id);
+  await audit({ userId: u.id, action: 'reply_rule_status', entityType: 'reply_rule', entityId: id, details: { status } }, c);
+}
+
+/**
+ * Ütköző szabályok döntése (csak admin; Dani 2026-12-19): az egyik kikapcsolása, vagy „nem ütközik”. Az átírás a szokásos szerkesztés –
+ * akkor a jelzés magától lezárul, és a következő ellenőrzés újranézi.
+ */
+export async function decideConflict(id: string, action: 'a_ki' | 'b_ki' | 'nem_utkozes', u: Who) {
+  if (!isAdmin(u)) throw new ConflictError('FORBIDDEN', 'Ütköző szabályokról csak admin dönt.');
   await tx(async (c) => {
-    const r = await lockRule(c, id);
-    if (!mayEdit(r, u)) throw new ConflictError('FORBIDDEN', r.kind === 'vallalati' ? 'Közös szabályt csak admin kapcsolhat.' : 'Ez más személyes szabálya.');
-    if (r.status === 'elvetve') throw new ConflictError('ALREADY', 'Elvetett szabály nem kapcsolható be.');
-    await c.query(`UPDATE reply_rules SET status = $2, version = version + 1, updated_at = now(), approved_by = CASE WHEN $2 = 'aktiv' THEN $3::uuid ELSE approved_by END,
-        approved_at = CASE WHEN $2 = 'aktiv' THEN now() ELSE approved_at END WHERE id = $1`, [id, status, u.id]);
-    if (r.kind === 'vallalati' && r.status !== status) await restartCounting(status === 'aktiv' ? 'Közös szabály bekapcsolva' : 'Közös szabály kikapcsolva', c, [r.scope]);
-    await ruleVersion(c, id, u.id);
-    await audit({ userId: u.id, action: 'reply_rule_status', entityType: 'reply_rule', entityId: id, details: { status } }, c);
+    const k = (await c.query<{ status: string; rule_a: string; rule_b: string; version_a: number; version_b: number }>(
+      `SELECT status, rule_a, rule_b, version_a, version_b FROM rule_conflicts WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+    if (!k) throw new ConflictError('NOT_FOUND', 'Nincs ilyen ütközés.');
+    if (k.status !== 'nyitott') throw new ConflictError('ALREADY', 'Erről az ütközésről már döntöttek, vagy valamelyik szabály közben megváltozott.');
+    const cur = (await c.query<{ id: string; version: number; status: string }>(`SELECT id, version, status FROM reply_rules WHERE id = ANY($1) FOR UPDATE`, [[k.rule_a, k.rule_b]])).rows;
+    const fresh = [[k.rule_a, k.version_a], [k.rule_b, k.version_b]].every(([rid, v]) => cur.some((x) => x.id === rid && x.version === v && x.status === 'aktiv'));
+    if (!fresh) throw new ConflictError('STALE', 'Valamelyik szabály közben megváltozott – frissítsd az oldalt.');
+    await c.query(`UPDATE rule_conflicts SET status = $2, decision = $3, decided_by = $4, decided_at = now() WHERE id = $1`, [id, action === 'nem_utkozes' ? 'nem_utkozes' : 'megoldva', action, u.id]);
+    if (action !== 'nem_utkozes') await setRuleStatusIn(c, action === 'a_ki' ? k.rule_a : k.rule_b, u, 'inaktiv');
+    await audit({ userId: u.id, action: 'rule_conflict_decided', entityType: 'rule_conflict', entityId: id, details: { action } }, c);
   });
 }
 
@@ -325,6 +367,7 @@ export async function restoreRuleVersion(id: string, version: number, u: Who) {
     const v = (await c.query<{ text: string; scope: string; exceptions: string }>(`SELECT text, scope, exceptions FROM reply_rule_versions WHERE rule_id = $1 AND version = $2`, [id, version])).rows[0];
     if (!v) throw new ConflictError('NOT_FOUND', 'Nincs ilyen verzió.');
     await c.query(`UPDATE reply_rules SET text = $2, scope = $3, exceptions = $4, version = version + 1, updated_at = now() WHERE id = $1`, [id, v.text, v.scope, v.exceptions]);
+    await staleConflictsFor(c, id);
     if (r.kind === 'vallalati' && r.status === 'aktiv') await restartCounting('Közös szabály visszaállítva', c, [r.scope, v.scope]);
     await ruleVersion(c, id, u.id);
     await audit({ userId: u.id, action: 'reply_rule_restored', entityType: 'reply_rule', entityId: id, details: { from: version } }, c);

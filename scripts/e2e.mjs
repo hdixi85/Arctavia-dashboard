@@ -2573,6 +2573,39 @@ try {
     check('saját szabály mentve és aktív', (await one(`SELECT status, kind FROM reply_rules WHERE text = 'Magyar partnernek tegezve írj.'`))?.kind === 'szemelyes');
     check('szabálytár: nincs vízszintes túlcsordulás', await noOverflow());
     await page.screenshot({ path: `${SHOTS}/101-szabalyok.png`, fullPage: true });
+    // ütköző szabályok (Dani 2026-12-19: „álljon meg a küldés”) + szabályjavaslat a javításokból
+    {
+      const meU = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+      const ck = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meU.id}', 'e2e-rule-conflicts')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+      const cAuth = { authorization: `Bearer ${ck}` };
+      await page.fill('[data-testid=rule-new-text]', 'Játék-pitchnél soha ne kérj store linket, amíg nem játszottunk vele.');
+      await page.selectOption('[data-testid=rule-new-kind]', 'vallalati');
+      await page.click('[data-testid=rule-new-save]');
+      await page.waitForSelector('[data-testid=rule]:has-text("soha ne kérj")');
+      const g = await (await page.request.get(BASE + '/api/ingest/rule-conflicts', { headers: cAuth })).json();
+      const ra = g.companyRules.find((r) => r.text === 'Játék-pitchnél mindig kérj store linket.'), rb = g.companyRules.find((r) => r.text.startsWith('Játék-pitchnél soha'));
+      check('ütközés-ellenőrzés kell (a szabályok változtak), mindkét szabály a listában', g.needed === true && !!ra && !!rb);
+      const fake = await (await page.request.post(BASE + '/api/ingest/rule-conflicts', { headers: cAuth, data: { stamp: g.stamp, conflicts: [{ ruleA: ra.id, versionA: ra.version, quoteA: 'mindig küldj buildet', ruleB: rb.id, versionB: rb.version, quoteB: 'soha ne kérj store linket', explanation: 'Kitalált idézet próbája – el kell utasítani.' }] } })).json();
+      check('kitalált idézettel nem jelezhető ütközés', fake.accepted === 0);
+      const okc = await (await page.request.post(BASE + '/api/ingest/rule-conflicts', { headers: cAuth, data: { stamp: g.stamp, conflicts: [{ ruleA: ra.id, versionA: ra.version, quoteA: 'mindig kérj store linket', ruleB: rb.id, versionB: rb.version, quoteB: 'soha ne kérj store linket', explanation: 'Az egyik mindig kéri a store linket, a másik tiltja – egyszerre nem tartható be.' }] } })).json();
+      check('szó szerinti idézettel az ütközés felkerül', okc.accepted === 1 && okc.checkSaved === true);
+      // szabályjavaslat két különböző levelezés javításából (a kártyán a forrás látszik)
+      const th = (await db.query(`SELECT id, subject FROM mail_threads WHERE NOT internal ORDER BY subject LIMIT 2`)).rows;
+      await db.query(`INSERT INTO reply_rules (text, scope, kind, status, proposed_by, evidence) VALUES ('Első válaszban kérj rövid gameplay-videót.', '', 'vallalati', 'javaslat', 'ai', $1)`,
+        [JSON.stringify(th.map((t, i) => ({ kind: 'edit', id: `x:${i}`, quote: 'Could you also share a short gameplay video?', threadId: t.id, subject: t.subject })))]);
+      await page.reload();
+      await page.waitForSelector('[data-testid=rule-conflict]');
+      const cTxt = (await page.textContent('[data-testid=rule-conflict]')) ?? '';
+      check('Szabályok: „Ütköző szabályok” kártya – mindkét szabály, az ütköző rész és a megálló témák (minden téma)', cTxt.includes('mindig kérj store linket') && cTxt.includes('soha ne kérj') && cTxt.includes('minden téma'));
+      check('szabályjavaslat: a javítások forrása látszik', ((await page.textContent('[data-testid=rule-evidence]')) ?? '').includes('gameplay video'));
+      check('szabálytár (ütközés): nincs vízszintes túlcsordulás', await noOverflow());
+      await page.locator('[data-testid=rule-conflict]').screenshot({ path: `${SHOTS}/p29-utkozo-szabalyok.png` });
+      await page.locator('[data-testid=rule-evidence]').locator('xpath=ancestor::li[1]').screenshot({ path: `${SHOTS}/p30-szabalyjavaslat.png` });
+      await page.click('[data-testid=conflict-b-off]');
+      await page.waitForSelector('[data-testid=rule-conflict]', { state: 'detached' });
+      check('„2. kikapcsolása”: a 2. szabály kikapcsolva, az ütközés megoldva', (await one(`SELECT status FROM reply_rules WHERE id = $1`, [rb.id])).status === 'inaktiv'
+        && (await one(`SELECT status, decision FROM rule_conflicts ORDER BY created_at DESC LIMIT 1`)).decision === 'b_ki');
+    }
     check('5.2: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   }
 

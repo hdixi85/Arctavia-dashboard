@@ -11,7 +11,7 @@ import { PRICE } from '@/lib/outreach';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
-/** V1.8 11. sablonkönyvtár céljai + 19. verziózott sablonok + utánkövetés (5. és 12. nap, max. 2, csak válasz nélkül). */
+/** V1.8 11. sablonkönyvtár céljai + 19. verziózott sablonok + utánkövetés (Dani 2026-12-19: egyszer, a 12. napon, csak válasz nélkül). */
 let userId = '', gameId = '';
 beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
@@ -37,21 +37,18 @@ describe('célok', () => {
     await expect(q(`INSERT INTO outreach_templates (name, goal, body) VALUES ('rossz', 'valami', 'x')`)).rejects.toThrow(/goal_check/);
   });
 
-  it('utánkövetés: csak elküldött után; 5. naptól az 1., 12. naptól a 2.; harmadik nincs; válasz után nincs', async () => {
+  it('utánkövetés (Dani 2026-12-19): csak elküldött után; egyszer, a 12. naptól; második nincs; válasz után nincs', async () => {
     const a = await creator('fu_a');
     expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/még nem ment ki/);
-    await sent(a, 'bemutatkozas', 4);
-    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/5 nappal/);
-    await q(`UPDATE outreach_drafts SET sent_at = now() - interval '5 days 1 hour' WHERE creator_id = $1`, [a]);
+    await sent(a, 'bemutatkozas', 11);
+    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/az utánkövetés .* 12 nappal/);
+    await q(`UPDATE outreach_drafts SET sent_at = now() - interval '12 days 1 hour' WHERE creator_id = $1`, [a]);
     expect(await outreachSkipReason(a, gameId, 'utankovetes')).toBeNull();
     // a 30 napos szünet az utánkövetésre nem vonatkozik, a sima megkeresésre igen
     expect(await outreachSkipReason(a, gameId, 'bemutatkozas')).toMatch(/30 napon belül/);
     await sent(a, 'utankovetes', 0);
-    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/2\. utánkövetés .* 12 nappal/);
-    await q(`UPDATE outreach_drafts SET sent_at = sent_at - interval '8 days' WHERE creator_id = $1 AND goal = 'bemutatkozas'`, [a]);
-    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toBeNull();
-    await sent(a, 'utankovetes', 0);
-    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/már 2 utánkövetés/);
+    await q(`UPDATE outreach_drafts SET sent_at = sent_at - interval '30 days' WHERE creator_id = $1 AND goal = 'bemutatkozas'`, [a]);
+    expect(await outreachSkipReason(a, gameId, 'utankovetes')).toMatch(/már kiment az utánkövetés/);
     const b = await creator('fu_b');
     await sent(b, 'tesztkulcs', 20, true);
     expect(await outreachSkipReason(b, gameId, 'utankovetes')).toMatch(/már válaszolt/);
