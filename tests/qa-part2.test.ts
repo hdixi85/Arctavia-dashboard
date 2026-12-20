@@ -14,6 +14,13 @@ import { accessFrom, assignSuggestion, AUTO_BRIEF, autoAssignEnabled, autoAssign
   saveProfile, scanQaSuggestions, setAutoAssign, trustedBuildLink, type TesterCand } from '@/lib/qa-auto';
 import { addImage, addLink as addQaLink, imageBytes, imageMime, listFiles, MAX_IMAGES, removeFile, safeLink } from '@/lib/qa-files';
 import { setStop } from '@/lib/stops';
+import { createFollowUps } from '@/lib/followup';
+import { preview } from '@/lib/send';
+import { closeQaFeedback, latestQaSummary, prepareQaFeedback, qaSummariesPending } from '@/lib/qa-feedback';
+import { autoBlockNow } from '@/lib/autonomy';
+import { createIngestKey, pendingForChat } from '@/lib/ingest';
+import { POST as qaSumPOST } from '@/app/api/ingest/qa-summaries/route';
+import { POST as briefPOST } from '@/app/api/ingest/briefing/route';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -402,5 +409,208 @@ describe('Csatolmány: képernyőkép + videó- / hibajegy-link (V1.8 8.)', () =
     await expect(addQaLink(id, tester, { kind: 'video', url: 'https://youtu.be/x' })).rejects.toThrow(/lezárult/);
     const [second] = (await listFiles(id, tester))!;
     await expect(removeFile(id, second.id, tester)).rejects.toThrow(/lezárult/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 4. lépés: Claude-összefoglaló + fejlesztői visszajelzés (Dani: „Magától megy ki”, a téma alapból KI)
+// ---------------------------------------------------------------------------------------------
+const DEV_IN = 'Hi! Here is our VR game, the playable build link was in the previous mail. Looking forward to your thoughts.';
+async function devThread(gameId: string, inbound = DEV_IN) {
+  const pid = `fb-th-${++msgSeq}`;
+  const th = (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id, state, is_pitch) VALUES ('demo', $1, 'Our VR game', $2, 'megvalaszolva', true) RETURNING id`, [pid, gameId]))!.id;
+  const mi = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+    VALUES ($1, $2, 'in', 'dev@studio.example', 'Mira', '{info@arctavia.games}', 'Our VR game', $3, now() - interval '5 days') RETURNING id`, [th, `${pid}-in`, inbound]))!.id;
+  const mo = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+    VALUES ($1, $2, 'out', 'info@arctavia.games', 'Arctavia', '{dev@studio.example}', 'Re: Our VR game', 'Hi Mira, thanks, our team will test the build.', now() - interval '4 days') RETURNING id`, [th, `${pid}-out`]))!.id;
+  await q(`UPDATE mail_threads SET last_message_id = $2, last_inbound_id = $3, last_message_at = now() - interval '4 days' WHERE id = $1`, [th, mo, mi]);
+  return { threadId: th, providerThreadId: pid, inboundPid: `${pid}-in` };
+}
+type Scores = Partial<Record<'s_gameplay' | 's_visual' | 's_technical' | 's_vr' | 's_unique' | 's_replay' | 's_commercial', number>>;
+async function report(gameId: string, who: A, o: { critical?: boolean; status?: string; s?: Scores; strengths?: string; bugs?: string } = {}) {
+  const a = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $3, $4, current_date) RETURNING id`,
+    [gameId, who.id, admin.id, o.status ?? 'submitted']))!.id;
+  const s = { s_gameplay: 7, s_visual: 7, s_technical: 7, s_vr: 7, s_unique: 7, s_replay: 7, s_commercial: 7, ...o.s };
+  const r = (await q1<{ id: string }>(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'The menus feel a bit slow.',$12,'Add a tutorial level.','Fun co-op game overall.','Quest 3',45,'0.9',current_date,true,$13) RETURNING id`,
+    [a, gameId, who.id, s.s_gameplay, s.s_visual, s.s_technical, s.s_vr, s.s_unique, s.s_replay, s.s_commercial, o.strengths ?? 'The melee combat feels great and responsive.', o.bugs ?? 'No crashes during the session.', !!o.critical]))!.id;
+  return { assignmentId: a, reportId: r };
+}
+async function stageScore(threadId: string, prescreen: 'atment' | 'nem_ment_at' | 'adat_kell', stage = 2) {
+  await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, facts) VALUES ($1, 'k', '{}', 50, 70, 50, $2, $3)`,
+    [threadId, prescreen, JSON.stringify({ stage: { stage, stageMin: 50, stageMax: 70, available: 97, threshold: 60 } })]);
+}
+const fbRow = (threadId: string) => q1<{ verdict: string; blocks: string[]; status: string }>(`SELECT verdict, blocks, status FROM qa_feedback WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [threadId]);
+
+describe('Tesztek Claude-összefoglalója (az idézeteket az app ellenőrzi; a pontok nem változnak)', () => {
+  it('váró tesztkör tesztelő-név nélkül; idézet nélküli megállapítás kimarad; szám a saját mondatban tilos; elavult készlet elutasítva', async () => {
+    const g = await questGame();
+    const r1 = await report(g, tester, { s: { s_gameplay: 9 } });
+    const r2 = await report(g, other, { strengths: 'Visuals are clean but the combat lacks weight.', s: { s_gameplay: 4 } });
+    const p = await qaSummariesPending();
+    expect(p.games).toHaveLength(1);
+    expect(JSON.stringify(p.games[0])).not.toMatch(/Teszt Elek|Próba Panna/);
+    expect(p.games[0]).toMatchObject({ gameId: g, critical: 0, divergent: true });
+    const k = (await createIngestKey(admin.id, 'teszt')).key;
+    const post = async (body: unknown) => (await qaSumPOST(new Request('http://x/api/ingest/qa-summaries', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify(body) }))).json() as Promise<{ results: { ok: boolean; reason?: string; dropped?: number }[] }>;
+    const base = { gameId: g, reportIds: [r1.reportId, r2.reportId], summary: 'A tesztelők szerint a játék szórakoztató, a közelharc megítélése eltér.' };
+    // szám a Claude saját mondatában → elutasítva
+    expect((await post({ items: [{ ...base, summary: 'Két tesztelőből 1 szerint gyenge, 9 pont.' }] })).results[0]).toMatchObject({ ok: false });
+    // hiányzó értékelés (elavult készlet) → elutasítva
+    expect((await post({ items: [{ ...base, reportIds: [r1.reportId] }] })).results[0]).toMatchObject({ ok: false });
+    const res = await post({ items: [{ ...base,
+      findings: [{ text: 'A közelharc jól működik.', quote: 'melee combat feels great', reportId: r1.reportId },
+        { text: 'Kitalált megállapítás.', quote: 'the game crashes every minute', reportId: r1.reportId },
+        { text: 'Rossz értékelésből idézett.', quote: 'melee combat feels great', reportId: r2.reportId }],
+      contradictions: [{ text: 'A harc megítélése eltér.', quotes: [{ quote: 'melee combat feels great', reportId: r1.reportId }, { quote: 'combat lacks weight', reportId: r2.reportId }] }] }] });
+    expect(res.results[0]).toMatchObject({ ok: true, dropped: 2 });
+    const s = (await latestQaSummary(g))!;
+    expect(s.findings.map((f) => f.text)).toEqual(['A közelharc jól működik.']);
+    expect(s.contradictions).toHaveLength(1);
+    expect(s).toMatchObject({ current: true, divergent: true, critical: 0 });
+    expect((await qaSummariesPending()).games).toHaveLength(0);
+    // a tesztelők pontjai nem változtak
+    expect((await q1<{ s_gameplay: number }>(`SELECT s_gameplay FROM qa_reports WHERE id = $1`, [r1.reportId]))!.s_gameplay).toBe(9);
+    // új értékelés → az összefoglaló elavult, a tesztkör újra a chatre vár
+    await report(g, admin);
+    expect((await latestQaSummary(g))!.current).toBe(false);
+    expect((await qaSummariesPending()).games).toHaveLength(1);
+  });
+});
+
+describe('Visszajelzés a fejlesztőnek a tesztelés után', () => {
+  it('lezárult tesztkör + tesztek utáni (2. lépcsős) pont → „folytatjuk”; a chat megírja (a „kipróbáljuk” levelünk után is); egyszer', async () => {
+    const g = await questGame();
+    const t = await devThread(g);
+    // a levelezést a Claude korábban már feldolgozta (a „kipróbáljuk” levelünkig) – a visszajelzés miatt újra a chathez kell kerülnie
+    await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, source, created_at) SELECT id, last_message_id, '{}', 'chat', now() - interval '4 days' FROM mail_threads WHERE id = $1`, [t.threadId]);
+    const inPending = async () => ((await pendingForChat()) as unknown as { threads: { providerThreadId: string }[] }).threads.some((x) => x.providerThreadId === t.providerThreadId);
+    await report(g, tester);
+    expect((await prepareQaFeedback()).prepared).toBe(0);              // nincs pont
+    await stageScore(t.threadId, 'atment', 1);
+    expect((await prepareQaFeedback()).prepared).toBe(0);              // a pont még a tesztek előtti lépcső
+    await q(`UPDATE mail_threads SET state = 'valaszra_var' WHERE id = $1`, [t.threadId]);
+    expect(await inPending()).toBe(false);                             // feldolgozva, visszajelzés nélkül nem kerül újra a chathez
+    await q(`UPDATE mail_threads SET state = 'megvalaszolva' WHERE id = $1`, [t.threadId]);
+    await stageScore(t.threadId, 'atment', 2);
+    expect((await prepareQaFeedback()).prepared).toBe(1);
+    expect(await fbRow(t.threadId)).toEqual({ verdict: 'folytatjuk', blocks: [], status: 'var' });
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE id = $1`, [t.threadId]))!.state).toBe('valaszra_var');
+    expect((await prepareQaFeedback()).prepared).toBe(0);              // ugyanarra a körre nem készül újra
+    const pend = (await pendingForChat()) as unknown as { threads: { providerThreadId: string; qaFeedback?: { verdict: string; blocks: string[] } }[] };
+    expect(pend.threads.find((x) => x.providerThreadId === t.providerThreadId)?.qaFeedback).toMatchObject({ verdict: 'folytatjuk', blocks: [] });
+    const k = (await createIngestKey(admin.id, 'teszt')).key;
+    const r = await briefPOST(new Request('http://x/api/ingest/briefing', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` },
+      body: JSON.stringify({ items: [{ providerThreadId: t.providerThreadId, lastInboundMessageId: t.inboundPid, priority: 'kozepes', summary: 'Teszt kész.', suggestedAction: 'Visszajelzés.', needsReply: true, waitingFor: '',
+        reply: 'Hi Mira,\n\nThank you for your patience. Our team has played the build, and we would like to continue working together. As a next step, could we set up a short call?\n\nBest regards,\nThe Arctavia Team',
+        replyLang: 'en', isNewGame: false, metrics: [], warnings: [], autoCategory: 'qa_visszajelzes', tasks: [] }] }) }));
+    expect((await r.json() as { results: { ok: boolean; reason?: string }[] }).results[0]).toMatchObject({ ok: true });
+    const d = (await q1<{ id: string; auto_category: string }>(`SELECT id, auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!;
+    expect(d.auto_category).toBe('qa_visszajelzes');
+    // a „kipróbáljuk” levelünkre épül, címzett a fejlesztő – a küldés nem tiltja „új levél érkezett” miatt
+    const pv = (await preview(d.id))!;
+    expect(pv.individualReasons).not.toContain('frissult_szal');
+    expect(pv.to).toEqual(['dev@studio.example']);
+    // ha azóta új levél jön a fejlesztőtől, már nem friss
+    const late = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, subject, body_text, sent_at) VALUES ($1, 'fb-late', 'in', 'dev@studio.example', '{info@arctavia.games}', 'Re', 'Any news?', now()) RETURNING id`, [t.threadId]))!.id;
+    await q(`UPDATE mail_threads SET last_message_id = $2, last_inbound_id = $2 WHERE id = $1`, [t.threadId, late]);
+    expect((await preview(d.id))!.individualReasons).toContain('frissult_szal');
+    await q(`DELETE FROM mail_messages WHERE id = $1`, [late]);
+    await q(`UPDATE mail_threads SET last_message_id = (SELECT id FROM mail_messages WHERE provider_message_id = $2), last_inbound_id = (SELECT id FROM mail_messages WHERE provider_message_id = $3) WHERE id = $1`, [t.threadId, `${t.providerThreadId}-out`, t.inboundPid]);
+    // a téma alapból KI → nem megy ki magától
+    expect(await autoBlockNow(d.id)).toContain('tema_ki');
+    await q(`UPDATE autonomy_categories SET mode = 'auto', dry_run = true WHERE key = 'qa_visszajelzes'`);
+    expect(await autoBlockNow(d.id)).toEqual([]);
+    // „Kell” döntés → ember dönt
+    await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'kell', 'Nagyon jó.', 'OK')`, [t.threadId]);
+    expect(await autoBlockNow(d.id)).toEqual(['qa_feltetel']);
+    await q(`DELETE FROM publisher_decisions WHERE thread_id = $1`, [t.threadId]);
+    // azóta új tesztfeladat nyílt → ember dönt
+    const a = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $3, 'assigned', current_date) RETURNING id`, [g, other.id, admin.id]))!.id;
+    expect(await autoBlockNow(d.id)).toEqual(['qa_feltetel']);
+    await q(`UPDATE qa_assignments SET status = 'cancelled' WHERE id = $1`, [a]);
+    expect(await autoBlockNow(d.id)).toEqual([]);
+    // a pont azóta mást mond → ember dönt
+    await stageScore(t.threadId, 'nem_ment_at', 2);
+    expect(await autoBlockNow(d.id)).toContain('qa_feltetel');
+    // kiment levél → a visszajelzés kész
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, subject, body_text, sent_at) VALUES ($1, 'fb-sent', 'out', 'info@arctavia.games', '{dev@studio.example}', 'Re', 'x', now() + interval '1 second')`, [t.threadId]);
+    expect(await closeQaFeedback()).toBe(1);
+    expect((await fbRow(t.threadId))!.status).toBe('kesz');
+  });
+
+  it('„most nem folytatjuk”: a nem átment játéknál is a visszajelzés témája marad; tiltó okok: kritikus hiba, eltérés, szerződés / pénz', async () => {
+    const g = await questGame('Grim Pier');
+    const t = await devThread(g, 'Hi, here is our game. We need an NDA signed before we share more details.');
+    await report(g, tester, { critical: true, status: 'reviewed' });
+    await report(g, other, { s: { s_technical: 2 } });
+    await stageScore(t.threadId, 'nem_ment_at', 2);
+    expect((await prepareQaFeedback()).prepared).toBe(1);
+    const f = (await fbRow(t.threadId))!;
+    expect(f.verdict).toBe('nem_folytatjuk');
+    expect([...f.blocks].sort()).toEqual(['elteres', 'jogi_penz', 'kritikus']);
+    // a chat „qa_visszajelzes”-t ad a nem átment játékra is → a téma megmarad, de a tiltó ok miatt ember dönt; más témájú tervezet (elutasítás) sem megy ki magától
+    await q(`UPDATE autonomy_categories SET mode = 'auto', dry_run = true WHERE key IN ('qa_visszajelzes', 'elutasitas')`);
+    const k = (await createIngestKey(admin.id, 'teszt')).key;
+    const send = (autoCategory: string) => briefPOST(new Request('http://x/api/ingest/briefing', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` },
+      body: JSON.stringify({ items: [{ providerThreadId: t.providerThreadId, lastInboundMessageId: t.inboundPid, priority: 'alacsony', summary: 'Teszt kész.', suggestedAction: 'Visszajelzés.', needsReply: true, waitingFor: '',
+        reply: 'Hi,\n\nThank you for your patience. Our team has played the build, and at this time we will not move forward with it. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team',
+        replyLang: 'en', isNewGame: false, metrics: [], warnings: [], autoCategory, tasks: [] }] }) }));
+    expect((await send('qa_visszajelzes')).status).toBe(200);
+    const d = (await q1<{ id: string; auto_category: string }>(`SELECT id, auto_category FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [t.threadId]))!;
+    expect(d.auto_category).toBe('qa_visszajelzes');
+    expect(await autoBlockNow(d.id)).toContain('qa_feltetel');
+    expect((await send('elutasitas')).status).toBe(200);
+    expect((await q1<{ auto_category: string }>(`SELECT auto_category FROM drafts WHERE id = $1`, [d.id]))!.auto_category).toBe('elutasitas');
+    expect(await autoBlockNow(d.id)).toContain('qa_feltetel');
+  });
+
+  it('nem zárult le / már írtunk / STOP: nem készül visszajelzés', async () => {
+    const g = await questGame('Open Round');
+    const t = await devThread(g);
+    await report(g, tester);
+    await stageScore(t.threadId, 'atment', 2);
+    // nyitott feladat
+    const open = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $3, 'in_progress', current_date) RETURNING id`, [g, other.id, admin.id]))!.id;
+    expect((await prepareQaFeedback()).prepared).toBe(0);
+    await q(`UPDATE qa_assignments SET status = 'cancelled' WHERE id = $1`, [open]);
+    // átnézetlen kritikus hiba
+    const crit = await report(g, other, { critical: true });
+    await stageScore(t.threadId, 'atment', 2);                         // a pont friss – csak az átnézetlen kritikus hiba tartja vissza
+    expect((await prepareQaFeedback()).prepared).toBe(0);
+    // újrateszt kell (a legutóbbi feladat)
+    await q(`UPDATE qa_assignments SET status = 'retest_required' WHERE id = $1`, [crit.assignmentId]);
+    expect((await prepareQaFeedback()).prepared).toBe(0);
+    await q(`UPDATE qa_assignments SET status = 'cancelled' WHERE id = $1`, [crit.assignmentId]);
+    // STOP (háttérfolyamatok)
+    await setStop('workers', true, { id: admin.id, role: 'admin' }, 'teszt');
+    expect((await prepareQaFeedback()).prepared).toBe(0);
+    await setStop('workers', false, { id: admin.id, role: 'admin' }, 'teszt');
+    // a tesztek óta már írtunk a fejlesztőnek → nem készül újabb (a kör kész), a levelezés állapota nem változik
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, subject, body_text, sent_at) VALUES ($1, 'fb-manual', 'out', 'info@arctavia.games', '{dev@studio.example}', 'Re', 'x', now() + interval '1 second')`, [t.threadId]);
+    await stageScore(t.threadId, 'atment', 2);
+    expect((await prepareQaFeedback()).prepared).toBe(0);
+    expect((await fbRow(t.threadId))!.status).toBe('kesz');
+    expect((await q1<{ state: string }>(`SELECT state FROM mail_threads WHERE id = $1`, [t.threadId]))!.state).toBe('megvalaszolva');
+  });
+});
+
+describe('Visszajelzés után: utánkövetés', () => {
+  it('„most nem folytatjuk” után nincs emlékeztető; „folytatjuk” után a szokásos szabály szerint lehet', async () => {
+    const run = async (verdict: 'atment' | 'nem_ment_at', name: string) => {
+      const g = await questGame(name);
+      const t = await devThread(g);
+      await report(g, tester);
+      await stageScore(t.threadId, verdict, 2);
+      expect((await prepareQaFeedback()).prepared).toBe(1);
+      const out = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at)
+        VALUES ($1, $2, 'out', 'info@arctavia.games', 'Arctavia', '{dev@studio.example}', 'Re: Our VR game', 'Hi Mira, thanks for your patience, our team has played the build.', now() + interval '1 second') RETURNING id`, [t.threadId, `${t.providerThreadId}-fb`]))!.id;
+      await q(`UPDATE mail_threads SET last_message_id = $2, last_message_at = now() + interval '1 second', state = 'megvalaszolva' WHERE id = $1`, [t.threadId, out]);
+      expect(await closeQaFeedback()).toBe(1);
+      await createFollowUps(new Date(Date.now() + 10 * 864e5));
+      return !!(await q1(`SELECT 1 FROM drafts WHERE thread_id = $1 AND source = 'utankovetes' AND status = 'aktiv'`, [t.threadId]));
+    };
+    expect(await run('nem_ment_at', 'No Thanks VR')).toBe(false);
+    expect(await run('atment', 'Yes Please VR')).toBe(true);
   });
 });
