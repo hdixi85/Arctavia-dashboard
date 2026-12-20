@@ -1,4 +1,5 @@
 import { q, q1 } from './db';
+import { quantile } from './release-util';
 import { questData, steamData } from './market/sources';
 
 /**
@@ -27,13 +28,8 @@ export function ratioRating(value: number | null, anchor: number | null): number
   return Math.round(clamp(5 + 2.5 * Math.log2(value / anchor), 0, 10));
 }
 
-/** Kvantilis lineáris interpolációval (rendezett másolaton). Üres → null. */
-export function quantile(xs: number[], p: number): number | null {
-  const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
-  if (!s.length) return null;
-  const i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
-  return s[lo] + (s[hi] - s[lo]) * (i - lo);
-}
+/** Kvantilis: a tiszta release-util-ban (kliens- és adatbázis-független), itt továbbadva. */
+export { quantile };
 export const median = (xs: number[]) => quantile(xs, 0.5);
 
 // ---------------------------------------------------------------------------------------------

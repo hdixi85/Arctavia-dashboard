@@ -1,4 +1,6 @@
 import { audit } from './audit';
+import { errorStats, FORECAST_OFFSETS, makeCheck, reviewEstimate, type FCheck, type FStats } from './forecast-error';
+import { ownLaunchCurve } from './launch-curve';
 import { q, q1 } from './db';
 import { refreshStoreData } from './games/competitors';
 import { steamReviewTimesPage } from './market/sources';
@@ -19,7 +21,8 @@ const budapestDay = () => bpDay(new Date());
  *    ahol nincs pillanatkép, a Steam értékelés-listájából visszaszámolva (a ma is látható értékelések létrehozási ideje szerint).
  *  - Eladás (BIZALMAS, csak admin): a Steam pénzügyi letöltésből (net darab, nettó USD), halmozva a megjelenés napjától; csak ha a letöltés
  *    a cél napját már lefedi.
- *  - Előrejelzés vs. tény (BIZALMAS, csak admin): a megjelenés ELŐTT készült utolsó Publisher Score és becslése, a tényhez mérve.
+ *  - Előrejelzés vs. tény (BIZALMAS, csak admin): a megjelenés ELŐTT készült utolsó Publisher Score és becslése, a tényhez mérve
+ *    a +30 / +90 / +365. napon (eladás + értékelésszám; a becslés az első évre szól, a +30 / +90 a saját eladási görbével arányosítva – Dani 2026-12-20).
  * Csak olvasunk; senkivel nem lépünk kapcsolatba, levelet nem küldünk.
  */
 
@@ -44,6 +47,8 @@ export type MPoint = {
 export type Prediction = {
   scoredAt: string; score: number; prescreen: string; estimate: { units: Range3; revenueUsd: Range3 | null; basis: string } | null;
   verdict: Verdict | null; verdictNote: string;
+  reviewEstimate: Range3 | null; reviewStore: 'steam' | 'quest' | null;
+  checks: FCheck[];
 };
 export type ReleaseRow = {
   id: string; name: string; releaseOn: string; releaseFrom: 'bolt' | 'elso_eladas'; own: boolean; hasSteam: boolean; hasQuest: boolean;
@@ -86,22 +91,27 @@ async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[
   ]);
   // BIZALMAS adatok csak adminnak (le sem kérjük másnak)
   let sales = new Map<string, { day: string; units: number; netUsd: number }[]>(), coverage: string | null = null, wl: { appid: string; balance: number }[] = [];
-  let preds: { game_id: string; created_at: Date; score_min: string; score_max: string; prescreen: string; estimate: { units?: Range3; revenueUsd?: Range3 | null; basis?: string } | null }[] = [];
+  type PeerRow = { store?: string | null; reviews?: number | null };
+  let preds: { game_id: string; created_at: Date; score_min: string; score_max: string; prescreen: string; estimate: { units?: Range3; revenueUsd?: Range3 | null; basis?: string } | null; peers: { used?: PeerRow[]; store?: string | null } | null }[] = [];
+  let curve: number[] | null = null;
   if (admin) {
-    const [s, c, w, p] = await Promise.all([
+    const [s, c, w, p, lc] = await Promise.all([
       appids.length ? q<{ appid: string; day: string; units: number; net: string }>(`SELECT primary_appid::text AS appid, date::text AS day, coalesce(sum(net_units_sold), 0)::int AS units,
           coalesce(sum(net_sales_usd), 0)::text AS net FROM steam_fin_rows WHERE primary_appid = ANY($1::bigint[]) AND coalesce(line_item_type, '') !~* 'micro'
           GROUP BY primary_appid, date ORDER BY date`, [appids]) : Promise.resolve([]),
       steamCoverageDay(),
       ownWishlistAtRelease(),
       // a megjelenés ELŐTT készült utolsó pont (a megjelenés utáni újrapontozás már a tényt is láthatta)
-      q<{ game_id: string; created_at: Date; score_min: string; score_max: string; prescreen: string; estimate: { units?: Range3; revenueUsd?: Range3 | null; basis?: string } | null }>(
-        `SELECT DISTINCT ON (x.gid) x.gid AS game_id, s.created_at, s.score_min, s.score_max, s.prescreen, s.facts->'own'->'estimate' AS estimate
+      q<{ game_id: string; created_at: Date; score_min: string; score_max: string; prescreen: string; estimate: { units?: Range3; revenueUsd?: Range3 | null; basis?: string } | null; peers: { used?: PeerRow[]; store?: string | null } | null }>(
+        `SELECT DISTINCT ON (x.gid) x.gid AS game_id, s.created_at, s.score_min, s.score_max, s.prescreen, s.facts->'own'->'estimate' AS estimate, s.facts->'peers' AS peers
            FROM (SELECT s.id, coalesce(s.game_id, t.game_id) AS gid FROM publisher_scores s LEFT JOIN mail_threads t ON t.id = s.thread_id) x
            JOIN publisher_scores s ON s.id = x.id JOIN games g ON g.id = x.gid
           WHERE x.gid = ANY($1) AND g.release_on IS NOT NULL AND (s.created_at AT TIME ZONE 'Europe/Budapest')::date < g.release_on
           ORDER BY x.gid, s.created_at DESC`, [ids]),
+      // a saját 12 havi eladási görbe (BIZALMAS) – a +30 / +90. napi várt részhez
+      ownLaunchCurve().catch(() => null),
     ]);
+    curve = lc?.shares ?? null;
     for (const r of s) {
       const a = sales.get(r.appid) ?? [];
       a.push({ day: r.day, units: Number(r.units), netUsd: Number(r.net) });
@@ -142,13 +152,23 @@ async function rows(gs: G[], admin: boolean, today: string): Promise<ReleaseRow[
       let prediction: Prediction | null = null;
       if (pr) {
         const est = pr.estimate?.units ? { units: pr.estimate.units, revenueUsd: pr.estimate.revenueUsd ?? null, basis: pr.estimate.basis ?? 'darab' } : null;
-        const at365 = points.find((x) => x.offset === 365)?.sales ?? null;
+        const rStore = pr.peers?.store === 'steam' || pr.peers?.store === 'quest' ? pr.peers.store : null;
+        const rEst = reviewEstimate(pr.peers?.used, rStore);
+        const at = (o: number) => points.find((x) => x.offset === o) ?? null;
+        const checks: FCheck[] = [];
+        for (const o of FORECAST_OFFSETS) {
+          const pt = at(o);
+          if (est && g.own) checks.push(makeCheck('eladas', o, est.units, curve, pt?.reached ? pt.sales?.units ?? null : null));
+          if (rEst) checks.push(makeCheck('ertekeles', o, rEst, curve, !pt?.reached ? null : rStore === 'steam' ? pt.steam?.total ?? null : pt.quest?.count ?? null));
+        }
+        const sold365 = checks.find((x) => x.measure === 'eladas' && x.offset === 365) ?? null;
         prediction = {
           scoredAt: new Date(pr.created_at).toISOString(), score: shownScore(Number(pr.score_min), Number(pr.score_max)), prescreen: pr.prescreen, estimate: est,
-          verdict: est && at365 ? verdictOf(est.units, at365.units) : null,
+          verdict: sold365?.verdict ?? null,
           verdictNote: !est ? 'A megjelenés előtti pontnál nem volt darabszám-becslés.'
-            : !g.own ? 'Eladási adat csak a saját játékainkról van – a becslést nem tudjuk tényhez mérni.'
-            : !at365 ? 'A becslést a +365. napi tényhez mérjük (a becslés a hasonló játékok összes értékeléséből indul, időtávja nincs rögzítve) – ez még nincs meg.' : '',
+            : !g.own ? 'Eladási adat csak a saját játékainkról van – a darabszám-becslést nem tudjuk tényhez mérni.'
+            : !sold365?.verdict ? 'A darabszám-becslés az első évre szól: a +365. napi tényhez mérjük – ez még nincs meg.' : '',
+          reviewEstimate: rEst, reviewStore: rEst ? rStore : null, checks,
         };
       }
       const wlr = g.steam_appid ? wl.find((w) => w.appid === g.steam_appid)?.balance ?? null : null;
@@ -173,6 +193,8 @@ export async function releaseView(gameId: string, admin: boolean): Promise<Relea
 export type ReleaseOverview = {
   rows: ReleaseRow[]; upcoming: number;
   summary: { group: string; n: number; median90: number | null }[] | null;
+  /** Előrejelzési hibamérés (BIZALMAS, csak admin): mérésenként és naponként; curve = van-e saját 12 havi görbe a +30 / +90-hez. */
+  forecast: { stats: FStats[]; curve: boolean } | null;
 };
 /** Az összes figyelt, már megjelent játék (legújabb elöl) + adminnak az előrejelzés-összesítő. */
 export async function releaseOverview(admin: boolean): Promise<ReleaseOverview> {
@@ -181,7 +203,10 @@ export async function releaseOverview(admin: boolean): Promise<ReleaseOverview> 
   const all = await rows(gs, admin, today);
   const released = all.filter((r) => r.releaseOn <= today).sort((a, b) => b.releaseOn.localeCompare(a.releaseOn));
   let summary: ReleaseOverview['summary'] = null;
+  let forecast: ReleaseOverview['forecast'] = null;
   if (admin) {
+    const checks = released.flatMap((r) => r.admin?.prediction?.checks ?? []);
+    forecast = { stats: errorStats(checks), curve: checks.some((c) => c.offset !== 365 && c.share !== null) || !!(await ownLaunchCurve().catch(() => null)) };
     // a megjelenés előtti előszűrés szerint: a +90. napi Steam-értékelésszám mediánja (legalább 3 játék csoportonként, különben nincs szám)
     const groups: [string, (p: Prediction) => boolean][] = [['Előszűrésen átment', (p) => p.prescreen === 'atment'], ['Nem ment át', (p) => p.prescreen === 'nem_ment_at'], ['Adat kellett még', (p) => p.prescreen === 'adat_kell']];
     summary = groups.map(([group, f]) => {
@@ -189,7 +214,7 @@ export async function releaseOverview(admin: boolean): Promise<ReleaseOverview> 
       return { group, n: m.n, median90: m.median };
     });
   }
-  return { rows: released, upcoming: all.length - released.length, summary };
+  return { rows: released, upcoming: all.length - released.length, summary, forecast };
 }
 
 // ---------------------------------------------------------------------------------------------

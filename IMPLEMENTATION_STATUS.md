@@ -1090,7 +1090,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Tartalmi szabályok: márkanév nincs a szövegben (az aláírás adja); ár / díj / garancia nincs; pozitív értékelést nem kér; fizetettnél „clearly disclosed as sponsored”; utánkövetésnél a leírás 19. F mondata („let us know and we won't keep following up”).
 - Ellenőrzés: `tests/outreach-goals.test.ts` (minden cél, minden mező kitölthető, nincs kitöltendő rész / ár / márkanév / értékelés-kérés, embargós sablon szó szerint jóváhagyható); mutáció 7/7; e2e: a 9 sablon a Sablonok fülön.
 
-## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – munkaágon
+## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – ÖSSZEVONVA (PR #95, 2026-12-20)
 - Dani döntései (2026-12-19): „Mehet, álljon meg a küldés, és creatornak 12 napnál egy utánkövetés”.
 - **Ütköző szabályok:** ha a közös szabályok változtak, a pendingben `ruleConflicts.needed = true`; a Claude a `/api/ingest/rule-conflicts` végponton lekéri az aktív közös szabályokat,
   és az egymásnak ellentmondó párokat szó szerinti idézettel küldi vissza mindkettőből. Az app ellenőrzi az idézetet, az aktív állapotot és a verziót; ugyanazt a párt nem nyitja meg kétszer,
@@ -1108,6 +1108,20 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - **Creator-utánkövetés:** egy utánkövetés, az első megkeresés után 12 nappal (`FOLLOWUP_DAYS = [12]`, `MAX_FOLLOWUPS = 1`). Tudatos eltérés a leírás 5. fejezetétől (5. és 12. nap, max. 2) – Dani döntése.
   A levelezés 3 munkanapos emlékeztetője nem változott.
 - Ellenőrzés: `tests/rule-conflicts.test.ts` (11 teszt), `tests/outreach-goals.test.ts` (12 napos utánkövetés); mutáció 15/15; e2e: ütközés a Szabályok oldalon, kitalált idézet elutasítva, „2. kikapcsolása”, a javaslat forrása. Teljes: vitest 889/889, e2e 696/696. Képernyőképek: `e2e-screens/p29-utkozo-szabalyok.png`, `p30-szabalyjavaslat.png`. Átnézéskor javítva: a chatnek átadott szabálylistát az utasítás-sor felülírta (most `companyRules`), és az ellenőrzés-bélyeg csak az aktív közös szabályokból készül.
+
+## 81. Előrejelzési hibamérés (V1.8 15.) – munkaágon
+Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám”.
+- **Mit mér:** a megjelenés ELŐTT készült utolsó Publisher Score becslését a tényhez a +30 / +90 / +365. napon. Két mérés: eladás (db; csak a saját játékainknál van
+  tény – a Steam pénzügyi letöltésből) és értékelésszám (minden figyelt, megjelent játék; Steam vagy Meta Quest, ahogy a hasonló játékok boltja).
+- **A becslés időtávja:** az első év (12 hónap). A +30. napi várt rész = a saját 12 havi eladási görbe 1. hónapja, a +90. napi = az első 3 hónapja (ugyanaz a görbe, mint a pénzügyi
+  12 havi bontásnál: csak azok a saját játékok, amelyeknek mind a 12 hónapja lezárt). Görbe nélkül a +30 / +90 nem mérhető (kiírja). Az értékelésszámot is ezzel a görbével arányosítjuk – ez feltételezés.
+- **Értékelésszám-becslés:** a darabszám-becslés alapja – az azonos boltbeli hasonló játékok értékelésszámának alsó negyede / mediánja / felső negyede (legalább 3 hasonló játék).
+- **Mérőszámok** (`src/lib/forecast-error.ts`, tiszta függvények): sávlefedettség (a tény a pesszimista–optimista sávban), átlagos és medián abszolút hiba (az alap becsléshez), mintaelemszám,
+  alatta / sávon belül / felette. Százalékos hiba (MAPE) nincs – 0 ténynél félrevezető. 3 játék alatt nincs hibaszám, 5 alatt „kevés adat, csak tájékoztató”.
+- **Hol:** Játékok → Megjelenés után → „🎯 Előrejelzés pontossága” (összesítő), és játékonként a „Becslés vs. tény” sorok (a megjelenés-nézetben és az adatlapon). BIZALMAS: csak admin
+  (a szerver másnak nem is küldi). Levelet nem küld, adatot nem módosít.
+- A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
+- Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
