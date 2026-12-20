@@ -1123,7 +1123,7 @@ Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám
 - A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
 - Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
-## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – munkaágon
+## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – ÖSSZEVONVA (PR #98, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána kell nézni a kiadónak; „nagyon kicsi” = legfeljebb 3 Steam-játék („1. Ok”), „nagyon friss” = az első játéka legfeljebb 90 napos
 („max 90 napos”); „steamen is lehet külön, questen is lehet külön, és ha mindkettőn rajta van, akkor is jó”.
 - **Források (migráció 095, alapból KI, admin kapcsolja):** `steam_released` – a Steam bolt nyilvános keresője (VR, csak játékok): (1) a legújabb megjelenések oldalanként, amíg az oldalon van
@@ -1141,6 +1141,54 @@ Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána ke
 - **Szűrő:** Játékok → Projektkereső: Mind / Hamarosan / Megjelent (90 nap) / Early Access / Valószínűleg nincs kiadója.
 - Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
 - Ellenőrzés: `tests/release-watch.test.ts` (19 teszt); vitest 916/916, e2e 704/704. Képernyőképek: `kepernyokepek-22/`.
+
+## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – ÖSSZEVONVA (PR #101, 2026-12-20; élesítés ellenőrizve)
+Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens-szálé).
+- **Elakadt / ismétlődően hibázó háttérfeladat (migráció 096, `src/lib/worker-jobs.ts`):** minden kör elején a `worker_jobs` sorba kerül az indulás ideje (`started_at`), a hibás körök
+  egymás utáni száma (`fail_streak`, sikeres körnél 0). **Elakadt:** a kör elindult, de nem fejeződött be, és régebben fut, mint a határ (alap 30 perc; Gmail-beolvasás 15, előzmény-import 60,
+  egyszeri karbantartás 120 perc). **Hibázik:** legalább 3 egymás utáni hibás kör. A worker 5 percenként néz rá („Háttérfeladat-figyelés”): új gondnál egyszer értesíti az adminokat
+  (app + push, link: Beállítások → Háttérfolyamatok), a hibaszöveg kulcs nélkül (`scrubSecrets`); megszűnéskor a jelzés törlődik, a következő gondnál újra szól. Vészleállításnál (STOP háttérfolyamatok) nem jelez.
+  A worker indulásakor az előző folyamat félbemaradt köre nem számít „futónak” (nincs hamis elakadás). Ha maga a worker áll (5 percnél régebbi életjel), értesíteni nem tud – ezt a Ma oldal és a Beállítások mutatja.
+- **Ma oldal:** Admin / Csapattag felül piros sávot lát („⚠ Háttérfolyamat-gond”, legfeljebb 3 sor + „további”), ami a Beállítások háttérfolyamatok részére visz. **Beállítások:** összesítő + feladatonként „N perce fut” / „N egymás utáni hibás kör”.
+- **Levelek-szűrők (V1.8 5.1):** „🔍 Keresés és szűrők” – keresés (tárgy, feladó neve / címe, projekt), „Ki válaszolt?” (AI megválaszolta = van önállóan kiment válasz a levelezésben; Ember megválaszolta =
+  van kimenő levél, de önálló küldés nincs; a próbaüzem nem számít), „Csak a mai levelek” (Budapest szerinti nap), „Időrendben” (a legfrissebb elöl, fontosságtól függetlenül). Sima űrlap, az URL-be kerül; a lapozás megtartja.
+  A „Rám vár”, „Minden nyitott”, „Nem igényel választ”, „Összes” a meglévő nézetekben van (Új / Döntésre vár, Lezárt / Elrejtett, Összes).
+- **Mentett szűrők (V1.8 2.: „Szűrhető kereső, mentett szűrők”; migráció 097, `src/lib/saved-filters.ts`, `/api/saved-filters`):** a Levelek és a Játékok oldal tetején „⭐ Mentett szűrők” – „+ Mostani szűrő mentése”
+  névvel, egy koppintás visszaállítja, × törli (csak a mentést). Személyes (mindenki csak a sajátját látja / törli), oldalanként legfeljebb 20; csak az oldal ismert szűrő-paramétereit tárolja (levéltartalmat nem).
+  Levelek-szűrőt csak aki a leveleket látja (Admin / Csapattag); Játékok-szűrőt bárki, aki a Játékokat látja (az Olvasó is – ez személyes beállítás, nem közös adat).
+- Levelet nem küld, AI-t nem hív.
+- Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
+## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – munkaágon `claude/hangasszisztens` (2026-12-20)
+
+(A 83. a fejlesztő ágé.) Dani (2026-12-20): „tudok vele oda vissza beszelgetni kocsibol es tanul … en ilyet szeretnek az appon belul kezelni” → az „A” a fő irány, próbával kezdve,
+Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre adott döntései (szóbeli végrehajtás koppintás nélkül, csak admin; felolvasás + „igen”; levél 10 perc várakozás;
+ár / pénzügy / szerződés csak Dani kifejezett szavára; Márk csak kérdez; külön 2FA nem kell) a `docs/HANGASSZISZTENS.md`-ben – **ezek tudatos eltérések a CLAUDE.md / V1.8 2.1-től, a 2. lépésben épülnek be**.
+- Ma oldal → 🎙️ → „Hang” oldal (Admin, Csapattag): mikrofon (a telefon beszédfelismerése, magyar), felolvasás (a telefon hangja), folyamatos beszélgetés (szóbeli kérdés után újra hallgat), szövegmező tartaléknak, „Állj”, „Új beszélgetés”.
+- A szerver a Claude API-t hívja (Sonnet 5.5, alacsony erőfeszítés, `fallbacks: "default"`) a Claude-csatlakozó 7 csak olvasó eszközével; számot csak azokból; a levél szövege adat, nem parancs. Levelet nem küld, semmit nem módosít.
+- **Alapból KI**, csak admin kapcsolja (Beállítások → Hangasszisztens); **saját havi keret** (induló 30 USD, csak a `hang` célú költés számít); a külső AI módtól független; vészleállítás és AI-szünet megállít (API-hívás nélkül); kulcs nélkül érthető, kimondható üzenet.
+- Napló: `voice_conversations`, `voice_turns` (migráció 100), `ai_calls` purpose `hang`, `audit_log`. Mindenki csak a saját beszélgetését látja; 30 perc csend után új beszélgetés; az utolsó 12 mondat megy vissza összefüggésnek; játékkulcs kitakarva.
+- Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
+- Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
+
+## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – munkaágon
+Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem erdekel gomb is es akkor lekerul a listarol. Nem kell tiltolistara kerulnie. Egyelore csak admin a tobbi ok.”; a gomb „Mindkét helyre”; indítás: „Ok mehet”.
+- **Menet (migráció 098, `src/lib/dev-outreach.ts`):** Projektkereső → „Érdekel” kártya → „✉ Megkeresés” (csak admin; csak ha a játékkal még nincs levelezésünk, és még nem kerestük meg) →
+  kérés a Claude-nak (`GET/POST /api/ingest/dev-outreach`, pendingben `devOutreach.open`; a kézi „Frissítés most” / a gomb a Claude-futást is indítja, 10 percenként max. 1) → a Claude megírja az angol első levelet →
+  az app ellenőrzi → **piszkozat** → Játékok → „Megkeresések” (`/jatekok/megkeresesek`, csak admin) → átírható → **„Elküldöm”** (megerősítéssel, a látott verzióval) → küldési sor → a worker küldi (info@-ról, Márk CC).
+- **Az app ellenőrzése (a Claude szövegén):** teljes szöveg (nincs kitöltendő rész); nincs ár / díj / összeg; nincs ígéret vagy üzleti feltétel (szerződés, bevételmegosztás, előleg, finanszírozás, garancia, kizárólagosság, marketingbüdzsé);
+  nincs részletes adatkérés (wishlist, eladás, bevétel – az V1.8 6.1 szerint az előszűrés utáni levél); minden legalább kétjegyű szám csak akkor, ha a játék adataiban (felderítés, bolti szöveg, stúdió-kutatás) szó szerint szerepel.
+- **Címzett:** a stúdió-kutatás ellenőrzött nyilvános címe; ha nincs, a Claude forrással adott címe – az app lekéri az oldalt, és csak akkor fogadja el, ha az idézet szó szerint ott van és a cím benne van; különben „Nincs cím”, az admin kézzel adja meg.
+  Saját cím, leiratkozott cím (opt-out) és kézbesíthetetlen cím nem lehet címzett.
+- **„Nem érdekel” mindkét helyen:** a piszkozaton (csak admin) → a megkeresés lekerül, a játék a Projektkeresőben „Nem érdekel” lesz; a felderítési listán (Admin / Csapattag, a meglévő gomb) → a nyitott megkeresés is lekerül.
+  Nem tiltólista: visszaállítható, utána újra kérhető.
+- **Kézbesíthetetlen cím (bounce):** a postafiók-szolgáltató (mailer-daemon / postmaster) végleges hibaüzenete a mi levelezésünkben, a címzett címével → „Visszapattant”, a cím a kézbesíthetetlenek közé kerül (oda többé nem megy
+  megkeresés – a creator-megkeresés is ezt nézi), a kézbesítési értesítés levelezése „Nem igényel választ” (ha az az utolsó levél, és kézzel nem állították), értesítés az adminoknak. A késleltetési értesítés („Delay”) nem bounce.
+  Visszapattant megkeresésből „Új cím” → új piszkozat másik címre. A listáról az admin leveheti a címet. A creator-megkeresésnél a mailer-daemon levele eddig „válaszolt”-nak számított – javítva („Visszapattant”).
+- **Válasz:** a fejlesztő válasza a levelezésben → „Válaszolt”, a levelezés a játékhoz kötődik (nem lesz belőle új adatlap); a házon kívül-válasz nem számít. A levelezés a szokásos módon (Claude-választerv, jóváhagyás) megy tovább.
+- **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
+- Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
+- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
+- Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

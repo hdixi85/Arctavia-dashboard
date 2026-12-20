@@ -328,8 +328,10 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
   if (pr !== null) {
     const fromStore = platformRating(pStore) === pr;
     const names = [...pAll].map((t) => PLATFORM_NAME[t]).join(', ');
-    S.platform = { ...S.platform, rating: pr, source: fromStore ? 'store' : 'level', quote: fromStore ? '' : ctx.platforms!.quote,
-      note: `${names} – ${fromStore ? 'a bolti adat szerint' : 'a fejlesztő szerint'}. Szabály: VR 10, csak PC 6, csak mobil 3, csak konzol 0.` };
+    // Dani 2026-12-20: „Maradjon 7” – a fejlesztő saját állítása (levél) a platformnál is legfeljebb ${SELF_CLAIM_CAP}; a bolti (hivatalos) adat marad 10
+    const capped = !fromStore && pr > SELF_CLAIM_CAP;
+    S.platform = { ...S.platform, rating: capped ? SELF_CLAIM_CAP : pr, source: fromStore ? 'store' : 'level', quote: fromStore ? '' : ctx.platforms!.quote, ...(capped ? { capped: true } : {}),
+      note: `${names} – ${fromStore ? 'a bolti adat szerint' : 'a fejlesztő szerint'}. Szabály: VR 10, csak PC 6, csak mobil 3, csak konzol 0.${capped ? ' ' + CAP_NOTE : ''}` };
   } else S.platform.note = 'Nem tudjuk, milyen platformra készül.';
 
   // ── Piac ──
@@ -746,11 +748,14 @@ export async function rescoreDue(limit = 10): Promise<number> {
           AND EXISTS (SELECT 1 FROM game_finance_versions f2 WHERE f2.game_id = t.game_id))
         OR EXISTS (SELECT 1 FROM app_settings x WHERE (x.key IN ('publisher_score.settings', 'publisher_score.recalc') OR x.key LIKE 'finance.%') AND x.updated_at > s.created_at)
         OR EXISTS (SELECT 1 FROM sales_imports i WHERE i.loaded_at > s.created_at)
+        -- 2026-12-20 (átnézés): utólag előkerült bolti trailer (fillMissingTrailers) – a „bolti anyagok” részpont frissüljön
+        OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.store_check->'items') = 'array' THEN t.store_check->'items' ELSE '[]'::jsonb END) it
+                    WHERE nullif(coalesce(it->'steam'->>'trailerAt', it->'quest'->>'trailerAt'), '')::timestamptz > s.created_at)
         OR EXISTS (SELECT 1 FROM steam_fin_runs r WHERE r.kind IN ('sync', 'wishlist') AND r.ok AND r.finished_at > s.created_at AND r.rows_loaded > 0))
       LIMIT $1`, [limit]);
   let n = 0;
   for (const d of due) {
-    const r = await rescore(d.id, { source: 'app', reason: 'Újraszámolva: változott a QA, a pénzügyi számítás, a beállítás vagy a saját adat.' });
+    const r = await rescore(d.id, { source: 'app', reason: 'Újraszámolva: változott a QA, a pénzügyi számítás, a beállítás, a saját adat vagy előkerült a bolti videó.' });
     if (r.changed) n++;
     // nincs változás: megjelöljük, hogy megnéztük (különben minden körben újra elővenné)
     else await q(`UPDATE publisher_scores SET rescored_at = now() WHERE id = (SELECT id FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1)`, [d.id]);

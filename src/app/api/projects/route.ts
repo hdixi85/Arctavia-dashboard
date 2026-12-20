@@ -1,14 +1,16 @@
 import { z } from 'zod';
-import { createProject, deskList, listProjects, type ProjectFilter } from '@/lib/projects';
+import { createProject, deskList, listProjects, withoutFinance, type ProjectFilter } from '@/lib/projects';
+import { canSendMail } from '@/lib/permissions';
 import { ProjectInputSchema } from '@/lib/schemas';
 import { body, route } from '@/lib/http';
 
 const FILTERS: ProjectFilter[] = ['aktiv', 'nalunk', 'naluk', 'kulso', 'lejart', 'lezart', 'archivalt', 'kuka'];
-export const GET = route(async (req) => {
+export const GET = route(async (req, user) => {
   const u = new URL(req.url);
   const kind = u.searchParams.get('kind') === 'asztalon' ? 'asztalon' : 'futo';
   const f = (FILTERS as string[]).includes(u.searchParams.get('filter') ?? '') ? (u.searchParams.get('filter') as ProjectFilter) : 'aktiv';
-  return Response.json({ items: kind === 'asztalon' ? await deskList(f) : await listProjects('futo', f) });
+  const desk = kind === 'asztalon' ? await deskList(f) : null;
+  return Response.json({ items: desk ? (canSendMail(user) ? desk : desk.map(withoutFinance)) : await listProjects('futo', f) });
 });
 
 const Create = z.object({ kind: z.enum(['futo', 'asztalon']), input: ProjectInputSchema, fromThreadId: z.string().uuid().optional() });

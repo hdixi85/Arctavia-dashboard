@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const s = ALLOWED.includes(sp.s ?? '') ? sp.s! : '';
   const [all, stats, cfg, games, writing] = await Promise.all([listOutreach(s && s !== 'gond' ? { status: s } : {}), outreachStats(), getSendConfig(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100`), openRequestCount()]);
-  const items = s === 'gond' ? all.filter((d) => d.status === 'sikertelen' || d.status === 'ellenorizendo') : all;
+  const items = s === 'gond' ? all.filter((d) => d.status === 'sikertelen' || d.status === 'ellenorizendo' || d.status === 'visszapattant') : all;
   return (
     <>
       <TopBar title="Megkeresések" tabs={creatorTabs('megkeresesek')} />

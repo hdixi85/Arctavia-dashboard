@@ -89,8 +89,8 @@ export class DemoMailProvider implements MailProvider {
   }
 
   async scopes() { return { modify: true, calendar: true }; }
-  async markRead(providerThreadId: string) {
-    await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1`, [providerThreadId]);
+  async markRead(providerThreadId: string, messageIds?: string[]) {
+    await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1 AND ($2::text[] IS NULL OR provider_message_id = ANY($2))`, [providerThreadId, messageIds ?? null]);
     return true;
   }
   async markUnread(_providerThreadId: string, providerMessageId: string) {
@@ -102,9 +102,9 @@ export class DemoMailProvider implements MailProvider {
     return { eventId: 'demo-' + ev.requestId, htmlLink: null, meetLink: null };
   }
   async fetchSpam(sinceDays: number): Promise<SpamItem[]> {
-    const rows = await q<{ provider_thread_id: string; from_addr: string; from_name: string; to_addrs: string[]; cc_addrs: string[]; subject: string; body_text: string; sent_at: Date; headers: Record<string, string>; attachments: { name: string }[] }>(
+    const rows = await q<{ provider_message_id: string; provider_thread_id: string; from_addr: string; from_name: string; to_addrs: string[]; cc_addrs: string[]; subject: string; body_text: string; sent_at: Date; headers: Record<string, string>; attachments: { name: string }[] }>(
       `SELECT DISTINCT ON (provider_thread_id) * FROM demo_mailbox WHERE spam AND sent_at >= now() - ($1 || ' days')::interval ORDER BY provider_thread_id, sent_at DESC`, [String(sinceDays)]);
-    return rows.map((r) => ({ providerThreadId: r.provider_thread_id, from: r.from_addr, fromName: r.from_name, to: r.to_addrs, cc: r.cc_addrs, subject: r.subject, bodyText: r.body_text,
+    return rows.map((r) => ({ providerThreadId: r.provider_thread_id, messageId: r.provider_message_id, from: r.from_addr, fromName: r.from_name, to: r.to_addrs, cc: r.cc_addrs, subject: r.subject, bodyText: r.body_text,
       sentAt: new Date(r.sent_at), bulk: !!r.headers['List-Unsubscribe'], attachments: (r.attachments ?? []).map((a) => a.name) }));
   }
   async rescueSpam(providerThreadId: string) {

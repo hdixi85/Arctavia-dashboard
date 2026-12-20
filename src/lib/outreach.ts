@@ -249,6 +249,8 @@ export async function approveOutreach(id: string, version: number, userId: strin
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
   const oo = await draftOptedOut(d.creator_id, d.to_email);
   if (oo) throw new ConflictError('OPTED_OUT', OPTED_OUT_MSG(oo));
+  if (d.channel === 'email' && d.to_email && await q1(`SELECT 1 FROM undeliverable_emails WHERE email = $1 AND cleared_at IS NULL`, [normEmail(d.to_email)]))
+    throw new ConflictError('UNDELIVERABLE', 'A cím kézbesíthetetlen (korábban visszapattant) – adj meg másik címet a creatornál.');
   if (d.status === 'jovahagyva' && d.version === version) return { already: true };
   if (d.version !== version) throw new ConflictError('VERSION_CONFLICT', 'A szöveg közben változott – nézd át újra, és az új verziót hagyd jóvá.');
   if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
@@ -321,9 +323,21 @@ export function gapSeconds(id: string): number {
 }
 
 /** Worker: egy sorban álló e-mail kiküldése, ha a napi limit és a szünet engedi. Visszaadja, küldött-e. */
+/**
+ * A napi megkeresési keret felhasználása az utolsó 24 órában: creator- ÉS fejlesztő-megkeresés együtt (CLAUDE.md: napi max. 25 megkeresés), a küldés alattiakkal;
+ * last = a legutóbbi küldés (a két küldés közti szünethez).
+ */
+export async function outreachUsage(now = new Date()): Promise<{ n: number; last: string | null }> {
+  const r = await q1<{ n: number; last: string | null }>(`SELECT coalesce(sum(n), 0)::int AS n, max(last) AS last FROM (
+      SELECT count(*) AS n, max(sent_at) AS last FROM outreach_drafts
+        WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))
+      UNION ALL
+      SELECT count(*), max(sent_at) FROM dev_outreach WHERE (sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo')) x`, [now.toISOString()]);
+  return r ?? { n: 0, last: null };
+}
+
 export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'nincs' | 'limit' | 'szunet' | 'hiba'> {
-  const used = await q1<{ n: number; last: string | null }>(`SELECT count(*)::int AS n, max(sent_at) AS last FROM outreach_drafts
-    WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))`, [now.toISOString()]);
+  const used = await outreachUsage(now);
   const next = await q1<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'sorban' ORDER BY queued_at, id LIMIT 1`);
   if (!next) return 'nincs';
   if (await emailStopped()) return 'szunet';                 // 20. vészleállítás: a sor megmarad, semmi nem megy ki
@@ -338,6 +352,7 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
   const oo = await draftOptedOut(claimed.creator_id, claimed.to_email);
   if (oo) return fail(`Közben leiratkozott (${oo}) – nem küldtük el.`);
   if (claimed.approved_version !== claimed.version || !claimed.to_email || !isValidEmail(claimed.to_email)) return fail('A jóváhagyott verzió vagy a cím nem érvényes – nem küldtük el.');
+  if (await q1(`SELECT 1 FROM undeliverable_emails WHERE email = $1 AND cleared_at IS NULL`, [normEmail(claimed.to_email)])) return fail('A cím kézbesíthetetlen (korábban visszapattant) – nem küldtük el.');
   if (hasMissing(claimed.subject) || hasMissing(claimed.body)) return fail('Hiányzó adat a szövegben – nem küldtük el.');
   const cfg = await getSendConfig();
   try {
@@ -388,6 +403,8 @@ export async function detectOutreachReplies(): Promise<number> {
           JOIN mail_threads t ON t.id = m.thread_id
           WHERE d2.status = 'elkuldve' AND d2.channel = 'email' AND (t.provider_thread_id = d2.provider_thread_id OR lower(m.from_addr) = lower(d2.to_email))
             AND NOT (split_part(lower(m.from_addr), '@', 2) = ANY($1::text[]))
+            -- a kézbesítési értesítés (mailer-daemon / postmaster) nem válasz – azt a detectDevOutreachEvents „visszapattant”-ként kezeli
+            AND split_part(lower(m.from_addr), '@', 1) NOT IN ('mailer-daemon', 'postmaster', 'mail-daemon', 'mailerdaemon')
           ORDER BY d2.id, m.sent_at) x
     WHERE d.id = x.id RETURNING d.id`, [teamDomains()]);
   return r.length;
@@ -403,11 +420,14 @@ export async function createReminderDraft(id: string, userId: string) {
   if (open) throw new ConflictError('OPEN_EXISTS', 'Ehhez a creatorhoz és játékhoz már van nyitott megkeresés.');
   const oo = await draftOptedOut(d.creator_id, d.to_email);
   if (oo) throw new ConflictError('OPTED_OUT', `A címzett leiratkozott (${oo}) – emlékeztető nem készül.`);
+  // 2026-12-20 (átnézés): a gomb is az utánkövetés szabálya szerint (Dani 2026-12-19: creatornak egy, a 12. napon) – válasz után, a max. után, vagy korábban nem
+  const skip = await outreachSkipReason(d.creator_id, d.game_id, 'utankovetes');
+  if (skip) throw new ConflictError('NOT_DUE', skip);
   const body = `Hi ${d.creator_name},\n\nJust a short follow-up on my previous message about ${d.game_name} – happy to send more details if it sounds interesting.\n\n${SIGNATURE[d.brand]}`;
   const subject = (/^re:/i.test(d.subject) ? d.subject : `Re: ${d.subject}`).slice(0, 140);
   const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, status, created_by, channel, to_contact, contact_url, cc, mode)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sablon') RETURNING id`,
-  [d.creator_id, d.game_id, d.goal, d.brand, d.to_email, subject, body, d.channel === 'email' && !d.to_email ? 'kezi_atvetel' : 'piszkozat', userId, d.channel, d.to_contact, d.contact_url, d.cc]);
+  [d.creator_id, d.game_id, 'utankovetes', d.brand, d.to_email, subject, body, d.channel === 'email' && !d.to_email ? 'kezi_atvetel' : 'piszkozat', userId, d.channel, d.to_contact, d.contact_url, d.cc]);
   await audit({ userId, action: 'outreach_reminder_draft', entityType: 'outreach', entityId: r!.id, details: { of: id } });
   return r!.id;
 }
@@ -415,7 +435,8 @@ export async function createReminderDraft(id: string, userId: string) {
 export async function listOutreach(f: { gameId?: string; status?: string; channel?: string } = {}): Promise<OutreachDraft[]> {
   return q<OutreachDraft>(`SELECT d.*, c.name AS creator_name, g.name AS game_name, c.blocked AS creator_blocked,
       (SELECT count(*)::int FROM outreach_drafts o WHERE o.creator_id = d.creator_id AND o.sent_at > now() - make_interval(days => ${RECENT_DAYS})) AS recent_outreach,
-      (d.status = 'elkuldve' AND d.sent_at < now() - make_interval(days => ${REMINDER_DAYS})
+      (d.status = 'elkuldve' AND d.goal <> 'utankovetes' AND d.goal <> 'koszonet' AND d.sent_at < now() - make_interval(days => ${FOLLOWUP_DAYS[0]})
+        AND (SELECT count(*) FROM outreach_drafts f WHERE f.creator_id = d.creator_id AND f.game_id = d.game_id AND f.goal = 'utankovetes' AND f.sent_at IS NOT NULL) < ${MAX_FOLLOWUPS}
         AND NOT EXISTS (SELECT 1 FROM outreach_drafts n WHERE n.id <> d.id AND n.creator_id = d.creator_id AND n.game_id = d.game_id AND n.created_at > d.sent_at AND n.status <> 'elvetve')) AS reminder_due
     FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id JOIN games g ON g.id = d.game_id
     WHERE d.status <> 'elvetve' AND ($1::uuid IS NULL OR d.game_id = $1) AND ($2::text IS NULL OR d.status = $2) AND ($3::text IS NULL OR d.channel = $3)

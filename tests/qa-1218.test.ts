@@ -161,15 +161,60 @@ describe('Beragadt küldés', () => {
     const pv = (await preview(d.id))!;
     const r = await approveAndSend({ userId: dani.id, draftId: d.id, version: d.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key(), mode: 'egyedi' });
     expect(r.status).toBe('ellenorzes_alatt');
-    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 0 });   // még friss
+    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 0, notStarted: 0, resumed: 0 });   // még friss
     await q(`UPDATE send_jobs SET updated_at = now() - interval '10 minutes'`);
-    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 1 });
+    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 1, notStarted: 0, resumed: 0 });
     expect((await q1<{ status: string }>(`SELECT status FROM send_jobs`))!.status).toBe('elkuldve');
     // „küldés alatt” beragadt feladat
     await q(`UPDATE send_jobs SET status = 'kuldes_alatt', updated_at = now() - interval '20 minutes'`);
     const s = await recoverStuckJobs();
     expect(s.moved).toBe(1);
     expect((await q1<{ status: string }>(`SELECT status FROM send_jobs`))!.status).toBe('ellenorzes_alatt');
+  });
+
+  it('2026-12-20: „sorban” maradt (a küldés el sem indult) → ha semmi nem változott, egyszer újrapróbálja ugyanazt a jóváhagyott levelet; ha változott vagy vészleállítás van: sikertelen, nem küld', async () => {
+    const t = await thr('Publishing pitch: Lantern');
+    const d = (await draft(t.id))!;
+    const pv = (await preview(d.id))!;
+    const r = await approveAndSend({ userId: dani.id, draftId: d.id, version: d.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key(), mode: 'egyedi' });
+    expect(r.status).toBe('elkuldve');
+    const outs = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`))!.n;
+    // a jóváhagyás után megszakadt feladatot utánozzuk: a tervezet, a levelezés és a küldés visszaállítva a küldés előtti állapotra
+    const stuck = async () => {
+      await q(`UPDATE drafts SET status = 'aktiv' WHERE id = $1`, [d.id]);
+      await q(`DELETE FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND created_at > now() - interval '1 hour'`, [t.id]);
+      await q(`UPDATE mail_threads SET last_message_id = (SELECT thread_last_message_id FROM send_approvals LIMIT 1), state = 'valaszra_var' WHERE id = $1`, [t.id]);
+      await q(`UPDATE send_jobs SET status = 'sorban', provider_message_id = NULL, updated_at = now() - interval '5 minutes'`);
+      await q(`DELETE FROM demo_mailbox WHERE direction = 'out' AND headers->>'X-Arctavia-Send-Id' = (SELECT marker FROM send_jobs LIMIT 1)`);   // a valóságban el sem ment
+    };
+    // 1) semmi nem változott → egyszer újra elküldi (ugyanaz a jóváhagyott szöveg)
+    await stuck();
+    const out0 = await outs();
+    expect((await recoverStuckJobs()).resumed).toBe(0);                   // még friss – a kérés épp küldheti
+    await q(`UPDATE send_jobs SET updated_at = now() - interval '20 minutes'`);
+    expect(await recoverStuckJobs()).toMatchObject({ resumed: 1, notStarted: 0 });
+    expect((await q1<{ status: string }>(`SELECT status FROM send_jobs`))!.status).toBe('elkuldve');
+    expect(await outs()).toBe(out0 + 1);
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'send_resumed'`))!.n).toBe(1);
+    expect(await recoverStuckJobs()).toMatchObject({ resumed: 0, notStarted: 0 });   // csak egyszer
+    // 2) közben új levél jött a levelezésbe → nem küldi, „sikertelen”, újra jóvá kell hagyni
+    await stuck();
+    await q(`UPDATE send_jobs SET updated_at = now() - interval '20 minutes'`);
+    await q(`UPDATE mail_threads SET last_message_id = (SELECT id FROM mail_messages WHERE thread_id = $1 AND id <> (SELECT thread_last_message_id FROM send_approvals LIMIT 1) LIMIT 1) WHERE id = $1`, [t.id]);
+    const out1 = await outs();
+    expect(await recoverStuckJobs()).toMatchObject({ resumed: 0, notStarted: 1 });
+    const j = (await q1<{ status: string; last_error: string }>(`SELECT status, last_error FROM send_jobs`))!;
+    expect(j.status).toBe('sikertelen');
+    expect(j.last_error).toContain('el sem indult');
+    expect(await outs()).toBe(out1);
+    // 3) vészleállítás → nem küldi
+    await stuck();
+    await q(`UPDATE send_jobs SET updated_at = now() - interval '20 minutes'`);
+    await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('stops', '{"email":{"on":true,"by":null,"at":null,"reason":"teszt"}}', now())
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    expect(await recoverStuckJobs()).toMatchObject({ resumed: 0, notStarted: 1 });
+    expect((await q1<{ last_error: string }>(`SELECT last_error FROM send_jobs`))!.last_error).toContain('vészleállítva');
+    expect(await outs()).toBe(out1);
   });
 });
 

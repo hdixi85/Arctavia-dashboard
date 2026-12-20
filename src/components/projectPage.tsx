@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { ProjectView } from '@/components/ProjectView';
-import { financeDefaults, getProject, openSuggestions, withoutMail } from '@/lib/projects';
+import { financeDefaults, getProject, openSuggestions, withoutFinance, withoutMail } from '@/lib/projects';
 import { requirePageUser } from '@/lib/auth';
 import { canSendMail } from '@/lib/permissions';
 import { hasArea } from '@/lib/permissions';
@@ -18,7 +18,8 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
   if (!raw) notFound();
   const user = await requirePageUser();
   const mail = hasArea(user, 'levelek');
-  const d = mail ? raw : withoutMail(raw);
+  const d0 = mail ? raw : withoutMail(raw);
+  const d = canSendMail(user) ? d0 : withoutFinance(d0);
   if (d.project.kind !== tab) redirect(`/${d.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${id}`);
   const back = tab === 'asztalon' ? '/asztalon' : '/projektek';
   const [suggestions0, analyses, evaluation, ps] = await Promise.all([openSuggestions(id), listAnalyses(id), evaluationForProject(id), psBriefForProject(id)]);

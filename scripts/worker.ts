@@ -42,8 +42,9 @@ import { cleanupFreePartnerDomains, clearDetachedTopics, detachNonGameThreads, h
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { recoverStuckJobs } from '../src/lib/send';
-import { jobError, runJob } from '../src/lib/worker-jobs';
+import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
+import { detectDevOutreachEvents, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
 import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
@@ -176,7 +177,7 @@ async function tick() {
   } catch (e) { jobError('tartalék-tervezet hiba', e); }
   try {
     const s = await recoverStuckJobs();
-    if (s.moved || s.reconciled) console.log(new Date().toISOString(), 'beragadt küldés rendezve:', JSON.stringify(s));
+    if (s.moved || s.reconciled || s.notStarted || s.resumed) console.log(new Date().toISOString(), 'beragadt küldés rendezve:', JSON.stringify(s));
   } catch (e) { jobError('beragadt küldés hiba', e); }
   try {
     const f = await createFollowUps();
@@ -244,7 +245,7 @@ async function oneTime() {
   } catch (e) { jobError('újrasorolás hiba', e); }
 }
 let outreachBusy = false;
-/** Creator-megkeresések: a TE indításodra sorba állított e-mailek egyesével, napi limittel és 2–4 perc szünettel; válaszfelismerés. */
+/** Creator- és fejlesztő-megkeresések: a TE indításodra sorba állított e-mailek egyesével, közös napi limittel és 2–4 perc szünettel; válasz- és visszapattanás-felismerés. */
 async function outreach() {
   if (outreachBusy) return;
   outreachBusy = true;
@@ -255,6 +256,13 @@ async function outreach() {
     if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
     const n = await detectOutreachReplies();
     if (n) console.log(new Date().toISOString(), 'creator-megkeresés: válasz érkezett:', n);
+    // proaktív fejlesztő-megkeresés (2026-12-20): ugyanebben a sorban, a creator-küldés UTÁN – a közös napi limit és a két küldés közti szünet így nem csúszik el
+    const ds = await recoverStuckDevOutreach();
+    if (ds.moved || ds.reconciled) console.log(new Date().toISOString(), 'fejlesztő-megkeresés: megszakadt küldés', ds);
+    const dr = await devOutreachSendTick();
+    if (dr === 'kuldve' || dr === 'hiba') console.log(new Date().toISOString(), 'fejlesztő-megkeresés:', dr);
+    const ev = await detectDevOutreachEvents();
+    if (ev.linked || ev.replied || ev.bounced) console.log(new Date().toISOString(), 'megkeresés: szál / válasz / visszapattanás', JSON.stringify(ev));
   } catch (e) { jobError('creator-megkeresés hiba', e); }
   finally { outreachBusy = false; }
 }
@@ -370,10 +378,16 @@ const every = (name: string, fn: () => Promise<unknown>) => () => {
 const jobTick = every('Ritkább feladatok (5 percenként)', tick);
 const jobReminders = every('Emlékeztetők, feldolgozás, napi összefoglaló', reminders);
 const jobHistory = every('Előzmény-import', historyImport);
-void runJob('Egyszeri karbantartás', oneTime).then(syncTick).then(jobTick);
+// az előző folyamat félbemaradt köre ne látsszon „elakadtnak” (4. csomag), utána indul minden
+void resetRunningJobs().then(() => runJob('Egyszeri karbantartás', oneTime)).then(syncTick).then(jobTick);
 jobReminders();
 setInterval(syncTick, minutes * 60_000);
 setInterval(jobTick, 5 * 60_000);
+// elakadt / ismétlődően hibázó háttérfeladat → értesítés az adminoknak, egyszer gondonként (4. csomag, Dani 2026-12-20)
+setInterval(every('Háttérfeladat-figyelés', async () => {
+  const r = await checkJobAlerts();
+  if (r.notified || r.cleared) console.log(new Date().toISOString(), 'háttérfeladat-figyelés:', JSON.stringify(r));
+}), 5 * 60_000);
 setInterval(jobReminders, 60_000);
 setInterval(every('Creator-megkeresések küldési sora', outreach), 30_000);
 setInterval(every('Creator-keresés és -felderítés', influencers), 20_000);

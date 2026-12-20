@@ -41,8 +41,10 @@ export async function scanSpam(opts: { force?: boolean; days?: number; viaChat?:
     if (last && Date.now() - new Date(String(last.value)).getTime() < SCAN_EVERY_MIN * 60_000) return null;
   }
   await q(`INSERT INTO app_settings (key, value) VALUES ('spam.last_scan', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(new Date().toISOString())]);
-  const seen = new Set((await q<{ provider_thread_id: string }>(`SELECT provider_thread_id FROM spam_candidates WHERE provider = $1`, [p.name])).map((r) => r.provider_thread_id));
-  const all = await p.fetchSpam(opts.days ?? 14, seen);                 // a már átnézett szálakat le sem tölti
+  // 2026-12-20 (átnézés): az appban ismert (futó) levelezéseket mindig letöltjük – ott levélenként figyelünk (a második spambe került válasz se vesszen el)
+  const seen = new Set((await q<{ provider_thread_id: string }>(`SELECT c.provider_thread_id FROM spam_candidates c WHERE c.provider = $1
+      AND NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.provider_thread_id = c.provider_thread_id AND t.hidden_at IS NULL AND NOT t.internal)`, [p.name])).map((r) => r.provider_thread_id));
+  const all = await p.fetchSpam(opts.days ?? 14, seen);                 // a már átnézett (ismeretlen) szálakat le sem tölti
   const fresh0 = all.filter((i) => !seen.has(i.providerThreadId));
   // 2026-12-19 (DUSTWIRE): ismert levelezésbe érkezett, de a Spam mappába került levél ne vesszen el – az emlékeztető megáll, és szólunk
   const knownReplies = await knownThreadSpam(p.name, fresh0);
@@ -96,10 +98,16 @@ export async function knownThreadSpam(provider: string, items: SpamItem[]): Prom
      WHERE provider_thread_id = ANY($1) AND hidden_at IS NULL AND NOT internal`, [items.map((i) => i.providerThreadId)]);
   for (const t of known) {
     const i = items.find((x) => x.providerThreadId === t.provider_thread_id)!;
-    const ins = await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8)
-        ON CONFLICT DO NOTHING RETURNING id`, [provider, i.providerThreadId, i.from, i.fromName, i.subject.slice(0, 300), i.bodyText.replace(/\s+/g, ' ').slice(0, 300), i.sentAt,
-        'Egy futó levelezésünkbe érkezett – valószínűleg a partner válasza. Tedd vissza („Nem spam”), hogy a levelezésben is megjelenjen.']);
     out.add(t.provider_thread_id);
+    const prev = await q1<{ message_id: string | null }>(`SELECT message_id FROM spam_candidates WHERE provider = $1 AND provider_thread_id = $2`, [provider, i.providerThreadId]);
+    // a korábban (levélazonosító nélkül) rögzített sornál csak megjegyezzük a mostani levelet – nem jelzünk újra ugyanarról
+    if (prev && prev.message_id === null) { await q(`UPDATE spam_candidates SET message_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [provider, i.providerThreadId, i.messageId ?? null]); continue; }
+    if (prev && (!i.messageId || prev.message_id === i.messageId)) continue;   // ezt a levelet már jeleztük
+    const ins = await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason, message_id) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,$9)
+        ON CONFLICT (provider, provider_thread_id) DO UPDATE SET from_addr = EXCLUDED.from_addr, from_name = EXCLUDED.from_name, subject = EXCLUDED.subject, snippet = EXCLUDED.snippet,
+          sent_at = EXCLUDED.sent_at, legit = true, reason = EXCLUDED.reason, message_id = EXCLUDED.message_id, status = 'uj', decided_by = NULL, decided_at = NULL, found_at = now()
+        RETURNING id`, [provider, i.providerThreadId, i.from, i.fromName, i.subject.slice(0, 300), i.bodyText.replace(/\s+/g, ' ').slice(0, 300), i.sentAt,
+        'Egy futó levelezésünkbe érkezett – valószínűleg a partner válasza. Tedd vissza („Nem spam”), hogy a levelezésben is megjelenjen.', i.messageId ?? null]);
     if (!ins.length) continue;
     await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' AND source = 'utankovetes' AND NOT edited`, [t.id]);
     await q(`UPDATE mail_threads SET followup_for_message_id = last_message_id WHERE id = $1`, [t.id]);

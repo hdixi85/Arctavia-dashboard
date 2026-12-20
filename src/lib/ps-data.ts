@@ -172,8 +172,18 @@ export async function storePeer(store: Store, id: string, name: string, mode: 'n
     ON CONFLICT (store, ext_id) DO UPDATE SET data = EXCLUDED.data, note = EXCLUDED.note, fetched_at = now()`, [store, id, data ? JSON.stringify(data) : null, note]);
   return data ? withAge(data) : null;
 }
+/** 2026-12-20 (átnézés): a vrdb.app (Quest) „Mar 5, 2024” alakban adja a dátumot – eddig ezért a Quest-játékok kora mindig ismeretlen volt
+ *  (a 6 éves szűrő és a trend nem működött Questen). Az ISO-dátumot változatlanul, a „Mon D, YYYY” alakot UTC-napként olvassuk. */
+export function releaseMs(s: string | null | undefined): number {
+  if (!s) return NaN;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(`${s}T00:00:00Z`).getTime();
+  const m = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})$/.exec(s.trim());
+  if (!m) return NaN;
+  const mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1].toLowerCase());
+  return mon < 0 ? NaN : Date.UTC(Number(m[3]), mon, Number(m[2]));
+}
 const withAge = (p: PeerData): PeerData => {
-  const t = p.releaseOn && /^\d{4}-\d{2}-\d{2}$/.test(p.releaseOn) ? new Date(`${p.releaseOn}T00:00:00Z`).getTime() : NaN;
+  const t = releaseMs(p.releaseOn);
   return { ...p, ageYears: Number.isFinite(t) ? round1((Date.now() - t) / (365.25 * 86400_000)) : null };
 };
 

@@ -1,3 +1,4 @@
+import { workersStopped } from './stops';
 import { CATEGORIES, CAT_HELP, calibrationForChat, setDraftCategory, shadowCounts } from './autonomy';
 import type { Category } from './autonomy-categories';
 import { quoteFound } from './tracking';
@@ -147,6 +148,7 @@ export async function pendingForChat() {
     influencerRequests,
     competitorAnalyses: analyses.map((x) => ({ id: x.id, game: x.game, requestedAt: x.requested_at, fetch: `/api/ingest/competitors/${x.id}`, submit: '/api/ingest/competitors' })),
     // hasonló versenytárs javaslata (leírás 7.1, kérésre): bolti link + indoklás – csak javaslat, versenytárs emberi elfogadással lesz
+    sentKinds: { open: await (await import('./sent-kinds')).sentKindsOpen(), fetch: '/api/ingest/sent-kinds', submit: '/api/ingest/sent-kinds' },
     competitorSuggestions: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM competitor_suggest_requests WHERE done_at IS NULL`))!.n, fetch: '/api/ingest/competitor-suggestions', submit: '/api/ingest/competitor-suggestions' },
     recapsNeeded: recaps,
     negativesToCheck: negs,
@@ -171,6 +173,8 @@ export async function pendingForChat() {
     gameMerges: { open: mergeOpen, fetch: '/api/ingest/game-merges', submit: '/api/ingest/game-merges' },
     // YouTuber-felkutatás (Dani 2026-12-18): a jóváhagyott („OK”) creatorok megkereső levelét a Claude írja meg – piszkozat lesz, Dani az „Elküldöm” gombbal küldi
     outreachRequests: { open: await openRequestCount(), fetch: '/api/ingest/outreach', submit: '/api/ingest/outreach' },
+    // proaktív fejlesztő-megkeresés (V1.8 6., Dani 2026-12-20): az admin kérésére a Claude megírja az első levelet egy „Érdekel” jelölésű játék fejlesztőjének – piszkozat lesz, az admin az „Elküldöm” gombbal küldi
+    devOutreach: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outreach WHERE status = 'chatre_var'`))?.n ?? 0, fetch: '/api/ingest/dev-outreach', submit: '/api/ingest/dev-outreach' },
     // Social Inbox (V1.8 14.3, Dani 2026-12-19): a saját közösségi fiókjaink kommentjei / üzenetei – prioritás, összefoglaló, válaszjavaslat (csak AI-engedélyezett fióknál); semmi nem megy ki
     socialInbox: { open: await socialOpen(), fetch: '/api/ingest/social', submit: '/api/ingest/social' },
     // spam (Dani 2026-12-15): a Gmail Spam mappájának chatre váró levelei (csak javaslat; áthelyezni ember dönt)
@@ -181,6 +185,7 @@ export async function pendingForChat() {
       'Teljes, azonnal küldhető választ írj (V1.8): ne hagyj [kitöltendő] részt, {{változót}} vagy TODO-t – az ilyen választervet az app elutasítja. Ismeretlen név esetén „Hi,” (magyarul „Kedves Partnerünk!”); a hiányzó, nem szükséges dátumot hagyd el.',
       'Ne ígérj árat, díjat, dátumot, határidőt vagy eredményt. Ha adat kell, a partnertől kérd be a levélben (pl. demó, store link, platform). Ha nem kell válasz: needsReply = false, a reply üres – az app ilyenkor lezárja a levelezést, és olvasott lesz (Dani 2026-12-16). Nem kell válasz, ha a levél csak tájékoztat, és nem kérdez, nem kér semmit (pl. „for your reference”, portfólió, hírlevél), vagy ha ugyanaz a feladó ugyanarról már egy újabb levelezésben folytatja (oda megy a válasz). Aláírás: „Best regards,\\nThe Arctavia Team” / „Üdvözlettel,\\nAz Arctavia csapat”.',
       'Versenytárs-elemzés (competitorAnalyses): a mintát a fetch címen kérd le, az eredményt a submit címre küldd; a ott kapott szabályokat tartsd be.',
+      'Kimenő leveleink besorolása (sentKinds, ha open > 0; Dani 2026-12-20): a Gmailből / kézzel küldött leveleinket a fetch címen kérd le, sorold be (elutasitas / koszono / nemleges / lezaras / erdemi / egyeb) szó szerinti idézettel, és küldd a submit címre. Elutasítás / köszönő / nemleges / lezáró levél után nem készül emlékeztető. Levelet nem küldesz.',
       'Hasonló versenytárs (competitorSuggestions, ha open > 0): a kéréseket és a szabályokat a fetch címen kérd le, webkereséssel keress hasonló játékot, és a bolti linket + indoklást a submit címre küldd. Csak javaslat – a versenytársak közé ember veszi fel.',
       'Havi elemzés (monthlyReports): a tényeket a fetch címen kérd le, a szöveget a submit címre küldd; csak a tények számait használd, ok-okozatot ne állíts. A tények bizalmasak.',
       `„Eddig” összefoglaló (recapsNeeded): a ${RECAP_MIN_MESSAGES}+ levelű levelezésekhez 2–3 magyar mondat arról, miről beszéltünk eddig és hol tart; küldd a /api/ingest/review címre: {recaps:[{providerThreadId, lastMessageId, text}]}. Számot csak akkor írj, ha a levelekben szó szerint szerepel – különben az app elutasítja.`,
@@ -295,6 +300,7 @@ async function storeMailKind(providerThreadId: string, k: z.infer<typeof MailKin
 }
 
 export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: string) {
+  const stopped = await workersStopped();
   const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult; autoSpam?: { hidden: boolean; reason?: string } }[] = [];
   const ids: string[] = [];
   for (const it of input.items) {
@@ -312,9 +318,13 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     const kell = (await q1<{ decision: string }>(`SELECT pd.decision FROM publisher_decisions pd JOIN mail_threads t ON t.id = pd.thread_id
         WHERE t.provider_thread_id = $1 ORDER BY pd.created_at DESC LIMIT 1`, [providerThreadId]))?.decision === 'kell';
     if (kell && autoCategory === 'elutasitas') {
-      const th = await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE provider_thread_id = $1`, [providerThreadId]);
-      if (th) {
-        await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' AND NOT edited AND source <> 'kezi'`, [th.id]);
+      // 2026-12-20 (átnézés): csak friss elemre (különben egy régi chat-válasz a mostani tervezetet is elavulttá tenné), az emlékeztetőt és
+      // a küldés alatt álló tervezetet nem érinti
+      const th = await q1<{ id: string }>(`SELECT t.id FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id
+          WHERE t.provider_thread_id = $1 AND m.provider_message_id IS NOT DISTINCT FROM $2`, [providerThreadId, lastInboundMessageId ?? null]);
+      if (th && lastInboundMessageId !== undefined) {
+        await q(`UPDATE drafts d SET status = 'elavult', updated_at = now() WHERE d.thread_id = $1 AND d.status = 'aktiv' AND NOT d.edited AND d.source NOT IN ('kezi', 'utankovetes')
+            AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [th.id]);
         await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'kell_dontes', ai_pending_message_id = last_inbound_id WHERE id = $1 AND state = 'valaszra_var'`, [th.id]);
       }
       results.push({ providerThreadId, ok: false, reason: 'A játékra „Kell” döntés van – elutasítást nem fogadunk el; írj érdemi választ.' });
@@ -345,7 +355,8 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
     if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
     // Dani 2026-12-19 („Igen”): ingyen példány egy NEM általunk kiadott játékból → magától spam (az app maga is ellenőriz, lásd autoSpamFreeCopy)
-    const autoSpam = (r.ok || r.stored) && r.threadId && spam?.verdict === 'spam' && spam.freeCopyOf ? await autoSpamFreeCopy(r.threadId, spam.freeCopyOf, keyId) : undefined;
+    // háttérfolyamat-STOP alatt nincs automatikus elrejtés (2026-12-20, átnézés)
+    const autoSpam = (r.ok || r.stored) && r.threadId && spam?.verdict === 'spam' && spam.freeCopyOf && !stopped ? await autoSpamFreeCopy(r.threadId, spam.freeCopyOf, keyId) : undefined;
     // döntési kártya (Dani 2026-12-17): a Claude javaslata – csak a mostani bejövő levélre szól; számot csak a levelezésből
     if ((r.ok || r.stored) && r.threadId && proposal !== undefined) await storeProposal(r.threadId, proposal);
     // Dani 2026-12-18 (6A): első pitch / anyagbekérés + pénzkérés → ugyanígy (a döntés feladatként megmarad).
@@ -362,7 +373,7 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
   if (ids.length) await q(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES (NULL, $1, $2)`, [`Chat-összefoglaló (${ids.length})`, ids]);
   await audit({ action: 'ingest_briefing', entityType: 'ingest_key', entityId: keyId, details: { ok: ids.length, skipped: results.length - ids.length } });
   // a most feldolgozott levelezés rögtön olvasott lesz (itt és a Gmailben), nem csak a worker következő körében
-  const markedRead = await autoReadTick(60).catch(() => 0);
+  const markedRead = stopped ? 0 : await autoReadTick(60).catch(() => 0);
   return { loaded: ids.length, results, markedRead };
 }
 

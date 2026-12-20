@@ -48,7 +48,7 @@ export function homeOf(u: Who): string {
 /** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
 export function pageArea(pathname: string): Area | null {
   const seg = pathname.split('/')[1] ?? '';
-  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', feladatok: 'projektek' };
+  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', feladatok: 'projektek', hang: 'levelek' };
   return map[seg] ?? null;
 }
 
@@ -57,11 +57,13 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
   const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
   const map: Record<string, Area | 'altalanos' | 'admin'> = {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
-    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
+    sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', voice: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
+    'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi
+    'dev-outreach': 'jatekok',     // proaktív fejlesztő-megkeresés – egyelőre csak admin (lásd apiDenied)
   };
   return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)
 }
@@ -87,6 +89,8 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (/^\/api\/creators\/[^/]+\/deals(\/|$)/.test(pathname) && !canSendMail(u)) return 'A fizetett együttműködéseket csak Admin és Csapattag kezeli.';
   // Social Inbox (V1.8 14.3, Dani 2026-12-19): közösségi kommentek / üzenetek – csak Admin és Csapattag (olvasni is); fiókot és AI-engedélyt csak admin (a lib ellenőrzi)
   if (/^\/api\/social(\/|$)/.test(pathname) && !canSendMail(u)) return 'A Social Inboxot csak Admin és Csapattag kezeli.';
+  // proaktív fejlesztő-megkeresés (Dani 2026-12-20: „Egyelore csak admin”): indítás, átírás, küldés, „Nem érdekel”, kézbesíthetetlen címek – olvasni sem más
+  if ((/^\/api\/dev-outreach(\/|$)/.test(pathname) || /^\/api\/games\/[^/]+\/dev-outreach(\/|$)/.test(pathname)) && !isAdmin(u)) return 'Fejlesztő-megkeresést egyelőre csak admin kezel.';
   // vészleállítás (20.): bekapcsolni Admin vagy Csapattag, feloldani csak admin (ezt a setStop ellenőrzi)
   if (method !== 'GET' && /^\/api\/stops\/?$/.test(pathname) && !canSendMail(u)) return 'Vészleállítást csak Admin vagy Csapattag kapcsolhat.';
   return null;

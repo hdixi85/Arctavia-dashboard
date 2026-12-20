@@ -71,7 +71,8 @@ export interface MailProvider {
   /** Olvasatlannak jelölés (kézi művelet). */
   markUnread?(providerThreadId: string, providerMessageId: string): Promise<boolean>;
   /** Olvasottnak jelölés a postafiókban (Gmail: gmail.modify jogosultság kell). */
-  markRead?(providerThreadId: string): Promise<boolean>;
+  /** messageIds: csak ezek a levelek (2026-12-20: a még be nem szinkronizált új levél ne legyen olvasott) */
+  markRead?(providerThreadId: string, messageIds?: string[]): Promise<boolean>;
   /** Naptáresemény Meet-linkkel, meghívóval (Google Naptár: calendar.events jogosultság kell). */
   createEvent?(ev: CalendarEventInput): Promise<CalendarEventResult>;
   /** A Spam mappa friss levelei (csak olvasás, ellenőrzéshez). */
@@ -88,4 +89,4 @@ export interface MailProvider {
 export type CalendarEventInput = { requestId: string; title: string; description: string; start: string; end: string; timeZone: string; attendees: string[] };
 export type CalendarEventResult = { eventId: string; htmlLink: string | null; meetLink: string | null };
 
-export type SpamItem = { providerThreadId: string; from: string; fromName: string; to: string[]; cc: string[]; subject: string; bodyText: string; sentAt: Date; bulk: boolean; attachments: string[] };
+export type SpamItem = { providerThreadId: string; /** a legutolsó (spam) levél azonosítója – levélenkénti figyeléshez */ messageId?: string; from: string; fromName: string; to: string[]; cc: string[]; subject: string; bodyText: string; sentAt: Date; bulk: boolean; attachments: string[] };

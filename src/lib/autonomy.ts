@@ -422,8 +422,10 @@ export const AUTO_BLOCK_LABEL = {
   lezaras_feltetel: 'Lezárás, de a feltételei nem teljesülnek (nincs ellenőrzött indoklás, vagy a játékot már tesztelték, „Kell” döntés van, kipróbálatlan build, illetve az előszűrésen átment) – ember dönt.',
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
   pont_var: 'Új játékbeküldés, még nincs Publisher Score – a pontozás után megy ki (különben a nem átmenő játéktól is anyagot kérnénk).',
+  visszanyitva: 'Kézzel visszanyitott levelezés – ember nyitotta vissza, ő nézi át.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
+  kuldes_sikertelen: 'Ennek a változatnak a jóváhagyott küldése nem sikerült – a levélnél „Újrapróbálás”.',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
 } as const;
 export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
@@ -442,9 +444,13 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** nyitott szabály-ütközés érinti a témáját (Dani 2026-12-19: „álljon meg a küldés”) */
   rule_conflict?: boolean;
   /** új játékbeküldés (még nem írtunk nekik), amelyhez még egyáltalán nincs Publisher Score (2026-12-20) */
-  unscored_pitch?: boolean };
+  unscored_pitch?: boolean;
+  /** ember nyitotta vissza („Visszasorolom”) – a chat későbbi átírása után sem megy ki magától (2026-12-20, átnézés) */
+  reopened?: boolean;
+  /** ember (vagy az app) már jóváhagyta ezt a verziót, de a küldés nem sikerült – nem próbálja percenként újra, és nem „folyamatban” (2026-12-20) */
+  send_failed?: boolean };
 
-async function candidates(): Promise<Candidate[]> {
+async function candidates(onlyDraft?: string): Promise<Candidate[]> {
   return q<Candidate>(
     `SELECT d.id, d.version, d.edited, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
             d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending, (t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL) AS spam,
@@ -453,17 +459,19 @@ async function candidates(): Promise<Candidate[]> {
             s.status AS tried_status, s.message AS tried_message,
             (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
               AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
-            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND (j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve') OR (a.draft_version = d.version AND j.status = 'sikertelen'))) AS sending,   -- QA 2026-12-19: ember már jóváhagyta ezt a verziót, de nem ment ki → nem próbálja percenként újra
+            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending,
+            EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND a.draft_version = d.version AND j.status = 'sikertelen') AS send_failed,   -- QA 2026-12-19: ember már jóváhagyta ezt a verziót, de nem ment ki → nem próbálja percenként újra
             coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text,
             d.closing,
             EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments qa ON qa.id = r.assignment_id WHERE r.game_id = t.game_id AND qa.status IN ('submitted', 'reviewed')) AS qa_tested,
             coalesce((SELECT pd.decision = 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), false) AS kell,
             (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen,
             (t.is_pitch AND t.category = 'normal' AND NOT t.internal AND NOT EXISTS (SELECT 1 FROM publisher_scores ps WHERE ps.thread_id = t.id)
-              AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')) AS unscored_pitch
+              AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')) AS unscored_pitch,
+            coalesce(t.state_overridden, false) AS reopened
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
-      WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
+      WHERE ${SCOPE} AND ($1::uuid IS NULL OR d.id = $1) ORDER BY d.ready_at`, [onlyDraft ?? null]).then(async (rows) => {
     const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas' || r.cat === 'lezaras').map((r) => r.thread_id));
     const conflictCats = await conflictCategories();
     return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
@@ -502,6 +510,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   const r: AutoBlock[] = [];
   if (d.tried_status) r.push('mar_megprobalta');
   if (d.sending) r.push('kuldes_folyamatban');
+  if (d.send_failed) r.push('kuldes_sikertelen');
   if (!d.cat) r.push('nincs_tema');
   else if (!activeCats.includes(d.cat)) r.push('tema_ki');
   if (d.risk_flags.length) r.push('kockazat');
@@ -517,6 +526,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // (ha a játék nem megy át az első szűrésen, a chat a következő futásban elutasításra írja át). Csak az első válasznál (még nem írtunk nekik), ha SOHA nem volt pontja;
   // az újrapontozás (új levél, új szabályverzió) nem tartja vissza. Nem játékról szóló nemleges válasznál és saját emlékeztetőnél nem számít.
   if (d.unscored_pitch && d.cat && d.cat !== 'nemleges' && d.cat !== 'utankovetes') r.push('pont_var');
+  if (d.reopened) r.push('visszanyitva');
   // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt
   if (d.cat === 'lezaras' && (!d.closing || d.qa_tested || d.kell || d.build_untested || d.prescreen === 'atment')) r.push('lezaras_feltetel');
   if (d.decision_deadline) r.push('hatarido');
@@ -536,17 +546,33 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
  *  QA 2026-12-19: egy oldalbetöltésen belül egyszer számol (React cache – a workerben nincs gyorsítótár). */
 export const autoWaiting = cache((): ReturnType<typeof autoWaitingRaw> => autoWaitingRaw());
 async function autoWaitingRaw(now = new Date()): Promise<{ threadId: string; providerThreadId: string; subject: string; category: Category | null; categoryLabel: string | null;
-  reasons: { code: AutoBlock; label: string }[]; lastTry: string | null }[]> {
+  reasons: { code: AutoBlock; label: string }[]; lastTry: string | null; sendAt: string | null }[]> {
   const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
   const th = await getThresholds();
-  return (await candidates()).map((d) => ({
-    threadId: d.thread_id, providerThreadId: d.provider_thread_id, subject: d.subject, category: d.cat, categoryLabel: d.cat ? CAT_LABEL[d.cat] : null,
-    reasons: autoBlockReasons(d, active, th.graceMinutes, now).map((code) => ({ code, label: AUTO_BLOCK_LABEL[code] })),
-    lastTry: d.tried_status ? `${d.tried_status}: ${d.tried_message ?? ''}`.slice(0, 300) : null,
-  }));
+  return (await candidates()).map((d) => {
+    const reasons = autoBlockReasons(d, active, th.graceMinutes, now);
+    return {
+      threadId: d.thread_id, providerThreadId: d.provider_thread_id, subject: d.subject, category: d.cat, categoryLabel: d.cat ? CAT_LABEL[d.cat] : null,
+      reasons: reasons.map((code) => ({ code, label: AUTO_BLOCK_LABEL[code] })),
+      lastTry: d.tried_status ? `${d.tried_status}: ${d.tried_message ?? ''}`.slice(0, 300) : null,
+      // Dani 2026-12-20: a Ma oldal kártyáján „kb. N perc múlva magától kimegy” – a várakozási idő a tervezet utolsó (Claude-)átírásától számít
+      sendAt: reasons.includes('varakozas') ? new Date(new Date(d.updated_at).getTime() + th.graceMinutes * 60_000).toISOString() : null,
+    };
+  });
 }
 
 const SKIP_CODES = new Set(['AUTO_CHANGED', 'ALREADY_APPROVED', 'VERSION_CONFLICT', 'PENDING_SEND', 'DRAFT_INACTIVE', 'NOT_FOUND']);
+/**
+ * 2026-12-20 (átnézés): az önálló küldés zár alatti utolsó ellenőrzése (send.ts) – UGYANAZ a szabálykészlet, mint a kiválasztásnál
+ * (közben „Későbbre” tették, „Kell” döntés, szabály-ütközés, futó tárgyalás, QA, AI-feldolgozásra vár stb.). A várakozási idő itt már nem számít.
+ */
+export async function autoBlockNow(draftId: string): Promise<AutoBlock[]> {
+  const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
+  const d = (await candidates(draftId))[0];
+  if (!d) return ['tema_ki'];
+  return autoBlockReasons(d, active, 0).filter((r) => r !== 'varakozas');
+}
+
 export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
   const res = { sent: 0, dry: 0, rejected: 0 };
   const cats = await q<{ key: Category; dry_run: boolean; changed_by: string | null }>(`SELECT key, dry_run, changed_by FROM autonomy_categories WHERE mode = 'auto'`);

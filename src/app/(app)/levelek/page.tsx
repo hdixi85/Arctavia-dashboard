@@ -1,5 +1,8 @@
 import { TopBar } from '@/components/TopBar';
-import { counts, listCards, type CardFilter } from '@/lib/inbox';
+import { counts, listCards, parseCardOpts, type CardFilter } from '@/lib/inbox';
+import { cleanQuery, listSaved } from '@/lib/saved-filters';
+import { SavedFilters } from '@/components/SavedFilters';
+import { MailFilters } from './MailFilters';
 import { dueToday, openSuggestions } from '@/lib/projects';
 import { sendConfigProblems } from '@/lib/send';
 import { activeTopics } from '@/lib/topics';
@@ -22,14 +25,19 @@ const VIEWS = ['uj', 'folyamatban', 'lezart', 'dontes', 'osszes', 'kesobbre', 't
 type V = (typeof VIEWS)[number];
 
 export const PAGE = 40;
-export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; n?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string; n?: string; q?: string; ki?: string; ma?: string; rend?: string }> }) {
   const sp = await searchParams;
   const u = await requirePageUser();
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
   const [c, problems, due, sugg, topics, spam, pendingNote, inboxSpam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
   // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
   const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
-  const rows = view === 'folyamatban' || view === 'spam' ? [] : await listCards(view as CardFilter, n + 1);
+  const cardView = view !== 'folyamatban' && view !== 'spam';
+  const opts = parseCardOpts(sp);
+  // mentett szűrők (V1.8 2. / 5.1): a mostani nézet + szűrők, állandó sorrendben (így felismerhető, melyik mentett szűrő aktív)
+  const current = cleanQuery('levelek', { f: view, ...(cardView ? { q: opts.q, ki: opts.ki, ma: opts.ma ? '1' : '', rend: opts.ido ? 'ido' : '' } : {}) });
+  const saved = await listSaved(u.id, 'levelek');
+  const rows = cardView ? await listCards(view as CardFilter, n + 1, opts) : [];
   const cards = rows.slice(0, n);
   const showBar = view === 'uj' || view === 'dontes';
   const [recent, pendingRules] = showBar ? await Promise.all([recentCommands(u.id, 5), u.role === 'admin' ? pendingCompanyProposals() : Promise.resolve(0)]) : [[], 0];
@@ -51,12 +59,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
         tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
         tab('lezart', 'Lezárt', closedSet.includes(view)),
       ]} />
+      <SavedFilters page="levelek" base="/levelek" current={current} items={saved} canSave={current !== 'f=uj' && !saved.some((x) => x.query === current)} />
+      {cardView && <MailFilters view={view} opts={opts} />}
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} inbox={JSON.parse(JSON.stringify(inboxSpam))} />
         : <MailBoard filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
-            more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
+            more={rows.length > n ? `/levelek?${current}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
       {showBar && <div className="mailfoot">
         <Link href="/levelek/onallosag" className="settingslink" data-testid="autonomy-link">
           <Icon name="reply" size={21} /><span className="sl-main"><b>Önálló válaszolás</b><small>{auto?.on ? `${auto.on} téma önálló` : 'minden téma jóváhagyásos'}</small></span>

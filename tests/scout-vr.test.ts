@@ -389,6 +389,7 @@ describe('pontozás és döntés', () => {
     soon = soon.map((h) => (h.apps_id === '501' ? { ...h, short_description: 'Orbit Dash got a brand new trailer and a demo for virtual reality players this winter.' } : h));
     const at0 = (await gameByName('Orbit Dash'))[0].store_check.at;
     await new Promise((r) => setTimeout(r, 5));
+    await q(`UPDATE scout_sources SET last_run_at = now() - interval '1 day'`);   // következő nap (SideQuest naponta egyszer – 2026-12-20)
     await scoutQuestAll();
     const after = (await gameByName('Orbit Dash'))[0];
     expect(after.scout_decision).toBe('erdekel');
@@ -398,6 +399,7 @@ describe('pontozás és döntés', () => {
     await decideScout(gid, 'nem_erdekel', uid);
     expect((await listGames({ scout: 'nem_erdekel', stage: '' })).map((x) => x.id)).toEqual([gid]);
     expect((await scoutToScore(10)).some((x) => x.id === gid)).toBe(false);   // a „Nem érdekel” játékot nem pontozzuk újra
+    await q(`UPDATE scout_sources SET last_run_at = now() - interval '1 day'`);   // következő nap (SideQuest naponta egyszer – 2026-12-20)
     await scoutQuestAll();
     expect((await gameByName('Orbit Dash'))[0].scout_decision).toBe('nem_erdekel');
     // a játék állapota (stage) nem változik – a döntés a csapaté
@@ -489,6 +491,7 @@ describe('SideQuest-tartalék: v3 → dokumentált v2 (Dani 2026-12-17: „b”)
     expect((await q1<{ last_result: string }>(`SELECT last_result FROM scout_sources WHERE key = 'sq_native'`))!.last_result).toContain('v2');
     // csak a Meta-forrás bekapcsolva → a v2 nem ad semmit, de nem áll le
     await q(`UPDATE scout_sources SET active = false WHERE key = 'sq_native'`);
+    await q(`UPDATE scout_sources SET last_run_at = now() - interval '1 day'`);   // következő nap (SideQuest naponta egyszer – 2026-12-20)
     expect((await scoutSideQuest()).note).toContain(V2_NOTE_COMING);
   });
 
