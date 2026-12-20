@@ -56,7 +56,7 @@ function Row({ d }: { d: DevOutreach }) {
         </label>
         {d.to_email && d.email_source && <div className="tiny muted" data-testid="devout-source">Cím: {SOURCE[d.email_source] ?? d.email_source}{d.email_url ? <> (<a className="lnk" href={d.email_url} target="_blank" rel="noopener noreferrer">{host(d.email_url)}</a>)</> : null}</div>}
         <div className="tiny muted">CC: {d.cc.length ? d.cc.join(', ') : 'nincs'}</div>
-        <label className="tiny"><b>Tárgy</b><input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={140} aria-label="Tárgy" data-testid="devout-subject" /></label>
+        <label className="tiny" style={{ display: 'block' }}><b>Tárgy</b><input style={{ display: 'block', width: '100%', boxSizing: 'border-box' }} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={140} aria-label="Tárgy" data-testid="devout-subject" /></label>
         <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={10} aria-label="Levél szövege" data-testid="devout-body" />
       </>}
       {!editable && d.subject && (

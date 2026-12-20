@@ -1188,7 +1188,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
 - Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
 - **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
-- Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk. Képernyőképek: `kepernyokepek-24/`.
+- Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

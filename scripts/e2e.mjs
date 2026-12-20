@@ -3337,7 +3337,7 @@ try {
     await page.locator('[data-testid=devout-undeliverable-row]:has-text("gone@e2e.example") [data-testid=devout-undeliverable-clear]').click();
     await page.waitForTimeout(1200);
     check('Kézbesíthetetlen cím levétele (admin)', !!(await one(`SELECT cleared_at IS NOT NULL AS c FROM undeliverable_emails WHERE email = 'gone@e2e.example'`)).c);
-    const u1 = await fetch(BASE + `/api/games/${g.id}/dev-outreach`, { method: 'POST' });
+    const u1 = await fetch(BASE + `/api/games/${g.id}/dev-outreach`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     const u2 = await fetch(BASE + `/api/dev-outreach/${req.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'send', version: 1 }) });
     const u3 = await fetch(BASE + '/api/ingest/dev-outreach');
     check('Fejlesztő-megkeresés API belépés / kulcs nélkül 401', u1.status === 401 && u2.status === 401 && u3.status === 401, `${u1.status} ${u2.status} ${u3.status}`);
