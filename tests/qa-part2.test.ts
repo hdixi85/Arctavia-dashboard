@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
-import { createGame } from '@/lib/games';
+import { createGame, mergeGames } from '@/lib/games';
 import type { Role } from '@/lib/permissions';
 import { addKeys, approveKeyRelease, attachKey, createAssignment, listKeys } from '@/lib/qa';
 import { setSlackFetchForTests, setSlackRespondForTests, type SlackResult } from '@/lib/slack/client';
@@ -10,6 +10,9 @@ import { mainMessage, shortBlurb } from '@/lib/slack/messages';
 import { devStageText, processOutbox } from '@/lib/slack/outbox';
 import { setSlackSettings } from '@/lib/slack/settings';
 import { mapSlackUser } from '@/lib/slack/admin';
+import { accessFrom, assignSuggestion, AUTO_BRIEF, autoAssignEnabled, autoAssignTick, dismissSuggestion, hasKeyPattern, neededDevices, openSuggestions, pickTester,
+  saveProfile, scanQaSuggestions, setAutoAssign, trustedBuildLink, type TesterCand } from '@/lib/qa-auto';
+import { setStop } from '@/lib/stops';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -165,5 +168,187 @@ describe('„Kulcs / build lekérése” – privát gomb (8.1/2)', () => {
     await handleInteraction(click(t.id, 'U0TESTER1') as never);
     expect(String(responds[0].body.text)).toMatch(/lezárult/);
     expect(JSON.stringify(responds)).not.toContain(KEY);
+  });
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// „Tesztelésre javasolt” + tesztelő-profil + automatikus kiosztás (alapból KI)
+// ---------------------------------------------------------------------------------------------
+let msgSeq = 0;
+async function mail(gameId: string, body: string, o: { attachments?: string[]; daysAgo?: number } = {}) {
+  const th = (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id) VALUES ('demo', $1, 'Our VR game', $2) RETURNING id`,
+    [`qa-th-${++msgSeq}`, gameId]))!.id;
+  const m = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, attachments, sent_at)
+    VALUES ($1, $2, 'in', 'dev@studio.example', 'Dev', '{info@arctavia.games}', 'Our VR game', $3, $4, now() - make_interval(days => $5)) RETURNING id`,
+    [th, `qa-m-${msgSeq}`, body, JSON.stringify((o.attachments ?? []).map((name) => ({ name, size: 1, mimeType: 'application/octet-stream' }))), o.daysAgo ?? 0]))!.id;
+  return { threadId: th, messageId: m };
+}
+const questGame = (name = 'Neon Drift') => createGame({ name, origin: 'pitch', platforms: ['Quest'], vr: true, genre: 'Arcade racing' });
+async function profile(u: A, p: { devices?: string[]; vrExperience?: 'kezdo' | 'halado' | 'profi'; genres?: string[]; available?: boolean; maxOpen?: number }) {
+  await saveProfile(u.id, { devices: ['quest3'], vrExperience: 'halado', genres: [], available: true, maxOpen: 2, ...p }, { id: admin.id, role: 'admin', tabs: [] });
+}
+const LINK_MAIL = 'Hi! Here is the playable build for the review: https://studio.itch.io/neon-drift-beta (password in the next mail). Cheers';
+
+describe('Tesztelésre javasolt – felismerés', () => {
+  it('megbízható tárhely, kulcs-formátum, melléklet; csak ígéret → nincs javaslat', () => {
+    expect(trustedBuildLink('see https://evil.example.com/build.apk and https://drive.google.com/file/d/abc/view.')).toBe('https://drive.google.com/file/d/abc/view');
+    expect(trustedBuildLink('http://studio.itch.io/x (no https)')).toBeNull();
+    expect(trustedBuildLink('store https://store.steampowered.com/app/1/X/ build https://x.itch.io/y')).toBe('https://x.itch.io/y');   // a bolti oldal a végén
+    expect(trustedBuildLink('https://itch.io.evil.com/x')).toBeNull();
+    expect(hasKeyPattern('your key: ABCDE-FGHIJ-KLMNO')).toBe(true);
+    expect(hasKeyPattern('call me at 0036-1234-5678')).toBe(false);   // telefonszám nem kulcs
+    expect(hasKeyPattern('order 12345-67890-11111')).toBe(false);     // betű nélkül nem kulcs
+    expect(accessFrom('We will send you a playable build next week.', [])).toBeNull();
+    expect(accessFrom(LINK_MAIL, [])).toMatchObject({ access: 'link', buildUrl: 'https://studio.itch.io/neon-drift-beta' });
+    expect(accessFrom('Here is a Steam key for the demo: ABCDE-FGHIJ-KLMNO', [])).toMatchObject({ access: 'kulcs', buildUrl: '' });
+    expect(accessFrom('Attached is the Quest build.', ['NeonDrift_0.9.apk'])).toMatchObject({ access: 'melleklet' });
+    expect(accessFrom('Check our Steam page: https://store.steampowered.com/app/1/X/', [])).toBeNull();   // build-említés nélküli bolti link nem hozzáférés
+  });
+
+  it('új javaslat a játékhoz (link), értesítés az embereknek; nem duplikál; nyitott feladatnál nincs', async () => {
+    const g = await questGame();
+    await mail(g, LINK_MAIL);
+    expect(await scanQaSuggestions()).toBe(1);
+    expect(await scanQaSuggestions()).toBe(0);
+    const s = await q1<{ access: string; build_url: string; status: string }>(`SELECT access, build_url, status FROM qa_suggestions WHERE game_id = $1`, [g]);
+    expect(s).toMatchObject({ access: 'link', build_url: 'https://studio.itch.io/neon-drift-beta', status: 'nyitott' });
+    const n = await q<{ title: string; user_id: string }>(`SELECT title, user_id FROM notifications WHERE title = 'Tesztelésre javasolt'`);
+    expect(n.map((x) => x.user_id).sort()).toEqual([admin.id, mark.id].sort());
+    // második játék, de már van rá nyitott tesztfeladat → nincs javaslat
+    const g2 = await questGame('Iron Peak');
+    await createAssignment({ gameId: g2, testerId: tester.id }, mark);
+    await mail(g2, LINK_MAIL);
+    expect(await scanQaSuggestions()).toBe(0);
+    // csak ígéret → nincs; 30 napnál régebbi levél → nincs
+    const g3 = await questGame('Sky Fort');
+    await mail(g3, 'We are preparing a playable build, will share soon.');
+    const g4 = await questGame('Old Mine');
+    await mail(g4, LINK_MAIL, { daysAgo: 40 });
+    expect(await scanQaSuggestions()).toBe(0);
+  });
+
+  it('kulcs a levélben: a nyers kulcs sehova nem kerül (javaslat, értesítés, napló)', async () => {
+    const g = await questGame();
+    await mail(g, 'Here is a Steam key for the demo: ZXCVB-ASDFG-QWERT – enjoy!');
+    expect(await scanQaSuggestions()).toBe(1);
+    const dump = JSON.stringify([await q(`SELECT * FROM qa_suggestions`), await q(`SELECT * FROM notifications`), await q(`SELECT * FROM audit_log`)]);
+    expect(dump).not.toContain('ZXCVB');
+    expect((await q1<{ access: string }>(`SELECT access FROM qa_suggestions`))!.access).toBe('kulcs');
+  });
+
+  it('elvetés után ugyanarra a levélre nem jön újra; újabb levél (új build) újra javasol', async () => {
+    const g = await questGame();
+    await mail(g, LINK_MAIL, { daysAgo: 2 });
+    await scanQaSuggestions();
+    const s = (await q1<{ id: string }>(`SELECT id FROM qa_suggestions`))!.id;
+    await expect(dismissSuggestion(s, tester)).rejects.toThrow(/Admin vagy Csapattag/);
+    await dismissSuggestion(s, mark);
+    expect(await scanQaSuggestions()).toBe(0);
+    await mail(g, 'New build 0.10 is up: https://studio.itch.io/neon-drift-beta2');
+    expect(await scanQaSuggestions()).toBe(1);
+  });
+});
+
+describe('Tesztelő kiválasztása (eszköz, tapasztalat, műfaj, elérhetőség, leterheltség)', () => {
+  const c = (id: string, p: Partial<TesterCand>): TesterCand => ({ id, name: id, devices: ['quest3'], vr_experience: 'halado', genres: [], available: true, max_open: 2, open: 0, ...p });
+  const quest = { platforms: ['Quest'], platform_group: 'vr', genre: 'Arcade racing' };
+  it('eszköz kötelező, nem ráérő és teli kimarad; utána tapasztalat + műfaj − terhelés', () => {
+    expect(neededDevices(['Quest'], 'vr')).toContain('quest2');
+    expect(neededDevices(['PS VR2'], 'vr')).toEqual(['psvr2']);
+    expect(neededDevices(['Steam'], 'vr')).toEqual(['pcvr']);
+    expect(neededDevices([], 'egyeb')).toEqual([]);
+    const r = pickTester([c('psvr', { devices: ['psvr2'], vr_experience: 'profi' }), c('away', { available: false, vr_experience: 'profi' }),
+      c('full', { open: 2, vr_experience: 'profi' }), c('kezdo', { vr_experience: 'kezdo' }), c('racer', { genres: ['racing'] })], quest);
+    expect(r.tester?.id).toBe('racer');
+    expect(r.tester && r.reasons.join(' ')).toContain('kedvelt műfaj: racing');
+    const busy = pickTester([c('a', { vr_experience: 'profi', open: 1 }), c('b', { vr_experience: 'halado', open: 0 })], quest);
+    expect(busy.tester?.id).toBe('b');   // 2 − 1,5 < 1
+    const none = pickTester([c('psvr', { devices: ['psvr2'] }), c('away', { available: false })], quest);
+    expect(none.tester).toBeNull();
+    expect(!none.tester && none.why).toMatch(/nincs megfelelő eszköze \(Meta Quest\).*nem ér rá/);
+    expect(pickTester([c('nodev', { devices: [] })], { platforms: [], platform_group: 'egyeb', genre: '' }).tester).toBeNull();
+  });
+
+  it('profil: a tesztelő csak a saját „ráérek” kapcsolóját állíthatja', async () => {
+    await saveProfile(tester.id, { available: false }, tester);
+    expect((await q1<{ available: boolean }>(`SELECT available FROM qa_tester_profiles WHERE user_id = $1`, [tester.id]))!.available).toBe(false);
+    await expect(saveProfile(tester.id, { devices: ['psvr2'] }, tester)).rejects.toThrow(/csak azt állíthatod/);
+    await expect(saveProfile(other.id, { available: false }, tester)).rejects.toThrow(/Admin vagy Csapattag/);
+    await saveProfile(other.id, { devices: ['quest3', 'nincs-ilyen'], genres: [' akció ', 'akció'] }, mark);
+    expect(await q1(`SELECT devices, genres FROM qa_tester_profiles WHERE user_id = $1`, [other.id])).toEqual({ devices: ['quest3'], genres: ['akció'] });
+  });
+});
+
+describe('Egy kattintásos kiosztás és automatikus kiosztás (alapból KI)', () => {
+  it('alapból KI: a worker nem oszt ki; kézzel egy kattintás a javasolt tesztelőnek, a link átkerül, a brief nem a levélből jön', async () => {
+    await profile(tester, {});
+    const g = await questGame();
+    await mail(g, LINK_MAIL);
+    await scanQaSuggestions();
+    expect(await autoAssignEnabled()).toBe(false);
+    expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 0 });
+    expect(await q(`SELECT 1 FROM qa_assignments`)).toHaveLength(0);
+    const [s] = await openSuggestions(mark);
+    expect(s.proposal?.testerName).toBe('Teszt Elek');
+    expect(await openSuggestions(tester)).toEqual([]);
+    await expect(assignSuggestion(s.id, null, tester)).rejects.toThrow(/Admin vagy Csapattag/);
+    await assignSuggestion(s.id, null, mark);
+    const a = await q1<{ tester_id: string; build_url: string; brief: string; assigned_by: string; platform: string }>(`SELECT tester_id, build_url, brief, assigned_by, platform FROM qa_assignments`);
+    expect(a).toMatchObject({ tester_id: tester.id, build_url: 'https://studio.itch.io/neon-drift-beta', brief: AUTO_BRIEF, assigned_by: mark.id, platform: 'Meta Quest 3' });
+    expect(a!.brief).not.toContain('password');
+    expect((await q1<{ status: string }>(`SELECT status FROM qa_suggestions`))!.status).toBe('kiosztva');
+    await expect(assignSuggestion(s.id, null, mark)).rejects.toThrow(/már elintézték/);
+  });
+
+  it('bekapcsolni csak admin tudja; bekapcsolva kioszt (napló, értesítés, Slack-sor linknél), AUTO jelöléssel', async () => {
+    await liveSlack();
+    await profile(tester, {});
+    await expect(setAutoAssign(true, mark)).rejects.toThrow(/csak Admin/);
+    await setAutoAssign(true, admin);
+    const g = await questGame();
+    await mail(g, LINK_MAIL);
+    await scanQaSuggestions();
+    expect(await autoAssignTick()).toEqual({ assigned: 1, escalated: 0 });
+    const a = await q1<{ id: string; assigned_by: string | null; tester_id: string }>(`SELECT id, assigned_by, tester_id FROM qa_assignments`);
+    expect(a).toMatchObject({ assigned_by: null, tester_id: tester.id });
+    expect(await q1(`SELECT action, user_id FROM audit_log WHERE action = 'qa_auto_assigned'`)).toEqual({ action: 'qa_auto_assigned', user_id: null });
+    expect(await q1(`SELECT 1 AS x FROM notifications WHERE user_id = $1 AND title = 'Új tesztfeladat' AND body LIKE '%automatikus kiosztás%'`, [tester.id])).toEqual({ x: 1 });
+    expect(await q(`SELECT kind FROM slack_outbox WHERE assignment_id = $1`, [a!.id])).toEqual([{ kind: 'qa_main' }]);
+    const inbox = await (await import('@/lib/qa')).qaInbox(mark);
+    expect(inbox[0].auto).toBe(true);
+    // a Slack-főüzenetben nincs build-link (csak a privát gombbal kérhető)
+    await processOutbox();
+    const post = calls.find((x) => x.method === 'chat.postMessage');
+    expect(JSON.stringify(post?.body)).not.toContain('neon-drift-beta');
+  });
+
+  it('nincs szabad tesztelő → egyszer szól, nyitva marad; melléklet magától nem kerül kiosztásra; vészleállításnál semmi', async () => {
+    await setAutoAssign(true, admin);
+    await profile(tester, { available: false });
+    const g = await questGame();
+    await mail(g, LINK_MAIL);
+    const g2 = await questGame('Iron Peak');
+    await mail(g2, 'Attached is the Quest build.', { attachments: ['IronPeak.apk'] });
+    await scanQaSuggestions();
+    expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 1 });
+    expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 0 });
+    expect(await q(`SELECT 1 FROM notifications WHERE title = 'Nincs szabad tesztelő' AND user_id = $1`, [admin.id])).toHaveLength(1);
+    expect((await q1<{ auto_note: string }>(`SELECT auto_note FROM qa_suggestions WHERE game_id = $1`, [g]))!.auto_note).toMatch(/nem ér rá/);
+    await saveProfile(tester.id, { available: true }, tester);
+    await setStop('workers', true, { id: admin.id, role: 'admin' }, 'próba');
+    expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 0 });
+    await setStop('workers', false, { id: admin.id, role: 'admin' });
+    expect(await autoAssignTick()).toEqual({ assigned: 1, escalated: 0 });
+    expect(await q(`SELECT game_id FROM qa_assignments`)).toEqual([{ game_id: g }]);   // a melléklet nem
+    expect((await q1<{ status: string }>(`SELECT status FROM qa_suggestions WHERE game_id = $1`, [g2]))!.status).toBe('nyitott');
+  });
+
+  it('játék-összevonásnál két nyitott javaslatból egy marad', async () => {
+    const g = await questGame(), g2 = await questGame('Neon Drift VR');
+    await mail(g, LINK_MAIL); await mail(g2, LINK_MAIL);
+    expect(await scanQaSuggestions()).toBe(2);
+    await mergeGames(g, g2, admin.id);
+    expect(await q(`SELECT status FROM qa_suggestions WHERE game_id = $1 ORDER BY status`, [g])).toEqual([{ status: 'elvetve' }, { status: 'nyitott' }]);
   });
 });

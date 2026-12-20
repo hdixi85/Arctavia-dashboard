@@ -29,6 +29,7 @@ import { rescoreDue } from '../src/lib/publisher-score';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
+import { autoAssignTick, scanQaSuggestions } from '../src/lib/qa-auto';
 import { purgeOldSocial, socialSyncDue, syncYoutubeComments } from '../src/lib/social';
 import { processOutbox } from '../src/lib/slack/outbox';
 import { processInbox } from '../src/lib/slack/inbound';
@@ -162,6 +163,12 @@ async function tick() {
     const n = await requestWeeklyDue(2);
     if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
   } catch (e) { jobError('versenytárs-értékelésminta hiba', e); }
+  try {
+    // Játékteszt – QA 2. rész: „Tesztelésre javasolt” (build-link / kulcs / build-melléklet érkezett levélben), utána – ha az admin bekapcsolta – automatikus kiosztás
+    const n = await scanQaSuggestions();
+    const a = await autoAssignTick();
+    if (n || a.assigned || a.escalated) console.log(new Date().toISOString(), 'QA-javaslat / automatikus kiosztás:', JSON.stringify({ suggested: n, ...a }));
+  } catch (e) { jobError('QA-javaslat hiba', e); }
   try {
     // Játékteszt (8.): határidő-emlékeztető a tesztelőnek, lejártnál eszkaláció a kiosztónak és az adminnak (8–20 óra között)
     const r = await runQaReminders();
