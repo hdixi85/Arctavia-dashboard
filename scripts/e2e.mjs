@@ -356,7 +356,9 @@ try {
   await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
     VALUES ('e2e-q', 't-e2e-q', 'in', 'lee@survey.example', 'Lee', '{info@arctavia.games}', '{}', 'Quick question about your studio', 'Do you have 5 minutes for a short chat about your publishing process?', '[]', '{"Message-ID":"<e2e-q@demo.example>"}', now())`);
   await page.click('button:has-text("Frissítés")');
-  await page.waitForSelector('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]', { timeout: 10000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]', { state: 'attached', timeout: 10000 }).catch(() => null);
+  // UI 3. szakasz: ha a Claude nem javasolta a „Nincs válasz”-t, a gomb a kártya „···” menüjében van
+  if (!(await page.isVisible('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]'))) await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") .moremenu > summary');
   await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]');
   await page.waitForSelector('text=Lezárva – nem válaszolunk');
   await page.click('[data-testid=always-address]');
@@ -367,6 +369,7 @@ try {
   // ================= Új felület: témák =================
   await page.goto(BASE + '/levelek');
   await shot('p4-uj');
+  await page.click('[data-testid=view-pick]');   // UI 3. szakasz: a nézetválasztó lenyíló menü (a minta „2 új megkeresés ˅” sora)
   await page.click('[data-testid=tab-folyamatban]');
   await page.waitForSelector('[data-testid=topic-row]', { timeout: 10000 }).catch(() => null);
   check('Folyamatban: témák szerint csoportosítva', (await page.locator('[data-testid=topic-row]').count()) > 0);

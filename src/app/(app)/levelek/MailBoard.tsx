@@ -6,7 +6,8 @@ import { api } from '@/components/api';
 import { BatchSheet } from '@/components/BatchSheet';
 import { SendSheet } from '@/components/SendSheet';
 import type { Card } from '@/lib/inbox';
-import { GameFacts } from '@/components/GameFacts';
+import { Icon } from '@/components/Icon';
+import { reviewStrength, STRENGTH_SHORT } from '@/lib/review-strength';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 
@@ -20,6 +21,25 @@ function keyPoints(c: Card): string[] {
   if (c.summary?.points?.length) return c.summary.points.slice(-2);
   return (c.gist || '').split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 8).slice(0, 2);
 }
+const DL = /^(Build|itch\.io)$/;
+const STORE = /^(Steam|Quest store|PlayStation|Xbox|Nintendo|App Store|Google Play|Epic)$/;
+const VERDICT: Record<string, [string, string]> = { erdemes: ['Érdemes megnézni', 'b-ok'], nem: ['Nem nekünk való', 'b-bad'], bizonytalan: ['Bizonytalan', 'b-info'] };
+const norm = (x: string) => x.toLowerCase().replace(/^((re|fw|fwd)\s*:\s*)+/i, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** A kártya elsődleges címe: a játék neve (bolti adat vagy a levél témája); ha nincs, a tárgy, végül a feladó. Kitalált adat nincs. */
+function cardFacts(c: Card) {
+  const steam = c.store_check?.items.find((i) => i.steam)?.steam ?? null;
+  const quest = c.store_check?.items.find((i) => i.quest)?.quest ?? null;
+  const raw = steam?.name || c.topic || '';
+  const game = raw && norm(raw) !== norm(c.subject) ? raw : '';
+  const dl = (c.links ?? []).find((l) => DL.test(l.label)) ?? null;
+  const store = (c.links ?? []).find((l) => STORE.test(l.label)) ?? null;
+  const meta: string[] = [];
+  if (steam) meta.push(steam.reviews && steam.reviews.total > 0 ? `Steam ${steam.reviews.pct}% · ${steam.reviews.total.toLocaleString('hu-HU')} ért.${reviewStrength(steam.reviews.total).level <= 1 ? ` (${STRENGTH_SHORT[reviewStrength(steam.reviews.total).level]})` : ''}` : steam.comingSoon ? 'Steam – még nem jelent meg' : 'Steam – nincs értékelés');
+  else if (store) meta.push(store.label);
+  if (quest && quest.rating != null) meta.push(`Quest ${quest.rating.toLocaleString('hu-HU')}★`);
+  return { title: game || c.subject || c.from_name || c.from_addr || '(nincs tárgy)', hasGame: !!game, dl, steamUrl: steam?.url ?? store?.url ?? null, meta, verdict: c.store_check ? VERDICT[c.store_check.verdict] : null };
+}
+
 const dayLabel = (iso: string | null) => {
   if (!iso) return 'Korábban';
   const d = budapestDay(new Date(iso)), t = budapestDay(new Date()), y = budapestDay(new Date(Date.now() - 864e5));
@@ -34,8 +54,6 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   const router = useRouter();
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState('');
   // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
   // a kockázatos és a kézi tervezet külön jóváhagyást kér – az „OK mindegyik” darabszáma csak a kötegben küldhetőket mutatja
   const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
@@ -64,60 +82,65 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     if (g) g[1].push(c); else groups.push([k, [c]]);
   }
   const closedView = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'torolt'].includes(filter);
-  const sync = async () => {
-    setSyncing(true); setSyncMsg('');
-    const r = await api<{ error?: string; busy?: boolean; limited?: boolean; newMessages?: number }>('/api/sync', 'POST', {});
-    setSyncing(false);
-    setSyncMsg(!r.ok ? (r.data?.error ?? 'A frissítés nem sikerült.') : r.data.busy ? 'Épp fut egy frissítés a háttérben – pár másodperc múlva nézd újra.'
-      : r.data.limited ? 'A Google átmenetileg lassításra kért; a többi levél pár percen belül magától bejön.' : `Kész – ${r.data.newMessages ?? 0} új levél.`);
-    router.refresh();
-  };
 
-  const cardItem = (c: Card) => (
-    <li key={c.id} className="lrow mailcard" data-testid="mail-card">
-      <div className="row small" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
-        <b className="ellipsis">{c.from_name || c.from_addr}</b>
-        <span className="muted ellipsis tiny">{c.from_addr ? c.from_addr.split('@')[1] : ''}</span>
-        <span className="spacer" /><span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
-      </div>
-      <Link href={`/levelek/${c.id}`} className="subj stretch" style={{ textDecoration: 'none', fontSize: 15, fontWeight: c.unread ? 700 : 500 }}>{c.unread && <span className="unread-dot" aria-label="olvasatlan" />}{c.subject}</Link>
-      <GameFacts c={c} compact />
-      {keyPoints(c).length > 0 && <ul className="kp" data-testid="key-points">{keyPoints(c).map((p, i) => <li key={i}>{p}</li>)}</ul>}
-      {(c.state !== 'valaszra_var' || c.ai_pending || c.draft_ai_fallback || c.draft_source === 'utankovetes' || (c.draft_risk_flags ?? []).length > 0 || c.draft_decision_deadline || (c.draft_tags ?? []).length > 0) && (
-        <div className="row tiny" style={{ gap: 8 }}>
-          {c.ai_pending && <span className="badge b-muted" data-testid="ai-pending-badge" title="Még nincs teljes választerv – nem kell kitöltened semmit">AI-feldolgozásra vár</span>}
-          {c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}
-          {(c.draft_tags ?? []).map((t) => <span key={t} className="badge b-info" data-testid="draft-tag" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}
-          {c.state !== 'valaszra_var' && <span className="muted">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>}
-          {c.draft_source === 'utankovetes' && <span className="badge b-info" data-testid="followup-badge">Utánkövetés</span>}
-          {(c.draft_risk_flags ?? []).slice(0, 2).map((f) => <span key={f} className="badge b-warn">{RISK[f] ?? f}</span>)}
-          {c.draft_decision_deadline && <span className="badge b-bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
+  const cardItem = (c: Card) => {
+    const f = cardFacts(c);
+    const pts = keyPoints(c);
+    const busy = busyId === c.id;
+    const replyable = c.state === 'valaszra_var' && !c.hidden_at;
+    const del = async () => { if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
+      setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'torles' }); setBusyId(null); router.refresh(); };
+    return (
+      <li key={c.id} className={`pitch${c.unread ? ' unread' : ''}`} data-testid="mail-card">
+        <div className="p-head">
+          {c.unread && <span className="unread-dot" aria-label="olvasatlan" />}
+          {f.hasGame ? <span className="p-title">{f.title}</span>
+            : <Link href={`/levelek/${c.id}`} className="p-title subj stretch">{f.title}</Link>}
+          <time className="p-time">{fmtShort(c.last_inbound_at ?? c.last_message_at)}</time>
+          <Icon name="next" size={16} stroke={2} className="p-chev" />
         </div>
-      )}
-      {c.no_reply_suggested && c.state === 'valaszra_var' && (
-        <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
-      )}
-      {c.hidden_at && (
-        <div className="row" style={{ gap: 8 }}><span className="tiny muted">Törölve innen (a Gmailben megvan).</span>
-          <button className="tbtn sub" disabled={busyId === c.id} onClick={async () => { setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'visszaallit' }); setBusyId(null); router.refresh(); }} data-testid="restore-thread">Visszaállítás</button></div>
-      )}
-      {!c.hidden_at && <div className="row" style={{ gap: 8 }}>
-        {c.state === 'valaszra_var' && c.no_reply_suggested && (
-          <button className="tbtn" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
+        <div className="p-by">{[c.from_name || c.from_addr, ...f.meta].filter(Boolean).join(' · ')}</div>
+        {f.hasGame && <Link href={`/levelek/${c.id}`} className="p-subj subj stretch">{c.subject}</Link>}
+        {pts.length > 0 && <p className="p-sum" data-testid="key-points">{pts.join(' ')}</p>}
+        <div className="p-tags">
+          <span className={`ptag ${c.priority}`}>{c.priority !== 'alacsony' && <Icon name="flag" size={14} />}{PRIO[c.priority]} prioritás</span>
+          {f.hasGame && !f.dl && <span className="ptag">Nincs letöltés</span>}
+          {c.ai_pending && <span className="ptag" data-testid="ai-pending-badge" title="Még nincs teljes választerv – nem kell kitöltened semmit">AI-feldolgozásra vár</span>}
+          {c.draft_ai_fallback && <span className="ptag" data-testid="fallback-badge" title="Az AI nem volt elérhető; ez egy előre megírt, teljes válasz">Tartalék válasz</span>}
+          {(c.draft_tags ?? []).map((t) => <span key={t} className="ptag info" data-testid="draft-tag" title="A válaszunkban ilyen tartalom van – érdemes ránézni">{TAG_LABEL[t as DraftTag] ?? t}</span>)}
+          {c.state !== 'valaszra_var' && <span className="ptag">{c.snooze_overdue ? 'Lejárt (Későbbre)' : STATE[c.state]}</span>}
+          {c.draft_source === 'utankovetes' && <span className="ptag info" data-testid="followup-badge">Utánkövetés</span>}
+          {(c.draft_risk_flags ?? []).slice(0, 2).map((r) => <span key={r} className="ptag warn">{RISK[r] ?? r}</span>)}
+          {c.draft_decision_deadline && <span className="ptag bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
+          {f.verdict && <span className={`ptag ${f.verdict[1] === 'b-ok' ? 'ok' : f.verdict[1] === 'b-bad' ? 'bad' : 'info'}`} data-testid="store-verdict">{f.verdict[0]}</span>}
+        </div>
+        {c.no_reply_suggested && c.state === 'valaszra_var' && (
+          <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
         )}
-        {c.draft_id && c.state === 'valaszra_var' && (
-          <button className={`tbtn ${c.no_reply_suggested ? 'sub' : ''}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send">{c.no_reply_suggested ? 'Udvarias elutasítás' : 'OK és küldés'}</button>
+        {c.hidden_at ? (
+          <div className="p-actions"><span className="tiny muted">Törölve innen (a Gmailben megvan).</span>
+            <button className="pbtn" disabled={busy} onClick={async () => { setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'visszaallit' }); setBusyId(null); router.refresh(); }} data-testid="restore-thread">Visszaállítás</button></div>
+        ) : (
+          <div className="p-actions">
+            {f.dl && <a className="cta" href={f.dl.url} target="_blank" rel="noopener noreferrer" data-testid="try-build" title={`Letölthető build: ${f.dl.url}`}>Kipróbálás<span className="sr"> – Letölthető build</span><Icon name="external" size={17} stroke={2} /></a>}
+            {replyable && c.no_reply_suggested && <button className="pbtn accent" disabled={busy} onClick={() => noReply(c)} data-testid="no-reply"><Icon name="check" size={17} stroke={2} />Nincs válasz</button>}
+            {replyable && c.draft_id && <button className={`pbtn${!f.dl && !c.no_reply_suggested ? ' accent' : ''}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send"><Icon name="reply" size={17} stroke={2} />{c.no_reply_suggested ? 'Udvarias elutasítás' : 'OK és küldés'}</button>}
+            {!(replyable && c.draft_id) && <Link className="pbtn" href={`/levelek/${c.id}`}><Icon name="mail" size={17} />Levél</Link>}
+            <span className="spacer" />
+            <details className="moremenu">
+              <summary className="iconbtn" aria-label={`További műveletek: ${c.subject}`}><Icon name="more" size={22} /></summary>
+              <div className="popmenu right">
+                <Link href={`/levelek/${c.id}`}>Levél megnyitása</Link>
+                {replyable && !c.no_reply_suggested && <button disabled={busy} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz – lezárás</button>}
+                {f.steamUrl && <a href={f.steamUrl} target="_blank" rel="noopener noreferrer">Bolti oldal</a>}
+                <button className="danger" disabled={busy} aria-label={`Törlés az appból: ${c.subject}`} data-testid="list-delete" onClick={del}>Törlés az appból</button>
+              </div>
+            </details>
+          </div>
         )}
-        {c.state === 'valaszra_var' && !c.no_reply_suggested && (
-          <button className="tbtn sub" disabled={busyId === c.id} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz</button>
-        )}
-        <span className="spacer" />
-        <button className="tbtn sub danger" disabled={busyId === c.id} aria-label={`Törlés az appból: ${c.subject}`} data-testid="list-delete"
-          onClick={async () => { if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
-            setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'torles' }); setBusyId(null); router.refresh(); }}>Törlés</button>
-      </div>}
-    </li>
-  );
+      </li>
+    );
+  };
 
   return (
     <div className="stack">
@@ -136,12 +159,8 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
           🚫 {inboxSpamCount} beérkezett levél spam-gyanús (a Claude szerint) – döntsd el, elrejtsük-e ›</Link>
       )}
       {!closedView && (
-        <section aria-labelledby="dontes-h">
-          <div className="row" style={{ gap: 6 }}>
-            <h2 id="dontes-h" className="sec" style={{ margin: 0 }}>Döntésre vár</h2><span className="spacer" />
-            <button className="tbtn sub" disabled={syncing} onClick={sync}>{syncing ? 'Frissítés…' : '↻ Frissítés'}</button>
-          </div>
-          {syncMsg && <div className="tiny muted" role="status">{syncMsg}</div>}
+        <section aria-labelledby="dontes-h" className="mailstatus">
+          <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>Döntésre vár</h2>
           <div className="small" style={{ lineHeight: 1.6 }}>
             <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra</Link>
             {(counts.magas ?? 0) > 0 && <> · <span className="ball-n">{counts.magas} magas</span></>}
@@ -186,22 +205,22 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       )}
 
       {withDraft.length > 1 && (
-        <button className="tbtn sub" onClick={() => setBatch(true)} data-testid="ok-all">OK mindegyik ({withDraft.length} küldhető)</button>
+        <button className="pbtn batchbtn" onClick={() => setBatch(true)} data-testid="ok-all"><Icon name="batch" size={18} />OK mindegyik ({withDraft.length} küldhető)</button>
       )}
 
       {main.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs olvasatlan levél.' : 'Nincs levél ebben a nézetben.'}</p>}
       {groups.map(([label, list]) => (
         <div key={label} className="stack" style={{ gap: 6 }}>
           <div className="sec">{label}</div>
-          <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0 }} data-testid="mail-list">
+          <ul className="pitchlist" data-testid="mail-list">
             {list.map((c) => cardItem(c))}
           </ul>
         </div>
       ))}
       {readOld.length > 0 && (
-        <details className="card" data-testid="read-old">
+        <details className="readold" data-testid="read-old">
           <summary className="small">Elolvasva, még nincs válasz ({readOld.length})</summary>
-          <ul className="list" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>{readOld.map((c) => cardItem(c))}</ul>
+          <ul className="pitchlist">{readOld.map((c) => cardItem(c))}</ul>
         </details>
       )}
 

@@ -4,6 +4,8 @@ import { dueToday, openSuggestions } from '@/lib/projects';
 import { sendConfigProblems } from '@/lib/send';
 import { activeTopics } from '@/lib/topics';
 import { MailBoard } from './MailBoard';
+import { MailHead } from './MailHead';
+import { Icon } from '@/components/Icon';
 import { SpamList } from './SpamList';
 import { inboxSpamSuggestions, openSpamCandidates } from '@/lib/spam';
 import { TopicList } from './TopicList';
@@ -35,23 +37,33 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const auto = showBar ? await q1<{ todo: number; on: number }>(`SELECT (SELECT count(*) FROM shadow_tests WHERE status = 'var_ember')::int + (SELECT count(*) FROM calibration_questions WHERE status = 'nyitott')::int
       + (SELECT count(*) FROM auto_sends WHERE sample AND sample_verdict IS NULL AND status <> 'elutasitva')::int AS todo, (SELECT count(*)::int FROM autonomy_categories WHERE mode = 'auto') AS on`) : null;
   const tab = (f: string, label: string, active: boolean) => ({ href: `/levelek?f=${f}`, label, active, testid: `tab-${f}` });
+  const closedSet = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'];
+  // a nézetválasztó felirata (a mintában „2 új megkeresés ˅”) – a valódi darabszámokkal
+  const TITLE: Record<V, string> = {
+    uj: `${c.uj ?? 0} új levél`, dontes: `Döntésre vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
+    osszes: 'Összes levél', spam: 'Spam-ellenőrzés', tajekoztato: 'Elrejtett levelek', torolt: 'Törölt',
+  };
   return (
     <>
-      <TopBar title="Levelek" tabs={[
+      <TopBar title="Levelek" />
+      <MailHead title={TITLE[view]} views={[
         tab('uj', `Új · ${c.uj ?? 0}`, view === 'uj' || view === 'dontes'),
         tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
-        tab('lezart', 'Lezárt', ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'].includes(view)),
+        tab('lezart', 'Lezárt', closedSet.includes(view)),
       ]} />
-      {showBar && <Link href="/levelek/onallosag" className="card row small" style={{ gap: 6, textDecoration: 'none' }} data-testid="autonomy-link">
-        <b>🤖 Önálló válaszolás</b><span className="muted">{auto?.on ? `${auto.on} téma önálló` : 'minden téma jóváhagyásos'}</span><span className="spacer" />
-        {auto?.todo ? <span className="badge b-warn">{auto.todo} vár rád</span> : null}<span aria-hidden>›</span></Link>}
-      {showBar && <CommandBar recent={JSON.parse(JSON.stringify(recent))} pendingRules={pendingRules} visibleIds={cards.filter((x) => x.state === 'valaszra_var' && x.category === 'normal').map((x) => x.id)} />}
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} inbox={JSON.parse(JSON.stringify(inboxSpam))} />
         : <MailBoard filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
             more={rows.length > n ? `/levelek?f=${view}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
+      {showBar && <div className="mailfoot">
+        <Link href="/levelek/onallosag" className="settingslink" data-testid="autonomy-link">
+          <Icon name="reply" size={21} /><span className="sl-main"><b>Önálló válaszolás</b><small>{auto?.on ? `${auto.on} téma önálló` : 'minden téma jóváhagyásos'}</small></span>
+          {auto?.todo ? <span className="sl-tail">{auto.todo} vár rád</span> : null}<Icon name="next" size={16} stroke={2} />
+        </Link>
+        <CommandBar recent={JSON.parse(JSON.stringify(recent))} pendingRules={pendingRules} visibleIds={cards.filter((x) => x.state === 'valaszra_var' && x.category === 'normal').map((x) => x.id)} />
+      </div>}
     </>
   );
 }
