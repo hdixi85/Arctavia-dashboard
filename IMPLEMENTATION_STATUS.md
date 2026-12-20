@@ -1170,7 +1170,7 @@ Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre ado
 - Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
 - Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
 
-## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – munkaágon
+## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – élesítve (PR #103, 2026-12-20)
 Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem erdekel gomb is es akkor lekerul a listarol. Nem kell tiltolistara kerulnie. Egyelore csak admin a tobbi ok.”; a gomb „Mindkét helyre”; indítás: „Ok mehet”.
 - **Menet (migráció 098, `src/lib/dev-outreach.ts`):** Projektkereső → „Érdekel” kártya → „✉ Megkeresés” (csak admin; csak ha a játékkal még nincs levelezésünk, és még nem kerestük meg) →
   kérés a Claude-nak (`GET/POST /api/ingest/dev-outreach`, pendingben `devOutreach.open`; a kézi „Frissítés most” / a gomb a Claude-futást is indítja, 10 percenként max. 1) → a Claude megírja az angol első levelet →
