@@ -374,3 +374,17 @@ html, body { overflow-x: clip; }
 .settingslink > svg:last-child { color: var(--quiet); flex: none; }
 @media (max-width: 380px) { .p-actions { gap: 12px; } .cta { padding: 0 12px; } }
 .pitch details[open], .mailhead details[open] { z-index: 30; }
+.topic-link { display: block; color: inherit; text-decoration: none; }
+
+/* ===== UI-szál, 4. szakasz: esti (sötét) napszakhoz illő állapotszínek; lapok lekerekítése a minta szerint ===== */
+.sheet { border-radius: 22px 22px 0 0; }
+:root[data-scheme="dark"] .exec { background: color-mix(in srgb, var(--info) 10%, var(--panel)); border-color: color-mix(in srgb, var(--info) 30%, var(--line)); }
+:root[data-scheme="dark"] .exec b { color: var(--info); }
+:root[data-scheme="dark"] .kpi.g b, :root[data-scheme="dark"] .sbadge.hi { color: var(--ok); }
+:root[data-scheme="dark"] .kpi.o b, :root[data-scheme="dark"] .sbadge.mid { color: var(--warn); }
+:root[data-scheme="dark"] .sbadge.hi { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+:root[data-scheme="dark"] .sbadge.mid { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+:root[data-scheme="dark"] .k-teny { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+:root[data-scheme="dark"] .k-allitas { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+:root[data-scheme="dark"] .k-becsles { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+:root[data-scheme="dark"] .k-nincs { background: color-mix(in srgb, var(--quiet) 18%, transparent); color: var(--quiet); }
