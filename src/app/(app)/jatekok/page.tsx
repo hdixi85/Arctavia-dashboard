@@ -21,7 +21,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const watch = (WATCH_FILTERS as string[]).includes(sp.allapot ?? '') ? sp.allapot as WatchFilter : undefined;
   const [games, merges, sources, user, counts, excluded] = await Promise.all([
     scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, watch, stage: '', q: sp.q, sort: sp.sort, limit: 300 }))
-      : listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
+      : listGames({ platform: sp.p, stage: sp.s === 'minden' ? '' : sp.s ?? 'aktiv',   // 2026-12-20: az üres érték kimaradt a címsorból – „Minden állapot” = s=minden
+ demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
       `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`),
