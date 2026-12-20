@@ -1,0 +1,169 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import '../scripts/env';
+import { closePool, pool, q, q1 } from '@/lib/db';
+import { createGame } from '@/lib/games';
+import type { Role } from '@/lib/permissions';
+import { addKeys, approveKeyRelease, attachKey, createAssignment, listKeys } from '@/lib/qa';
+import { setSlackFetchForTests, setSlackRespondForTests, type SlackResult } from '@/lib/slack/client';
+import { handleInteraction } from '@/lib/slack/inbound';
+import { mainMessage, shortBlurb } from '@/lib/slack/messages';
+import { devStageText, processOutbox } from '@/lib/slack/outbox';
+import { setSlackSettings } from '@/lib/slack/settings';
+import { mapSlackUser } from '@/lib/slack/admin';
+import { migrate } from '../scripts/migrate';
+import { seed } from '../scripts/seed';
+
+/**
+ * QA 2. rész (Dani 2026-12-20, „Kezdheted”; döntései: „Privát gomb”, „Magától megy ki”, „Igen, alapból kikapcsolva”).
+ * Leírás 8. és 8.1–8.2. Valódi Slack-hívás nincs: a kliens tesztkapcsolóval rögzít.
+ */
+type A = { id: string; role: Role; tabs: string[] };
+let admin: A, mark: A, tester: A, other: A;
+const KEY = 'SECRT-KEYBB-QQ987';
+const CH = 'G0QATEST1';
+const TEAM = 'T0TEAM001';
+let calls: { method: string; body: Record<string, unknown> }[] = [];
+let responds: { url: string; body: Record<string, unknown> }[] = [];
+let tsSeq = 0;
+
+async function mkUser(email: string, name: string, role: Role): Promise<A> {
+  const id = (await q1<{ id: string }>(`INSERT INTO users (email, name, password_hash, role) VALUES ($1, $2, 'x', $3) RETURNING id`, [email, name, role]))!.id;
+  return { id, role, tabs: [] };
+}
+
+beforeEach(async () => {
+  await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await migrate(false);
+  await seed(false);
+  const u = await q<{ id: string; email: string }>(`SELECT id, email FROM users`);
+  admin = { id: u.find((x) => x.email === 'dani@arctavia.games')!.id, role: 'admin', tabs: [] };
+  mark = { id: u.find((x) => x.email === 'mark.ablonczy@arctavia.games')!.id, role: 'csapattag', tabs: [] };
+  tester = await mkUser('teszt1@example.com', 'Teszt Elek', 'tesztelo');
+  other = await mkUser('teszt2@example.com', 'Próba Panna', 'tesztelo');
+  calls = []; responds = []; tsSeq = 0;
+  setSlackFetchForTests(async (method, body): Promise<SlackResult> => {
+    calls.push({ method, body });
+    if (method === 'chat.postMessage') return { ok: true, ts: `1700000000.00${++tsSeq}`, channel: CH };
+    if (method === 'chat.getPermalink') return { ok: true, permalink: 'https://example.slack.com/archives/G0QATEST1/p1' };
+    return { ok: true };
+  });
+  setSlackRespondForTests(async (url, body) => { responds.push({ url, body }); });
+});
+afterEach(() => { setSlackFetchForTests(null); setSlackRespondForTests(null); });
+afterAll(closePool);
+
+async function liveSlack() {
+  await setSlackSettings({ channelId: CH, teamId: TEAM, live: true, channelCheck: 'ok', appUrl: 'https://desk.example' }, admin.id);
+  await mapSlackUser(tester.id, 'U0TESTER1', admin.id);
+  await mapSlackUser(other.id, 'U0OTHER01', admin.id);
+}
+/** Kiosztott feladat kulccsal (+ opcionálisan build-linkkel), a kulcs kiadása jóváhagyva → főüzenet kiment. */
+async function liveTask(opts: { buildUrl?: string; approve?: boolean; key?: boolean } = {}) {
+  const g = await createGame({ name: 'Frost Arena', origin: 'kezi', genre: 'kooperatív VR-akció' });
+  await q(`UPDATE games SET release_state = 'early access', has_demo = true, trailer = $2 WHERE id = $1`,
+    [g, JSON.stringify({ store: 'steam', mp4: 'https://video.akamai.steamstatic.com/store_trailers/1/movie480.mp4', page: 'https://store.steampowered.com/app/1' })]);
+  const a = await createAssignment({ gameId: g, testerId: tester.id, build: '0.9', platform: 'Quest 3', buildUrl: opts.buildUrl ?? '',
+    brief: 'Kooperatív hullámtúlélés két játékosnak. Főleg a közelharcot és a komfortot nézd. A harmadik mondat. Ez már nem kerül be.' }, mark);
+  if (opts.key !== false) {
+    await addKeys({ gameId: g, platform: 'meta_quest', keys: KEY }, admin);
+    await attachKey(a.id, (await listKeys(admin, g))[0].id, admin);
+  }
+  if (opts.approve !== false && opts.key !== false) await approveKeyRelease(a.id, admin);
+  return { gameId: g, id: a.id };
+}
+const click = (id: string, user: string, action = 'qa_get_key') => ({ type: 'block_actions', team: { id: TEAM }, user: { id: user }, channel: { id: CH }, trigger_id: 't1',
+  response_url: 'https://hooks.slack.com/actions/x', actions: [{ action_id: action, value: id }] });
+
+describe('Slack-főüzenet: leírás, fejlesztési állapot, videó, tesztelő; kulcs / build nincs benne', () => {
+  it('rövid leírás legfeljebb 3 mondat; állapot az adatlapról; csak a bolt nyilvános trailere', async () => {
+    expect(shortBlurb('Egy. Kettő! Három? Négy.')).toBe('Egy. Kettő! Három?');
+    expect(shortBlurb('')).toBe('');
+    expect(shortBlurb('x'.repeat(500))).toHaveLength(400);
+    expect(devStageText('early access', true)).toBe('Early Access, demó elérhető');
+    expect(devStageText('', false)).toBe('');
+    expect(devStageText('hamarosan', false)).toBe('hamarosan megjelenik');
+    // nem https vagy Slack-formázást törő cím nem kerül be
+    const m = JSON.stringify(mainMessage({ assignmentId: 'x', gameName: 'G', storeUrl: null, platform: '', build: '', genre: '', dueOn: '2026-12-30', status: 'assigned',
+      testerName: 'T', testerSlack: null, appUrl: 'https://d', retest: false, videoUrl: 'javascript:alert(1)', hasAccess: false }));
+    expect(m).not.toContain('javascript');
+    expect(m).not.toContain('qa_get_key');                                     // hozzáférés nélkül nincs gomb
+  });
+
+  it('éles: a főüzenetben leírás, állapot, trailer, tesztelő-megjelölés és a privát gomb – kulcs és build-link soha', async () => {
+    await liveSlack();
+    await liveTask({ buildUrl: 'https://builds.example/secret-build.zip' });
+    await processOutbox();
+    const main = JSON.stringify(calls[0].body);
+    expect(calls[0].method).toBe('chat.postMessage');
+    expect(main).toContain('Kooperatív hullámtúlélés két játékosnak. Főleg a közelharcot és a komfortot nézd. A harmadik mondat.');
+    expect(main).not.toContain('Ez már nem kerül be');
+    expect(main).toContain('Hol tart a fejlesztés: Early Access, demó elérhető');
+    expect(main).toContain('movie480.mp4');
+    expect(main).toContain('<@U0TESTER1>');
+    expect(main).toContain('qa_get_key');
+    expect(main).not.toContain(KEY);
+    expect(main).not.toContain('secret-build');
+    expect(calls[0].body.unfurl_links).toBe(false);
+  });
+});
+
+describe('„Kulcs / build lekérése” – privát gomb (8.1/2)', () => {
+  it('a kijelölt tesztelő privát (ephemeral) választ kap a kulccsal és a build-linkkel; a csatornába / naplóba / outboxba nem kerül', async () => {
+    await liveSlack();
+    const t = await liveTask({ buildUrl: 'https://builds.example/secret-build.zip' });
+    await processOutbox();
+    calls = [];
+    await handleInteraction(click(t.id, 'U0TESTER1') as never);
+    expect(calls).toHaveLength(0);                                              // nincs chat.postMessage – csak a response_url
+    expect(responds).toHaveLength(1);
+    expect(responds[0].body).toMatchObject({ response_type: 'ephemeral', replace_original: false, unfurl_links: false });
+    expect(String(responds[0].body.text)).toContain(KEY);
+    expect(String(responds[0].body.text)).toContain('secret-build.zip');
+    const leaked = await q1<{ n: number }>(`SELECT
+        (SELECT count(*) FROM slack_outbox WHERE preview LIKE '%' || $1 || '%') + (SELECT count(*) FROM slack_events WHERE payload::text LIKE '%' || $1 || '%')
+        + (SELECT count(*) FROM audit_log WHERE details::text LIKE '%' || $1 || '%') AS n`, [KEY]);
+    expect(Number(leaked!.n)).toBe(0);
+    expect(await q1(`SELECT 1 FROM audit_log WHERE action = 'qa_access_slack'`)).toBeTruthy();
+    expect((await q1<{ revealed_count: number }>(`SELECT revealed_count FROM game_keys`))!.revealed_count).toBe(1);
+    expect((await q1<{ status: string }>(`SELECT status FROM qa_assignments WHERE id = $1`, [t.id]))!.status).toBe('in_progress');
+  });
+
+  it('más tesztelő, hozzá nem rendelt Slack-fiók, idegen workspace / csatorna: nem kap kulcsot', async () => {
+    await liveSlack();
+    const t = await liveTask();
+    await handleInteraction(click(t.id, 'U0OTHER01') as never);
+    await handleInteraction(click(t.id, 'U0NOBODY1') as never);
+    await handleInteraction({ ...click(t.id, 'U0TESTER1'), team: { id: 'T0OTHER01' } } as never);
+    await handleInteraction({ ...click(t.id, 'U0TESTER1'), channel: { id: 'C0OTHER01' } } as never);
+    expect(JSON.stringify(responds)).not.toContain(KEY);
+    expect(responds.map((r) => r.body.response_type)).toEqual(['ephemeral', 'ephemeral', 'ephemeral']);
+    expect((await q1<{ revealed_count: number }>(`SELECT revealed_count FROM game_keys`))!.revealed_count).toBe(0);
+  });
+
+  it('jóváhagyás előtt nincs kulcs; visszavont kulcsnál hibaüzenet; kulcs nélkül a build-link megy', async () => {
+    await liveSlack();
+    const t = await liveTask({ approve: false });
+    await handleInteraction(click(t.id, 'U0TESTER1') as never);
+    expect(String(responds[0].body.text)).toMatch(/még nem hagyták jóvá/);
+    await approveKeyRelease(t.id, admin);
+    await q(`UPDATE game_keys SET status = 'visszavonva'`);
+    await handleInteraction(click(t.id, 'U0TESTER1') as never);
+    expect(String(responds[1].body.text)).toMatch(/visszavonták/);
+    expect(JSON.stringify(responds)).not.toContain(KEY);
+    const t2 = await (async () => {
+      const g = await createGame({ name: 'Demo Only', origin: 'kezi' });
+      return createAssignment({ gameId: g, testerId: tester.id, buildUrl: 'https://builds.example/demo.zip' }, mark);
+    })();
+    await handleInteraction(click(t2.id, 'U0TESTER1') as never);
+    expect(String(responds[2].body.text)).toContain('demo.zip');
+  });
+
+  it('lezárt (beküldött / visszavont) feladatnál nincs hozzáférés', async () => {
+    await liveSlack();
+    const t = await liveTask();
+    await q(`UPDATE qa_assignments SET status = 'cancelled' WHERE id = $1`, [t.id]);
+    await handleInteraction(click(t.id, 'U0TESTER1') as never);
+    expect(String(responds[0].body.text)).toMatch(/lezárult/);
+    expect(JSON.stringify(responds)).not.toContain(KEY);
+  });
+});
