@@ -1158,7 +1158,7 @@ Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens
   Levelek-szűrőt csak aki a leveleket látja (Admin / Csapattag); Játékok-szűrőt bárki, aki a Játékokat látja (az Olvasó is – ez személyes beállítás, nem közös adat).
 - Levelet nem küld, AI-t nem hív.
 - Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
-## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – munkaágon `claude/hangasszisztens` (2026-12-20)
+## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – ÖSSZEVONVA (PR #102, 2026-12-20; élesítés ellenőrizve)
 
 (A 83. a fejlesztő ágé.) Dani (2026-12-20): „tudok vele oda vissza beszelgetni kocsibol es tanul … en ilyet szeretnek az appon belul kezelni” → az „A” a fő irány, próbával kezdve,
 Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre adott döntései (szóbeli végrehajtás koppintás nélkül, csak admin; felolvasás + „igen”; levél 10 perc várakozás;
