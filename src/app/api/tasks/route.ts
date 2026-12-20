@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { body, route } from '@/lib/http';
-import { createTask, KINDS, listTasks, PRIORITIES, VIEWS, type TaskView } from '@/lib/tasks';
+import { createTask, KINDS, listTasks, maskMailTask, PRIORITIES, VIEWS, type TaskView } from '@/lib/tasks';
+import { hasArea } from '@/lib/permissions';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const B = z.object({
@@ -13,7 +14,8 @@ const B = z.object({
 export const GET = route(async (req, u) => {
   const v = new URL(req.url).searchParams.get('nezet');
   const view: TaskView = (VIEWS as readonly string[]).includes(v ?? '') ? (v as TaskView) : 'nekem';
-  return Response.json({ items: await listTasks(view, u.id) });
+  const mail = hasArea(u, 'levelek');
+  return Response.json({ items: (await listTasks(view, u.id)).map((t) => maskMailTask(t, mail)) });
 });
 export const POST = route(async (req, u) => {
   const b = B.safeParse(await body(req));

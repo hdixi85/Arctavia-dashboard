@@ -395,6 +395,20 @@ export async function mergeGames(keepId: string, dropId: string, userId: string 
     if (keep.scout_decision && drop.scout_decision && keep.scout_decision !== drop.scout_decision)
       await c.query(`INSERT INTO game_scout_decisions (game_id, decision, previous, decided_by) VALUES ($1, 'erdekel', $2, $3)`, [keepId, keep.scout_decision, userId]);
     await c.query(`UPDATE publisher_scores SET game_id = $1 WHERE game_id = $2 AND thread_id IS NULL`, [keepId, dropId]);
+    // 2026-12-20 (átnézés): MINDEN más, játékhoz kötött adat is átkerül (pénzügyi kalkuláció, marketingnapló és -keret, saját havi eladás, projektkereső,
+    // tartalmak, creator-együttműködések / -megkeresések, bolti ellenőrzések, social, megjelenés utáni mérés …) – eddig ezek a megszűnő adatlapon maradtak.
+    // A táblák listáját az adatbázis adja (új tábla sem marad ki). Egyedi kulcs-ütközésnél (pl. ugyanarra a hónapra már van keret) az a sor a régi adatlapon
+    // marad – nem vész el, és az audit jelzi.
+    const stuck = await moveRemainingGameRefs(c, keepId, dropId);
+    await c.query(`UPDATE social_accounts SET game_ids = ARRAY(SELECT DISTINCT x FROM unnest(array_replace(game_ids, $2::uuid, $1::uuid)) x) WHERE $2::uuid = ANY(game_ids)`, [keepId, dropId]);
+    await c.query(`UPDATE games SET release_watch = coalesce(release_watch, $2), release_watch_on = coalesce(release_watch_on, $3), release_watch_ea = release_watch_ea OR coalesce($4, false),
+        release_watch_at = coalesce(release_watch_at, $5), publisher_check = coalesce(publisher_check, $6::jsonb), publisher_checked_at = coalesce(publisher_checked_at, $7),
+        trailer = coalesce(trailer, $8::jsonb), trailer_at = coalesce(trailer_at, $9) WHERE id = $1`,
+      [keepId, (drop as Record<string, unknown>).release_watch ?? null, (drop as Record<string, unknown>).release_watch_on ?? null, (drop as Record<string, unknown>).release_watch_ea ?? null,
+        (drop as Record<string, unknown>).release_watch_at ?? null, jsonOrNull((drop as Record<string, unknown>).publisher_check), (drop as Record<string, unknown>).publisher_checked_at ?? null,
+        jsonOrNull((drop as Record<string, unknown>).trailer), (drop as Record<string, unknown>).trailer_at ?? null]);
+    if (stuck.length) await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, 'kezi')`,
+      [keepId, `Összevonáskor ütközés miatt a régi adatlapon maradt: ${stuck.join(', ')}`.slice(0, 500)]);
     await c.query(`UPDATE games SET merged_into = $1, updated_at = now() WHERE id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_merge_suggestions SET status = 'osszevonva', decided_by = $3 WHERE (game_a = $1 AND game_b = $2) OR (game_a = $2 AND game_b = $1)`, [keepId, dropId, userId]);
     await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type) VALUES ($1, now(), 'osszevonas', $2, $3)`,
@@ -402,6 +416,36 @@ export async function mergeGames(keepId: string, dropId: string, userId: string 
   });
   await audit({ userId, action: userId ? 'games_merged' : 'games_merged_ai', entityType: 'game', entityId: keepId, details: { dropId, ...(note ? { note } : {}) } });
 }
+const jsonOrNull = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
+/** Az összevonásban külön (másolással vagy szabállyal) kezelt hivatkozások – ezekhez az általános áthelyezés nem nyúl. */
+const MERGE_HANDLED = new Set(['games.merged_into', 'creators.merged_into', 'game_merge_suggestions.game_a', 'game_merge_suggestions.game_b', 'game_competitors.game_id',
+  'game_competitors.competitor_id', 'competitor_alerts.game_id', 'competitor_alerts.competitor_id', 'game_contacts.game_id', 'game_metrics.game_id', 'store_reviews.game_id',
+  'game_announcements.game_id', 'game_keys.game_id']);
+/** A maradék játék-hivatkozások áthelyezése a megtartott adatlapra; ütköző sorok egyenként (mentési ponttal) – visszaadja, hol maradt sor. */
+async function moveRemainingGameRefs(c: import('pg').PoolClient, keepId: string, dropId: string): Promise<string[]> {
+  const cols = (await c.query<{ t: string; col: string }>(`SELECT table_name AS t, column_name AS col FROM information_schema.columns
+      WHERE table_schema = 'public' AND data_type = 'uuid' AND (column_name = 'game_id' OR (column_name = 'competitor_id' AND table_name LIKE 'competitor%'))
+      ORDER BY table_name, column_name`)).rows.filter((x) => !MERGE_HANDLED.has(`${x.t}.${x.col}`));
+  const stuck: string[] = [];
+  for (const { t, col } of cols) {
+    const id = (x: string) => '"' + x.replace(/"/g, '""') + '"';
+    await c.query('SAVEPOINT mv');
+    try { await c.query(`UPDATE ${id(t)} SET ${id(col)} = $1 WHERE ${id(col)} = $2`, [keepId, dropId]); await c.query('RELEASE SAVEPOINT mv'); continue; }
+    catch (e) { await c.query('ROLLBACK TO SAVEPOINT mv'); if ((e as { code?: string }).code !== '23505') throw e; }
+    // egyedi kulcs-ütközés: soronként, az ütköző sor marad
+    const rows = (await c.query<{ ct: string }>(`SELECT ctid::text AS ct FROM ${id(t)} WHERE ${id(col)} = $1`, [dropId])).rows;
+    let left = 0;
+    for (const r of rows) {
+      await c.query('SAVEPOINT mv1');
+      try { await c.query(`UPDATE ${id(t)} SET ${id(col)} = $1 WHERE ctid = $2::tid`, [keepId, r.ct]); await c.query('RELEASE SAVEPOINT mv1'); }
+      catch (e) { await c.query('ROLLBACK TO SAVEPOINT mv1'); if ((e as { code?: string }).code !== '23505') throw e; left++; }
+    }
+    await c.query('RELEASE SAVEPOINT mv');
+    if (left) stuck.push(`${t} (${left})`);
+  }
+  return stuck;
+}
+
 export async function rejectMerge(id: string, userId: string) {
   await q(`UPDATE game_merge_suggestions SET status = 'elutasitva', decided_by = $2 WHERE id = $1 AND status = 'nyitott'`, [id, userId]);
 }

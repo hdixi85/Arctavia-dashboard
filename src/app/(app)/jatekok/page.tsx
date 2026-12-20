@@ -7,6 +7,8 @@ import { listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutF
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
 import { getProjSettings } from '@/lib/project-score-db';
+import { cleanQuery, listSaved } from '@/lib/saved-filters';
+import { SavedFilters } from '@/components/SavedFilters';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const watch = (WATCH_FILTERS as string[]).includes(sp.allapot ?? '') ? sp.allapot as WatchFilter : undefined;
   const [games, merges, sources, user, counts, excluded] = await Promise.all([
     scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, watch, stage: '', q: sp.q, sort: sp.sort, limit: 300 }))
-      : listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
+      : listGames({ platform: sp.p, stage: sp.s === 'minden' ? '' : sp.s ?? 'aktiv',   // 2026-12-20: az üres érték kimaradt a címsorból – „Minden állapot” = s=minden
+ demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
       `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`),
@@ -39,9 +42,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   // Projektkereső: alapból a Projekt-pont szerint (a legjobb elöl); a kifejezetten kért rendezés (legújabb stb.) marad
   const cards = scoutView && !sp.sort ? [...cards0].sort((a, b) => (b.scout?.project.total ?? -1) - (a.scout?.project.total ?? -1)) : cards0;
   const projSettings = scoutView && user?.role === 'admin' ? await getProjSettings() : null;
+  // mentett szűrők (V1.8 2.): a mostani szűrő-paraméterek, személyenként
+  const current = cleanQuery('jatekok', sp);
+  const saved = user ? await listSaved(user.id, 'jatekok') : [];
   return (
     <>
       <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
+      {user && <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />}
       <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
     </>
   );

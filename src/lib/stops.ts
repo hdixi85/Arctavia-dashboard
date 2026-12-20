@@ -75,8 +75,9 @@ export async function setStop(k: StopKey | 'slack', on: boolean, user: { id: str
     return;
   }
   if (!(STOP_KEYS as readonly string[]).includes(k)) throw new ConflictError('BAD_KEY', 'Ismeretlen kapcsoló.');
-  const raw = await readRaw();
-  raw[k] = on ? { on: true, by: user.id, at: new Date().toISOString(), reason: why } : { ...OFF };
-  await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('stops', $1, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(raw)]);
+  const entry = on ? { on: true, by: user.id, at: new Date().toISOString(), reason: why } : { ...OFF };
+  // 2026-12-20 (átnézés): csak a saját kulcsát írja (atomi) – két egyszerre bekapcsolt kapcsoló közül egyik sem veszhet el
+  await q(`INSERT INTO app_settings (key, value, updated_at) VALUES ('stops', jsonb_build_object($1::text, $2::jsonb), now())
+           ON CONFLICT (key) DO UPDATE SET value = coalesce(app_settings.value, '{}'::jsonb) || jsonb_build_object($1::text, $2::jsonb), updated_at = now()`, [k, JSON.stringify(entry)]);
   await audit({ userId: user.id, action: on ? 'stop_on' : 'stop_off', entityType: 'settings', entityId: 'stops', details: { key: k, reason: why } });
 }

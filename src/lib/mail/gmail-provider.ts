@@ -234,9 +234,15 @@ export class GmailProvider implements MailProvider {
   }
 
   /** Olvasottnak jelöli a szálat a postafiókban (UNREAD címke le). Jogosultság nélkül csendben nem csinál semmit. */
-  async markRead(providerThreadId: string): Promise<boolean> {
+  async markRead(providerThreadId: string, messageIds?: string[]): Promise<boolean> {
     if (!(await this.scopes()).modify) return false;
     try {
+      // 2026-12-20 (átnézés): csak az appban már meglévő leveleket – a szálra kiadott parancs a közben érkezett, még be nem töltött levelet is olvasottá tenné
+      if (messageIds) {
+        for (let i = 0; i < messageIds.length; i += 500)
+          await this.api(`/messages/batchModify`, { method: 'POST', body: JSON.stringify({ ids: messageIds.slice(i, i + 500), removeLabelIds: ['UNREAD'] }) });
+        return true;
+      }
       await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['UNREAD'] }) });
       return true;
     } catch { return false; }
@@ -299,7 +305,7 @@ export class GmailProvider implements MailProvider {
       const p = m.payload;
       const fromRaw = header(p, 'From');
       out.push({
-        providerThreadId: t.id, from: normEmail(fromRaw), fromName: fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim(),
+        providerThreadId: t.id, messageId: m.id, from: normEmail(fromRaw), fromName: fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim(),
         to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), subject: header(p, 'Subject'),
         bodyText: extractText(p).slice(0, 6000), sentAt: new Date(Number(m.internalDate ?? Date.now())),
         bulk: !!(header(p, 'List-Unsubscribe') || /bulk|list|junk/i.test(header(p, 'Precedence')) || /auto-/i.test(header(p, 'Auto-Submitted'))),

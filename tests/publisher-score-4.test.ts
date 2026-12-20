@@ -118,7 +118,9 @@ describe('rögzített szabályok (rubrika)', () => {
 describe('levezetés részpontokra', () => {
   it('platform: a bolti adat elsőbbséget kap; a fejlesztő állítása is számít (nincs 7-es plafon – tény, nem minőségi vélemény); csak konzol → 0 pont (ismert adat, nem „nincs adat”)', () => {
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['vr'], level: [], quote: '' } })), 'platform')).toMatchObject({ rating: 10, source: 'store' });
-    expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['pc'], level: ['vr'], quote: 'Quest version' } })), 'platform')).toMatchObject({ rating: 10, source: 'level', quote: 'Quest version' });
+    // Dani 2026-12-20 („Maradjon 7”): a fejlesztő saját platform-állítása is legfeljebb 7
+    expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['pc'], level: ['vr'], quote: 'Quest version' } })), 'platform')).toMatchObject({ rating: 7, source: 'level', quote: 'Quest version', capped: true });
+    expect(sub(derive(levelDims(null), ctx({ platforms: { store: [], level: ['pc'], quote: 'PC version' } })), 'platform')).toMatchObject({ rating: 6, source: 'level' });
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: ['vr'], level: ['pc'], quote: 'x' } })), 'platform')).toMatchObject({ rating: 10, source: 'store', quote: '' });
     expect(sub(derive(levelDims(null), ctx({ platforms: { store: [], level: ['mobil'], quote: 'x' } })), 'platform').rating).toBe(3);
     const k = sub(derive(levelDims(null), ctx({ platforms: { store: [], level: ['konzol'], quote: 'x' } })), 'platform');

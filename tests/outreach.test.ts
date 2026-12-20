@@ -188,9 +188,15 @@ describe('küldés: sor, napi limit, szünet, külön levelek, bizonytalan kimen
     expect(await detectOutreachReplies()).toBe(1);
     const after = await listOutreach();
     expect(after.find((d) => d.creator_id === a)).toMatchObject({ status: 'valaszolt', reply_thread_id: th });
-    const quiet = after.find((d) => d.creator_id === b)!;
+    let quiet = after.find((d) => d.creator_id === b)!;
+    // 2026-12-20: a gomb is a creator-utánkövetés szabálya szerint (Dani 2026-12-19: egy, a 12. napon) – 9 nap után még nem
+    expect(quiet.reminder_due).toBe(false);
+    await expect(createReminderDraft(quiet.id, userId)).rejects.toThrow(/12 nappal/);
+    await q(`UPDATE outreach_drafts SET sent_at = sent_at - interval '4 days' WHERE id = $1`, [quiet.id]);
+    quiet = (await listOutreach()).find((d) => d.id === quiet.id)!;
     expect(quiet.reminder_due).toBe(true);
     const rid = await createReminderDraft(quiet.id, userId);
+    expect((await q1<{ goal: string }>(`SELECT goal FROM outreach_drafts WHERE id = $1`, [rid]))!.goal).toBe('utankovetes');
     const rem = (await listOutreach()).find((d) => d.id === rid)!;
     expect(rem).toMatchObject({ status: 'piszkozat', channel: 'email', to_email: 'biz@quiet.example' });
     expect(rem.subject).toMatch(/^Re: /);

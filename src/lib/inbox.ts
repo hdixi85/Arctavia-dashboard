@@ -1,3 +1,4 @@
+import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
@@ -157,7 +158,8 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     else { await setSettingValue('mail.last_sync', new Date().toISOString()); await q(`DELETE FROM app_settings WHERE key = 'mail.last_error'`); }
     res.unsnoozed = await wakeSnoozed();
     // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
-    try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
+    // 2026-12-20 (átnézés): háttérfolyamat-STOP alatt a feldolgozás szünetel (projektkövetés, új projekt, értesítés) – csak a levelek beolvasása fut
+    if (!(await workersStopped())) { try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); } }
     return res;
   }, res);
 }
@@ -441,7 +443,7 @@ async function touchLinkedProject(threadId: string) {
 /** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
 export async function wakeSnoozed(): Promise<number> {
   const r = await q<{ id: string }>(
-    `UPDATE mail_threads SET state = 'valaszra_var', updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
+    `UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
   return r.length;
 }
 
@@ -489,7 +491,16 @@ const PRIO_ORDER = `CASE t.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 EL
 
 export type CardFilter = 'uj' | 'dontes' | 'osszes' | 'tajekoztato' | 'kesobbre' | 'lezart' | 'torolt';
 /** Kártyák egy nézethez – mobilon lapozva (alapból 40), hogy gyorsan töltsön. */
-export async function listCards(filter: CardFilter, limit = 200): Promise<Card[]> {
+/** További szűrők a Levelek oldalon (V1.8 5.1): keresés, ki válaszolt, csak a mai, időrend. Mentett szűrőként is eltehetők. */
+export type CardOpts = { q?: string; ki?: 'ai' | 'ember'; ma?: boolean; ido?: boolean };
+export function parseCardOpts(sp: { q?: string; ki?: string; ma?: string; rend?: string }): CardOpts {
+  const q = (sp.q ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return { q: q || undefined, ki: sp.ki === 'ai' || sp.ki === 'ember' ? sp.ki : undefined, ma: sp.ma === '1', ido: sp.rend === 'ido' };
+}
+// „AI megválaszolta”: a levelezésben van önállóan (jóváhagyás nélkül) kiment válasz; „Ember megválaszolta”: van kimenő levél, de önálló küldés nincs
+const AI_SENT = `EXISTS (SELECT 1 FROM auto_sends a WHERE a.thread_id = t.id AND a.status = 'elkuldve')`;
+const HAS_OUT = `EXISTS (SELECT 1 FROM mail_messages mo2 WHERE mo2.thread_id = t.id AND mo2.direction = 'out')`;
+export async function listCards(filter: CardFilter, limit = 200, opts: CardOpts = {}): Promise<Card[]> {
   const where = {
     // „Új”: a postafiókban olvasatlan, válaszra váró levelek; alattuk (külön, összecsukva) az elolvasott, de még megválaszolatlan új megkeresések
     uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
@@ -504,7 +515,19 @@ export async function listCards(filter: CardFilter, limit = 200): Promise<Card[]
   }[filter];
   // a „Törlés innen” levelek csak a Törölt nézetben látszanak (a postafiókban megmaradnak)
   const visible = filter === 'torolt' ? 't.hidden_at IS NOT NULL' : 't.hidden_at IS NULL';
-  return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible} ORDER BY ${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST LIMIT $1`, [Math.min(Math.max(limit, 1), 500)]);
+  const params: unknown[] = [Math.min(Math.max(limit, 1), 500)];
+  const extra: string[] = [];
+  if (opts.q) {
+    params.push(`%${opts.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const p = `$${params.length}`;
+    extra.push(`(t.subject ILIKE ${p} OR m.from_addr ILIKE ${p} OR m.from_name ILIKE ${p} OR p.name ILIKE ${p})`);
+  }
+  if (opts.ki === 'ai') extra.push(AI_SENT);
+  if (opts.ki === 'ember') extra.push(`${HAS_OUT} AND NOT ${AI_SENT}`);
+  // „Ma”: a mai (Europe/Budapest) napon érkezett vagy ment levél
+  if (opts.ma) extra.push(`t.last_message_at >= (date_trunc('day', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest')`);
+  const order = opts.ido ? 't.last_message_at DESC NULLS LAST' : `${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST`;
+  return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible}${extra.map((x) => ` AND ${x}`).join('')} ORDER BY ${order} LIMIT $1`, params);
 }
 
 export async function counts() {
@@ -532,9 +555,10 @@ export async function counts() {
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);
   if (!t?.unread) return;
+  const known = (await q<{ provider_message_id: string }>(`SELECT provider_message_id FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [id])).map((m) => m.provider_message_id);
   await q(`UPDATE mail_messages SET unread = false WHERE thread_id = $1 AND unread`, [id]);
   await q(`UPDATE mail_threads SET unread = false WHERE id = $1`, [id]);
-  await mailProvider().markRead?.(t.provider_thread_id).catch(() => false);
+  if (known.length) await mailProvider().markRead?.(t.provider_thread_id, known).catch(() => false);
 }
 
 /** Kézi „Olvasatlannak jelölöm”: a legutolsó beérkezett levél olvasatlan lesz (itt és a postafiókban). */

@@ -1,3 +1,4 @@
+import { placeholders } from './placeholders';
 /**
  * Tájékoztató címkék a választervezetre (nem blokkolják a küldést): ha a válaszunk időpontot vagy pénzügyi tartalmat
  * tartalmaz, a felhasználó ránézhet. Determinisztikus szabályok, nem AI.
@@ -25,9 +26,14 @@ const CUR = `€|\\$|£|${B}(eur|usd|huf|gbp|ft)${E}|\\d\\s?%`;
 const HU_PRICE = 'ár|ára|árat|árát|áron|árak|árakat|árazás\\p{L}*';
 const MONEY = new RegExp(`(${CUR}|${B}(${EN_FIN}|prices?|priced|pricing|${HU_PRICE}|${HU_FIN})${E})`, 'iu');
 
-/** A [kitöltendő] részeket nem számoljuk tartalomnak (azok úgyis blokkolnak). */
+/** A [kitöltendő] részeket nem számoljuk tartalomnak (azok úgyis blokkolnak). 2026-12-20 (átnézés): csak azokat, amiket a kitöltendő-felismerő
+ *  tényleg annak lát – a „[$5,000]” vagy „[30%]” nem kitöltendő, ezért összegként számít. */
+function dropPlaceholderBrackets(body: string): string {
+  const ph = new Set(placeholders(body));
+  return body.replace(/\[[^\]\n]{2,}\]/g, (m) => (ph.has(m) ? ' ' : m));
+}
 export function draftTags(body: string): DraftTag[] {
-  const text = body.replace(/\[[^\]\n]{2,}\]/g, ' ');
+  const text = dropPlaceholderBrackets(body);
   const tags: DraftTag[] = [];
   if (TIME.test(text)) tags.push('idopont');
   if (MONEY.test(text)) tags.push('penzugy');
@@ -59,7 +65,7 @@ function dropNoFeeSentences(t: string): string {
   return t.split(/(?<=[.!?])\s+|\n/).map((x) => (NO_FEE.test(x) && SUBMISSION.test(x) && !/[\d€$£%]/.test(x) ? x.replace(G, ' ') : x)).join('\n');
 }
 export function moneyOffer(body: string): boolean {
-  const t = dropNoFeeSentences(body.replace(/\[[^\]\n]{2,}\]/g, ' '));
+  const t = dropNoFeeSentences(dropPlaceholderBrackets(body));
   return MONEY_STRICT.test(t) || HU_PRICE_NUM.test(t);
 }
 

@@ -1123,7 +1123,7 @@ Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám
 - A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
 - Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
-## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – munkaágon
+## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – ÖSSZEVONVA (PR #98, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána kell nézni a kiadónak; „nagyon kicsi” = legfeljebb 3 Steam-játék („1. Ok”), „nagyon friss” = az első játéka legfeljebb 90 napos
 („max 90 napos”); „steamen is lehet külön, questen is lehet külön, és ha mindkettőn rajta van, akkor is jó”.
 - **Források (migráció 095, alapból KI, admin kapcsolja):** `steam_released` – a Steam bolt nyilvános keresője (VR, csak játékok): (1) a legújabb megjelenések oldalanként, amíg az oldalon van
@@ -1142,6 +1142,22 @@ Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána ke
 - Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
 - Ellenőrzés: `tests/release-watch.test.ts` (19 teszt); vitest 916/916, e2e 704/704. Képernyőképek: `kepernyokepek-22/`.
 
+## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – a munkaágon
+Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens-szálé).
+- **Elakadt / ismétlődően hibázó háttérfeladat (migráció 096, `src/lib/worker-jobs.ts`):** minden kör elején a `worker_jobs` sorba kerül az indulás ideje (`started_at`), a hibás körök
+  egymás utáni száma (`fail_streak`, sikeres körnél 0). **Elakadt:** a kör elindult, de nem fejeződött be, és régebben fut, mint a határ (alap 30 perc; Gmail-beolvasás 15, előzmény-import 60,
+  egyszeri karbantartás 120 perc). **Hibázik:** legalább 3 egymás utáni hibás kör. A worker 5 percenként néz rá („Háttérfeladat-figyelés”): új gondnál egyszer értesíti az adminokat
+  (app + push, link: Beállítások → Háttérfolyamatok), a hibaszöveg kulcs nélkül (`scrubSecrets`); megszűnéskor a jelzés törlődik, a következő gondnál újra szól. Vészleállításnál (STOP háttérfolyamatok) nem jelez.
+  A worker indulásakor az előző folyamat félbemaradt köre nem számít „futónak” (nincs hamis elakadás). Ha maga a worker áll (5 percnél régebbi életjel), értesíteni nem tud – ezt a Ma oldal és a Beállítások mutatja.
+- **Ma oldal:** Admin / Csapattag felül piros sávot lát („⚠ Háttérfolyamat-gond”, legfeljebb 3 sor + „további”), ami a Beállítások háttérfolyamatok részére visz. **Beállítások:** összesítő + feladatonként „N perce fut” / „N egymás utáni hibás kör”.
+- **Levelek-szűrők (V1.8 5.1):** „🔍 Keresés és szűrők” – keresés (tárgy, feladó neve / címe, projekt), „Ki válaszolt?” (AI megválaszolta = van önállóan kiment válasz a levelezésben; Ember megválaszolta =
+  van kimenő levél, de önálló küldés nincs; a próbaüzem nem számít), „Csak a mai levelek” (Budapest szerinti nap), „Időrendben” (a legfrissebb elöl, fontosságtól függetlenül). Sima űrlap, az URL-be kerül; a lapozás megtartja.
+  A „Rám vár”, „Minden nyitott”, „Nem igényel választ”, „Összes” a meglévő nézetekben van (Új / Döntésre vár, Lezárt / Elrejtett, Összes).
+- **Mentett szűrők (V1.8 2.: „Szűrhető kereső, mentett szűrők”; migráció 097, `src/lib/saved-filters.ts`, `/api/saved-filters`):** a Levelek és a Játékok oldal tetején „⭐ Mentett szűrők” – „+ Mostani szűrő mentése”
+  névvel, egy koppintás visszaállítja, × törli (csak a mentést). Személyes (mindenki csak a sajátját látja / törli), oldalanként legfeljebb 20; csak az oldal ismert szűrő-paramétereit tárolja (levéltartalmat nem).
+  Levelek-szűrőt csak aki a leveleket látja (Admin / Csapattag); Játékok-szűrőt bárki, aki a Játékokat látja (az Olvasó is – ez személyes beállítás, nem közös adat).
+- Levelet nem küld, AI-t nem hív.
+- Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
 ## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – munkaágon `claude/hangasszisztens` (2026-12-20)
 
 (A 83. a fejlesztő ágé.) Dani (2026-12-20): „tudok vele oda vissza beszelgetni kocsibol es tanul … en ilyet szeretnek az appon belul kezelni” → az „A” a fő irány, próbával kezdve,

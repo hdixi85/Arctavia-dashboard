@@ -171,7 +171,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <select aria-label="Állapot" value={sp.s ?? 'aktiv'} onChange={(e) => router.push(href({ s: e.target.value }))} style={{ width: 'auto', minHeight: 36 }} data-testid="g-stage">
-          <option value="aktiv">Aktív folyamatok</option><option value="">Minden állapot</option>
+          <option value="aktiv">Aktív folyamatok</option><option value="minden">Minden állapot</option>
           {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
         </select>
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>

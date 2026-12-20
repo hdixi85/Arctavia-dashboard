@@ -94,9 +94,17 @@ export async function getProject(id: string) {
  * Levél-jog nélkül (Közreműködő / Olvasó) a projektnél sem látszhat levéltartalom (2026-12-17, kódátnézés): a kapcsolt levelek tárgya,
  * a levelekből készült AI-követés bejegyzései (tárgy, idézet) és a levélből jött javaslatok kimaradnak. „Leveleket csak Admin és Csapattag lát.”
  */
-export function withoutMail<T extends { threads: unknown[]; events: { data: unknown }[] }>(d: T): T {
+export function withoutMail<T extends { threads: unknown[]; events: { data: unknown }[]; decisions?: object[]; todos?: object[] }>(d: T): T {
   const fromMail = (data: unknown) => !!data && typeof data === 'object' && ['threadId', 'messageId', 'quote', 'auto'].some((k) => k in (data as Record<string, unknown>));
-  return { ...d, threads: [], events: d.events.filter((e) => !fromMail(e.data)) };
+  // 2026-12-20 (átnézés): a levélből kiemelt AI-döntés (a partner kérdése) és a levélből lett feladat is levéltartalom
+  return { ...d, threads: [], events: d.events.filter((e) => !fromMail(e.data)),
+    ...(d.decisions ? { decisions: d.decisions.filter((x) => (x as { source?: string }).source !== 'ai') } : {}),
+    ...(d.todos ? { todos: d.todos.filter((x) => (x as { source?: string }).source !== 'level') } : {}) };
+}
+
+/** Dani 2026-12-19 (A): az üzleti kalkuláció (pénzügyi bemenetek, minimum díj, kockázat, rangsor) csak Admin és Csapattag – 2026-12-20: az olvasó utak is. */
+export function withoutFinance<T extends object>(d: T): T {
+  return { ...d, finance: null, ...('financeAt' in d ? { financeAt: null, financeVersion: null, rank: null } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------

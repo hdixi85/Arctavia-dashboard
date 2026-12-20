@@ -178,6 +178,8 @@ export async function approveAndSend(args: {
             AND NOT (x.spam_verdict IS NOT NULL AND x.spam_decided IS NULL) AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = x.id AND r.status = 'var')`, [t.id])).rowCount;
         if (!cat?.ok || (d as DraftRow & { auto_category?: string | null }).auto_category !== args.auto || d.edited || d.source === 'kezi' || !still)
           throw new SendRejected('AUTO_CHANGED', 'Az önálló küldés feltételei közben megváltoztak – nem küldjük el magától.');
+        const now = await (await import('./autonomy')).autoBlockNow(draftId);
+        if (now.length) throw new SendRejected('AUTO_CHANGED', `Az önálló küldés feltételei közben megváltoztak (${now.join(', ')}) – nem küldjük el magától.`);
       }
 
       const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
@@ -208,6 +210,8 @@ export async function approveAndSend(args: {
       const again = await jobByKey(args.idempotencyKey);
       const existing = again ?? (await q1<{ id: string; status: string }>(
         `SELECT j.id, j.status FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = $1 AND a.draft_version = $2`, [draftId, args.version]));
+      if (existing?.status === 'sikertelen')
+        return { draftId, ok: false, status: 'sikertelen', code: 'FAILED_RETRY', jobId: existing.id, message: 'Ennek a változatnak a küldése korábban nem sikerült (nem ment el). A levél „Küldések” részén az „Újrapróbálás” gombbal küldheted el.' };
       return { draftId, ok: false, status: 'mar_jovahagyva', code: 'ALREADY_APPROVED', jobId: existing?.id, message: 'Ezt a tervezetet már jóváhagyták – nem küldjük el kétszer.' };
     }
     throw e;
@@ -309,6 +313,19 @@ export async function retryJob(jobId: string, userId: string): Promise<SendOutco
   if (job.status !== 'sikertelen') return { draftId: job.draft_id, ok: job.status === 'elkuldve', status: job.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId, message: 'Nincs mit újrapróbálni.' };
   const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [job.thread_id]);
   if (t?.last_message_id !== job.thread_last_message_id) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba közben új levél érkezett – új jóváhagyás szükséges.' };
+  // 2026-12-20 (átnézés): az újrapróbálás csak a még érvényes, ugyanarra a verzióra szóló jóváhagyással mehet – különben kétszer menne ki
+  // (egy újabb jóváhagyás közben elküldte), vagy egy elvetett / elavult / átírt tervezet régi címzettjeinek
+  const chk = await q1<{ status: string; version: number; draft_version: number; optout_ack: string[] | null; other: boolean }>(
+    `SELECT d.status, d.version, a.draft_version, a.optout_ack,
+            EXISTS (SELECT 1 FROM send_jobs j2 JOIN send_approvals a2 ON a2.id = j2.approval_id WHERE a2.draft_id = d.id AND j2.id <> $1
+                     AND j2.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt', 'elkuldve')) AS other
+       FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id WHERE j.id = $1`, [jobId]);
+  if (!chk || chk.status !== 'aktiv' || chk.version !== chk.draft_version)
+    return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'DRAFT_CHANGED', message: 'A tervezet azóta megváltozott, elvetették vagy elavult – az újrapróbálás helyett hagyd jóvá az aktuális változatot.' };
+  if (chk.other) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'PENDING_SEND', message: 'Ennek a levélnek egy újabb küldése folyamatban van vagy már elment – nem küldjük el kétszer.' };
+  const ack = new Set((chk.optout_ack ?? []).map(normEmail));
+  const optedOut = (await optedOutAmong([...job.to_addrs, ...job.cc_addrs])).filter((a) => !ack.has(normEmail(a)));
+  if (optedOut.length) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'OPTED_OUT', message: `Közben leiratkozott: ${optedOut.join(', ')}. Nyisd meg a levelet, és ott döntsd el.` };
   await audit({ userId, action: 'send_retry', entityType: 'send_job', entityId: jobId });
   return executeJob(jobId, userId);
 }

@@ -21,7 +21,7 @@ import { voiceStatus } from '@/lib/voice/agent';
 import { listGrants, mcpEnabled } from '@/lib/mcp/oauth';
 import { autoReadMode } from '@/lib/auto-read';
 import { stopsView } from '@/lib/stops';
-import { workerJobs } from '@/lib/worker-jobs';
+import { FAIL_STREAK_ALERT, jobIssues, workerJobs } from '@/lib/worker-jobs';
 import { StopsPanel } from './StopsPanel';
 import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
@@ -130,11 +130,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <div>Háttérfeldolgozó utoljára jelentkezett: <b data-testid="worker-heartbeat">{wj.heartbeat ? when(wj.heartbeat) : 'még nem'}</b>
             {wj.heartbeat && Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000 && <span className="b-bad"> – több mint 5 perce nem fut!</span>}
             {stops.workers.on && <span className="b-bad"> · ⛔ leállítva (csak a Gmail-beolvasás fut)</span>}</div>
+          {(() => { const iss = jobIssues(wj.jobs, { stopped: stops.workers.on }); return iss.length ? <div className="alert bad" data-testid="worker-issues">
+            {iss.length} feladattal gond van (elakadt: legalább 30 perce fut – a Gmail-beolvasásnál 15 –, vagy legalább {FAIL_STREAK_ALERT} egymás utáni kör hibás). Az adminok értesítést kapnak róla (a figyelő 5 percenként néz rá).</div> : null; })()}
           {wj.jobs.length === 0 ? <div className="muted">Még nincs adat (a háttérfeldolgozó első köre után jelenik meg).</div> : wj.jobs.map((j) => {
             const bad = !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at));
+            const issue = jobIssues([j], { stopped: stops.workers.on })[0];
             return (
               <div key={j.name} className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="worker-job" data-bad={bad ? '1' : '0'}>
-                <span className={`badge ${bad ? 'b-bad' : 'b-ok'}`}>{bad ? 'Hiba' : 'OK'}</span><b>{j.name}</b>
+                <span className={`badge ${bad || issue ? 'b-bad' : 'b-ok'}`}>{issue?.kind === 'elakadt' ? 'Elakadt' : bad ? 'Hiba' : 'OK'}</span><b>{j.name}</b>
+                {issue && <span className="b-bad tiny" data-testid="worker-job-issue">{issue.kind === 'elakadt' ? `${issue.minutes} perce fut` : `${issue.streak} egymás utáni hibás kör`}</span>}
                 <span className="muted">utolsó futás {when(j.last_run_at)}{j.failures ? ` · ${j.failures} / ${j.runs} hibás kör` : ''}{j.skipped_at && stops.workers.on ? ' · szünetel' : ''}</span>
                 {bad && j.last_error && <div className="tiny b-bad" style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{j.last_error}</div>}
               </div>

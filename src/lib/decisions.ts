@@ -36,8 +36,10 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   nincs_elutasitasi_alap: 'Elutasítás, de az előszűrés nem bukott el biztosan',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
+  visszanyitva: 'Kézzel visszanyitott levelezés',
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
+  kuldes_sikertelen: 'A küldés nem sikerült – újrapróbálás kell',
   varakozas: 'Hamarosan magától kimegy',
 };
 /** Ezek nem emberi döntést jelentenek: a tervezet magától kimegy / épp megy / a Claude még dolgozik rajta. */
