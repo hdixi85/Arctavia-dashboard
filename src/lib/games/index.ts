@@ -160,6 +160,11 @@ export async function linkThread(threadId: string): Promise<string | null> {
   // Dani 2026-12-19: nem játékról szóló üzleti ajánlat (adatlicenc, szolgáltatás) – nem lesz belőle játék-adatlap
   if (t.mail_kind === 'adatlicenc' || t.mail_kind === 'szolgaltatas') return done(null);
 
+  // proaktív fejlesztő-megkeresés (2026-12-20): a mi megkereső levelünk szála ahhoz a játékhoz tartozik, amelyikről írtunk (nem lesz belőle új adatlap)
+  const dev = await q1<{ game_id: string }>(`SELECT d.game_id FROM dev_outreach d JOIN mail_threads mt ON mt.provider_thread_id = d.provider_thread_id
+    WHERE mt.id = $1 AND d.provider_thread_id IS NOT NULL ORDER BY d.sent_at DESC NULLS LAST LIMIT 1`, [threadId]);
+  if (dev) return done(dev.game_id);
+
   // Belső levelezés (pl. Márk tesztje): csak akkor kötjük, ha pontosan EGY ismert játék neve szerepel benne
   if (t.internal) {
     const text = normName(`${t.subject} ${msgs.map((m) => m.body_text).join(' ')}`);

@@ -173,6 +173,8 @@ export async function pendingForChat() {
     gameMerges: { open: mergeOpen, fetch: '/api/ingest/game-merges', submit: '/api/ingest/game-merges' },
     // YouTuber-felkutatás (Dani 2026-12-18): a jóváhagyott („OK”) creatorok megkereső levelét a Claude írja meg – piszkozat lesz, Dani az „Elküldöm” gombbal küldi
     outreachRequests: { open: await openRequestCount(), fetch: '/api/ingest/outreach', submit: '/api/ingest/outreach' },
+    // proaktív fejlesztő-megkeresés (V1.8 6., Dani 2026-12-20): az admin kérésére a Claude megírja az első levelet egy „Érdekel” jelölésű játék fejlesztőjének – piszkozat lesz, az admin az „Elküldöm” gombbal küldi
+    devOutreach: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outreach WHERE status = 'chatre_var'`))?.n ?? 0, fetch: '/api/ingest/dev-outreach', submit: '/api/ingest/dev-outreach' },
     // Social Inbox (V1.8 14.3, Dani 2026-12-19): a saját közösségi fiókjaink kommentjei / üzenetei – prioritás, összefoglaló, válaszjavaslat (csak AI-engedélyezett fióknál); semmi nem megy ki
     socialInbox: { open: await socialOpen(), fetch: '/api/ingest/social', submit: '/api/ingest/social' },
     // spam (Dani 2026-12-15): a Gmail Spam mappájának chatre váró levelei (csak javaslat; áthelyezni ember dönt)

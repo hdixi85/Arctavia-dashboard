@@ -9,6 +9,7 @@ import { gameCards } from '@/lib/game-cards';
 import { getProjSettings } from '@/lib/project-score-db';
 import { cleanQuery, listSaved } from '@/lib/saved-filters';
 import { SavedFilters } from '@/components/SavedFilters';
+import { devOutreachCounts } from '@/lib/dev-outreach';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,11 +46,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   // mentett szűrők (V1.8 2.): a mostani szűrő-paraméterek, személyenként
   const current = cleanQuery('jatekok', sp);
   const saved = user ? await listSaved(user.id, 'jatekok') : [];
+  // proaktív fejlesztő-megkeresés: jóváhagyásra váró levelek száma (csak admin)
+  const outreachWaiting = user?.role === 'admin' ? (await devOutreachCounts()).waiting : 0;
   return (
     <>
       <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
       {user && <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />}
-      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
+      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} outreachWaiting={outreachWaiting} />
     </>
   );
 }

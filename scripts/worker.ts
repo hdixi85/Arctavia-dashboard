@@ -44,6 +44,7 @@ import { autoSendTick } from '../src/lib/autonomy';
 import { recoverStuckJobs } from '../src/lib/send';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
+import { detectDevOutreachEvents, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
 import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
@@ -244,7 +245,7 @@ async function oneTime() {
   } catch (e) { jobError('újrasorolás hiba', e); }
 }
 let outreachBusy = false;
-/** Creator-megkeresések: a TE indításodra sorba állított e-mailek egyesével, napi limittel és 2–4 perc szünettel; válaszfelismerés. */
+/** Creator- és fejlesztő-megkeresések: a TE indításodra sorba állított e-mailek egyesével, közös napi limittel és 2–4 perc szünettel; válasz- és visszapattanás-felismerés. */
 async function outreach() {
   if (outreachBusy) return;
   outreachBusy = true;
@@ -255,6 +256,13 @@ async function outreach() {
     if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
     const n = await detectOutreachReplies();
     if (n) console.log(new Date().toISOString(), 'creator-megkeresés: válasz érkezett:', n);
+    // proaktív fejlesztő-megkeresés (2026-12-20): ugyanebben a sorban, a creator-küldés UTÁN – a közös napi limit és a két küldés közti szünet így nem csúszik el
+    const ds = await recoverStuckDevOutreach();
+    if (ds.moved || ds.reconciled) console.log(new Date().toISOString(), 'fejlesztő-megkeresés: megszakadt küldés', ds);
+    const dr = await devOutreachSendTick();
+    if (dr === 'kuldve' || dr === 'hiba') console.log(new Date().toISOString(), 'fejlesztő-megkeresés:', dr);
+    const ev = await detectDevOutreachEvents();
+    if (ev.linked || ev.replied || ev.bounced) console.log(new Date().toISOString(), 'megkeresés: szál / válasz / visszapattanás', JSON.stringify(ev));
   } catch (e) { jobError('creator-megkeresés hiba', e); }
   finally { outreachBusy = false; }
 }

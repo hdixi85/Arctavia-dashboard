@@ -37,7 +37,8 @@ export const chatRunConfigured = () => config() !== null;
 /** Ami miatt érdemes a chatet elindítani: válaszra váró levelezés és „Mit változtassak?” kérés (a háttérmunkák a rendes futásra várnak). */
 export async function chatWork(): Promise<number> {
   const p = await pendingForChat();
-  return p.threads.length + (p.coachRequests?.open ?? 0);
+  // proaktív fejlesztő-megkeresés: az admin „Megkeresés” kérése is elindíthatja (Dani ne várjon a következő kétórás futásig)
+  return p.threads.length + (p.coachRequests?.open ?? 0) + (p.devOutreach?.open ?? 0);
 }
 
 export async function maybeStartChatRun(userId: string, fetchImpl: typeof fetch = fetch): Promise<ChatRunResult> {

@@ -24,7 +24,7 @@ const Src = ({ f }: { f: { url: string; quote: string } }) => <> (<a className="
  * Projektkereső (Dani 2026-12-17): Projekt-pont (100; külön pontozás, a hiányzó adat 0), alatta a Publisher Score első szűrése („szerzett / 60”), potenciál-mondat, fejlesztő és kiadó külön,
  * forrás-linkek; Érdekel / Nem érdekel – módosítható, levelet nem ír és nem küld. Minden állítás forrással (az app szó szerint ellenőrizte).
  */
-function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDecide: boolean }) {
+function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: ScoutCard; canDecide: boolean; canOutreach: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -34,6 +34,16 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
     setBusy(false);
     if (!r.ok) { setMsg((r.data as { error?: string })?.error ?? 'Nem sikerült.'); return; }
     setMsg(decision ? `Mentve: ${DEC[decision]}. Levelet nem ír és nem küld; bármikor módosítható.` : 'Döntés visszavonva – újra a nyitottak között.');
+    router.refresh();
+  };
+  // proaktív fejlesztő-megkeresés (Dani 2026-12-20: „Egyelore csak admin”): a Claude megírja az első levelet – piszkozat lesz, semmi nem megy ki
+  const requestOutreach = async () => {
+    setBusy(true); setMsg('');
+    const r = await api(`/api/games/${gameId}/dev-outreach`, 'POST', {});
+    setBusy(false);
+    if (!r.ok) { setMsg((r.data as { error?: string })?.error ?? 'Nem sikerült.'); return; }
+    const run = (r.data as { run?: string | null })?.run;
+    setMsg(`Kérve: a Claude megírja az első levelet${run ? ` (${run})` : ''}. Jóváhagyás nélkül nem megy ki – a Fejlesztő-megkeresések között látod.`);
     router.refresh();
   };
   const p = s.points;
@@ -101,7 +111,14 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
           <button type="button" className={`btn small ${s.decision === 'nem_erdekel' ? '' : 'ghost'}`} disabled={busy || s.decision === 'nem_erdekel'} onClick={() => decide('nem_erdekel')} aria-pressed={s.decision === 'nem_erdekel'} data-testid="scout-no">Nem érdekel</button>
           {s.decision && <button type="button" className="btn ghost small" disabled={busy} onClick={() => decide(null)} data-testid="scout-reset">Visszavonás</button>}
         </>}
+        {canOutreach && s.decision === 'erdekel' && !s.outreach && (
+          <button type="button" className="btn small" disabled={busy} onClick={requestOutreach} data-testid="dev-outreach-request">✉ Megkeresés</button>
+        )}
       </div>
+      {canOutreach && s.outreach && (
+        <div className="tiny" data-testid="dev-outreach-state"><b>Megkeresés:</b> {s.outreach.label}{s.outreach.at ? <span className="muted"> ({s.outreach.at})</span> : null}
+          {' '}· <Link className="lnk" href="/jatekok/megkeresesek">Fejlesztő-megkeresések</Link></div>
+      )}
       {msg && <div className="tiny" role="status" data-testid="scout-msg">{msg}</div>}
     </div>
   );
@@ -143,7 +160,7 @@ function Mail({ gameId, count }: { gameId: string; count: number }) {
   );
 }
 
-export function GameCards({ cards, canDecide = false }: { cards: GameCard[]; canDecide?: boolean }) {
+export function GameCards({ cards, canDecide = false, canOutreach = false }: { cards: GameCard[]; canDecide?: boolean; canOutreach?: boolean }) {
   return (
     <div className="gfeat" data-testid="game-cards">
       {cards.map((g) => (
@@ -165,7 +182,7 @@ export function GameCards({ cards, canDecide = false }: { cards: GameCard[]; can
             <div className="stack ginfo" style={{ gap: 4 }} data-testid="game-card-info">
               <div className="tiny" style={{ fontWeight: 600 }}>Mit tudunk róla</div>
               {g.mail?.summary && <div className="small" data-testid="game-card-summary">{g.mail.summary}</div>}
-              {g.scout && <Scout gameId={g.id} s={g.scout} canDecide={canDecide} />}
+              {g.scout && <Scout gameId={g.id} s={g.scout} canDecide={canDecide} canOutreach={canOutreach} />}
               {g.mail && (
                 <div className="tiny" data-testid="game-card-mailcount">
                   <b>Levélváltás:</b> {g.mail.messages} levél (tőlük {g.mail.inbound}, tőlünk {g.mail.outbound}){g.mail.threads > 1 ? `, ${g.mail.threads} levelezésben` : ''}{g.mail.lastAt ? ` · utolsó: ${g.mail.lastAt}` : ''}

@@ -1159,6 +1159,26 @@ Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens
 - Levelet nem küld, AI-t nem hív.
 - Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
 
+## 84. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – munkaágon
+Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem erdekel gomb is es akkor lekerul a listarol. Nem kell tiltolistara kerulnie. Egyelore csak admin a tobbi ok.”; a gomb „Mindkét helyre”; indítás: „Ok mehet”.
+- **Menet (migráció 098, `src/lib/dev-outreach.ts`):** Projektkereső → „Érdekel” kártya → „✉ Megkeresés” (csak admin; csak ha a játékkal még nincs levelezésünk, és még nem kerestük meg) →
+  kérés a Claude-nak (`GET/POST /api/ingest/dev-outreach`, pendingben `devOutreach.open`; a kézi „Frissítés most” / a gomb a Claude-futást is indítja, 10 percenként max. 1) → a Claude megírja az angol első levelet →
+  az app ellenőrzi → **piszkozat** → Játékok → „Megkeresések” (`/jatekok/megkeresesek`, csak admin) → átírható → **„Elküldöm”** (megerősítéssel, a látott verzióval) → küldési sor → a worker küldi (info@-ról, Márk CC).
+- **Az app ellenőrzése (a Claude szövegén):** teljes szöveg (nincs kitöltendő rész); nincs ár / díj / összeg; nincs ígéret vagy üzleti feltétel (szerződés, bevételmegosztás, előleg, finanszírozás, garancia, kizárólagosság, marketingbüdzsé);
+  nincs részletes adatkérés (wishlist, eladás, bevétel – az V1.8 6.1 szerint az előszűrés utáni levél); minden legalább kétjegyű szám csak akkor, ha a játék adataiban (felderítés, bolti szöveg, stúdió-kutatás) szó szerint szerepel.
+- **Címzett:** a stúdió-kutatás ellenőrzött nyilvános címe; ha nincs, a Claude forrással adott címe – az app lekéri az oldalt, és csak akkor fogadja el, ha az idézet szó szerint ott van és a cím benne van; különben „Nincs cím”, az admin kézzel adja meg.
+  Saját cím, leiratkozott cím (opt-out) és kézbesíthetetlen cím nem lehet címzett.
+- **„Nem érdekel” mindkét helyen:** a piszkozaton (csak admin) → a megkeresés lekerül, a játék a Projektkeresőben „Nem érdekel” lesz; a felderítési listán (Admin / Csapattag, a meglévő gomb) → a nyitott megkeresés is lekerül.
+  Nem tiltólista: visszaállítható, utána újra kérhető.
+- **Kézbesíthetetlen cím (bounce):** a postafiók-szolgáltató (mailer-daemon / postmaster) végleges hibaüzenete a mi levelezésünkben, a címzett címével → „Visszapattant”, a cím a kézbesíthetetlenek közé kerül (oda többé nem megy
+  megkeresés – a creator-megkeresés is ezt nézi), a kézbesítési értesítés levelezése „Nem igényel választ” (ha az az utolsó levél, és kézzel nem állították), értesítés az adminoknak. A késleltetési értesítés („Delay”) nem bounce.
+  Visszapattant megkeresésből „Új cím” → új piszkozat másik címre. A listáról az admin leveheti a címet. A creator-megkeresésnél a mailer-daemon levele eddig „válaszolt”-nak számított – javítva („Visszapattant”).
+- **Válasz:** a fejlesztő válasza a levelezésben → „Válaszolt”, a levelezés a játékhoz kötődik (nem lesz belőle új adatlap); a házon kívül-válasz nem számít. A levelezés a szokásos módon (Claude-választerv, jóváhagyás) megy tovább.
+- **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
+- Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
+- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
+- Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 36. blokk. Képernyőképek: `kepernyokepek-24/`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
