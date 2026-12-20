@@ -14,6 +14,7 @@ import { OwnFinanceCard } from '@/components/OwnFinanceCard';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
 import { socialCounts } from '@/lib/social';
+import { issueText, jobHealth } from '@/lib/worker-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   // Social Inbox (14.3): nyitott kommentek / üzenetek – Admin / Csapattag
   const social = staff ? await socialCounts().catch(() => null) : null;
   const socialOpen = social ? social.uj + social.valaszra_var : 0;
+  // elakadt / ismétlődően hibázó háttérfeladat (4. csomag, Dani 2026-12-20) – Admin / Csapattag (a Beállításokban is ők látják)
+  const health = staff ? await jobHealth().catch(() => null) : null;
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
@@ -42,6 +45,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>
+      {health && (health.workerDown || health.issues.length > 0) && <a href="/beallitasok#hatter" className="alert bad" role="alert" data-testid="ma-job-alert" style={{ display: 'block', textDecoration: 'none' }}>
+        <b>⚠ Háttérfolyamat-gond</b>
+        {health.workerDown && <div>A háttérfeldolgozó több mint 5 perce nem jelentkezett (levélszinkron, emlékeztetők, önálló küldés áll).</div>}
+        {health.issues.slice(0, 3).map((i) => <div key={i.name} data-testid="ma-job-issue">{issueText(i)}</div>)}
+        {health.issues.length > 3 && <div>+ {health.issues.length - 3} további</div>}
+        <div className="tiny">Részletek: Beállítások → Háttérfolyamatok állapota ›</div></a>}
       <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />

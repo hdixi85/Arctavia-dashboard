@@ -62,6 +62,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
+    'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi
   };
   return map[seg] ?? 'admin';   // ismeretlen új végpont: alapból csak admin (biztonságos alapértelmezés)
 }
