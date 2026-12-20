@@ -423,3 +423,18 @@ html, body { overflow-x: clip; }
 [data-testid=ov-more-info] > summary { min-height: 50px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 [data-testid=overview] .fcard { border-radius: 16px; border: 0; background: var(--surface); }
 :root[data-scheme="dark"] [data-testid=overview] .exec b { color: var(--ink); }
+
+/* ===== Projektek (UI-szál, 6. szakasz) – a lista a Levelek kártyáinak nyelvén ===== */
+.p-line { margin: 7px 0 0; font-size: 14.5px; line-height: 20px; letter-spacing: -0.2px; color: var(--sub); }
+.p-line b { color: var(--ink); }
+.p-meta { margin-top: 8px; font-size: 12.5px; color: var(--quiet); }
+.chips .chip { border-color: transparent; background: var(--surface); color: var(--sub); }
+.chips .chip[aria-current="true"] { background: var(--soft); color: var(--brand); }
+/* a régi keretes listák (.list / .lrow) is a minta vonalas listájára igazodnak */
+.list { background: transparent; border: 0; border-radius: 0; }
+.list > .lrow { padding: 12px 0; border-top: 1px solid var(--line); }
+.list > .lrow:first-child { border-top: 0; }
+/* szakaszcímek és kártyák az egész appban a minta nyelvén: félkövér cím, keret nélküli lágy lap */
+.section-title { margin: 22px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -0.6px; text-transform: none; color: var(--ink); }
+.card { border: 0; border-radius: 16px; }
+.card.neg { border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); }
