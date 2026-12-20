@@ -2334,8 +2334,8 @@ try {
       const nCards = await cards.count();
       const whys = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-why]').allTextContents();
       const props = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-proposal]').allTextContents();
-      check('Döntésre vár: a nem magától kimenő levelek is benne vannak, mindegyiken „Miért te?” és „Javaslatom”', nCards > 0 && whys.length === nCards && props.length === nCards
-        && whys.every((w) => w.startsWith('Miért te?') && w.length > 12) && props.every((x) => x.startsWith('Javaslatom:')), `${nCards} · ${whys[0] ?? ''} · ${props[0] ?? ''}`);
+      check('Döntésre vár: a nem magától kimenő levelek is benne vannak, mindegyiken „Miért te?” és „AI javaslat”', nCards > 0 && whys.length === nCards && props.length === nCards
+        && whys.every((w) => w.startsWith('Miért te?') && w.length > 12) && props.every((x) => x.startsWith('AI javaslat:')), `${nCards} · ${whys[0] ?? ''} · ${props[0] ?? ''}`);
       check('Döntésre vár: Elküldöm és Átírom gomb minden levélkártyán', (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-send]').count()) === nCards
         && (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-edit]').count()) === nCards);
       check('Döntésre vár: nincs vízszintes túlcsordulás', await noOverflow());
@@ -2356,9 +2356,14 @@ try {
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=ov-item]');
       const lines = await page.locator('[data-testid=ov-item] [data-testid=decision-lines]').count();
-      check('Ma: a nálad lévő levélkártya egyszerű (Miért te? + Javaslatom, Elküldöm / Átírom)', lines > 0
+      check('Ma: a nálad lévő levélkártya egyszerű (Miért te? + AI javaslat, Elküldöm / Átírom)', lines > 0
         && (await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-rewrite]').count()) === lines
         && ((await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-ok]').first().textContent()) ?? '') === 'Elküldöm', String(lines));
+      // Dani 2026-12-20: minden kártya egyforma – Miért te? / Miért látod? + AI javaslat + Elküldöm · Átírom · Nincs válasz
+      const nItems = await page.locator('[data-testid=ov-item]').count();
+      check('Ma: minden levélkártya egyforma (Miért … + AI javaslat, Átírom és Nincs válasz gomb)', nItems > 0 && lines === nItems
+        && (await page.locator('[data-testid=ov-item] [data-testid=ov-noreply]').count()) === nItems
+        && (await page.locator('[data-testid=ov-item] [data-testid=decision-proposal]').allTextContents()).every((x) => x.startsWith('AI javaslat:')), `${lines} / ${nItems}`);
       await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines])').first().screenshot({ path: `${SHOTS}/122-ma-dontesi-kartya.png` });
     }
     // 🌙 esti jelentés (Dani 2026-12-17: „mehet” – H–P 18:30, Ma oldal + értesítés): a worker egy ütemének megfelelője, rögzített csütörtök 19:00-val

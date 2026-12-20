@@ -4,14 +4,21 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { SendSheet } from './SendSheet';
 import type { DecisionInfo } from '@/lib/decisions';
+import { api } from './api';
 
-/** „Miért te?” + „Javaslatom” – a döntési kártya két sora (Dani 2026-12-17). */
-export function DecisionLines({ d }: { d: DecisionInfo }) {
+/**
+ * „Miért te?” + „AI javaslat” – a kártya két sora (Dani 2026-12-17; 2026-12-20: minden levélkártya ugyanígy néz ki, az AI javaslat röviden azt is mondja,
+ * mit válaszolna). Magától kimenő levélnél a „Miért te?” helyén „Miért látod?” (nem döntés).
+ */
+export function DecisionLines({ d, summary, auto }: { d?: Pick<DecisionInfo, 'why' | 'proposal'> | null; summary?: string | null; auto?: { why: string } | null }) {
+  const p = d?.proposal ?? null;
+  const label = p && p.label !== 'Javaslatom' ? p.label : '';
+  const text = (summary ?? '').trim() || p?.why || '';
   return (
     <div className="stack" style={{ gap: 2 }} data-testid="decision-lines">
-      <div className="small" data-testid="decision-why"><b>Miért te?</b> {d.why}</div>
-      <div className="small" data-testid="decision-proposal"><b>Javaslatom:</b>{' '}
-        {d.proposal ? (d.proposal.label === 'Javaslatom' ? <>{d.proposal.why}</> : <><b>{d.proposal.label}</b>{d.proposal.why ? ` – ${d.proposal.why}` : ''}</>) : <span className="muted">a Claude a következő futáskor írja meg</span>}
+      <div className="small" data-testid="decision-why">{d ? <><b>Miért te?</b> {d.why}</> : <><b>Miért látod?</b> {auto?.why ?? 'Válaszra vár.'}</>}</div>
+      <div className="small" data-testid="decision-proposal"><b>AI javaslat:</b>{' '}
+        {label || text ? <>{label && <b>{label}</b>}{label && text ? ' – ' : ''}{text}</> : <span className="muted">a Claude a következő futáskor írja meg</span>}
       </div>
     </div>
   );
@@ -21,10 +28,19 @@ export function DecisionLines({ d }: { d: DecisionInfo }) {
 export function DecisionButtons({ d, threadId, onSend }: { d: DecisionInfo; threadId: string; onSend?: () => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const noReply = async () => {
+    if (!confirm('Lezárod válasz nélkül? Eltűnik a listából (a Gmailben semmi nem törlődik).')) return;
+    setBusy(true);
+    const r = await api<{ error?: string }>(`/api/threads/${threadId}/action`, 'POST', { type: 'nem_igenyel' });
+    setBusy(false);
+    if (!r.ok) alert(r.data?.error ?? 'Nem sikerült.'); else router.refresh();
+  };
   return (
     <div className="row" style={{ gap: 6 }}>
       <button className="tbtn" onClick={(e) => { e.preventDefault(); if (onSend) onSend(); else setOpen(true); }} data-testid="decision-send">Elküldöm</button>
       <Link className="tbtn sub" href={`/levelek/${threadId}`} data-testid="decision-edit">Átírom</Link>
+      <button className="tbtn sub" disabled={busy} onClick={(e) => { e.preventDefault(); void noReply(); }} data-testid="decision-noreply">Nincs válasz</button>
       {open && <SendSheet draftId={d.draftId} mode="lista" onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
     </div>
   );

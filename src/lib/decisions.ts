@@ -113,3 +113,28 @@ const shorten = (s: string, n: number) => {
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '));
   return (end > n * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…');
 };
+
+/**
+ * Dani 2026-12-20 („az első kettő levél is ugyanúgy nézzen ki”): a Ma oldalon a magától kimenő / még feldolgozás alatt álló levelezés is
+ * ugyanazt a kártyát kapja – a „Miért te?” helyén az, hogy miért nem kell döntenie. Ez NEM döntés: a számlálókba (Döntésre vár) nem kerül bele.
+ */
+export type AutoNote = { why: string };
+export const autoNotes = cache(autoNotesRaw);
+async function autoNotesRaw(now = new Date()): Promise<Map<string, AutoNote>> {
+  const out = new Map<string, AutoNote>();
+  for (const w of await autoWaiting()) {
+    if (!w.reasons.length || !w.reasons.every((r) => TRANSIENT.has(r.code))) continue;
+    const codes = new Set(w.reasons.map((r) => r.code));
+    const cat = w.categoryLabel ? ` (${w.categoryLabel})` : '';
+    let why: string;
+    if (codes.has('kuldes_folyamatban')) why = 'Nem kell döntened – épp most megy ki.';
+    else if (codes.has('ai_var')) why = 'Még nem kell döntened – a Claude még dolgozik rajta.';
+    else if (codes.has('pont_var')) why = 'Még nem kell döntened – a Claude előbb pontozza a játékot, utána dől el, kimehet-e magától.';
+    else {
+      const min = w.sendAt ? Math.ceil((new Date(w.sendAt).getTime() - now.getTime()) / 60_000) : 0;
+      why = min > 0 ? `Nem kell döntened – kb. ${min} perc múlva magától kimegy${cat}.` : `Nem kell döntened – hamarosan magától kimegy${cat}.`;
+    }
+    out.set(w.threadId, { why });
+  }
+  return out;
+}
