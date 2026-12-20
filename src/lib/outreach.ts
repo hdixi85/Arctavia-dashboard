@@ -249,6 +249,8 @@ export async function approveOutreach(id: string, version: number, userId: strin
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
   const oo = await draftOptedOut(d.creator_id, d.to_email);
   if (oo) throw new ConflictError('OPTED_OUT', OPTED_OUT_MSG(oo));
+  if (d.channel === 'email' && d.to_email && await q1(`SELECT 1 FROM undeliverable_emails WHERE email = $1 AND cleared_at IS NULL`, [normEmail(d.to_email)]))
+    throw new ConflictError('UNDELIVERABLE', 'A cím kézbesíthetetlen (korábban visszapattant) – adj meg másik címet a creatornál.');
   if (d.status === 'jovahagyva' && d.version === version) return { already: true };
   if (d.version !== version) throw new ConflictError('VERSION_CONFLICT', 'A szöveg közben változott – nézd át újra, és az új verziót hagyd jóvá.');
   if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
@@ -321,9 +323,21 @@ export function gapSeconds(id: string): number {
 }
 
 /** Worker: egy sorban álló e-mail kiküldése, ha a napi limit és a szünet engedi. Visszaadja, küldött-e. */
+/**
+ * A napi megkeresési keret felhasználása az utolsó 24 órában: creator- ÉS fejlesztő-megkeresés együtt (CLAUDE.md: napi max. 25 megkeresés), a küldés alattiakkal;
+ * last = a legutóbbi küldés (a két küldés közti szünethez).
+ */
+export async function outreachUsage(now = new Date()): Promise<{ n: number; last: string | null }> {
+  const r = await q1<{ n: number; last: string | null }>(`SELECT coalesce(sum(n), 0)::int AS n, max(last) AS last FROM (
+      SELECT count(*) AS n, max(sent_at) AS last FROM outreach_drafts
+        WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))
+      UNION ALL
+      SELECT count(*), max(sent_at) FROM dev_outreach WHERE (sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo')) x`, [now.toISOString()]);
+  return r ?? { n: 0, last: null };
+}
+
 export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'nincs' | 'limit' | 'szunet' | 'hiba'> {
-  const used = await q1<{ n: number; last: string | null }>(`SELECT count(*)::int AS n, max(sent_at) AS last FROM outreach_drafts
-    WHERE NOT sent_manually AND ((sent_at > $1::timestamptz - interval '24 hours') OR status IN ('kuldes_alatt', 'ellenorizendo'))`, [now.toISOString()]);
+  const used = await outreachUsage(now);
   const next = await q1<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'sorban' ORDER BY queued_at, id LIMIT 1`);
   if (!next) return 'nincs';
   if (await emailStopped()) return 'szunet';                 // 20. vészleállítás: a sor megmarad, semmi nem megy ki
@@ -338,6 +352,7 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
   const oo = await draftOptedOut(claimed.creator_id, claimed.to_email);
   if (oo) return fail(`Közben leiratkozott (${oo}) – nem küldtük el.`);
   if (claimed.approved_version !== claimed.version || !claimed.to_email || !isValidEmail(claimed.to_email)) return fail('A jóváhagyott verzió vagy a cím nem érvényes – nem küldtük el.');
+  if (await q1(`SELECT 1 FROM undeliverable_emails WHERE email = $1 AND cleared_at IS NULL`, [normEmail(claimed.to_email)])) return fail('A cím kézbesíthetetlen (korábban visszapattant) – nem küldtük el.');
   if (hasMissing(claimed.subject) || hasMissing(claimed.body)) return fail('Hiányzó adat a szövegben – nem küldtük el.');
   const cfg = await getSendConfig();
   try {
@@ -388,6 +403,8 @@ export async function detectOutreachReplies(): Promise<number> {
           JOIN mail_threads t ON t.id = m.thread_id
           WHERE d2.status = 'elkuldve' AND d2.channel = 'email' AND (t.provider_thread_id = d2.provider_thread_id OR lower(m.from_addr) = lower(d2.to_email))
             AND NOT (split_part(lower(m.from_addr), '@', 2) = ANY($1::text[]))
+            -- a kézbesítési értesítés (mailer-daemon / postmaster) nem válasz – azt a detectDevOutreachEvents „visszapattant”-ként kezeli
+            AND split_part(lower(m.from_addr), '@', 1) NOT IN ('mailer-daemon', 'postmaster', 'mail-daemon', 'mailerdaemon')
           ORDER BY d2.id, m.sent_at) x
     WHERE d.id = x.id RETURNING d.id`, [teamDomains()]);
   return r.length;
