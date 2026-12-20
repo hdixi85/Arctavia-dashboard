@@ -4,14 +4,14 @@ Dani döntései (2026-12-20): a hangasszisztens **az appon belül** legyen (az �
 Anthropic API-kredit kell hozzá, havi kerettel. A cél: kocsiból oda-vissza beszélgetni, válaszol, ajánl, cselekszik és tanul.
 
 ## Lépések
-1. **Próba – csak kérdez és felolvas (ez kész a munkaágon).** Semmit nem módosít, levelet nem küld.
-2. **Cselekvés szóban (csak admin)** – Dani döntése (2026-12-20, „1. Mindent 2. Ok 3. Jó”):
+1. **Próba – csak kérdez és felolvas.** Élesben (PR #102, 2026-12-20).
+2. **Cselekvés szóban (csak admin)** – kész a munkaágon (2026-12-20). Dani döntése (2026-12-20, „1. Mindent 2. Ok 3. Jó”):
    levél elküldése, tervezet átírása, szabály élesítése, projektdöntés, feladat / jegyzet, spam / lezárás – koppintás nélkül.
    Előtte hangosan elmondja, mit fog tenni (levélnél a teljes szöveget), és csak az „igen, csináld”-ra hajtja végre (a szerver is ellenőrzi);
    a levél 10 percig sorban vár, „állítsd le” szóra vagy az appban visszavonható; minden szóbeli döntés naplózva (ez a rögzített jóváhagyás).
    Ár, pénzügyi ajánlat, szerződés / NDA / kizárólagosság: mehet, ha Dani szóban kifejezetten így mondja (az ő szava a forrás, naplózva).
    Márk (Csapattag) kérdezhet, de szóbeli végrehajtást csak admin indíthat. Külön kétlépcsős azonosítás nem kell (a belépett app elég).
-3. **Tanulás és ajánlás** – „mostantól…” → felolvasás + „igen” után aktív közös szabály; emlékszik a korábbi beszélgetésekre (az emlékek láthatók, törölhetők);
+3. **Tanulás és ajánlás** – kész a munkaágon (2026-12-20): „mostantól…” → felolvasás + „igen” után aktív közös szabály; emlékszik a korábbi beszélgetésekre (az emlékek láthatók, törölhetők);
    megnyitáskor röviden elmondja a napot és javasol.
 
 ## 1. lépés – hogyan működik
@@ -41,3 +41,22 @@ Anthropic API-kredit kell hozzá, havi kerettel. A cél: kocsiból oda-vissza be
    Figyeld: felismeri-e a magyar beszédet; felolvassa-e a választ; a válasz után magától újra hallgat-e; lezárt képernyővel mi történik.
 
 Kód: `src/lib/voice/agent.ts`, `src/app/(app)/hang/`, `/api/voice`, `/api/settings/voice`, migráció `100_voice.sql`. Tesztek: `tests/voice.test.ts`, e2e 33. szakasz.
+
+## 2–3. lépés – hogyan működik (munkaágon, 2026-12-20)
+- **Javaslat-eszközök (csak admin):** levél elküldése (a választerv, vagy átírt teljes szöveggel), tervezet átírása küldés nélkül, közös szabály („mostantól…”),
+  feladat (felelős, határidő, prioritás – csak ha Dani mondta), jegyzet játékhoz / projekthez, Publisher Score döntés (Kell / Nem kell / További adat), lezárás („nem igényel választ”) vagy spamnek jelölés.
+- **A modell nem tud végrehajtani.** A javaslat a pontos tartalommal az adatbázisba kerül (`voice_actions`), a felolvasást a SZERVER rakja össze (levélnél címzett, másolat és a teljes szöveg), a végén: „Mehet?”.
+- **Végrehajtás csak a következő mondat egyértelmű „igen”-jére** – ezt a szerver dönti el, AI-hívás nélkül (`classifyReply`): rövid igenlés (igen, mehet, oké, küldd, rendben…) tagadás és „de / viszont / inkább…” nélkül.
+  „Nem / ne / mégse / állj” → elvetve. Bármi más → nem hajtja végre (a modell kapja a mondatot). Egy újabb kérdés után vagy 10 perc múlva a javaslat lejár. A Hang oldalon „Igen, mehet” / „Nem” gomb is van.
+- **Levél:** jóváhagyás után 10 percig vár („Kimenő levelek” a Hang oldalon, „Visszavonás” gomb; szóban „állítsd le” → azonnal visszavonja), utána a worker a szokásos jóváhagyás + küldés útvonalon küldi
+  (Márk CC / BCC a beállítás szerint, vészleállítás, leiratkozás, kitöltetlen rész, friss levelezés ellenőrzése; a jóváhagyó Dani). Ha a 10 perc alatt új levél jön a levelezésbe, nem megy ki – értesítés az okkal.
+  Kiment / nem ment ki → értesítés.
+- **Átírt szöveg:** kitöltetlen rész nem lehet benne; összeg / százalék csak akkor, ha a levelezésben, a régi tervezetben vagy Dani mondataiban elhangzott (különben a javaslat el sem készül, és rákérdez). A címzett nem változik.
+  Ha a levél átírt szöveggel megy, a tervezet már a jóváhagyáskor átíródik (visszavonás után is az új szöveg marad a tervezetben).
+- **Csapattag (Márk):** nem kapja meg a javaslat-eszközöket, a szerver sem enged neki javaslatot vagy jóváhagyást – csak kérdez.
+- **Napló:** `voice_actions` (javaslat, Dani szavai szó szerint, eredmény), `audit_log` (`voice_action_proposed / confirmed / executed / failed / rejected`, `voice_send_cancelled`), a küldésnél a szokásos `send_approved`, `send_succeeded`.
+- **Emlékek:** „jegyezd meg…” vagy tartós kérés → `voice_memories` (személyes, a Hang oldalon „Amit megjegyeztem” – törölhető). Az utolsó 40 emlék minden beszélgetésben az asszisztens előtt van.
+- **Előző beszélgetés:** új beszélgetésnél az előző (7 napon belüli) beszélgetés utolsó 6 mondata összefüggésként.
+- **Napi összefoglaló:** „☀️ Napi összefoglaló” gomb, vagy „mi a helyzet?” → rövid összefoglaló + 1–3 javasolt teendő; ha egyetért, javaslatként egy „igen”-nel végrehajtható.
+- Kód: `src/lib/voice/actions.ts`, `src/lib/voice/agent.ts`, `/api/voice/waiting/[id]`, `/api/voice/memories/[id]`, worker „Hangasszisztens: jóváhagyott levelek” (30 mp), migráció `101_voice_actions.sql`.
+  Tesztek: `tests/voice-actions.test.ts` (14); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása).

@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/components/api';
 
 type Turn = { role: string; text: string };
+type Waiting = { id: string; readback: string; execute_at: string };
+type Memory = { id: string; text: string };
+const hhmm = (s: string) => new Date(s).toLocaleTimeString('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' });
 type Phase = 'kesz' | 'hallgat' | 'gondolkodik' | 'beszel';
 type Rec = { lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number; start(): void; abort(): void; stop(): void;
   onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
@@ -21,7 +24,7 @@ function recognizer(): Rec | null {
  * „Folyamatos beszélgetés” bekapcsolva a felolvasás után magától újra hallgat (iPhone-on ezt a próba dönti el; ha nem megy, koppintással).
  * Ha a beszédfelismerés nem elérhető, a szövegmező marad – a választ akkor is felolvassa.
  */
-export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: boolean; initial: { conversationId: string | null; turns: Turn[] } }) {
+export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: boolean; initial: { conversationId: string | null; turns: Turn[]; waiting: Waiting[]; memories: Memory[] } }) {
   const [turns, setTurns] = useState<Turn[]>(initial.turns);
   const [conv, setConv] = useState<string | null>(initial.conversationId);
   const [phase, setPhase] = useState<Phase>('kesz');
@@ -31,6 +34,9 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
   const [loop, setLoop] = useState(true);
   const [canListen, setCanListen] = useState<boolean | null>(null);
   const [speak, setSpeak] = useState(true);
+  const [pending, setPending] = useState<{ id: string; readback: string } | null>(null);   // felolvasott javaslat – „igen”-re vár
+  const [waiting, setWaiting] = useState<Waiting[]>(initial.waiting);
+  const [mems, setMems] = useState<Memory[]>(initial.memories);
   const rec = useRef<Rec | null>(null);
   const stopped = useRef(false);
   const loopRef = useRef(loop); loopRef.current = loop;
@@ -43,6 +49,18 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [turns, phase]);
   useEffect(() => () => { rec.current?.abort(); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }, []);
 
+  const refresh = useCallback(async () => {
+    const g = await api<{ waiting?: Waiting[]; memories?: Memory[] }>('/api/voice');
+    if (g.ok) { setWaiting(g.data.waiting ?? []); setMems(g.data.memories ?? []); }
+  }, []);
+  const cancelSend = async (id: string) => {
+    const r = await api<{ error?: string; waiting?: Waiting[] }>(`/api/voice/waiting/${id}`, 'DELETE');
+    if (r.ok) { setWaiting(r.data.waiting ?? []); setMsg('Visszavonva – nem megy ki.'); } else { setMsg(r.data?.error ?? 'Nem sikerült.'); void refresh(); }
+  };
+  const delMem = async (id: string) => {
+    const r = await api(`/api/voice/memories/${id}`, 'DELETE');
+    if (r.ok) setMems((m) => m.filter((x) => x.id !== id));
+  };
   const listenRef = useRef<() => void>(() => {});
   const say = useCallback((text: string, then?: () => void) => {
     if (!speakRef.current || typeof speechSynthesis === 'undefined') { then?.(); return; }
@@ -64,9 +82,13 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
     setMsg(''); setHeard('');
     setTurns((x) => [...x, { role: 'user', text: t }]);
     setPhase('gondolkodik');
-    const r = await api<{ conversationId?: string; reply?: string; error?: string }>('/api/voice', 'POST', { text: t, conversationId: fresh ? null : convRef.current, newConversation: fresh });
+    setPending(null);
+    const r = await api<{ conversationId?: string; reply?: string; error?: string; action?: { id: string; status: string; readback?: string } }>('/api/voice', 'POST', { text: t, conversationId: fresh ? null : convRef.current, newConversation: fresh });
     const reply = r.data?.reply ?? r.data?.error ?? 'Most nem sikerült válaszolni. Kérlek, próbáld újra.';
     if (r.data?.conversationId) setConv(r.data.conversationId);
+    if (r.data?.action?.status === 'javasolt') setPending({ id: r.data.action.id, readback: r.data.action.readback ?? '' });
+    // jóváhagyás / megjegyzés után frissül a várakozó levelek és az emlékek listája
+    if (r.data?.action || /megjegyzes|kuldes_visszavonasa/.test(JSON.stringify((r.data as { tools?: string[] })?.tools ?? []))) void refresh();
     setTurns((x) => [...x, { role: 'assistant', text: reply }]);
     if (stopped.current) { setPhase('kesz'); return; }
     // folyamatos mód: csak ha szóban kérdeztél (begépelt kérdés után nem kapcsol be magától a mikrofon)
@@ -120,7 +142,10 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
 
   return (
     <div className="stack" data-testid="voice-chat">
-      <div className="card small muted">Próbaüzem: kérdezhetsz (levelek, döntések, játékok, feladatok, szabályok). Most még csak olvas – levelet nem küld, semmit nem módosít.</div>
+      <div className="card small muted" data-testid="voice-info">{isAdmin
+        ? <>Kérdezhetsz, és szóban intézhetsz is: levél elküldése vagy átírása, szabály („mostantól…”), feladat, jegyzet, döntés, lezárás. <b>Minden végrehajtás előtt felolvassa a pontos tartalmat, és csak az „igen”-edre csinálja meg.</b> A levél 10 perc múlva megy ki – addig visszavonható.</>
+        : <>Kérdezhetsz (levelek, döntések, játékok, feladatok, szabályok). Csapattagként szóban nem hajt végre semmit – azt az appban lehet.</>}</div>
+      <button className="btn small" onClick={() => void ask('Mi a helyzet ma, és mit javasolsz?')} disabled={phase === 'gondolkodik'} data-testid="voice-daily">☀️ Napi összefoglaló</button>
       <div className="stack" style={{ gap: 8 }} data-testid="voice-turns" aria-live="polite">
         {turns.length === 0 && <div className="tiny muted">Például: „Mi van ma?”, „Mire kell ma döntenem?”, „Mit tudunk a … játékról?”</div>}
         {turns.map((t, i) => (
@@ -128,6 +153,14 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
             style={{ marginLeft: t.role === 'user' ? 32 : 0, marginRight: t.role === 'user' ? 0 : 32, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
             <b>{t.role === 'user' ? 'Te' : 'Asszisztens'}:</b> {t.text}
           </div>))}
+        {pending && (
+          <div className="card small" data-testid="voice-pending" style={{ borderColor: 'var(--warn)' }}>
+            <b>Jóváhagyásra vár:</b> mondd, hogy „igen” vagy „nem” – vagy koppints.
+            <div className="row" style={{ gap: 8, marginTop: 8 }}>
+              <button className="btn primary small" onClick={() => void ask('igen')} disabled={phase === 'gondolkodik'} data-testid="voice-yes">Igen, mehet</button>
+              <button className="btn small" onClick={() => void ask('nem')} disabled={phase === 'gondolkodik'} data-testid="voice-no">Nem</button>
+            </div>
+          </div>)}
         {heard && <div className="card small muted" style={{ marginLeft: 32, overflowWrap: 'anywhere' }} data-testid="voice-heard">{heard}</div>}
         <div ref={endRef} />
       </div>
@@ -147,6 +180,22 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
       <label className="checkline small"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} data-testid="voice-loop" /><span>Folyamatos beszélgetés (a válasz után magától újra hallgat)</span></label>
       <label className="checkline small"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} data-testid="voice-speak" /><span>Felolvasás</span></label>
       <button className="btn ghost small" onClick={newConv} data-testid="voice-new">Új beszélgetés</button>
+      {waiting.length > 0 && (
+        <div className="card small stack" style={{ gap: 6 }} data-testid="voice-waiting">
+          <b>Kimenő levelek ({waiting.length}) – még visszavonhatók</b>
+          {waiting.map((w) => (
+            <div key={w.id} className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }} data-testid="voice-waiting-item">
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{w.readback.split('. Címzett')[0].replace(/^Levél elküldése: /, '')} · kimegy {hhmm(w.execute_at)}-kor</span>
+              <button className="btn danger small" onClick={() => void cancelSend(w.id)} data-testid="voice-cancel">Visszavonás</button>
+            </div>))}
+        </div>)}
+      <details className="card small" data-testid="voice-memories">
+        <summary>Amit megjegyeztem ({mems.length})</summary>
+        {mems.length === 0 ? <div className="tiny muted">Még semmi. Mondd például: „Jegyezd meg, hogy reggel röviden kérem az összefoglalót.”</div> : (
+          <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+            {mems.map((m) => <li key={m.id} style={{ overflowWrap: 'anywhere' }} data-testid="voice-memory">{m.text} <button className="btn ghost small" onClick={() => void delMem(m.id)} data-testid="voice-memory-del">Törlés</button></li>)}
+          </ul>)}
+      </details>
       {canListen === false && <div className="tiny muted" data-testid="voice-no-rec">Ezen a böngészőn nincs beszédfelismerés – a szövegmező működik, a választ felolvassa.</div>}
     </div>
   );
