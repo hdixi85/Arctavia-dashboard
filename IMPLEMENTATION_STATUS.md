@@ -1140,7 +1140,7 @@ Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána ke
   van / ismeretlen, evidence {text, url, quote}} – csak szó szerinti idézettel (az app ellenőrzi az oldalon), különben kimarad. A kártyán „Claude (forrással): …”.
 - **Szűrő:** Játékok → Projektkereső: Mind / Hamarosan / Megjelent (90 nap) / Early Access / Valószínűleg nincs kiadója.
 - Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
-- Ellenőrzés: `tests/release-watch.test.ts` (19 teszt).
+- Ellenőrzés: `tests/release-watch.test.ts` (19 teszt); vitest 916/916, e2e 704/704. Képernyőképek: `kepernyokepek-22/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
