@@ -10,7 +10,7 @@ import { KPI_KINDS, type KpiKind, negativeLabel } from './kpi-info';
 import { aiPendingNote } from './ai-pending';
 import { autoReadMode, type AutoReadMode } from './auto-read';
 import { type Evaluation } from './evaluation';
-import { humanDecisions, type DecisionInfo } from './decisions';
+import { autoNotes, humanDecisions, type AutoNote, type DecisionInfo } from './decisions';
 import { weekCounts, type WeekCounts } from './week-tiles';
 
 /**
@@ -24,7 +24,9 @@ export type OverviewItem = Card & { last_in_body: string | null; last_in_attachm
   /** a legutóbbi Publisher Score (a régi szabályalapú pontszám helyett ez látszik) */
   ps: import('@/components/PsBadge').PsBrief | null;
   /** nem megy ki magától: miért te + a Claude javaslata (döntési kártya, Dani 2026-12-17) */
-  decision?: DecisionInfo | null };
+  decision?: DecisionInfo | null;
+  /** magától kimegy / még a Claude dolgozik rajta – nem döntés, csak a kártya „Miért látod?” sora (Dani 2026-12-20) */
+  auto?: AutoNote | null };
 export type Overview = { kpis: Kpis; /** második csemposor: utolsó 7 nap (Dani 2026-12-18) */ week?: WeekCounts; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
   aiPending?: { n: number; note: string };
@@ -154,9 +156,9 @@ export async function items(limit = 20): Promise<OverviewItem[]> {
   const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev
     FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id LEFT JOIN game_evaluations e ON e.thread_id = t.id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
   const byId = new Map(bodies.map((x) => [x.id, x]));
-  const [ps, human] = await Promise.all([(await import('./publisher-score')).psBriefs(rows.map((r) => r.id)), humanDecisions()]);
+  const [ps, human, auto] = await Promise.all([(await import('./publisher-score')).psBriefs(rows.map((r) => r.id)), humanDecisions(), autoNotes()]);
   return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null, ps: ps.get(r.id) ?? null,
-    decision: human.get(r.id) ?? null }));
+    decision: human.get(r.id) ?? null, auto: human.has(r.id) ? null : auto.get(r.id) ?? null }));
 }
 
 export async function negatives(limit = 10): Promise<NegativeItem[]> {

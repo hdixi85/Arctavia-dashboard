@@ -203,12 +203,8 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
       <RecapLine c={c} />
-      {/* döntési kártya (Dani 2026-12-17): ha nálad van, csak „Miért te?” + „Javaslatom”; a részletek lenyitva */}
-      {c.decision ? <DecisionLines d={c.decision} /> : <>
-        <GameFacts c={c} compact />
-        {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
-        {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
-      </>}
+      {/* Dani 2026-12-20: minden kártya egyforma – „Miért te?” (magától kimenőnél „Miért látod?”) + „AI javaslat” röviden; a részletek lenyitva */}
+      <DecisionLines d={c.decision} summary={c.draft_summary} auto={c.auto ?? (c.ai_pending ? { why: 'Még nem kell döntened – a Claude még dolgozik rajta.' } : !c.draft_id ? { why: 'Még nincs kész válasz – írd meg, vagy jelöld: nincs válasz.' } : null)} />
       {(c.ai_pending || c.draft_ai_fallback) && <div className="row tiny">
         {c.ai_pending && <span className="badge b-muted" data-testid="ai-pending-badge">AI-feldolgozásra vár</span>}
         {c.draft_ai_fallback && <span className="badge b-muted" data-testid="fallback-badge">Tartalék válasz</span>}</div>}
@@ -217,11 +213,8 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 
       {open && (
         <div className="stack" style={{ gap: 8, borderTop: '1px dashed var(--line)', paddingTop: 8 }} data-testid="ov-expanded">
-          {c.decision && <>
-            <GameFacts c={c} compact />
-            {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
-            {c.draft_summary && <div className="small"><b>Javasolt válasz:</b> {c.draft_summary}</div>}
-          </>}
+          <GameFacts c={c} compact />
+          {(c.key_points ?? []).length > 0 && <ul className="kp">{c.key_points.slice(0, 2).map((p, i) => <li key={i}>{p}</li>)}</ul>}
           {c.evaluation ? <EvaluationPanel e={c.evaluation} threadId={c.id} /> : c.store_check && <div className="small"><b>Értékelés:</b> {c.store_check.reason}</div>}
           {c.summary && c.summary.points.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{c.summary.points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
           <div className="small"><b>Levél ({c.from_name || c.from_addr}):</b></div>
@@ -238,10 +231,10 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
       )}
 
       <div className="row" style={{ gap: 6 }}>
-        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.decision ? 'Elküldöm' : 'OK'}</button>}
-        {c.decision ? <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
-          : <button className="tbtn sub" onClick={() => setOpen(true)}>Szerkesztés</button>}
-        <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'kesobbre', until: tomorrow9() }, 'Holnap 9:00-kor visszakerül.')}>Később</button>
+        {/* Dani 2026-12-20: Elküldöm · Átírom · Nincs válasz minden kártyán; a ritkábbak (Később, Továbbítás, Törlés) a ⋯ alatt */}
+        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.auto && !c.decision ? 'Elküldöm most' : 'Elküldöm'}</button>}
+        <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
+        <button className="tbtn sub" disabled={busy} onClick={() => confirm('Lezárod válasz nélkül? Eltűnik a listából (a Gmailben semmi nem törlődik).') && act({ type: 'nem_igenyel' }, 'Lezárva – nem válaszolunk.')} data-testid="ov-noreply">Nincs válasz</button>
         <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more">⋯</button>
       </div>
 
@@ -249,7 +242,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
         <div className="sheet-bg" onClick={() => setMore(false)}>
           <div className="sheet" role="dialog" aria-label="Műveletek" onClick={(e) => e.stopPropagation()}>
             <h2 style={{ margin: 0 }}>{c.topic || c.subject}</h2>
-            <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'nem_igenyel' }, 'Lezárva – nem válaszolunk.')} data-testid="ov-noreply">Nem kell válasz</button>
+            <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'kesobbre', until: tomorrow9() }, 'Holnap 9:00-kor visszakerül.')} data-testid="ov-later">Később (holnap 9:00)</button>
             <div className="stack" style={{ gap: 6 }}>
               <textarea placeholder="Megjegyzés Márknak (nem kötelező), pl. „Nézd meg a demót”" value={note} onChange={(e) => setNote(e.target.value)} style={{ minHeight: 70 }} />
               <button className="tbtn sub" disabled={busy} onClick={() => confirm('Továbbítod ezt a levelet Márknak (e-mailben, az info@ címről)?') && forward()} data-testid="ov-forward">Továbbítás Márknak</button>

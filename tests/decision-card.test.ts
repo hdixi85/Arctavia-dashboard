@@ -5,7 +5,7 @@ import { setAiMode, setAIProviderForTests } from '@/lib/ai';
 import { createIngestKey, ingestBriefing } from '@/lib/ingest';
 import { syncInbox } from '@/lib/inbox';
 import { autoWaiting } from '@/lib/autonomy';
-import { humanDecisions, keepNumbers } from '@/lib/decisions';
+import { autoNotes, humanDecisions, keepNumbers } from '@/lib/decisions';
 import { items, kpiList, kpis } from '@/lib/overview';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -70,11 +70,19 @@ describe('„Döntésre vár” = ami nem megy ki magától + projekt-döntések
     expect(w.reasons.map((r) => r.code)).toEqual(['varakozas']);
     expect((await humanDecisions()).has(t.id)).toBe(false);
     expect((await kpiList('dontes')).some((r) => r.id === t.id)).toBe(false);
+    // Dani 2026-12-20: a Ma oldalon ugyanaz a kártya – „Miért látod?”: kb. hány perc múlva megy ki magától (a számlálókba nem számít bele)
+    const note = (await autoNotes()).get(t.id)!;
+    expect(note.why).toMatch(/^Nem kell döntened – kb\. (10|9) perc múlva magától kimegy/);
+    const it0 = (await items(50)).find((x) => x.id === t.id)!;
+    expect(it0.decision).toBeNull();
+    expect(it0.auto?.why).toBe(note.why);
     // ha viszont a téma nincs bekapcsolva, nálad van
     await q(`UPDATE autonomy_categories SET mode = 'jovahagyas' WHERE key = 'store_link'`);
     const d = (await humanDecisions()).get(t.id)!;
     expect(d).toBeTruthy();
     expect(d.why).toMatch(/nincs önállóra kapcsolva/);
+    expect((await autoNotes()).has(t.id)).toBe(false);
+    expect((await items(50)).find((x) => x.id === t.id)!.auto).toBeNull();
   });
 });
 
