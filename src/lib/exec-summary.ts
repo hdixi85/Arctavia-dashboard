@@ -90,7 +90,7 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
       else { writing++; lines.push({ threadId: t.id, title: t.title, note: 'a Claude még írja a választ', kind: 'writing' }); }
       continue;
     }
-    const real = codes.filter((c) => c !== 'varakozas' && c !== 'ai_var');
+    const real = codes.filter((c) => c !== 'varakozas' && c !== 'ai_var' && c !== 'pont_var');
     const main = real.find((c) => c !== 'tema_ki') ?? real[0] ?? codes[0];
     const label = SHORT[main] ?? main;
     counts.set(label, (counts.get(label) ?? 0) + 1);

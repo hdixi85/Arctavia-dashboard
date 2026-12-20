@@ -35,12 +35,13 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   lezaras_feltetel: 'Lezárás – a feltételei nem teljesülnek',
   nincs_elutasitasi_alap: 'Elutasítás, de az előszűrés nem bukott el biztosan',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
+  pont_var: 'Pontozásra vár',
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
   varakozas: 'Hamarosan magától kimegy',
 };
 /** Ezek nem emberi döntést jelentenek: a tervezet magától kimegy / épp megy / a Claude még dolgozik rajta. */
-const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var']);
+const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var', 'pont_var']);
 /** Ezek nem „miért te” okok, csak a kép teljességéhez – a rövid indoklásból kimaradnak, ha van más ok. */
 const MINOR = new Set<AutoBlock>(['tema_ki', 'mar_megprobalta']);
 
