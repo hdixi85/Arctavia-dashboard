@@ -421,6 +421,7 @@ export const AUTO_BLOCK_LABEL = {
   nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az előszűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
   lezaras_feltetel: 'Lezárás, de a feltételei nem teljesülnek (nincs ellenőrzött indoklás, vagy a játékot már tesztelték, „Kell” döntés van, kipróbálatlan build, illetve az előszűrésen átment) – ember dönt.',
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
+  pont_var: 'Új játékbeküldés, még nincs Publisher Score – a pontozás után megy ki (különben a nem átmenő játéktól is anyagot kérnénk).',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
@@ -439,7 +440,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** lezárás (Dani 2026-12-18): a chat ellenőrzött indoklása; a játékhoz van-e beküldött emberi teszt; „Kell” döntés; a legutóbbi előszűrés */
   closing?: unknown; qa_tested?: boolean; kell?: boolean; prescreen?: string | null;
   /** nyitott szabály-ütközés érinti a témáját (Dani 2026-12-19: „álljon meg a küldés”) */
-  rule_conflict?: boolean };
+  rule_conflict?: boolean;
+  /** új játékbeküldés (még nem írtunk nekik), amelyhez még egyáltalán nincs Publisher Score (2026-12-20) */
+  unscored_pitch?: boolean };
 
 async function candidates(): Promise<Candidate[]> {
   return q<Candidate>(
@@ -455,7 +458,9 @@ async function candidates(): Promise<Candidate[]> {
             d.closing,
             EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments qa ON qa.id = r.assignment_id WHERE r.game_id = t.game_id AND qa.status IN ('submitted', 'reviewed')) AS qa_tested,
             coalesce((SELECT pd.decision = 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), false) AS kell,
-            (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen
+            (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen,
+            (t.is_pitch AND t.category = 'normal' AND NOT t.internal AND NOT EXISTS (SELECT 1 FROM publisher_scores ps WHERE ps.thread_id = t.id)
+              AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')) AS unscored_pitch
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} ORDER BY d.ready_at`).then(async (rows) => {
@@ -508,6 +513,10 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.cat === 'elutasitas' || d.cat === 'koszono' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
+  // 2026-12-20: a chat egy futáson belül előbb írja a választ, utána pontoz – az első pitch-válasz ne menjen ki a pont előtt
+  // (ha a játék nem megy át az első szűrésen, a chat a következő futásban elutasításra írja át). Csak az első válasznál (még nem írtunk nekik), ha SOHA nem volt pontja;
+  // az újrapontozás (új levél, új szabályverzió) nem tartja vissza. Nem játékról szóló nemleges válasznál és saját emlékeztetőnél nem számít.
+  if (d.unscored_pitch && d.cat && d.cat !== 'nemleges' && d.cat !== 'utankovetes') r.push('pont_var');
   // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt
   if (d.cat === 'lezaras' && (!d.closing || d.qa_tested || d.kell || d.build_untested || d.prescreen === 'atment')) r.push('lezaras_feltetel');
   if (d.decision_deadline) r.push('hatarido');

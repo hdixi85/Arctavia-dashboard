@@ -8,12 +8,14 @@ import { syncInbox } from '@/lib/inbox';
 import { activateCategory } from '@/lib/autonomy';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /** Vezetői összefoglaló (Dani 2026-12-16): minden szám az adatbázisból; a szöveg csak ezekből a számokból áll. */
 beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(false);
   await seed(false);
+  await scoreSeedPitches();
   await syncInbox();
 });
 afterAll(closePool);

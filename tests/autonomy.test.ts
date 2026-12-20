@@ -16,6 +16,7 @@ import { GET as autoGET, POST as autoPOST } from '@/app/api/ingest/autonomy/rout
 import { POST as briefPOST } from '@/app/api/ingest/briefing/route';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /**
  * 5.3 Önállósági kapu (Dani 2026-12-14: 20 eset / téma; a 90% és a 0 kritikus hiba a leírás szerint).
@@ -39,6 +40,7 @@ beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(false);
   await seed(false);
+  await scoreSeedPitches();
   resetSendAsCache();
   dani = (await q1<U>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
   mark = (await q1<U>(`SELECT id, role FROM users WHERE email = 'mark.ablonczy@arctavia.games'`))!;
