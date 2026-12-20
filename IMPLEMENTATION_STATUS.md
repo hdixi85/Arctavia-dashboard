@@ -1142,7 +1142,7 @@ Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána ke
 - Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
 - Ellenőrzés: `tests/release-watch.test.ts` (19 teszt); vitest 916/916, e2e 704/704. Képernyőképek: `kepernyokepek-22/`.
 
-## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – a munkaágon
+## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – ÖSSZEVONVA (PR #101, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens-szálé).
 - **Elakadt / ismétlődően hibázó háttérfeladat (migráció 096, `src/lib/worker-jobs.ts`):** minden kör elején a `worker_jobs` sorba kerül az indulás ideje (`started_at`), a hibás körök
   egymás utáni száma (`fail_streak`, sikeres körnél 0). **Elakadt:** a kör elindult, de nem fejeződött be, és régebben fut, mint a határ (alap 30 perc; Gmail-beolvasás 15, előzmény-import 60,
