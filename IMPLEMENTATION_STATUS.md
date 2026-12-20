@@ -1109,6 +1109,20 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   A levelezés 3 munkanapos emlékeztetője nem változott.
 - Ellenőrzés: `tests/rule-conflicts.test.ts` (11 teszt), `tests/outreach-goals.test.ts` (12 napos utánkövetés); mutáció 15/15; e2e: ütközés a Szabályok oldalon, kitalált idézet elutasítva, „2. kikapcsolása”, a javaslat forrása. Teljes: vitest 889/889, e2e 696/696. Képernyőképek: `e2e-screens/p29-utkozo-szabalyok.png`, `p30-szabalyjavaslat.png`. Átnézéskor javítva: a chatnek átadott szabálylistát az utasítás-sor felülírta (most `companyRules`), és az ellenőrzés-bélyeg csak az aktív közös szabályokból készül.
 
+## 81. Előrejelzési hibamérés (V1.8 15.) – munkaágon
+Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám”.
+- **Mit mér:** a megjelenés ELŐTT készült utolsó Publisher Score becslését a tényhez a +30 / +90 / +365. napon. Két mérés: eladás (db; csak a saját játékainknál van
+  tény – a Steam pénzügyi letöltésből) és értékelésszám (minden figyelt, megjelent játék; Steam vagy Meta Quest, ahogy a hasonló játékok boltja).
+- **A becslés időtávja:** az első év (12 hónap). A +30. napi várt rész = a saját 12 havi eladási görbe 1. hónapja, a +90. napi = az első 3 hónapja (ugyanaz a görbe, mint a pénzügyi
+  12 havi bontásnál: csak azok a saját játékok, amelyeknek mind a 12 hónapja lezárt). Görbe nélkül a +30 / +90 nem mérhető (kiírja). Az értékelésszámot is ezzel a görbével arányosítjuk – ez feltételezés.
+- **Értékelésszám-becslés:** a darabszám-becslés alapja – az azonos boltbeli hasonló játékok értékelésszámának alsó negyede / mediánja / felső negyede (legalább 3 hasonló játék).
+- **Mérőszámok** (`src/lib/forecast-error.ts`, tiszta függvények): sávlefedettség (a tény a pesszimista–optimista sávban), átlagos és medián abszolút hiba (az alap becsléshez), mintaelemszám,
+  alatta / sávon belül / felette. Százalékos hiba (MAPE) nincs – 0 ténynél félrevezető. 3 játék alatt nincs hibaszám, 5 alatt „kevés adat, csak tájékoztató”.
+- **Hol:** Játékok → Megjelenés után → „🎯 Előrejelzés pontossága” (összesítő), és játékonként a „Becslés vs. tény” sorok (a megjelenés-nézetben és az adatlapon). BIZALMAS: csak admin
+  (a szerver másnak nem is küldi). Levelet nem küld, adatot nem módosít.
+- A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
+- Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
