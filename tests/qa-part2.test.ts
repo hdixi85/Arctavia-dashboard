@@ -12,6 +12,7 @@ import { setSlackSettings } from '@/lib/slack/settings';
 import { mapSlackUser } from '@/lib/slack/admin';
 import { accessFrom, assignSuggestion, AUTO_BRIEF, autoAssignEnabled, autoAssignTick, dismissSuggestion, hasKeyPattern, neededDevices, openSuggestions, pickTester,
   saveProfile, scanQaSuggestions, setAutoAssign, trustedBuildLink, type TesterCand } from '@/lib/qa-auto';
+import { addImage, addLink as addQaLink, imageBytes, imageMime, listFiles, MAX_IMAGES, removeFile, safeLink } from '@/lib/qa-files';
 import { setStop } from '@/lib/stops';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -350,5 +351,56 @@ describe('Egy kattintásos kiosztás és automatikus kiosztás (alapból KI)', (
     expect(await scanQaSuggestions()).toBe(2);
     await mergeGames(g, g2, admin.id);
     expect(await q(`SELECT status FROM qa_suggestions WHERE game_id = $1 ORDER BY status`, [g])).toEqual([{ status: 'elvetve' }, { status: 'nyitott' }]);
+  });
+});
+
+
+describe('Csatolmány: képernyőkép + videó- / hibajegy-link (V1.8 8.)', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 1)]);
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50, 2)]);
+  const task = async () => {
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    return (await createAssignment({ gameId: g, testerId: tester.id }, mark)).id;
+  };
+  it('típus a fájl elejéből; https-link', () => {
+    expect(imageMime(PNG)).toBe('image/png');
+    expect(imageMime(JPG)).toBe('image/jpeg');
+    expect(imageMime(Buffer.from('<svg onload=alert(1)>'))).toBeNull();
+    expect(imageMime(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP')]))).toBe('image/webp');
+    expect(safeLink('https://youtu.be/abc')).toBe('https://youtu.be/abc');
+    expect(safeLink('http://x.example/a')).toBeNull();
+    expect(safeLink('javascript:alert(1)')).toBeNull();
+    expect(safeLink('https://a.example/x y')).toBeNull();
+  });
+
+  it('csak a kijelölt tesztelő tölt fel, nyitott feladatnál; láthatja ő és Admin / Csapattag, más tesztelő nem', async () => {
+    const id = await task();
+    const r = await addImage(id, tester, { name: 'bug<1>.png', base64: PNG.toString('base64') });
+    await addQaLink(id, tester, { kind: 'video', url: 'https://youtu.be/abc', note: 'fagyás 2:10-nél' });
+    await expect(addImage(id, mark, { name: 'x.png', base64: PNG.toString('base64') })).rejects.toThrow(/kijelölt tesztelő/);
+    await expect(addImage(id, other, { name: 'x.png', base64: PNG.toString('base64') })).rejects.toThrow(/kijelölt tesztelő/);
+    await expect(addImage(id, tester, { name: 'x.svg', base64: Buffer.from('<svg/>').toString('base64') })).rejects.toThrow(/PNG, JPEG vagy WebP/);
+    await expect(addImage(id, tester, { name: 'big.png', base64: Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]).toString('base64') })).rejects.toThrow(/2 MB/);
+    await expect(addQaLink(id, tester, { kind: 'hibajegy', url: 'http://jira.example/1' })).rejects.toThrow(/https/);
+    const list = await listFiles(id, mark);
+    expect(list?.map((f) => [f.kind, f.name])).toEqual([['kep', 'bug_1_.png'], ['video', '']]);
+    expect(await listFiles(id, other)).toBeNull();
+    expect((await imageBytes(id, r.id, admin))?.mime).toBe('image/png');
+    expect(await imageBytes(id, r.id, other)).toBeNull();
+    // a nyers kép a naplóba nem kerül
+    expect(JSON.stringify(await q(`SELECT details FROM audit_log WHERE action = 'qa_file_added'`))).not.toContain(PNG.toString('base64').slice(0, 20));
+  });
+
+  it('legfeljebb 6 kép; lezárt feladatnál nem adható hozzá és nem törölhető', async () => {
+    const id = await task();
+    for (let i = 0; i < MAX_IMAGES; i++) await addImage(id, tester, { name: `${i}.jpg`, base64: JPG.toString('base64') });
+    await expect(addImage(id, tester, { name: 'x.jpg', base64: JPG.toString('base64') })).rejects.toThrow(/legfeljebb 6/);
+    const [first] = (await listFiles(id, tester))!;
+    await removeFile(id, first.id, tester);
+    expect(await listFiles(id, tester)).toHaveLength(MAX_IMAGES - 1);
+    await q(`UPDATE qa_assignments SET status = 'submitted' WHERE id = $1`, [id]);
+    await expect(addQaLink(id, tester, { kind: 'video', url: 'https://youtu.be/x' })).rejects.toThrow(/lezárult/);
+    const [second] = (await listFiles(id, tester))!;
+    await expect(removeFile(id, second.id, tester)).rejects.toThrow(/lezárult/);
   });
 });
