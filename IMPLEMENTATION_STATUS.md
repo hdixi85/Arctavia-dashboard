@@ -1121,7 +1121,7 @@ Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám
 - **Hol:** Játékok → Megjelenés után → „🎯 Előrejelzés pontossága” (összesítő), és játékonként a „Becslés vs. tény” sorok (a megjelenés-nézetben és az adatlapon). BIZALMAS: csak admin
   (a szerver másnak nem is küldi). Levelet nem küld, adatot nem módosít.
 - A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
-- Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs.
+- Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
