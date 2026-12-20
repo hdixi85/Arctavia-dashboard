@@ -442,3 +442,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    5) marketing-életciklus + publikálás: „kulon ful … kulon nagy subagent”; 6) szerződés / árfolyam / adatvédelem / staging: „utoljara”; 7) tartalomgyártás: „eloszor a sajat jatekainkra … egyesevel … kulon sub agent”.
    Sorrend: 1 → 2 → 3 → 4, aztán 5 és 7 (külön fül / agent), a 6. a végén. Élesítés továbbra is csak Dani itt adott engedélyével.
    Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 098+ (a munkaágon már van 090–097 – előtte nézd meg mindkét ágat).
+50. **Hangasszisztens „A” (az appban)** – külön szál, ág `claude/hangasszisztens` (Dani 2026-12-20: „erre a hang alapu agentre kulon szalat kerek”; „1 igen 2 igen”).
+   1. lépés (próba, csak olvas) kész a munkaágon: Ma → 🎙️ → `/hang`; `src/lib/voice/agent.ts`, `/api/voice`, `/api/settings/voice`, migráció 100; alapból KI, saját havi keret (30 USD induló), a külső AI módtól független;
+   leírás `docs/HANGASSZISZTENS.md`, állapot `IMPLEMENTATION_STATUS.md` 84. Daninak kell: Anthropic-kredit, `ANTHROPIC_API_KEY` a Renderben (web), próba iPhone-on.
+   **2. lépés – Dani döntései (2026-12-20), TUDATOS ELTÉRÉS a fenti biztonsági szabálytól:** adminként szóban kiadott döntést (levél küldése, tervezet, szabály élesítése, projektdöntés, feladat, spam / lezárás)
+   koppintás nélkül végrehajt – előtte felolvassa (levélnél a teljes szöveget), csak „igen”-re (a szerver is ellenőrzi), levél 10 perc visszavonható várakozással, naplózva;
+   ár / pénzügy / szerződés / NDA csak Dani kifejezett szavára; Márk csak kérdez; külön 2FA nem kell. Összevonás a `main`-be csak Dani engedélyével.
