@@ -176,7 +176,7 @@ async function tick() {
   } catch (e) { jobError('tartalék-tervezet hiba', e); }
   try {
     const s = await recoverStuckJobs();
-    if (s.moved || s.reconciled) console.log(new Date().toISOString(), 'beragadt küldés rendezve:', JSON.stringify(s));
+    if (s.moved || s.reconciled || s.notStarted) console.log(new Date().toISOString(), 'beragadt küldés rendezve:', JSON.stringify(s));
   } catch (e) { jobError('beragadt küldés hiba', e); }
   try {
     const f = await createFollowUps();

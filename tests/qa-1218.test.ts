@@ -161,15 +161,36 @@ describe('Beragadt küldés', () => {
     const pv = (await preview(d.id))!;
     const r = await approveAndSend({ userId: dani.id, draftId: d.id, version: d.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key(), mode: 'egyedi' });
     expect(r.status).toBe('ellenorzes_alatt');
-    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 0 });   // még friss
+    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 0, notStarted: 0 });   // még friss
     await q(`UPDATE send_jobs SET updated_at = now() - interval '10 minutes'`);
-    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 1 });
+    expect(await recoverStuckJobs()).toEqual({ moved: 0, reconciled: 1, notStarted: 0 });
     expect((await q1<{ status: string }>(`SELECT status FROM send_jobs`))!.status).toBe('elkuldve');
     // „küldés alatt” beragadt feladat
     await q(`UPDATE send_jobs SET status = 'kuldes_alatt', updated_at = now() - interval '20 minutes'`);
     const s = await recoverStuckJobs();
     expect(s.moved).toBe(1);
     expect((await q1<{ status: string }>(`SELECT status FROM send_jobs`))!.status).toBe('ellenorzes_alatt');
+  });
+
+  it('2026-12-20: „sorban” maradt (a küldés el sem indult) → sikertelen, levél nem megy ki; friss jóváhagyással újrapróbálható', async () => {
+    const t = await thr('Publishing pitch: Lantern');
+    const d = (await draft(t.id))!;
+    const pv = (await preview(d.id))!;
+    const r = await approveAndSend({ userId: dani.id, draftId: d.id, version: d.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: key(), mode: 'egyedi' });
+    expect(r.status).toBe('elkuldve');
+    // a jóváhagyás után megszakadt feladatot utánozzuk: a tervezet és a küldés visszaállítva „sorban”-ra
+    await q(`UPDATE drafts SET status = 'aktiv' WHERE id = $1`, [d.id]);
+    await q(`UPDATE send_jobs SET status = 'sorban', provider_message_id = NULL, updated_at = now() - interval '5 minutes'`);
+    const out0 = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`))!.n;
+    expect((await recoverStuckJobs()).notStarted).toBe(0);                // még friss – a kérés épp küldheti
+    await q(`UPDATE send_jobs SET updated_at = now() - interval '20 minutes'`);
+    expect((await recoverStuckJobs()).notStarted).toBe(1);
+    const j = (await q1<{ status: string; last_error: string }>(`SELECT status, last_error FROM send_jobs`))!;
+    expect(j.status).toBe('sikertelen');
+    expect(j.last_error).toContain('el sem indult');
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`))!.n).toBe(out0);   // magától nem küldött
+    expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'send_not_started'`))!.n).toBe(1);
+    expect((await recoverStuckJobs()).notStarted).toBe(0);                // egyszer
   });
 });
 

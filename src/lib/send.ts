@@ -389,7 +389,13 @@ export async function metrics(days = 30) {
  *     megvan → elküldöttnek rögzítjük; nincs meg → „sikertelen” (újraküldés csak friss emberi jóváhagyással).
  * Levelet NEM küld.
  */
-export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reconciled: number }> {
+export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reconciled: number; notStarted: number }> {
+  // 2026-12-20: a jóváhagyás után (még a küldés megkezdése előtt) megszakadt feladat „sorban” maradt, és örökre zárolta a tervezetet.
+  // „Sorban” állapotban a szolgáltató még biztosan nem kapta meg a levelet (a küldés előtt „küldés alatt”-ra vált) → „sikertelen”,
+  // újraküldés csak friss emberi jóváhagyással (retryJob). Levelet NEM küld.
+  const notStarted = await q<{ id: string }>(`UPDATE send_jobs SET status = 'sikertelen', last_error = 'A küldés el sem indult (megszakadt a jóváhagyás után) – nem ment el, újrapróbálható.', updated_at = now()
+     WHERE status = 'sorban' AND updated_at < now() - interval '15 minutes' RETURNING id`);
+  for (const j of notStarted) await audit({ action: 'send_not_started', entityType: 'send_job', entityId: j.id });
   const moved = await q(`UPDATE send_jobs SET status = 'ellenorzes_alatt', last_error = 'A küldés közben megszakadt (pl. újraindulás) – visszaellenőrizzük.', updated_at = now()
      WHERE status = 'kuldes_alatt' AND updated_at < now() - interval '15 minutes' RETURNING id`);
   const due = await q<{ id: string; approved_by: string }>(`SELECT j.id, a.approved_by FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
@@ -398,5 +404,5 @@ export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reco
   for (const j of due) {
     try { await reconcileJob(j.id, j.approved_by); reconciled++; } catch { /* a postafiók épp nem elérhető – a következő körben újra */ }
   }
-  return { moved: moved.length, reconciled };
+  return { moved: moved.length, reconciled, notStarted: notStarted.length };
 }
