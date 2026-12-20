@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { body, route } from '@/lib/http';
 import { recentTurns, voiceStatus, voiceTurn, VoiceError } from '@/lib/voice/agent';
+import { memories, waitingSends } from '@/lib/voice/actions';
 
 /**
  * Hangasszisztens (1. lépés, csak olvas): GET = állapot + a saját legutóbbi beszélgetés; POST {text, conversationId?, newConversation?} = egy kérdés → kimondható válasz.
@@ -9,7 +10,7 @@ import { recentTurns, voiceStatus, voiceTurn, VoiceError } from '@/lib/voice/age
 export const GET = route(async (_req, u) => {
   if (u.role !== 'admin' && u.role !== 'csapattag') return Response.json({ error: 'A hangasszisztenst csak Admin és Csapattag használhatja.' }, { status: 403 });
   const s = await voiceStatus();
-  return Response.json({ on: s.on, ...(await recentTurns(u.id)) });
+  return Response.json({ on: s.on, ...(await recentTurns(u.id)), waiting: u.role === 'admin' ? await waitingSends(u.id) : [], memories: await memories(u.id) });
 });
 const B = z.object({ text: z.string().min(1).max(2000), conversationId: z.string().uuid().nullish(), newConversation: z.boolean().optional() });
 export const POST = route(async (req, u) => {

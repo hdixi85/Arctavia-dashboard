@@ -41,6 +41,7 @@ import { q1 } from '../src/lib/db';
 import { cleanupFreePartnerDomains, clearDetachedTopics, detachNonGameThreads, hideEmptiedGames, rescanCleanedProjects } from '../src/lib/project-links';
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
+import { voiceSendTick } from '../src/lib/voice/actions';
 import { recoverStuckJobs } from '../src/lib/send';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
@@ -392,4 +393,9 @@ setInterval(every('Önálló válaszolás (5.3)', async () => {
   const r = await autoSendTick();
   if (r.sent || r.dry || r.rejected) console.log(new Date().toISOString(), 'önálló válaszolás:', JSON.stringify(r));
 }), 60_000);
+// hangasszisztens: a szóban jóváhagyott levelek 10 perc várakozás után a szokásos jóváhagyás + küldés útvonalon (Dani 2026-12-20)
+setInterval(every('Hangasszisztens: jóváhagyott levelek', async () => {
+  const r = await voiceSendTick();
+  if (r.sent || r.failed) console.log(new Date().toISOString(), 'hangasszisztens küldés:', JSON.stringify(r));
+}), 30_000);
 setTimeout(jobHistory, 15_000);

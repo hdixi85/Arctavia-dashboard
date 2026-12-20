@@ -3321,6 +3321,37 @@ try {
     await page.waitForSelector('[data-testid=voice-q]:has-text("Mi a helyzet?")', { timeout: 10000 }).catch(() => null);
     await page.waitForSelector('[data-testid=voice-a]', { timeout: 10000 }).catch(() => null);
     check('mikrofon: a felismert mondat kérdésként megy, a válasz megjelenik', await page.isVisible('[data-testid=voice-q]:has-text("Mi a helyzet?")') && ((await page.locator('[data-testid=voice-a]').last().textContent()) ?? '').includes('Anthropic API-kulcs'));
+    // 2–3. lépés: szóbeli jóváhagyás (AI-hívás nélkül: a nyitott javaslatot itt az adatbázisba tesszük, a valódi javaslathoz API-kulcs kell)
+    const daniId = (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id;
+    const conv = (await one(`INSERT INTO voice_conversations (user_id) VALUES ($1) RETURNING id`, [daniId])).id;
+    await one(`INSERT INTO voice_turns (conversation_id, role, text) VALUES ($1, 'user', 'Mostantól kérjünk Steam-oldalt minden pitch-re') RETURNING 1`, [conv]);
+    await one(`INSERT INTO voice_turns (conversation_id, role, text) VALUES ($1, 'assistant', 'Új közös válaszszabály, azonnal aktív: „E2E: kérjünk Steam-oldalt minden pitch-re.” Mehet?') RETURNING 1`, [conv]);
+    await one(`INSERT INTO voice_actions (conversation_id, user_id, kind, payload, readback) VALUES ($1, $2, 'szabaly', '{"text":"E2E: kérjünk Steam-oldalt minden pitch-re.","scope":""}', 'x') RETURNING 1`, [conv, daniId]);
+    await one(`INSERT INTO voice_memories (user_id, text) VALUES ($1, 'E2E: reggel röviden kéri.') RETURNING 1`, [daniId]);
+    const thr = (await one(`SELECT id FROM mail_threads WHERE hidden_at IS NULL ORDER BY last_message_at DESC NULLS LAST LIMIT 1`)).id;   // csak a lista-címke miatt; ki nem megy (visszavonjuk)
+    await one(`INSERT INTO voice_actions (conversation_id, user_id, kind, payload, readback, status, confirmed_at, execute_at) VALUES ($1, $2, 'level', $3, 'Levél elküldése: E2E várakozó levél (Teszt Partner). Címzett: teszt@example.com.', 'varakozik', now(), now() + interval '10 minutes') RETURNING 1`,
+      [conv, daniId, JSON.stringify({ threadId: thr })]);
+    await page.goto(BASE + '/hang');
+    await page.waitForSelector('[data-testid=voice-chat]');
+    check('Hang oldal (admin): leírja a szóbeli végrehajtást + „Napi összefoglaló” gomb', ((await page.textContent('[data-testid=voice-info]')) ?? '').includes('csak az „igen”-edre') && await page.isVisible('[data-testid=voice-daily]'));
+    check('Hang oldal: a várakozó levél látszik visszavonás gombbal', ((await page.textContent('[data-testid=voice-waiting]')) ?? '').includes('E2E várakozó levél (Teszt Partner)') && await page.isVisible('[data-testid=voice-cancel]'));
+    await page.click('[data-testid=voice-memories] summary');
+    check('Hang oldal: az emlék látszik', ((await page.textContent('[data-testid=voice-memories]')) ?? '').includes('E2E: reggel röviden kéri.'));
+    await page.screenshot({ path: `${SHOTS}/p21c-hangasszisztens-jovahagyas.png`, fullPage: true });
+    await page.fill('[data-testid=voice-input]', 'Igen');
+    await page.click('[data-testid=voice-send]');
+    await page.waitForSelector('[data-testid=voice-a]:has-text("Felvettem a szabályt")', { timeout: 10000 }).catch(() => null);
+    check('„Igen” (AI-hívás nélkül) → a szabály aktív, a jóváhagyó Dani, a szavai naplózva',
+      (await one(`SELECT count(*)::int AS n FROM reply_rules WHERE text = 'E2E: kérjünk Steam-oldalt minden pitch-re.' AND kind = 'vallalati' AND status = 'aktiv' AND approved_by = $1`, [daniId])).n === 1
+      && (await one(`SELECT confirm_text FROM voice_actions WHERE kind = 'szabaly' AND conversation_id = $1`, [conv])).confirm_text === 'Igen'
+      && (await one(`SELECT count(*)::int AS n FROM ai_calls WHERE purpose = 'hang'`)).n === 0);
+    await page.click('[data-testid=voice-cancel]');
+    await page.waitForSelector('[data-testid=voice-waiting]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Visszavonás: a levél nem megy ki (visszavonva)', (await one(`SELECT status FROM voice_actions WHERE kind = 'level' AND conversation_id = $1`, [conv])).status === 'visszavonva' && !(await page.isVisible('[data-testid=voice-waiting]')));
+    await page.click('[data-testid=voice-memory-del]');
+    await page.waitForSelector('[data-testid=voice-memory]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Emlék törölve', (await one(`SELECT count(*)::int AS n FROM voice_memories WHERE deleted_at IS NULL`)).n === 0);
+    check('Hang oldal (jóváhagyással): nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     const ctxV = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
     const pv2 = await ctxV.newPage();
     pv2.on('pageerror', (e) => errors.push('voice-csapattag: ' + e.message));
@@ -3330,7 +3361,7 @@ try {
     await pv2.click('button:has-text("Belépés")');
     await pv2.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
     await pv2.goto(BASE + '/hang');
-    check('Csapattag: a hangoldal elérhető, Dani beszélgetését nem látja', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')));
+    check('Csapattag: a hangoldal elérhető, Dani beszélgetését és várakozó levelét nem látja; csak kérdezhet', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')) && !(await pv2.isVisible('[data-testid=voice-waiting]')) && ((await pv2.textContent('[data-testid=voice-info]')) ?? '').includes('szóban nem hajt végre'));
     const r = await pv2.evaluate(async () => (await fetch('/api/settings/voice', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).status);
     check('Csapattag: a hangasszisztenst nem kapcsolhatja ki (403)', r === 403);
     await ctxV.close();
