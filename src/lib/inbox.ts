@@ -1,3 +1,4 @@
+import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
@@ -157,7 +158,8 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     else { await setSettingValue('mail.last_sync', new Date().toISOString()); await q(`DELETE FROM app_settings WHERE key = 'mail.last_error'`); }
     res.unsnoozed = await wakeSnoozed();
     // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
-    try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
+    // 2026-12-20 (átnézés): háttérfolyamat-STOP alatt a feldolgozás szünetel (projektkövetés, új projekt, értesítés) – csak a levelek beolvasása fut
+    if (!(await workersStopped())) { try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); } }
     return res;
   }, res);
 }
@@ -441,7 +443,7 @@ async function touchLinkedProject(threadId: string) {
 /** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
 export async function wakeSnoozed(): Promise<number> {
   const r = await q<{ id: string }>(
-    `UPDATE mail_threads SET state = 'valaszra_var', updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
+    `UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
   return r.length;
 }
 
@@ -532,9 +534,10 @@ export async function counts() {
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);
   if (!t?.unread) return;
+  const known = (await q<{ provider_message_id: string }>(`SELECT provider_message_id FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [id])).map((m) => m.provider_message_id);
   await q(`UPDATE mail_messages SET unread = false WHERE thread_id = $1 AND unread`, [id]);
   await q(`UPDATE mail_threads SET unread = false WHERE id = $1`, [id]);
-  await mailProvider().markRead?.(t.provider_thread_id).catch(() => false);
+  if (known.length) await mailProvider().markRead?.(t.provider_thread_id, known).catch(() => false);
 }
 
 /** Kézi „Olvasatlannak jelölöm”: a legutolsó beérkezett levél olvasatlan lesz (itt és a postafiókban). */

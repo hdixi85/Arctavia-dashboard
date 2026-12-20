@@ -72,6 +72,7 @@ export async function autoReadTick(limit = 50): Promise<number> {
  */
 export const ANSWERED_SQL = `SELECT t.id, t.last_message_id FROM mail_threads t JOIN mail_messages lm ON lm.id = t.last_message_id
   WHERE t.unread AND lm.direction = 'out' AND t.answered_read_msg IS DISTINCT FROM t.last_message_id
+    AND t.state <> 'valaszra_var'   -- 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás nem válasz (PR #90) – a levelezés olvasatlan marad
     AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in' AND m.sent_at > lm.sent_at)`;
 export async function answeredReadTick(limit = 50): Promise<number> {
   const rows = await q<{ id: string; last_message_id: string }>(`${ANSWERED_SQL} ORDER BY t.last_message_at DESC NULLS LAST LIMIT $1`, [limit]);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { badId, body, route } from '@/lib/http';
-import { deleteTask, KINDS, PRIORITIES, STATUSES, taskById, taskEvents, updateTask } from '@/lib/tasks';
+import { deleteTask, KINDS, maskMailTask, PRIORITIES, STATUSES, taskById, taskEvents, updateTask } from '@/lib/tasks';
+import { hasArea } from '@/lib/permissions';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const B = z.object({
@@ -11,12 +12,12 @@ const B = z.object({
 });
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = route<Ctx>(async (_req, _u, { params }) => {
+export const GET = route<Ctx>(async (_req, u, { params }) => {
   const { id } = await params;
   if (badId(id)) return Response.json({ error: 'Nincs ilyen feladat.' }, { status: 404 });
   const t = await taskById(id);
   if (!t) return Response.json({ error: 'Nincs ilyen feladat.' }, { status: 404 });
-  return Response.json({ task: t, events: await taskEvents(id) });
+  return Response.json({ task: maskMailTask(t, hasArea(u, 'levelek')), events: await taskEvents(id) });
 });
 export const PUT = route<Ctx>(async (req, u, { params }) => {
   const { id } = await params;

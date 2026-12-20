@@ -165,7 +165,12 @@ export const recentOnPage = (items: SqData[], today = new Date()) => items.some(
  * Elutasító válasznál (401 / 403 / 429) mindkét forrás magától kikapcsol, és ezt kiírja.
  */
 export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
-  const src = await q<{ key: string; active: boolean; cursor: number }>(`SELECT key, active, cursor FROM scout_sources WHERE key IN ('sq_meta', 'sq_native', 'quest_released')`);
+  const src = await q<{ key: string; active: boolean; cursor: number; due: boolean }>(`SELECT key, active, cursor, (last_run_at IS NULL OR last_run_at < now() - interval '20 hours') AS due
+    FROM scout_sources WHERE key IN ('sq_meta', 'sq_native', 'quest_released')`);
+  // 2026-12-20 (átnézés): a SideQuest-et naponta egyszer kérdezzük („Please follow our rate limits”) – akkor is, ha egy másik forrás miatt
+  // indult a felderítés, vagy kézzel nyomták meg az „Átnézés most”-ot
+  if (src.some((x) => x.active) && !src.some((x) => x.active && x.due))
+    return { seen: 0, added: 0, updated: 0, excluded: 0, merges: 0, blocked: false, note: 'A SideQuest-felderítés ma már lefutott (naponta egyszer).' };
   const metaOn = !!src.find((s) => s.key === 'sq_meta')?.active, nativeOn = !!src.find((s) => s.key === 'sq_native')?.active;
   const releasedOn = !!src.find((s) => s.key === 'quest_released')?.active;   // Meta Quest: elmúlt 90 napban megjelent + Early Access (Dani 2026-12-20)
   const run: ScoutRun = { seen: 0, added: 0, updated: 0, excluded: 0, merges: 0, blocked: false, note: '' };

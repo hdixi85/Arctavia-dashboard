@@ -39,6 +39,11 @@ const SELECT = `SELECT t.id, t.title, t.reason, t.kind, t.source, t.source_ref, 
   WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL)`;
 const ORDER = `ORDER BY (t.priority = 'magas') DESC, (t.due_at < now()) DESC, t.due_at NULLS LAST, (t.priority = 'kozepes') DESC, t.created_at`;
 
+/** 2026-12-20 (átnézés): a levélből lett feladat indoklása a levél tartalmát foglalja össze – levél-jog nélkül csak a cím látszik („Leveleket csak Admin és Csapattag lát”). */
+export function maskMailTask<T extends { source: string; reason: string; source_ref: string | null }>(t: T, mail: boolean): T {
+  return mail || t.source !== 'level' ? t : { ...t, reason: '', source_ref: null };
+}
+
 export async function listTasks(view: TaskView, userId: string): Promise<Task[]> {
   if (view === 'nekem') return q<Task>(`${SELECT} AND ${OPEN} AND t.owner_id = $1 ${ORDER}`, [userId]);
   if (view === 'elakadt') return q<Task>(`${SELECT} AND ${OPEN} AND (t.status = 'blokkolt' OR t.due_at < now()

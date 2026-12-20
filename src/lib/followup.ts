@@ -1,6 +1,7 @@
 import { historyCutoff } from './history';
 import { draftTags } from './draft-tags';
-import { runFollowUp } from './ai';
+import { externalActive, runFollowUp } from './ai';
+import { CLASSIFY_WAIT_DAYS, NEEDS_KIND_SQL } from './sent-kinds';
 import { guardInventedFigures } from './ai/guard';
 import { DemoAI } from './ai/demo-ai';
 import { incompleteParts } from './placeholders';
@@ -38,7 +39,7 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
   const min = FOLLOWUP_WORKDAYS();
   const cands = await q<{ id: string; sent_at: string }>(`
     SELECT t.id, m.sent_at FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
-    WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva'
+    WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva' AND t.hidden_at IS NULL AND NOT t.internal   -- törölt / belső levelezésre nincs (2026-12-20)
       AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
       AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '14 days'
       -- csak arra, amit a határidő után küldtünk, vagy amit az app már ismert, amikor kiment (az utólag behozott régi levelezésre nem)
@@ -47,7 +48,11 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       -- Dani 2026-12-17 (2A): elutasítás vagy köszönő / „átnézzük” levél után nincs emlékeztető (magától vagy kézzel küldve)
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
                        WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges', 'lezaras'))
-    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff()]);
+      -- Dani 2026-12-20: a Gmailből / kézzel küldött levelünket a Claude sorolja be – elutasítás / köszönő / nemleges / lezáró után sincs emlékeztető
+      AND coalesce(m.sent_kind, '') NOT IN ('elutasitas', 'koszono', 'nemleges', 'lezaras')
+      -- amíg nincs besorolva (külső AI módban a Claude kétóránként sorol), legfeljebb ${CLASSIFY_WAIT_DAYS} napig várunk vele
+      AND NOT ($4 AND m.sent_at > $1::timestamptz - interval '${CLASSIFY_WAIT_DAYS} days' AND ${NEEDS_KIND_SQL})
+    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff(), externalActive()]);
   const cfg = await getSendConfig();
   let created = 0;
   for (const c of cands) {
@@ -76,7 +81,11 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       const ours = new Set([normEmail(cfg.fromAddress), normEmail(cfg.bccAddress)]);
       const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x) && !isTeamAddress(x));   // belső (csapat) levélre nincs utánkövetés
       const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x) && !isTeamAddress(x));   // a BCC-t soha nem másoljuk át
-      if (!to.length) return false;
+      if (!to.length) {
+        // csak csapatnak / saját címre ment – ezt a levelet lezártnak jelöljük, különben 5 percenként újra sorra kerülne (2026-12-20, átnézés)
+        await cx.query(`UPDATE mail_threads SET followup_for_message_id = $2 WHERE id = $1`, [c.id, lastOut.id]);
+        return false;
+      }
       // leiratkozott címzettnek nincs utánkövetés (másolatból is kimarad)
       const out = new Set(await optedOutAmong([...to, ...cc]));
       if (to.some((x) => out.has(x))) {

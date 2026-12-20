@@ -763,6 +763,13 @@ try {
   await page.goto(BASE + '/jatekok');
   await page.waitForSelector('[data-testid=games]');
   check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
+  // 2026-12-20 (a fejlesztő szál jelezte): a „Minden állapot” kiválasztható (eddig az üres érték kimaradt a címsorból, és visszaállt „Aktív”-ra)
+  await page.selectOption('[data-testid=g-stage]', 'minden');
+  await page.waitForURL(/s=minden/, { timeout: 10000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=games]');
+  check('Játékok: „Minden állapot” kiválasztható és megmarad', page.url().includes('s=minden') && (await page.inputValue('[data-testid=g-stage]')) === 'minden', page.url());
+  await page.goto(BASE + '/jatekok');
+  await page.waitForSelector('[data-testid=games]');
   {
     const gc = page.locator('[data-testid=game-card]:has-text("Glacier Run")').first();
     check('Játékok-kártya: kép / videó, „Mit tudunk róla”, levélváltás száma, hol tartunk, menjünk-e tovább', await gc.locator('.fimg').count() === 1 && await gc.locator('[data-testid=game-card-info]').isVisible()

@@ -5,6 +5,7 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
+import { isTeamAddress, normEmail } from './email';
 import { CLEAR_PENDING, defaultRecipients, type MessageRow, syncInbox } from './inbox';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
@@ -70,7 +71,7 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       const retarget = d.source !== 'utankovetes' && !!lastIn && d.reply_to_message_id !== lastIn.id;
       const r = retarget ? defaultRecipients(lastIn, false, cfg.fromAddress) : { to: d.to_addrs, cc: d.cc_addrs };
       const replyAll = retarget ? false : d.reply_all;
-      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source = 'utankovetes' THEN source ELSE 'ai' END, ai_fallback = false,
+      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source IN ('utankovetes', 'kezi') THEN source ELSE 'ai' END, ai_fallback = false,
           auto_category = NULL, closing = NULL, reply_to_message_id = $7, to_addrs = $8, cc_addrs = $9, reply_all = $10,
           -- 2026-12-19: a kockázati jelölés és a döntési határidő a régi bejövő levélé volt – új levélre szóló tervezetnél nem marad rajta
           -- (az új levelet a szerveroldali jogi / pénzügyi ellenőrzés a küldés előtt ugyanúgy megnézi). Ugyanarra a levélre írt szövegnél megmarad.
@@ -86,7 +87,12 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
       `SELECT subject, state, state_overridden, last_message_id, last_inbound_id FROM mail_threads WHERE id = $1 FOR UPDATE`, [threadId])).rows[0];
     if (!lastIn) return { draftId: null, edited: false };
     // 2026-12-17: amíg a chat dolgozott, válaszoltunk (pl. a Gmailből), vagy ember lezárta a levelezést → nem nyitjuk újra, nem készül új tervezet
-    if (t.last_message_id !== t.last_inbound_id || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
+    // 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás (az info@-ról) nem válasz (PR #90) – különben a chat válasza minden futásban elveszne
+    const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[] }>(
+      `SELECT from_addr, to_addrs, cc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2`, [threadId, lastIn.sent_at])).rows : [];
+    const realReply = outs.some((m) => { const rc = [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])];
+      return !(normEmail(m.from_addr) === normEmail(cfg.fromAddress) && rc.length > 0 && rc.every((a) => isTeamAddress(a))); });
+    if (realReply || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'ai',$9) RETURNING id`, [threadId, lastIn.id, lang, summary.slice(0, 300), /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`, body, r.to, r.cc, draftTags(body)]);
