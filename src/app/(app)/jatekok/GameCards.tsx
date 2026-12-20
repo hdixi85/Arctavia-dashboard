@@ -71,12 +71,15 @@ function Scout({ gameId, s, canDecide }: { gameId: string; s: ScoutCard; canDeci
         <b>Fejlesztő:</b> {s.devLine}{s.devType !== 'studio' && s.devName ? ` – ${s.devName}` : ''}{s.typeEvidence && <Src f={s.typeEvidence} />}
       </div>
       <div className="tiny" data-testid="scout-publisher"><b>Kiadó:</b> {s.publisher || <span className="muted">nincs adat</span>}{s.publisher ? <span className="muted"> (bolti adat)</span> : null}</div>
+      {s.pubCheck && <div className={`tiny ${s.pubCheck.warn ? 'b-warn' : ''}`} data-testid="scout-pubcheck">{s.pubCheck.text}
+        {s.pubCheck.url && <> <a className="lnk" href={s.pubCheck.url} target="_blank" rel="noopener noreferrer">(Steam-keresés)</a></>}</div>}
+      {s.pubClaude && <div className="tiny" data-testid="scout-pubclaude"><b>Claude (forrással):</b> {s.pubClaude.text} <a className="lnk" href={s.pubClaude.url} target="_blank" rel="noopener noreferrer" title={s.pubClaude.quote}>({host(s.pubClaude.url)})</a></div>}
       <div className="tiny" data-testid="scout-sources">
         <b>Forrás:</b> {s.sources.length ? s.sources.map((x, i) => <span key={x.label}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer" data-testid="scout-source">{x.label}</a></span>) : <span className="muted">nincs bolti link</span>}
         {s.dataCredit && <span className="muted"> ({<a className="lnk" href={s.dataCredit.url} target="_blank" rel="noopener noreferrer">{s.dataCredit.label}</a>})</span>}
         {s.release && <span className="muted" data-testid="scout-release"> · {s.release}</span>}
       </div>
-      {s.noQuest && <div className="tiny b-warn" data-testid="scout-noquest"><b>Platform:</b> {s.noQuest} – Quest-változat nem említve</div>}
+      {s.noQuest && <div className="tiny b-warn" data-testid="scout-noquest"><b>Platform:</b> {s.noQuest} – {s.watch ? 'Quest-változat nem ismert (a Steam nem mondja meg)' : 'Quest-változat nem említve'}</div>}
       {s.metaLine && <div className="tiny" data-testid="scout-meta"><b>Meta-oldal:</b> {s.metaLine}</div>}
       {s.noVideo && <div className="tiny b-warn" data-testid="scout-novideo">Nincs nyilvános videó.</div>}
       {details ? (
@@ -154,7 +157,9 @@ export function GameCards({ cards, canDecide = false }: { cards: GameCard[]; can
               {!g.scout && g.prescreen && <span className={`chip2 ${PRE[g.prescreen].cls}`}>{PRE[g.prescreen].t}</span>}
               {g.hasDemo && <span className="chip2">demó</span>}
               {g.steam && <span className="chip2" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
-              {g.scout && <span className="chip2" data-testid="scout-vr">{g.scout.noQuest ? 'VR (Quest nélkül)' : 'Quest VR'}</span>}
+              {g.scout && <span className="chip2" data-testid="scout-vr">{g.scout.noQuest ? (g.scout.watch ? 'VR (Steam)' : 'VR (Quest nélkül)') : 'Quest VR'}</span>}
+              {g.scout?.watch && <span className="chip2" data-testid="scout-watch">{g.scout.watch.label}{g.scout.watch.earlyAccess && g.scout.watch.label !== 'Early Access' ? ' · Early Access' : ''}</span>}
+              {g.scout?.pubCheck?.warn && <span className="chip2 b-warn" data-testid="scout-nopub">valószínűleg nincs kiadója</span>}
               <span className="chip2">{ORIGIN[g.origin] ?? g.origin}</span>
             </div>
             <div className="stack ginfo" style={{ gap: 4 }} data-testid="game-card-info">

@@ -1,4 +1,5 @@
 import { metaIdFromUrl, steamAppIdFromUrl } from './sources';
+import { watchKindOf, type WatchKind } from '../release-watch-util';
 
 /**
  * SideQuest adatszolgáltatás (api.sidequestvr.com/v3/apps) – Dani 2026-12-17: szóbeli engedély a SideQuesttől és a Metától; alapból KI, admin kapcsolja be.
@@ -121,13 +122,15 @@ const APP_TAGS = new Set(['app', 'apps', 'utility', 'utilities', 'tool', 'tools'
 const GAME_TAGS = /\b(game|games|action|adventure|shooter|fps|puzzle|platformer|racing|rhythm|music game|sports|strategy|rpg|role playing|horror|survival|fighting|combat|arcade|casual|party|sandbox|simulation|simulator|escape|stealth|tower defense|roguelike|roguelite|multiplayer|co op|coop|exploration|story|narrative|mystery|fantasy|sci fi|flying|climbing|fitness|boxing|golf|shooting|building|management|card|board|trivia|educational game)\b/;
 const MOD_NAME = /\b(mod|port|emulator|launcher)\b/i;
 
-export type SqVerdict = { kind: 'ok' } | { kind: 'kizart'; reason: 'csak_pc' | 'nem_jatek' | 'mod' | 'nincs_quest'; detail: string } | { kind: 'kivul' };
+export type SqVerdict = { kind: 'ok'; watch: WatchKind | null } | { kind: 'kizart'; reason: 'csak_pc' | 'nem_jatek' | 'mod' | 'nincs_quest'; detail: string } | { kind: 'kivul' };
 /**
- * opts.meta: a Meta Quest hamarosan megjelenő játékait nézzük-e (sq_meta); opts.native: a SideQuest saját játékait (sq_native, mind).
- * Hatókörön kívül (pl. már megjelent Meta- vagy Steam-játék): „kivul” – nem kerül be és nem is jelöljük kizártnak.
+ * opts.meta: a Meta Quest hamarosan megjelenő játékait nézzük-e (sq_meta); opts.native: a SideQuest saját játékait (sq_native, mind);
+ * opts.released: a Meta Quest elmúlt 90 napban megjelent és Early Access játékait (quest_released, Dani 2026-12-20) – a SideQuest-saját játékok ehhez nem tartoznak.
+ * Hatókörön kívül (pl. régebben megjelent Meta- vagy Steam-játék): „kivul” – nem kerül be és nem is jelöljük kizártnak.
  */
-export function classifySq(d: SqData, opts: { meta: boolean; native: boolean }): SqVerdict {
-  const inScope = (d.native && opts.native) || (d.meta && d.comingSoon && opts.meta) || (!d.native && !d.meta && d.comingSoon && opts.meta);
+export function classifySq(d: SqData, opts: { meta: boolean; native: boolean; released?: boolean }, today = new Date()): SqVerdict {
+  const watch = opts.released && d.meta ? watchKindOf({ comingSoon: d.comingSoon, releaseOn: d.releaseDate, earlyAccess: d.earlyAccess }, today) : null;
+  const inScope = (d.native && opts.native) || (d.meta && d.comingSoon && opts.meta) || (!d.native && !d.meta && d.comingSoon && opts.meta) || !!watch;
   if (!inScope) return { kind: 'kivul' };
   if (!d.quest) {
     if (d.native) return { kind: 'kizart', reason: 'nincs_quest', detail: d.hardware.length ? `Eszközök: ${d.hardware.join(', ')}` : 'Nincs Quest-támogatás jelölve.' };
@@ -137,7 +140,7 @@ export function classifySq(d: SqData, opts: { meta: boolean; native: boolean }):
   if (tags.some((t) => MOD_TAGS.has(t)) || MOD_NAME.test(d.name)) return { kind: 'kizart', reason: 'mod', detail: `Mod / port: ${tags.filter((t) => MOD_TAGS.has(t)).join(', ') || d.name}` };
   const appTags = tags.filter((t) => APP_TAGS.has(t));
   if (appTags.length && !tags.some((t) => GAME_TAGS.test(t))) return { kind: 'kizart', reason: 'nem_jatek', detail: `2D app / eszköz: ${appTags.join(', ')}` };
-  return { kind: 'ok' };
+  return { kind: 'ok', watch };
 }
 
 // ---------------------------------------------------------------------------------------------

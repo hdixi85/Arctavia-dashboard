@@ -7,6 +7,7 @@ import { fetchMetaPage, metaStatusLine, type MetaCheck } from '../market/meta-pa
 import { getJson, metaIdFromUrl, questData, steamAppIdFromUrl, steamData, type SteamData } from '../market/sources';
 import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, SCOUT_BASE_SQL, scoreGame, suggestMerge } from './index';
 import { normName, normUrl } from './util';
+import { daysSince, WATCH_DAYS, WATCH_LABEL, type WatchKind } from '../release-watch-util';
 
 /**
  * Game Scout: nem csak a beérkező pitchekből – Steam „új” és „hamarosan” listák (a Steam bolt nyilvános végpontja),
@@ -66,8 +67,8 @@ export async function scoutSteamLists(limit = 15): Promise<{ added: number; seen
 // a SideQuest adatszolgáltatásából. Csak Quest-játék kerül be; egy játék = egy adatlap (bolti link, ill. név + fejlesztő szerint), a döntés frissítéskor megmarad.
 // ---------------------------------------------------------------------------------------------
 /** A Steam bolt nyilvános keresője (vrsupport=402: „VR Supported”, ebben a „VR Only” is benne van; ellenőrizve 2026-12-17). */
-type SearchJson = { items?: { name?: string; logo?: string }[] };
-const VR_SEARCH = (extra: string, start: number) =>
+export type SearchJson = { items?: { name?: string; logo?: string }[] };
+export const VR_SEARCH = (extra: string, start: number) =>
   `https://store.steampowered.com/search/results/?json=1&vrsupport=402&category1=998&count=50&start=${Math.max(0, Math.floor(start))}${extra}&cc=us&l=english`;
 /** A találatok Steam-azonosítója a kép URL-jéből (…/apps/<appid>/…) – a keresés JSON-ja azonosítót külön nem ad. */
 export function appIdsFromSearch(j: SearchJson | null): { id: number; name: string }[] {
@@ -97,13 +98,13 @@ export function mergeStoreItem(sc: StoreCheck | null, item: ScoutStoreItem, at =
 async function loadStoreCheck(gameId: string): Promise<StoreCheck | null> {
   return (await q1<{ store_check: StoreCheck | null }>(`SELECT store_check FROM games WHERE id = $1`, [gameId]))?.store_check ?? null;
 }
-const normDev = (s: string) => normName(s.replace(/\b(studios?|games?|entertainment|interactive|llc|ltd|inc|gmbh|kft|s\.?r\.?o|vr)\b/gi, ' '));
-const devOverlap = (a: string[], b: string[]) => { const x = new Set(a.map(normDev).filter((n) => n.length >= 3)); return b.map(normDev).some((n) => n.length >= 3 && x.has(n)); };
+export const normDev = (s: string) => normName(s.replace(/\b(studios?|games?|entertainment|interactive|llc|ltd|inc|gmbh|kft|s\.?r\.?o|vr)\b/gi, ' '));
+export const devOverlap = (a: string[], b: string[]) => { const x = new Set(a.map(normDev).filter((n) => n.length >= 3)); return b.map(normDev).some((n) => n.length >= 3 && x.has(n)); };
 
 export type ScoutRun = { seen: number; added: number; updated: number; excluded: number; merges: number; blocked: boolean; note: string };
 
 /** Egy SideQuest-tétel felvétele / frissítése. Már ismert játéknál csak a bolti adat és a hiányzó linkek frissülnek – a döntés soha. */
-async function upsertSq(d: SqData, canAdd: boolean): Promise<'uj' | 'frissitve' | 'ismert' | 'limit' | 'osszevonasi_javaslat'> {
+async function upsertSq(d: SqData, canAdd: boolean, watch: WatchKind | null = null): Promise<'uj' | 'frissitve' | 'ismert' | 'limit' | 'osszevonasi_javaslat'> {
   const links = [d.native ? d.url : null, d.metaUrl, d.steamUrl].filter((x): x is string => !!x);
   let id: string | null = null;
   for (const u of [d.url, d.metaUrl, d.steamUrl]) { if (u && !id) id = await findGameByLink(u); }
@@ -124,6 +125,7 @@ async function upsertSq(d: SqData, canAdd: boolean): Promise<'uj' | 'frissitve' 
     await q(`UPDATE games SET store_check = $2, platforms = CASE WHEN 'Quest' = ANY(platforms) THEN platforms ELSE array_append(platforms, 'Quest') END, platform_group = 'vr',
         developer = CASE WHEN developer = '' THEN $3 ELSE developer END, publisher = CASE WHEN publisher = '' THEN $4 ELSE publisher END WHERE id = $1`,
     [id, JSON.stringify(sc), (d.developers[0] ?? '').slice(0, 200), (d.publishers[0] ?? '').slice(0, 200)]);
+    if (watch) await markWatch(id, watch, d.releaseDate, d.earlyAccess);
     await unexclude(d);
     return 'frissitve';
   }
@@ -132,11 +134,18 @@ async function upsertSq(d: SqData, canAdd: boolean): Promise<'uj' | 'frissitve' 
     vr: true, genre: d.genres.filter((x) => !/early access|free|indie|vr|singleplayer|multiplayer/.test(x)).slice(0, 3).join(', '), releaseState: d.comingSoon ? 'hamarosan' : 'megjelent', stage: 'felderitve' });
   for (const u of links) await addLink(gid, u, { sourceType: 'scout', sourceRef: d.url, sourceAt: d.fetchedAt });
   await q(`UPDATE games SET store_check = $2 WHERE id = $1`, [gid, JSON.stringify(mergeStoreItem(null, { store: 'sidequest', url: d.url, sq: d }))]);
+  if (watch) await markWatch(gid, watch, d.releaseDate, d.earlyAccess);
   await unexclude(d);
   const where = [d.meta && 'Meta Quest', d.native && 'SideQuest'].filter(Boolean).join(' + ');
-  await addEvent(gid, { at: new Date(), kind: 'felderites', text: `Felderítve: ${where}${d.comingSoon ? ' – hamarosan megjelenő' : ''} (SideQuest-adat ${d.appsId})`, sourceType: 'scout', sourceRef: d.url, dedupe: 'felderites' });
+  await addEvent(gid, { at: new Date(), kind: 'felderites', text: `Felderítve: ${where}${d.comingSoon ? ' – hamarosan megjelenő' : watch ? ` – ${WATCH_LABEL[watch]}` : ''} (SideQuest-adat ${d.appsId})`, sourceType: 'scout', sourceRef: d.url, dedupe: 'felderites' });
   if (suggestWith) { await suggestMerge(suggestWith, gid, 'Azonos név, de a fejlesztő nem egyezik (vagy nincs adat) – a felderítés talált egy azonos nevű játékot.'); return 'osszevonasi_javaslat'; }
   return 'uj';
+}
+
+/** A megjelent / Early Access figyelés eredménye a játékon (Dani 2026-12-20). A megjelenés napja csak ha ismert (ÉÉÉÉ-HH-NN). */
+export async function markWatch(gameId: string, watch: WatchKind, releaseOn: string | null, earlyAccess: boolean) {
+  await q(`UPDATE games SET release_watch = $2, release_watch_on = coalesce($3::date, release_watch_on), release_watch_ea = $4, release_watch_at = now() WHERE id = $1`,
+    [gameId, watch, releaseOn && /^\d{4}-\d{2}-\d{2}$/.test(releaseOn) ? releaseOn : null, earlyAccess]);
 }
 
 /** Ha a játéknak adatlapja lett (vagy frissült), a korábbi „Kizárva” bejegyzése (SideQuest- vagy Steam-azonosítóval) törlődik. */
@@ -147,18 +156,23 @@ async function exclude(source: 'sidequest' | 'steam', extId: string, name: strin
     ON CONFLICT (source, ext_id) DO UPDATE SET name = EXCLUDED.name, reason = EXCLUDED.reason, detail = EXCLUDED.detail, seen_at = now()`, [source, extId, name.slice(0, 200), url.slice(0, 500), reason, detail.slice(0, 300)]);
 }
 
+/** Van-e az oldalon 90 napon belül megjelent tétel (a SideQuest megjelenési napja szerint) – ameddig van, lapozunk tovább a legújabbak között. */
+export const recentOnPage = (items: SqData[], today = new Date()) => items.some((d) => { const n = daysSince(d.releaseDate, today); return n !== null && n <= WATCH_DAYS; });
+
 /**
  * SideQuest adatszolgáltatás – csak ha az admin bekapcsolta (sq_meta: Meta Quest hamarosan megjelenők; sq_native: SideQuest minden). Futásonként legfeljebb
  * `limit` új adatlap; a hamarosan megjelenők listája egészében (≤ 10 oldal), a megjelent SideQuest-játékok lapozva (≤ 5 oldal, a hely a cursor-ban).
  * Elutasító válasznál (401 / 403 / 429) mindkét forrás magától kikapcsol, és ezt kiírja.
  */
 export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
-  const src = await q<{ key: string; active: boolean; cursor: number }>(`SELECT key, active, cursor FROM scout_sources WHERE key IN ('sq_meta', 'sq_native')`);
+  const src = await q<{ key: string; active: boolean; cursor: number }>(`SELECT key, active, cursor FROM scout_sources WHERE key IN ('sq_meta', 'sq_native', 'quest_released')`);
   const metaOn = !!src.find((s) => s.key === 'sq_meta')?.active, nativeOn = !!src.find((s) => s.key === 'sq_native')?.active;
+  const releasedOn = !!src.find((s) => s.key === 'quest_released')?.active;   // Meta Quest: elmúlt 90 napban megjelent + Early Access (Dani 2026-12-20)
   const run: ScoutRun = { seen: 0, added: 0, updated: 0, excluded: 0, merges: 0, blocked: false, note: '' };
-  if (!metaOn && !nativeOn) return { ...run, note: 'A Meta Quest- és a SideQuest-felderítés ki van kapcsolva.' };
+  if (!metaOn && !nativeOn && !releasedOn) return { ...run, note: 'A Meta Quest- és a SideQuest-felderítés ki van kapcsolva.' };
+  let watched = 0;
   const handle = async (d: SqData) => {
-    const v = classifySq(d, { meta: metaOn, native: nativeOn });
+    const v = classifySq(d, { meta: metaOn, native: nativeOn, released: releasedOn });
     if (v.kind === 'kivul') return;
     run.seen++;
     if (v.kind === 'kizart') {
@@ -166,7 +180,8 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
       if (!(await findGameByLink(d.url)) && !(d.metaUrl && (await findGameByLink(d.metaUrl)))) { await exclude('sidequest', d.appsId, d.name, d.metaUrl ?? d.steamUrl ?? d.url, v.reason, v.detail); run.excluded++; }
       return;
     }
-    const r = await upsertSq(d, run.added < limit);
+    const r = await upsertSq(d, run.added < limit, v.watch);
+    if (v.watch && r !== 'limit' && r !== 'ismert') watched++;
     if (r === 'uj' || r === 'osszevonasi_javaslat') run.added++;
     if (r === 'osszevonasi_javaslat') run.merges++;
     if (r === 'frissitve' || r === 'ismert') run.updated++;
@@ -178,26 +193,34 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
     run.blocked = blocked;
     run.note = blocked ? `A SideQuest elutasította a lekérést (HTTP ${status}) – a Meta Quest- és a SideQuest-felderítés leállt. Admin kapcsolhatja vissza.`
       : `A SideQuest most nem érhető el${status ? ` (HTTP ${status})` : ''} – legközelebb újra próbálom.`;
-    if (blocked) await q(`UPDATE scout_sources SET active = false, blocked_at = now() WHERE key IN ('sq_meta', 'sq_native')`);
+    if (blocked) await q(`UPDATE scout_sources SET active = false, blocked_at = now() WHERE key IN ('sq_meta', 'sq_native', 'quest_released')`);
   };
   // 1) hamarosan megjelenők (Meta Quest + SideQuest-saját; a Steam-tételek csak a kizártak közé – csak PC-s VR)
-  for (let p = 0; p < 10; p++) {
+  for (let p = 0; p < 10 && (metaOn || nativeOn); p++) {
     const page = await sqList('COMING_SOON', p * 100);
     if (!page.ok) { await stop(page.status, page.blocked); break; }
     if (page.note) notes.add(page.note);
     for (const d of page.items) await handle(d);
     if (page.raw < 100) break;
   }
-  // 2) megjelent SideQuest-saját játékok: a legújabb oldal (új megjelenések) + a régebbiek lapozva (a hely a cursor-ban; a végén elölről)
+  // 2) megjelent játékok: a legújabb oldal (új megjelenések) + a régebbiek lapozva (a hely a cursor-ban; a végén elölről).
+  //    Meta Quest megjelent / Early Access (quest_released): a legújabbak oldalanként, amíg az oldalon van 90 napon belül megjelent játék (legfeljebb 10 oldal).
   let cursor = src.find((s) => s.key === 'sq_native')?.cursor ?? 0;
-  if (nativeOn && !stopped) {
+  if ((nativeOn || releasedOn) && !stopped) {
     const first = await sqList('RELEASED', 0);
     if (!first.ok) await stop(first.status, first.blocked);
     else {
       if (first.note) notes.add(first.note);
       for (const d of first.items) await handle(d);
+      let recent = recentOnPage(first.items) && first.raw === 100;
+      for (let p = 1; releasedOn && recent && p < 10 && !stopped; p++) {
+        const page = await sqList('RELEASED', p * 100);
+        if (!page.ok) { await stop(page.status, page.blocked); break; }
+        for (const d of page.items) await handle(d);
+        recent = recentOnPage(page.items) && page.raw === 100;
+      }
       let c = Math.max(cursor, 100);
-      for (let i = 0; i < 4 && first.raw === 100; i++) {
+      for (let i = 0; i < 4 && first.raw === 100 && !stopped; i++) {
         const page = await sqList('RELEASED', c);
         if (!page.ok) { await stop(page.status, page.blocked); break; }
         if (page.note) notes.add(page.note);
@@ -208,10 +231,11 @@ export async function scoutSideQuest(limit = 40): Promise<ScoutRun> {
       cursor = c;
     }
   }
-  const result = [run.note || `${run.seen} Quest / SideQuest-tételt néztem meg: ${run.added} új adatlap, ${run.updated} frissítve, ${run.excluded} kizárva${run.merges ? `, ${run.merges} összevonási javaslat` : ''}.`,
+  const result = [run.note || `${run.seen} Quest / SideQuest-tételt néztem meg: ${run.added} új adatlap, ${run.updated} frissítve, ${run.excluded} kizárva${run.merges ? `, ${run.merges} összevonási javaslat` : ''}${releasedOn ? `; megjelent / Early Access Meta Quest-játék: ${watched}` : ''}.`,
     ...notes].join(' ');
-  await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1, cursor = CASE WHEN key = 'sq_native' THEN $2 ELSE cursor END WHERE key IN ('sq_meta', 'sq_native') AND (active OR $3)`,
-    [result, cursor, run.blocked]);
+  await q(`UPDATE scout_sources SET last_run_at = now(), last_result = $1 WHERE key IN ('sq_meta', 'sq_native', 'quest_released') AND (active OR $2)`, [result, run.blocked]);
+  // a lapozás helye a sq_native sorban (a quest_released is ezt használja, akkor is, ha a sq_native ki van kapcsolva)
+  await q(`UPDATE scout_sources SET cursor = $1 WHERE key = 'sq_native'`, [cursor]);
   return { ...run, note: result };
 }
 

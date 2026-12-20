@@ -6,6 +6,8 @@
  * Ha valamit nem sikerül egyértelműen azonosítani vagy kiolvasni: null, és a felület „Adat hiányzik”-ot mutat.
  */
 
+import { steamEarlyAccess } from '../release-watch-util';
+
 type Fetch = typeof fetch;
 let fetchImpl: Fetch | null = null;
 export function setMarketFetchForTests(f: Fetch | null) { fetchImpl = f; }
@@ -31,6 +33,12 @@ export async function getJson<T>(url: string): Promise<T | null> {
   const r = await get(url);
   if (!r.ok) return null;
   try { return JSON.parse(r.text) as T; } catch { return null; }
+}
+/** Mint a getJson, de a HTTP-állapotot is visszaadja (elutasításnál – 401 / 403 / 429 – a hívó leállhat). status 0 = hálózati hiba. */
+export async function getJsonStatus<T>(url: string): Promise<{ status: number; json: T | null }> {
+  const r = await get(url);
+  if (!r.ok) return { status: r.status, json: null };
+  try { return { status: r.status, json: JSON.parse(r.text) as T }; } catch { return { status: r.status, json: null }; }
 }
 
 /** Címek összevetéséhez: kisbetű, védjegyjelek és írásjelek nélkül. */
@@ -69,6 +77,10 @@ export type SteamData = {
   /** a Steam „VR Only” kategóriája (csak VR-ban játszható); a „VR Supported” játék lapos képernyőn is megy */
   vrOnly?: boolean;
   headerImage?: string | null; screenshot?: string | null; shortDescription?: string | null; developers?: string[];
+  /** a bolti oldal kiadó mezője (2026-12-20: kiadó-ellenőrzés) */
+  publishers?: string[];
+  /** Steam „Early Access” jelölés (a műfajok között, azonosító 70) */
+  earlyAccess?: boolean;
   reviews: { total: number; positive: number; negative: number; pct: number | null; desc: string | null; scope: string } | null;
   /** Lista- és aktuális ár külön (a bolt pénznemében, cc=us → USD). Ingyenes vagy ismeretlen ár: null. */
   priceDetail?: { currency: string; list: number; final: number; discountPct: number } | null;
@@ -99,8 +111,8 @@ export function parseSteamDate(s: string | null | undefined): string | null {
 
 type AppDetails = Record<string, { success: boolean; data?: {
   name: string; is_free?: boolean; price_overview?: { final_formatted?: string; initial_formatted?: string; discount_percent?: number; currency?: string; initial?: number; final?: number };
-  release_date?: { date?: string; coming_soon?: boolean }; genres?: { description: string }[]; categories?: { description: string }[];
-  header_image?: string; screenshots?: { path_full?: string; path_thumbnail?: string }[]; short_description?: string; developers?: string[];
+  release_date?: { date?: string; coming_soon?: boolean }; genres?: { id?: string | number; description: string }[]; categories?: { description: string }[];
+  header_image?: string; screenshots?: { path_full?: string; path_thumbnail?: string }[]; short_description?: string; developers?: string[]; publishers?: string[];
   movies?: SteamMovie[];
 } }>;
 type SteamMovie = { thumbnail?: string; hls_h264?: string; mp4?: Record<string, string>; webm?: Record<string, string>; highlight?: boolean };
@@ -173,6 +185,16 @@ export async function steamTrailerFor(appId: number): Promise<{ trailer: NonNull
   return { trailer: e.success ? steamTrailer(e.data?.movies) : null };
 }
 
+/** Csak a megjelenési nap (könnyű lekérés: appdetails filters=release_date) – a kiadó-ellenőrzéshez. null = nem sikerült; status: elutasításnál a hívó leállhat. */
+export async function steamReleaseOn(appId: number): Promise<{ status: number; releaseOn: string | null; comingSoon: boolean } | null> {
+  const r = await getJsonStatus<Record<string, { success?: boolean; data?: { release_date?: { date?: string; coming_soon?: boolean } } }>>(
+    `https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en&filters=release_date`);
+  const e = r.json?.[String(appId)];
+  if (!e?.success || !e.data) return r.status === 401 || r.status === 403 || r.status === 429 ? { status: r.status, releaseOn: null, comingSoon: false } : null;
+  const cs = !!e.data.release_date?.coming_soon;
+  return { status: r.status, releaseOn: cs ? null : parseSteamDate(e.data.release_date?.date), comingSoon: cs };
+}
+
 export async function steamData(appId: number, expectTitle: string | null): Promise<{ data: SteamData | null; note?: string }> {
   const d = await getJson<AppDetails>(`https://store.steampowered.com/api/appdetails?appids=${appId}&cc=us&l=en`);
   const e = d?.[String(appId)];
@@ -197,6 +219,8 @@ export async function steamData(appId: number, expectTitle: string | null): Prom
       screenshot: [e.data.screenshots?.[0]?.path_thumbnail, e.data.screenshots?.[0]?.path_full].find((x) => /^https:\/\//.test(x ?? '')) ?? null,
       shortDescription: (e.data.short_description ?? '').replace(/<[^>]+>/g, '').slice(0, 400) || null,
       developers: (e.data.developers ?? []).slice(0, 3),
+      publishers: (e.data.publishers ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 3),
+      earlyAccess: steamEarlyAccess(e.data.genres),
       trailer: steamTrailer(e.data.movies),
       priceDetail: !e.data.is_free && p && typeof p.initial === 'number' && typeof p.final === 'number' && p.currency
         ? { currency: p.currency, list: p.initial / 100, final: p.final / 100, discountPct: p.discount_percent ?? 0 } : null,

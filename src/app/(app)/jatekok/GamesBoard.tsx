@@ -18,6 +18,8 @@ type Counts = { nyitott: number; erdekel: number; nem_erdekel: number; kizart: n
 type Source = { key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null };
 type Excl = { source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string };
 const SCOUT_F: [string, string][] = [['nyitott', 'Nyitott'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
+/** állapot-szűrő (Dani 2026-12-20): hamarosan / megjelent 90 napon belül / Early Access / valószínűleg kiadó nélkül */
+const WATCH_F: [string, string][] = [['', 'Mind'], ['hamarosan', 'Hamarosan'], ['megjelent', 'Megjelent (90 nap)'], ['early_access', 'Early Access'], ['nincs_kiado', 'Valószínűleg nincs kiadója']];
 const REASON: Record<string, string> = { csak_pc: 'csak PC-s VR', nem_jatek: '2D app / eszköz', mod: 'mod / port', nincs_quest: 'nincs Quest-változat' };
 const fmt = (d: string) => new Date(d).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', dateStyle: 'short', timeStyle: 'short' });
 
@@ -33,7 +35,7 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
   return (
     <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
       <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön; a Meta-oldalak ellenőrzése a játékok Meta-bolti oldalát nézi meg naponta egyszer (állapot, ár, kiadó).
-        Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll. YouTube: a hivatalos YouTube API-val, naponta egyszer (YouTube-kulcs kell a Renderben).
+        Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll. A megjelent / Early Access figyelés: Steam – a nyilvános bolti kereső (az elmúlt 90 napban megjelent és az Early Access VR-játékok, Quest-változat nélkül is; naponta legfeljebb 20 új adatlap), Meta Quest – a SideQuest adatszolgáltatásából (engedéllyel); a kiadót az app a Steam kiadó-keresőjével nézi meg (legfeljebb 3 játék = nagyon kicsi, az első játéka legfeljebb 90 napos = nagyon friss). YouTube: a hivatalos YouTube API-val, naponta egyszer (YouTube-kulcs kell a Renderben).
         Reddit és TikTok: az ütemezett Claude webkeresővel keres; az app ezeket az oldalakat nem nyitja meg (a szabályaik tiltják), csak a kereső találatát menti – ezért „keresőből, nem ellenőrzött”.</div>
       {mine.map((s) => (
         <div key={s.key} className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid={`scout-src-${s.key}`}>
@@ -47,14 +49,14 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
       {isAdmin && mine.some((s) => !s.active && NEEDS_NOTE.includes(s.key)) && (
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Engedély: kitől, mikor (pl. SideQuest, szóban, 2026-12-17, Dani)" aria-label="Engedély megjegyzés" data-testid="scout-permission" />
       )}
-      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam} ${d.youtube ?? ''}`.trim())} data-testid="scout-now">Átnézés most</button>
+      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam} ${d.released ?? ''} ${d.publishers ?? ''} ${d.youtube ?? ''}`.replace(/\s+/g, ' ').trim())} data-testid="scout-now">Átnézés most</button>
     </div>
   );
 }
 
-const ORDER = ['sq_meta', 'sq_native', 'meta_pages', 'steam_vr', 'yt_projects', 'web_projects'];
+const ORDER = ['sq_meta', 'sq_native', 'quest_released', 'meta_pages', 'steam_vr', 'steam_released', 'yt_projects', 'web_projects'];
 /** engedély-megjegyzés csak a Meta / SideQuest adatát lekérő forrásokhoz kell (a YouTube hivatalos API, a webkeresésnél az app semmit nem kér le) */
-const NEEDS_NOTE = ['sq_meta', 'sq_native', 'meta_pages'];
+const NEEDS_NOTE = ['sq_meta', 'sq_native', 'meta_pages', 'quest_released'];
 const fmtN = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 /** A Projekt-pont súlyai és ajánlott küszöbe – csak admin (Dani 2026-12-17: „a pontozást a legvégén állítom be”). */
@@ -144,7 +146,8 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       </div>
       {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">
-          Potenciális Quest VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
+          Potenciális VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
+          az elmúlt 90 napban megjelent és az Early Access VR-játékok (Steamen vagy Questen – ehhez nem kell Quest-változat; a kiadójukat az app megnézi),
           YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). A YouTube / Reddit / TikTok Quest nélküli (pl. csak PC-s) VR-játéka is megjelenik, „Quest-változat nem említve” jelöléssel;
           a boltokból (Meta / SideQuest / Steam) a Quest nélküli játék, valamint a 2D app, eszköz és mod nem kerül be (lásd „Kizárva”).
           A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
@@ -154,6 +157,11 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'nyitott' ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
             {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
         </div>
+        {scoutFilter !== 'kizart' && (
+          <div className="chips2" role="group" aria-label="Állapot" data-testid="scout-watch-filter">
+            {WATCH_F.map(([k, l]) => <Link key={k || 'mind'} href={href({ allapot: k || undefined })} className={`chip2 ${(sp.allapot ?? '') === k ? 'on' : ''}`} data-testid={`scout-w-${k || 'mind'}`}>{l}</Link>)}
+          </div>
+        )}
         <ScoutSources sources={sources} isAdmin={isAdmin} busy={busy} run={run} />
         {isAdmin && projSettings && <ProjSettingsPanel initial={projSettings} busy={busy} run={run} />}
       </>}
@@ -180,6 +188,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
         {scoutView && <input type="hidden" name="nezet" value="uj" />}
         {scoutView && sp.dontes && <input type="hidden" name="dontes" value={sp.dontes} />}
+        {scoutView && sp.allapot && <input type="hidden" name="allapot" value={sp.allapot} />}
         <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
         <button className="btn ghost">Keresés</button>
       </form>
