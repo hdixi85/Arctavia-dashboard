@@ -31,7 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak'], items: [
     { href: '/kreatorok', label: 'Creatorok', area: 'kreatorok' },
     { href: '/kampanyok', label: 'Kampányok', area: 'kreatorok' },
-    { href: '/tartalmak', label: 'Videók', area: 'jatekok', hint: 'kiment posztok és videók' },
+    { href: '/tartalmak', label: 'Videó kreátor', area: 'jatekok', hint: 'Tartalmak: kiment posztok, videók' },
     { href: '/tartalmak/social', label: 'Social Inbox', area: 'jatekok' },
     { href: '/tartalmak/kimutatas', label: 'Számok – tartalmak', area: 'jatekok' },
     { href: '/beallitasok/sajat-adatok', label: 'Számok – saját eladások', adminOnly: true, hint: 'bizalmas' },

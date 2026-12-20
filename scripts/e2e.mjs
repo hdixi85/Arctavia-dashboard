@@ -1234,7 +1234,7 @@ try {
   // 14.1 Kiment tartalmak (posztnapló): link → platform, játékhoz kötés, kézi számok, mérföldkövek
   await page.goto(BASE + '/tartalmak');
   await page.waitForSelector('[data-testid=content]', { timeout: 10000 }).catch(() => null);
-  check('Videók (Tartalmak) fül a Marketing alatt', await page.isVisible('[data-testid=tab-tartalmak]') && await page.isVisible('[data-testid=content-empty]'));
+  check('Videó kreátor (Tartalmak) fül a Marketing alatt', await page.isVisible('[data-testid=tab-tartalmak]') && await page.isVisible('[data-testid=content-empty]'));
   await page.fill('[data-testid=content-url]', 'https://youtu.be/dQw4w9WgXcQ?si=e2e');
   await page.selectOption('[data-testid=content-add-game]', grId);
   await page.click('[data-testid=content-add]');
@@ -1455,7 +1455,7 @@ try {
   await page.click('[data-testid=app-menu-button]');
   await page.waitForSelector('[data-testid=app-menu]');
   check('„A” menü: Ma · Levelezés · Projektek / Játékok · Marketing; adminnak a Saját eladások is', (await page.locator('[data-testid=app-menu] section[data-testid^=app-menu-]').count()) === 4
-    && await page.isVisible('[data-testid=app-menu] >> text=Számok – saját eladások') && await page.isVisible('[data-testid=app-menu] >> text=Videók'));
+    && await page.isVisible('[data-testid=app-menu] >> text=Számok – saját eladások') && await page.isVisible('[data-testid=app-menu] >> text=Videó kreátor'));
   await page.keyboard.press('Escape');
   await page.locator('nav.tabbar a[href="/kreatorok"]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=creators]');
