@@ -1109,7 +1109,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
   A levelezés 3 munkanapos emlékeztetője nem változott.
 - Ellenőrzés: `tests/rule-conflicts.test.ts` (11 teszt), `tests/outreach-goals.test.ts` (12 napos utánkövetés); mutáció 15/15; e2e: ütközés a Szabályok oldalon, kitalált idézet elutasítva, „2. kikapcsolása”, a javaslat forrása. Teljes: vitest 889/889, e2e 696/696. Képernyőképek: `e2e-screens/p29-utkozo-szabalyok.png`, `p30-szabalyjavaslat.png`. Átnézéskor javítva: a chatnek átadott szabálylistát az utasítás-sor felülírta (most `companyRules`), és az ellenőrzés-bélyeg csak az aktív közös szabályokból készül.
 
-## 81. Előrejelzési hibamérés (V1.8 15.) – munkaágon
+## 81. Előrejelzési hibamérés (V1.8 15.) – ÖSSZEVONVA (PR #96, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám”.
 - **Mit mér:** a megjelenés ELŐTT készült utolsó Publisher Score becslését a tényhez a +30 / +90 / +365. napon. Két mérés: eladás (db; csak a saját játékainknál van
   tény – a Steam pénzügyi letöltésből) és értékelésszám (minden figyelt, megjelent játék; Steam vagy Meta Quest, ahogy a hasonló játékok boltja).
