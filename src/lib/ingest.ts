@@ -312,9 +312,13 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     const kell = (await q1<{ decision: string }>(`SELECT pd.decision FROM publisher_decisions pd JOIN mail_threads t ON t.id = pd.thread_id
         WHERE t.provider_thread_id = $1 ORDER BY pd.created_at DESC LIMIT 1`, [providerThreadId]))?.decision === 'kell';
     if (kell && autoCategory === 'elutasitas') {
-      const th = await q1<{ id: string }>(`SELECT id FROM mail_threads WHERE provider_thread_id = $1`, [providerThreadId]);
-      if (th) {
-        await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE thread_id = $1 AND status = 'aktiv' AND NOT edited AND source <> 'kezi'`, [th.id]);
+      // 2026-12-20 (átnézés): csak friss elemre (különben egy régi chat-válasz a mostani tervezetet is elavulttá tenné), az emlékeztetőt és
+      // a küldés alatt álló tervezetet nem érinti
+      const th = await q1<{ id: string }>(`SELECT t.id FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id
+          WHERE t.provider_thread_id = $1 AND m.provider_message_id IS NOT DISTINCT FROM $2`, [providerThreadId, lastInboundMessageId ?? null]);
+      if (th && lastInboundMessageId !== undefined) {
+        await q(`UPDATE drafts d SET status = 'elavult', updated_at = now() WHERE d.thread_id = $1 AND d.status = 'aktiv' AND NOT d.edited AND d.source NOT IN ('kezi', 'utankovetes')
+            AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))`, [th.id]);
         await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'kell_dontes', ai_pending_message_id = last_inbound_id WHERE id = $1 AND state = 'valaszra_var'`, [th.id]);
       }
       results.push({ providerThreadId, ok: false, reason: 'A játékra „Kell” döntés van – elutasítást nem fogadunk el; írj érdemi választ.' });

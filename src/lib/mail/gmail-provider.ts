@@ -234,9 +234,15 @@ export class GmailProvider implements MailProvider {
   }
 
   /** Olvasottnak jelöli a szálat a postafiókban (UNREAD címke le). Jogosultság nélkül csendben nem csinál semmit. */
-  async markRead(providerThreadId: string): Promise<boolean> {
+  async markRead(providerThreadId: string, messageIds?: string[]): Promise<boolean> {
     if (!(await this.scopes()).modify) return false;
     try {
+      // 2026-12-20 (átnézés): csak az appban már meglévő leveleket – a szálra kiadott parancs a közben érkezett, még be nem töltött levelet is olvasottá tenné
+      if (messageIds) {
+        for (let i = 0; i < messageIds.length; i += 500)
+          await this.api(`/messages/batchModify`, { method: 'POST', body: JSON.stringify({ ids: messageIds.slice(i, i + 500), removeLabelIds: ['UNREAD'] }) });
+        return true;
+      }
       await this.api(`/threads/${encodeURIComponent(providerThreadId)}/modify`, { method: 'POST', body: JSON.stringify({ removeLabelIds: ['UNREAD'] }) });
       return true;
     } catch { return false; }

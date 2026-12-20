@@ -89,8 +89,8 @@ export class DemoMailProvider implements MailProvider {
   }
 
   async scopes() { return { modify: true, calendar: true }; }
-  async markRead(providerThreadId: string) {
-    await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1`, [providerThreadId]);
+  async markRead(providerThreadId: string, messageIds?: string[]) {
+    await q(`UPDATE demo_mailbox SET unread = false WHERE provider_thread_id = $1 AND ($2::text[] IS NULL OR provider_message_id = ANY($2))`, [providerThreadId, messageIds ?? null]);
     return true;
   }
   async markUnread(_providerThreadId: string, providerMessageId: string) {

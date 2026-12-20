@@ -441,7 +441,7 @@ async function touchLinkedProject(threadId: string) {
 /** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
 export async function wakeSnoozed(): Promise<number> {
   const r = await q<{ id: string }>(
-    `UPDATE mail_threads SET state = 'valaszra_var', updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
+    `UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
   return r.length;
 }
 
@@ -532,9 +532,10 @@ export async function counts() {
 export async function markThreadRead(id: string): Promise<void> {
   const t = await q1<{ provider_thread_id: string; unread: boolean }>(`SELECT provider_thread_id, unread FROM mail_threads WHERE id = $1`, [id]);
   if (!t?.unread) return;
+  const known = (await q<{ provider_message_id: string }>(`SELECT provider_message_id FROM mail_messages WHERE thread_id = $1 AND direction = 'in'`, [id])).map((m) => m.provider_message_id);
   await q(`UPDATE mail_messages SET unread = false WHERE thread_id = $1 AND unread`, [id]);
   await q(`UPDATE mail_threads SET unread = false WHERE id = $1`, [id]);
-  await mailProvider().markRead?.(t.provider_thread_id).catch(() => false);
+  if (known.length) await mailProvider().markRead?.(t.provider_thread_id, known).catch(() => false);
 }
 
 /** Kézi „Olvasatlannak jelölöm”: a legutolsó beérkezett levél olvasatlan lesz (itt és a postafiókban). */

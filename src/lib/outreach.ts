@@ -403,11 +403,14 @@ export async function createReminderDraft(id: string, userId: string) {
   if (open) throw new ConflictError('OPEN_EXISTS', 'Ehhez a creatorhoz és játékhoz már van nyitott megkeresés.');
   const oo = await draftOptedOut(d.creator_id, d.to_email);
   if (oo) throw new ConflictError('OPTED_OUT', `A címzett leiratkozott (${oo}) – emlékeztető nem készül.`);
+  // 2026-12-20 (átnézés): a gomb is az utánkövetés szabálya szerint (Dani 2026-12-19: creatornak egy, a 12. napon) – válasz után, a max. után, vagy korábban nem
+  const skip = await outreachSkipReason(d.creator_id, d.game_id, 'utankovetes');
+  if (skip) throw new ConflictError('NOT_DUE', skip);
   const body = `Hi ${d.creator_name},\n\nJust a short follow-up on my previous message about ${d.game_name} – happy to send more details if it sounds interesting.\n\n${SIGNATURE[d.brand]}`;
   const subject = (/^re:/i.test(d.subject) ? d.subject : `Re: ${d.subject}`).slice(0, 140);
   const r = await q1<{ id: string }>(`INSERT INTO outreach_drafts (creator_id, game_id, goal, brand, to_email, subject, body, status, created_by, channel, to_contact, contact_url, cc, mode)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'sablon') RETURNING id`,
-  [d.creator_id, d.game_id, d.goal, d.brand, d.to_email, subject, body, d.channel === 'email' && !d.to_email ? 'kezi_atvetel' : 'piszkozat', userId, d.channel, d.to_contact, d.contact_url, d.cc]);
+  [d.creator_id, d.game_id, 'utankovetes', d.brand, d.to_email, subject, body, d.channel === 'email' && !d.to_email ? 'kezi_atvetel' : 'piszkozat', userId, d.channel, d.to_contact, d.contact_url, d.cc]);
   await audit({ userId, action: 'outreach_reminder_draft', entityType: 'outreach', entityId: r!.id, details: { of: id } });
   return r!.id;
 }
@@ -415,7 +418,8 @@ export async function createReminderDraft(id: string, userId: string) {
 export async function listOutreach(f: { gameId?: string; status?: string; channel?: string } = {}): Promise<OutreachDraft[]> {
   return q<OutreachDraft>(`SELECT d.*, c.name AS creator_name, g.name AS game_name, c.blocked AS creator_blocked,
       (SELECT count(*)::int FROM outreach_drafts o WHERE o.creator_id = d.creator_id AND o.sent_at > now() - make_interval(days => ${RECENT_DAYS})) AS recent_outreach,
-      (d.status = 'elkuldve' AND d.sent_at < now() - make_interval(days => ${REMINDER_DAYS})
+      (d.status = 'elkuldve' AND d.goal <> 'utankovetes' AND d.goal <> 'koszonet' AND d.sent_at < now() - make_interval(days => ${FOLLOWUP_DAYS[0]})
+        AND (SELECT count(*) FROM outreach_drafts f WHERE f.creator_id = d.creator_id AND f.game_id = d.game_id AND f.goal = 'utankovetes' AND f.sent_at IS NOT NULL) < ${MAX_FOLLOWUPS}
         AND NOT EXISTS (SELECT 1 FROM outreach_drafts n WHERE n.id <> d.id AND n.creator_id = d.creator_id AND n.game_id = d.game_id AND n.created_at > d.sent_at AND n.status <> 'elvetve')) AS reminder_due
     FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id JOIN games g ON g.id = d.game_id
     WHERE d.status <> 'elvetve' AND ($1::uuid IS NULL OR d.game_id = $1) AND ($2::text IS NULL OR d.status = $2) AND ($3::text IS NULL OR d.channel = $3)

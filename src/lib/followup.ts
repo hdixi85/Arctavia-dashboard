@@ -38,7 +38,7 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
   const min = FOLLOWUP_WORKDAYS();
   const cands = await q<{ id: string; sent_at: string }>(`
     SELECT t.id, m.sent_at FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
-    WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva'
+    WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva' AND t.hidden_at IS NULL AND NOT t.internal   -- törölt / belső levelezésre nincs (2026-12-20)
       AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
       AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '14 days'
       -- csak arra, amit a határidő után küldtünk, vagy amit az app már ismert, amikor kiment (az utólag behozott régi levelezésre nem)
@@ -76,7 +76,11 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       const ours = new Set([normEmail(cfg.fromAddress), normEmail(cfg.bccAddress)]);
       const to = uniq(lastOut.to_addrs.map(normEmail)).filter((x) => !ours.has(x) && !isTeamAddress(x));   // belső (csapat) levélre nincs utánkövetés
       const cc = uniq(lastOut.cc_addrs.map(normEmail), to).filter((x) => !ours.has(x) && !isTeamAddress(x));   // a BCC-t soha nem másoljuk át
-      if (!to.length) return false;
+      if (!to.length) {
+        // csak csapatnak / saját címre ment – ezt a levelet lezártnak jelöljük, különben 5 percenként újra sorra kerülne (2026-12-20, átnézés)
+        await cx.query(`UPDATE mail_threads SET followup_for_message_id = $2 WHERE id = $1`, [c.id, lastOut.id]);
+        return false;
+      }
       // leiratkozott címzettnek nincs utánkövetés (másolatból is kimarad)
       const out = new Set(await optedOutAmong([...to, ...cc]));
       if (to.some((x) => out.has(x))) {
