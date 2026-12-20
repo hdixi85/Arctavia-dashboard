@@ -388,3 +388,38 @@ html, body { overflow-x: clip; }
 :root[data-scheme="dark"] .k-allitas { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
 :root[data-scheme="dark"] .k-becsles { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 :root[data-scheme="dark"] .k-nincs { background: color-mix(in srgb, var(--quiet) 18%, transparent); color: var(--quiet); }
+
+/* ===== Ma oldal (UI-szál, 5. szakasz) – a Levelek minta nyelvén: lágy csempék, nyugodt kártyák, listaszerű döntések ===== */
+[data-testid=overview] { gap: 12px; }
+[data-testid=overview] > .sec { margin: 14px 0 0; font-size: 17px; font-weight: 700; letter-spacing: -0.6px; color: var(--ink); text-transform: none; }
+[data-testid=overview] .kpis { gap: 8px; }
+[data-testid=overview] .kpi { background: var(--surface); border: 0; border-radius: 16px; padding: 12px 12px 10px; gap: 4px; }
+[data-testid=overview] .kpi b { font-size: 30px; line-height: 1; letter-spacing: -1.5px; color: var(--ink); }
+[data-testid=overview] .kpi.g b { color: var(--ok); } [data-testid=overview] .kpi.o b { color: var(--warn); } [data-testid=overview] .kpi.r b { color: var(--bad); }
+[data-testid=overview] .kpi span { font-size: 12.5px; line-height: 1.3; color: var(--sub); letter-spacing: -0.2px; }
+[data-testid=overview] .kpis-week .kpi { background: transparent; border: 1px solid var(--line); padding: 10px 12px 8px; }
+[data-testid=overview] .kpis-week .kpi b { font-size: 22px; letter-spacing: -1px; }
+/* összefoglaló, esti jelentés, heti riport, saját eladások – egységes, nyugodt kártya */
+[data-testid=overview] .exec { background: var(--surface); border: 0; border-radius: 16px; padding: 12px 14px; color: var(--ink); }
+[data-testid=overview] .exec b { color: var(--ink); }
+[data-testid=overview] .exec > summary, [data-testid=overview] details.exec > summary { min-height: 40px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+[data-testid=overview] .exec .lnk { color: var(--brand); }
+[data-testid=overview] .exec.tiny.muted { color: var(--quiet); }
+/* „Minden OK” doboz */
+[data-testid=ov-okall-box] { background: transparent; border: 0; padding: 0; }
+[data-testid=ov-okall-box] .btn.primary { min-height: 48px; border-radius: 12px; font-size: 15px; }
+/* döntésre váró levelek: listaszerű sorok, mint a Leveleknél */
+.ovcard { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 10px; }
+.ovcard .ov-title { flex: 1; font-size: 20px; line-height: 24px; letter-spacing: -0.8px; }
+.ovcard > .tiny.muted { font-size: 13.5px; color: var(--quiet); }
+.ovcard .ov-chev { display: inline-flex; } .ovcard .ov-chev .flip { transform: rotate(180deg); }
+.ovcard .row .tbtn { min-height: 44px; font-size: 14.5px; letter-spacing: -0.3px; }
+.ovcard .row .tbtn:not(.sub) { padding: 0 18px; border-radius: 9px; }
+.ovcard .row .tbtn.sub { background: none; border: 0; padding: 0 8px; font-weight: 700; color: var(--ink); }
+.ovcard .row .tbtn.sub[data-testid=ov-more] { margin-left: auto; color: var(--quiet); }
+.ovcard .odot { width: 9px; height: 9px; }
+/* „További infók” a lista alján */
+[data-testid=ov-more-info] { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 4px 0; }
+[data-testid=ov-more-info] > summary { min-height: 50px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+[data-testid=overview] .fcard { border-radius: 16px; border: 0; background: var(--surface); }
+:root[data-scheme="dark"] [data-testid=overview] .exec b { color: var(--ink); }

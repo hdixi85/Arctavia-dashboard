@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Icon } from '@/components/Icon';
 import { BriefingCard } from '@/components/BriefingCard';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -196,10 +197,10 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
     <article className="card stack ovcard" style={{ gap: 6 }} data-testid="ov-item">
       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }} onClick={() => setOpen(!open)}>
         <span className={`odot ${color}`} aria-hidden />
-        <b className="ellipsis" style={{ flex: 1, fontSize: 15 }}>{c.topic && c.topic.toLowerCase() !== c.subject.toLowerCase() ? c.topic : c.subject}</b>
+        <b className="ellipsis ov-title">{c.topic && c.topic.toLowerCase() !== c.subject.toLowerCase() ? c.topic : c.subject}</b>
         {(c.ps || c.is_pitch) && <PsBadge ps={c.ps} />}
         <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(c.last_inbound_at ?? c.last_message_at)}</span>
-        <span aria-hidden className="muted">{open ? '▴' : '▾'}</span>
+        <span aria-hidden className="muted ov-chev"><Icon name="down" size={16} stroke={2} className={open ? 'flip' : undefined} /></span>
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
       <RecapLine c={c} />
@@ -242,7 +243,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
         {c.decision ? <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
           : <button className="tbtn sub" onClick={() => setOpen(true)}>Szerkesztés</button>}
         <button className="tbtn sub" disabled={busy} onClick={() => act({ type: 'kesobbre', until: tomorrow9() }, 'Holnap 9:00-kor visszakerül.')}>Később</button>
-        <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more">⋯</button>
+        <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more"><Icon name="more" size={22} /></button>
       </div>
 
       {more && (
