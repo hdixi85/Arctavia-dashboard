@@ -95,7 +95,7 @@ describe('Hangasszisztens – kapu', () => {
 describe('Hangasszisztens – beszélgetés', () => {
   beforeEach(async () => { await setVoiceSettings({ on: true }, dani.id); });
 
-  it('eszközhívás: a 7 csak olvasó eszköz; a gondolkodás-blokk változatlanul visszamegy; napló purpose = hang', async () => {
+  it('eszközhívás: a 7 csak olvasó eszköz is; a gondolkodás-blokk változatlanul visszamegy; napló purpose = hang', async () => {
     fakeApi(toolUse('mai_attekintes'), text('Ma **3** levél vár válaszra.'));
     const r = await voiceTurn(dani, 'Mi van ma?');
     expect(r.reply).toBe('Ma 3 levél vár válaszra.');           // a felolvasáshoz a jelölés kikerül
@@ -103,9 +103,9 @@ describe('Hangasszisztens – beszélgetés', () => {
     expect(sent.length).toBe(2);
     const b0 = sent[0].body;
     expect(b0.model).toBe(VOICE_MODEL);
-    expect((b0.tools as { name: string }[]).map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
-    expect((b0.tools as unknown[]).length).toBe(7);
-    expect(String(b0.system)).toContain('MOST CSAK OLVASNI TUDSZ');
+    // a 7 csak olvasó eszköz mind megvan (adminnak mellette a javaslat-eszközök és a megjegyzés – lásd voice-actions.test.ts)
+    expect((b0.tools as { name: string }[]).map((t) => t.name)).toEqual(expect.arrayContaining(TOOLS.map((t) => t.name)));
+    expect(String(b0.system)).toContain('CSAK akkor hajtja végre');
     expect(sent[0].headers['x-api-key']).toBe('test-kulcs');
     const msgs = sent[1].body.messages as { role: string; content: unknown }[];
     expect(msgs[1]).toEqual({ role: 'assistant', content: [THINK, { type: 'tool_use', id: 'tu_1', name: 'mai_attekintes', input: {} }] });

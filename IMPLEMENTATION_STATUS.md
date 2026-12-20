@@ -1158,7 +1158,7 @@ Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens
   Levelek-szűrőt csak aki a leveleket látja (Admin / Csapattag); Játékok-szűrőt bárki, aki a Játékokat látja (az Olvasó is – ez személyes beállítás, nem közös adat).
 - Levelet nem küld, AI-t nem hív.
 - Ellenőrzés: `tests/job-alerts.test.ts` (11 teszt), `tests/saved-filters.test.ts` (8 teszt; 4 szándékos hibából 4-et elkap); e2e 32. blokk; vitest 937/937, e2e 717/717. Képernyőképek: `kepernyokepek-23/`.
-## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – munkaágon `claude/hangasszisztens` (2026-12-20)
+## 84. Hangasszisztens „A” az appban – 1. lépés: próba (csak kérdez és felolvas) – ÖSSZEVONVA (PR #102, 2026-12-20; élesítés ellenőrizve)
 
 (A 83. a fejlesztő ágé.) Dani (2026-12-20): „tudok vele oda vissza beszelgetni kocsibol es tanul … en ilyet szeretnek az appon belul kezelni” → az „A” a fő irány, próbával kezdve,
 Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre adott döntései (szóbeli végrehajtás koppintás nélkül, csak admin; felolvasás + „igen”; levél 10 perc várakozás;
@@ -1189,6 +1189,20 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
 - **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
 - Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
+
+## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – munkaágon `claude/hangasszisztens` (2026-12-20)
+
+Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja meg ne kelljen utána koppintanom sehova”; „1. Mindent 2. Ok 3. Jó”; „ár stb. … ha én utasítom akkor mehet”; „Folytasd … egyszerre próbálom ki”.
+**TUDATOS ELTÉRÉS** a CLAUDE.md biztonsági szabályától („kiküldés csak rögzített felhasználói jóváhagyás után” – itt a rögzített jóváhagyás Dani kimondott „igen”-je, naplózva) és a V1.8 2.1-től („a pontos tartalom látható” – itt felolvasva).
+- Adminnak javaslat-eszközök: levél elküldése (a tervezet, vagy átírt teljes szöveg), tervezet átírása, közös szabály, feladat, jegyzet (játék / projekt), Publisher Score döntés, lezárás / spam; „állítsd le” → a várakozó levél azonnal visszavonva.
+- A modell nem hajt végre: a javaslat pontos tartalma az adatbázisba kerül, a felolvasást a szerver rakja össze (levélnél címzett, másolat, teljes szöveg). Végrehajtás csak a KÖVETKEZŐ mondat egyértelmű „igen”-jére (a szerver dönti el, AI-hívás nélkül);
+  „nem” → elvetve; más mondat / 10 perc → nem hajtja végre. Levél: 10 perc várakozás (Hang oldal: „Kimenő levelek” + Visszavonás), utána a szokásos jóváhagyás + küldés útvonal (Márk CC, vészleállítás, leiratkozás, friss levelezés…); értesítés az eredményről.
+- Átírt levélszöveg: kitöltetlen rész nem lehet; összeg / százalék csak ha a levelezésben, a régi tervezetben vagy Dani mondataiban szerepel. A címzett nem változik.
+- Csapattag (Márk): nincs javaslat-eszköz, a szerver sem enged javaslatot / jóváhagyást – csak kérdez. Külön 2FA nincs (Dani: a belépett app elég).
+- 3. lépés: emlékek (`voice_memories`, „jegyezd meg…”, személyes, törölhető), az előző beszélgetés vége összefüggésnek, „☀️ Napi összefoglaló” + 1–3 javasolt teendő.
+- Migráció 101 (`voice_actions`, `voice_memories`, feladat-forrás „hang”); worker „Hangasszisztens: jóváhagyott levelek” (30 mp). Leírás: `docs/HANGASSZISZTENS.md`.
+- Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
+- Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
