@@ -1,3 +1,4 @@
+import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
 import { runTriage } from './ai';
@@ -157,7 +158,8 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
     else { await setSettingValue('mail.last_sync', new Date().toISOString()); await q(`DELETE FROM app_settings WHERE key = 'mail.last_error'`); }
     res.unsnoozed = await wakeSnoozed();
     // AI-projektkövetés az új levelekre (a worker percenként is futtatja; egyszerre csak egy fut)
-    try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); }
+    // 2026-12-20 (átnézés): háttérfolyamat-STOP alatt a feldolgozás szünetel (projektkövetés, új projekt, értesítés) – csak a levelek beolvasása fut
+    if (!(await workersStopped())) { try { await trackPending(10); } catch (e) { console.error('projektkövetés hiba:', (e as Error).message); } }
     return res;
   }, res);
 }

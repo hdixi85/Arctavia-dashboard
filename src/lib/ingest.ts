@@ -1,3 +1,4 @@
+import { workersStopped } from './stops';
 import { CATEGORIES, CAT_HELP, calibrationForChat, setDraftCategory, shadowCounts } from './autonomy';
 import type { Category } from './autonomy-categories';
 import { quoteFound } from './tracking';
@@ -295,6 +296,7 @@ async function storeMailKind(providerThreadId: string, k: z.infer<typeof MailKin
 }
 
 export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: string) {
+  const stopped = await workersStopped();
   const results: { providerThreadId: string; ok: boolean; reason?: string; noReply?: boolean; tasks?: StoreResult; autoSpam?: { hidden: boolean; reason?: string } }[] = [];
   const ids: string[] = [];
   for (const it of input.items) {
@@ -349,7 +351,8 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
     // spam-gyanú (Dani 2026-12-15): csak javaslat – elrejteni ember dönt (Levelek → Spam-ellenőrzés)
     if ((r.ok || r.stored) && r.threadId && spam !== undefined) await setSpamSuggestion(r.threadId, spam);
     // Dani 2026-12-19 („Igen”): ingyen példány egy NEM általunk kiadott játékból → magától spam (az app maga is ellenőriz, lásd autoSpamFreeCopy)
-    const autoSpam = (r.ok || r.stored) && r.threadId && spam?.verdict === 'spam' && spam.freeCopyOf ? await autoSpamFreeCopy(r.threadId, spam.freeCopyOf, keyId) : undefined;
+    // háttérfolyamat-STOP alatt nincs automatikus elrejtés (2026-12-20, átnézés)
+    const autoSpam = (r.ok || r.stored) && r.threadId && spam?.verdict === 'spam' && spam.freeCopyOf && !stopped ? await autoSpamFreeCopy(r.threadId, spam.freeCopyOf, keyId) : undefined;
     // döntési kártya (Dani 2026-12-17): a Claude javaslata – csak a mostani bejövő levélre szól; számot csak a levelezésből
     if ((r.ok || r.stored) && r.threadId && proposal !== undefined) await storeProposal(r.threadId, proposal);
     // Dani 2026-12-18 (6A): első pitch / anyagbekérés + pénzkérés → ugyanígy (a döntés feladatként megmarad).
@@ -366,7 +369,7 @@ export async function ingestBriefing(input: z.infer<typeof BriefIngest>, keyId: 
   if (ids.length) await q(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES (NULL, $1, $2)`, [`Chat-összefoglaló (${ids.length})`, ids]);
   await audit({ action: 'ingest_briefing', entityType: 'ingest_key', entityId: keyId, details: { ok: ids.length, skipped: results.length - ids.length } });
   // a most feldolgozott levelezés rögtön olvasott lesz (itt és a Gmailben), nem csak a worker következő körében
-  const markedRead = await autoReadTick(60).catch(() => 0);
+  const markedRead = stopped ? 0 : await autoReadTick(60).catch(() => 0);
   return { loaded: ids.length, results, markedRead };
 }
 

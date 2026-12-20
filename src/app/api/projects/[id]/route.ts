@@ -1,5 +1,5 @@
-import { getProject, updateProject, withoutMail } from '@/lib/projects';
-import { hasArea } from '@/lib/permissions';
+import { getProject, updateProject, withoutFinance, withoutMail } from '@/lib/projects';
+import { canSendMail, hasArea } from '@/lib/permissions';
 import { ProjectInputSchema } from '@/lib/schemas';
 import { badId, body, route } from '@/lib/http';
 
@@ -8,7 +8,8 @@ export const GET = route<Ctx>(async (_r, u, { params }) => {
   const { id } = await params;
   const p = badId(id) ? null : await getProject(id);
   if (!p) return Response.json({ error: 'Nincs ilyen projekt.' }, { status: 404 });
-  return Response.json(hasArea(u, 'levelek') ? p : withoutMail(p));   // levél-jog nélkül levéltartalom nélkül (2026-12-17)
+  const p1 = hasArea(u, 'levelek') ? p : withoutMail(p);
+  return Response.json(canSendMail(u) ? p1 : withoutFinance(p1));   // levél-jog nélkül levéltartalom nélkül (2026-12-17)
 });
 export const PUT = route<Ctx>(async (req, u, { params }) => {
   const { id } = await params;
