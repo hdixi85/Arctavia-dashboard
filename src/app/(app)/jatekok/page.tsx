@@ -3,14 +3,14 @@ import { hubTabs } from '@/components/HubTabs';
 import { currentUser } from '@/lib/auth';
 import { q, q1 } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
-import { listGames, openMergeSuggestions, scoutWhere, type ScoutFilter } from '@/lib/games';
+import { listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutFilter, type WatchFilter } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
 import { getProjSettings } from '@/lib/project-score-db';
 
 export const dynamic = 'force-dynamic';
 
-type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: string; sort?: string; nezet?: string; dontes?: string };
+type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: string; sort?: string; nezet?: string; dontes?: string; allapot?: string };
 const FILTERS = ['nyitott', 'erdekel', 'nem_erdekel', 'osszes'] as const;
 /** Játékadatbázis: minden játék egy adatlapon – pitch, felderítés, kézi és CSV – szűrhetően, pontszám szerint. */
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
@@ -18,8 +18,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   // „Új vizsgált játékok” (Dani 2026-12-17): levelezés nélküli, felderített Quest VR-játékok – külön nézet; a csapat döntése szerint szűrhető, a kizártak külön
   const scoutView = sp.nezet === 'uj';
   const dontes = sp.dontes === 'kizart' ? 'kizart' : (FILTERS as readonly string[]).includes(sp.dontes ?? '') ? sp.dontes as ScoutFilter : 'nyitott';
+  const watch = (WATCH_FILTERS as string[]).includes(sp.allapot ?? '') ? sp.allapot as WatchFilter : undefined;
   const [games, merges, sources, user, counts, excluded] = await Promise.all([
-    scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, stage: '', q: sp.q, sort: sp.sort, limit: 300 }))
+    scoutView ? (dontes === 'kizart' ? Promise.resolve([]) : listGames({ scout: dontes, watch, stage: '', q: sp.q, sort: sp.sort, limit: 300 }))
       : listGames({ platform: sp.p, stage: sp.s ?? 'aktiv', demo: sp.demo === '1', origin: sp.o, q: sp.q, sort: sp.sort }),
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(

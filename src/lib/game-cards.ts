@@ -12,6 +12,7 @@ import type { StoreCheck } from './inbox';
 import { leadsForGames, type GameLead, LEAD_LABEL } from './project-leads';
 import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSettings } from './project-score';
 import { getProjSettings } from './project-score-db';
+import { publisherLine, type PubCheck } from './release-watch-util';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
@@ -44,6 +45,11 @@ export type ScoutCard = {
   sources: { label: string; url: string }[]; dataCredit: { label: string; url: string } | null; release: string; metaLine: string; noVideo: boolean;
   /** projektkereső: Quest-változat nem említve (pl. csak PC-s VR) – a platform(ok) a szövegből, különben null */
   noQuest: string | null;
+  /** megjelent / Early Access figyelés (Dani 2026-12-20): a kártya címkéje, ill. null */
+  watch: { label: string; earlyAccess: boolean; releaseOn: string | null } | null;
+  /** kiadó-ellenőrzés: az app jelzése (a Steam kiadó-keresőjéből, forrás-linkkel) és a Claude forrással ellenőrzött megállapítása */
+  pubCheck: { text: string; warn: boolean; url: string } | null;
+  pubClaude: { kind: string; text: string; url: string; quote: string } | null;
   decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
   /** Projekt-pont (100; Dani 2026-12-17: külön pontozás a projektkeresőhöz) – a kártya fő pontja; a Publisher Score felderítési pontja (x / 60) mellette marad */
   project: ProjScore;
@@ -152,7 +158,7 @@ const SQ_URL = /sidequestvr\.com\/app\//i;
 function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
   leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): ScoutCard | null {
   // ugyanaz a kör, mint a SCOUT_BASE_SQL: Quest VR-játék, vagy a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18)
-  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && (g.platforms.includes('Quest') || (g.origin === 'scout' && leads.length > 0));
+  const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && (g.platforms.includes('Quest') || !!g.release_watch || (g.origin === 'scout' && leads.length > 0));
   if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
   const p = (g.scout_profile ?? null) as Partial<ScoutProfile> | null;
   const sqs = (g.store_check?.items ?? []).map((i) => i.sq).filter((x): x is NonNullable<typeof x> => !!x);
@@ -168,7 +174,14 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
   const dataCredit = mirror && !sources.some((x) => x.label === 'SideQuest') ? { label: 'adat: SideQuest', url: mirror.url } : null;
   const ea = sqs.some((x) => x.earlyAccess);
   const meta = (g.meta_check ?? null) as MetaCheck | null;
-  const release = [releaseText(sqs, meta), ea ? 'Early Access' : ''].filter(Boolean).join(' · ');
+  const eaAny = ea || !!g.release_watch_ea;
+  const watchOn = g.release_watch_on ?? null;
+  const release = g.release_watch && !(meta?.ok && meta.status !== 'megjelent')
+    ? [watchOn ? `Megjelent: ${watchOn}` : 'Megjelent', eaAny ? 'Early Access' : ''].filter(Boolean).join(' · ')
+    : [releaseText(sqs, meta), ea ? 'Early Access' : ''].filter(Boolean).join(' · ');
+  const pc = (g.publisher_check ?? null) as PubCheck | null;
+  const pl = publisherLine(pc);
+  const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
     points: ps?.scout ?? null, potentialText: p?.potential ?? '',
@@ -176,6 +189,9 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, metaLine: metaStatusLine(meta), noVideo,
     noQuest: g.platforms.includes('Quest') ? null : g.platforms.join(', ') || 'VR',
+    watch: g.release_watch ? { label: watchOn && withinDays(watchOn, 90) ? 'Megjelent (90 napon belül)' : eaAny ? 'Early Access' : 'Megjelent', earlyAccess: eaAny, releaseOn: watchOn } : null,
+    pubCheck: pl ? { ...pl, url: pc?.sourceUrl ?? '' } : null,
+    pubClaude: pcl?.evidence ? { kind: pcl.kind, text: pcl.evidence.text, url: pcl.evidence.url, quote: pcl.evidence.quote } : null,
     decision: g.scout_decision ?? null, decidedAt: g.scout_decided_at ? fmtDate(g.scout_decided_at) : null, history,
     project: projectScore(projInputOf(g, links, sqs, meta, leads, dims), settings ?? DEFAULT_PROJ),
     leads: leads.map((l) => ({ ...l, label: LEAD_LABEL[l.source], unverified: l.source !== 'youtube' })),
@@ -208,6 +224,12 @@ export function projInputOf(g: Pick<GameListItem, 'developer' | 'publisher' | 's
  * Megjelenés a kártyán (Dani 2026-12-17). A SideQuest dátuma gyakran csak helykitöltő (pl. év vége) vagy elavult, ezért mindig „SideQuest szerint” jelöléssel;
  * ha már elmúlt, de még „hamarosan”, ezt kiírjuk. Ha a Meta-oldal szerint a játék már kapható, az számít (a Meta-oldal a frissebb).
  */
+/** Legfeljebb `n` napja volt-e a nap (ÉÉÉÉ-HH-NN), Budapest szerinti mai naphoz. */
+function withinDays(day: string, n: number, today = budapestDay(new Date())): boolean {
+  const d = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  return Number.isFinite(d) && d >= 0 && d <= n;
+}
+
 export function releaseText(sqs: { comingSoon: boolean; releaseDate: string | null }[], meta: MetaCheck | null, today = budapestDay(new Date())): string {
   if (meta?.ok && meta.status === 'megjelent') return 'Megjelent (Meta-oldal szerint)';
   const soon = sqs.find((x) => x.comingSoon);

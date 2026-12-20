@@ -119,15 +119,15 @@ describe('SideQuest-adat: értelmezés és szűrés', () => {
   const d = (h: HitIn) => parseSq(hit(h) as never)!;
   it('Meta-bolti hamarosan megjelenő Quest-játék bekerül; a SideQuest-saját mind; a csak PC-s, a 2D app, a mod és a Quest nélküli kimarad', () => {
     const on = { meta: true, native: true };
-    expect(classifySq(d({ id: '1', name: 'A', meta: '1234567', hw: QUEST }), on)).toEqual({ kind: 'ok' });
-    expect(classifySq(d({ id: '2', name: 'B', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'] }), on)).toEqual({ kind: 'ok' });
+    expect(classifySq(d({ id: '1', name: 'A', meta: '1234567', hw: QUEST }), on)).toEqual({ kind: 'ok', watch: null });
+    expect(classifySq(d({ id: '2', name: 'B', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'] }), on)).toEqual({ kind: 'ok', watch: null });
     // a Steamen jelölt Quest-headset PC-s (Link) játékot jelent – nem Quest-játék
     expect(classifySq(d({ id: '3', name: 'C', steam: '1', hw: ['Valve Index (family)', 'Meta Quest 3'] }), on)).toMatchObject({ kind: 'kizart', reason: 'csak_pc' });
     expect(classifySq(d({ id: '4', name: 'Desk', native: true, status: 'RELEASED', hw: ['Meta Quest (family)'], genres: ['utilities', 'productivity'] }), on)).toMatchObject({ kind: 'kizart', reason: 'nem_jatek' });
     expect(classifySq(d({ id: '5', name: 'Doom Port Q', native: true, hw: ['Meta Quest (family)'], genres: ['gameport', 'fps'] }), on)).toMatchObject({ kind: 'kizart', reason: 'mod' });
     expect(classifySq(d({ id: '6', name: 'Pico', native: true, hw: ['PICO (family)'] }), on)).toMatchObject({ kind: 'kizart', reason: 'nincs_quest' });
     // játék-műfajjal az „eszköz” címke nem zár ki (pl. egy építős játék „tools” címkével)
-    expect(classifySq(d({ id: '7', name: 'Builder', native: true, hw: ['Meta Quest (family)'], genres: ['tools', 'sandbox'] }), on)).toEqual({ kind: 'ok' });
+    expect(classifySq(d({ id: '7', name: 'Builder', native: true, hw: ['Meta Quest (family)'], genres: ['tools', 'sandbox'] }), on)).toEqual({ kind: 'ok', watch: null });
     // Meta-boltban már megjelent: hatókörön kívül (csak a hamarosan megjelenők) – nem kerül be, és nem is jelöljük kizártnak
     expect(classifySq(d({ id: '8', name: 'Old', meta: '7654321', status: 'RELEASED', hw: QUEST }), on)).toEqual({ kind: 'kivul' });
     // kikapcsolt forrás: semmi

@@ -1,4 +1,4 @@
-import { scoutQuestAll } from '@/lib/games/scout';
+import { scoutAll } from '@/lib/games/release-watch';
 import { route } from '@/lib/http';
 import { scanYoutubeProjects } from '@/lib/project-leads';
 
@@ -6,9 +6,10 @@ import { scanYoutubeProjects } from '@/lib/project-leads';
 export const POST = route(async (_req, u) => {
   if (u.role !== 'admin' && u.role !== 'csapattag') return Response.json({ error: 'Csak Admin vagy Csapattag indíthatja.' }, { status: 403 });
   try {
-    const r = await scoutQuestAll();
+    const r = await scoutAll();
     // projektkereső: a YouTube-keresés is (ha be van kapcsolva; naponta egyszer – a kézi indítás sem lépi túl a napi keretet)
     const yt = await scanYoutubeProjects();
-    return Response.json({ ok: true, sidequest: r.sidequest.note, steam: r.steam?.note ?? 'A Steam-forrás ki van kapcsolva.', youtube: yt.note, added: r.sidequest.added, blocked: r.sidequest.blocked });
+    return Response.json({ ok: true, sidequest: r.sidequest.note, steam: r.steam?.note ?? 'A Steam-forrás ki van kapcsolva.', youtube: yt.note,
+      released: r.released?.note ?? '', publishers: r.publishers.checked ? `Kiadó-ellenőrzés: ${r.publishers.checked} játék, ebből valószínűleg kiadó nélkül: ${r.publishers.likelyNone}.` : '', added: r.sidequest.added, blocked: r.sidequest.blocked });
   } catch (e) { return Response.json({ error: 'A felderítés most nem sikerült: ' + (e as Error).message.slice(0, 160) }, { status: 502 }); }
 });
