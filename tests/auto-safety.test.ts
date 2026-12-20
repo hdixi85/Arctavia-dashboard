@@ -7,6 +7,7 @@ import { resetSendAsCache } from '@/lib/send';
 import { POST as briefPOST } from '@/app/api/ingest/briefing/route';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /**
  * 2026-12-17 (kódátnézés): az önálló küldés biztonsági hézagai.
@@ -33,6 +34,7 @@ beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(false);
   await seed(false);
+  await scoreSeedPitches();
   resetSendAsCache();
   dani = (await q1<U>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
 });

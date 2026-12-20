@@ -9,6 +9,7 @@ import { humanDecisions, keepNumbers } from '@/lib/decisions';
 import { items, kpiList, kpis } from '@/lib/overview';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /**
  * Döntési kártya (Dani 2026-12-17): „a döntésre várnál csak 1 van, a válaszra várnál 4” → a „Döntésre vár” mindent mutat, ami nem megy ki
@@ -19,6 +20,7 @@ beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(false);
   await seed(false);
+  await scoreSeedPitches();
   uid = (await q1<{ id: string }>(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`))!.id;
   setAIProviderForTests(null);
   await setAiMode('kulso');

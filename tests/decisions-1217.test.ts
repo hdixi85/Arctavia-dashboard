@@ -13,6 +13,7 @@ import { KPI_SQL } from '@/lib/overview';
 import { chatThreadActions, spamToDecide } from '@/lib/chat-thread-actions';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /**
  * Dani döntései, 2026-12-17: 1A (átírt tervezet – tests/ai.test.ts), 2A nincs emlékeztető elutasítás / köszönő után, 3A a lezárt levelezés új
@@ -95,6 +96,7 @@ describe('5A: szerződés / NDA / kizárólagosság', () => {
   });
   it('a bejövő levélben lévő szerződés-kérés megállítja az önálló küldést („jogi”)', async () => {
     const t = await thr('Publishing pitch: Lantern');
+    await scoreSeedPitches();
     await activateCategory('koszono', dani);
     await setDryRun('koszono', true, dani);
     await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
