@@ -61,4 +61,19 @@ describe('DUSTWIRE: ismert levelezésbe érkezett, spambe került levél', () =>
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM notifications WHERE title = 'Válasz került a spambe'`))!.n).toBe(notes);   // egyszer
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM spam_candidates WHERE provider_thread_id = 'ismeretlen-szal'`))!.n).toBe(0);
   });
+  it('2026-12-20: ugyanabba a levelezésbe a második spambe került partner-levél is jelez (levélenként), ugyanaz a levél csak egyszer', async () => {
+    const t = await thr();
+    const item = (mid: string) => ({ providerThreadId: t.provider_thread_id, messageId: mid, from: 'mira@brightmoth.example', fromName: 'Mira', to: ['info@arctavia.games'], cc: [],
+      subject: 'Re: pitch', bodyText: 'Here is the build.', sentAt: new Date(), bulk: false, attachments: [] });
+    const notes = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM notifications WHERE title = 'Válasz került a spambe'`))!.n;
+    await knownThreadSpam('demo', [item('m1')]);
+    const n1 = await notes();
+    expect(n1).toBeGreaterThan(0);
+    await q(`UPDATE spam_candidates SET status = 'kimentve' WHERE provider_thread_id = $1`, [t.provider_thread_id]);   // ember visszatette
+    await knownThreadSpam('demo', [item('m1')]);
+    expect(await notes()).toBe(n1);                                                         // ugyanaz a levél: nincs új jelzés
+    await knownThreadSpam('demo', [item('m2')]);
+    expect(await notes()).toBeGreaterThan(n1);                                              // új levél a spamben: újra jelez
+    expect((await q1<{ status: string; message_id: string }>(`SELECT status, message_id FROM spam_candidates WHERE provider_thread_id = $1`, [t.provider_thread_id]))).toEqual({ status: 'uj', message_id: 'm2' });
+  });
 });

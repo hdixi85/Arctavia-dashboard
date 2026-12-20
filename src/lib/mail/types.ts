@@ -89,4 +89,4 @@ export interface MailProvider {
 export type CalendarEventInput = { requestId: string; title: string; description: string; start: string; end: string; timeZone: string; attendees: string[] };
 export type CalendarEventResult = { eventId: string; htmlLink: string | null; meetLink: string | null };
 
-export type SpamItem = { providerThreadId: string; from: string; fromName: string; to: string[]; cc: string[]; subject: string; bodyText: string; sentAt: Date; bulk: boolean; attachments: string[] };
+export type SpamItem = { providerThreadId: string; /** a legutolsó (spam) levél azonosítója – levélenkénti figyeléshez */ messageId?: string; from: string; fromName: string; to: string[]; cc: string[]; subject: string; bodyText: string; sentAt: Date; bulk: boolean; attachments: string[] };

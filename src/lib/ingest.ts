@@ -148,6 +148,7 @@ export async function pendingForChat() {
     influencerRequests,
     competitorAnalyses: analyses.map((x) => ({ id: x.id, game: x.game, requestedAt: x.requested_at, fetch: `/api/ingest/competitors/${x.id}`, submit: '/api/ingest/competitors' })),
     // hasonló versenytárs javaslata (leírás 7.1, kérésre): bolti link + indoklás – csak javaslat, versenytárs emberi elfogadással lesz
+    sentKinds: { open: await (await import('./sent-kinds')).sentKindsOpen(), fetch: '/api/ingest/sent-kinds', submit: '/api/ingest/sent-kinds' },
     competitorSuggestions: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM competitor_suggest_requests WHERE done_at IS NULL`))!.n, fetch: '/api/ingest/competitor-suggestions', submit: '/api/ingest/competitor-suggestions' },
     recapsNeeded: recaps,
     negativesToCheck: negs,
@@ -182,6 +183,7 @@ export async function pendingForChat() {
       'Teljes, azonnal küldhető választ írj (V1.8): ne hagyj [kitöltendő] részt, {{változót}} vagy TODO-t – az ilyen választervet az app elutasítja. Ismeretlen név esetén „Hi,” (magyarul „Kedves Partnerünk!”); a hiányzó, nem szükséges dátumot hagyd el.',
       'Ne ígérj árat, díjat, dátumot, határidőt vagy eredményt. Ha adat kell, a partnertől kérd be a levélben (pl. demó, store link, platform). Ha nem kell válasz: needsReply = false, a reply üres – az app ilyenkor lezárja a levelezést, és olvasott lesz (Dani 2026-12-16). Nem kell válasz, ha a levél csak tájékoztat, és nem kérdez, nem kér semmit (pl. „for your reference”, portfólió, hírlevél), vagy ha ugyanaz a feladó ugyanarról már egy újabb levelezésben folytatja (oda megy a válasz). Aláírás: „Best regards,\\nThe Arctavia Team” / „Üdvözlettel,\\nAz Arctavia csapat”.',
       'Versenytárs-elemzés (competitorAnalyses): a mintát a fetch címen kérd le, az eredményt a submit címre küldd; a ott kapott szabályokat tartsd be.',
+      'Kimenő leveleink besorolása (sentKinds, ha open > 0; Dani 2026-12-20): a Gmailből / kézzel küldött leveleinket a fetch címen kérd le, sorold be (elutasitas / koszono / nemleges / lezaras / erdemi / egyeb) szó szerinti idézettel, és küldd a submit címre. Elutasítás / köszönő / nemleges / lezáró levél után nem készül emlékeztető. Levelet nem küldesz.',
       'Hasonló versenytárs (competitorSuggestions, ha open > 0): a kéréseket és a szabályokat a fetch címen kérd le, webkereséssel keress hasonló játékot, és a bolti linket + indoklást a submit címre küldd. Csak javaslat – a versenytársak közé ember veszi fel.',
       'Havi elemzés (monthlyReports): a tényeket a fetch címen kérd le, a szöveget a submit címre küldd; csak a tények számait használd, ok-okozatot ne állíts. A tények bizalmasak.',
       `„Eddig” összefoglaló (recapsNeeded): a ${RECAP_MIN_MESSAGES}+ levelű levelezésekhez 2–3 magyar mondat arról, miről beszéltünk eddig és hol tart; küldd a /api/ingest/review címre: {recaps:[{providerThreadId, lastMessageId, text}]}. Számot csak akkor írj, ha a levelekben szó szerint szerepel – különben az app elutasítja.`,

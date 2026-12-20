@@ -1,6 +1,7 @@
 import { historyCutoff } from './history';
 import { draftTags } from './draft-tags';
-import { runFollowUp } from './ai';
+import { externalActive, runFollowUp } from './ai';
+import { CLASSIFY_WAIT_DAYS, NEEDS_KIND_SQL } from './sent-kinds';
 import { guardInventedFigures } from './ai/guard';
 import { DemoAI } from './ai/demo-ai';
 import { incompleteParts } from './placeholders';
@@ -47,7 +48,11 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       -- Dani 2026-12-17 (2A): elutasítás vagy köszönő / „átnézzük” levél után nincs emlékeztető (magától vagy kézzel küldve)
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
                        WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges', 'lezaras'))
-    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff()]);
+      -- Dani 2026-12-20: a Gmailből / kézzel küldött levelünket a Claude sorolja be – elutasítás / köszönő / nemleges / lezáró után sincs emlékeztető
+      AND coalesce(m.sent_kind, '') NOT IN ('elutasitas', 'koszono', 'nemleges', 'lezaras')
+      -- amíg nincs besorolva (külső AI módban a Claude kétóránként sorol), legfeljebb ${CLASSIFY_WAIT_DAYS} napig várunk vele
+      AND NOT ($4 AND m.sent_at > $1::timestamptz - interval '${CLASSIFY_WAIT_DAYS} days' AND ${NEEDS_KIND_SQL})
+    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff(), externalActive()]);
   const cfg = await getSendConfig();
   let created = 0;
   for (const c of cands) {
