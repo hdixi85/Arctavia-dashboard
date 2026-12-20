@@ -1190,7 +1190,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
 - Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
-## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – munkaágon `claude/hangasszisztens` (2026-12-20)
+## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – ÖSSZEVONVA (PR #105, 2026-12-20; élesítés ellenőrizve)
 
 Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja meg ne kelljen utána koppintanom sehova”; „1. Mindent 2. Ok 3. Jó”; „ár stb. … ha én utasítom akkor mehet”; „Folytasd … egyszerre próbálom ki”.
 **TUDATOS ELTÉRÉS** a CLAUDE.md biztonsági szabályától („kiküldés csak rögzített felhasználói jóváhagyás után” – itt a rögzített jóváhagyás Dani kimondott „igen”-je, naplózva) és a V1.8 2.1-től („a pontos tartalom látható” – itt felolvasva).
