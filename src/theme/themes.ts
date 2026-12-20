@@ -13,8 +13,10 @@ export type ThemeVars = {
   bg: string; ink: string; sub: string; quiet: string; surface: string; line: string;
   brand: string; mark: string; nav: string; soft: string; veil: string; heroInk: string;
 };
-export type PeriodStyle = { vars: ThemeVars; dark: boolean };
-export type Theme = { id: string; name: string; periods: Record<Period, PeriodStyle> };
+/** heroSub: a fejléc kis felirata („PC & VR publishing”) – este a mintában narancsos. */
+export type PeriodStyle = { vars: ThemeVars; dark: boolean; heroSub?: string };
+/** hero: a fejléc háttérképe napszakonként (az eredeti képsávból kivágva, public/theme/<id>/<napszak>.webp) és a vízszintes igazítás. */
+export type Theme = { id: string; name: string; periods: Record<Period, PeriodStyle>; hero: { image: (p: Period) => string; x: string } };
 
 const morning: ThemeVars = { bg: '#fffaf6', ink: '#221e25', sub: '#4c4648', quiet: '#726764', surface: '#f3eae4', line: '#e6ded9', brand: '#a13d09', mark: '#ed7128', nav: '#ffffff', soft: '#ffeadc', veil: '#fff4ea', heroInk: '#241c25' };
 const noon: ThemeVars = { bg: '#fcfdff', ink: '#141e2c', sub: '#3a495a', quiet: '#566779', surface: '#edf2f7', line: '#dce4ec', brand: '#ad4108', mark: '#ed7128', nav: '#ffffff', soft: '#fee9dc', veil: '#e9f5ff', heroInk: '#0e223a' };
@@ -28,8 +30,9 @@ export const kapuNap: Theme = {
     reggel: { vars: morning, dark: false },
     del: { vars: noon, dark: false },
     delutan: { vars: afternoon, dark: false },
-    este: { vars: evening, dark: true },
+    este: { vars: evening, dark: true, heroSub: '#ffbc95' },
   },
+  hero: { image: (p) => `/theme/kapu-nap/${p}.webp`, x: '64%' },
 };
 
 export const THEMES: Record<string, Theme> = { [kapuNap.id]: kapuNap };

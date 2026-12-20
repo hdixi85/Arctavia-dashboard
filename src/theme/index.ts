@@ -26,7 +26,12 @@ const KEBAB: Record<keyof ThemeVars, string> = { bg: 'bg', ink: 'ink', sub: 'sub
 
 /** Az arculat CSS-változói napszakonként (`<html data-period="…">`). Napszak nélkül (JS nélkül) a dél értékei érvényesek. */
 export function themeCss(t: Theme = ACTIVE_THEME): string {
-  const block = (sel: string, p: Period) => `${sel}{${Object.entries(t.periods[p].vars).map(([k, v]) => `--${KEBAB[k as keyof ThemeVars]}:${v}`).join(';')};color-scheme:${t.periods[p].dark ? 'dark' : 'light'}}`;
+  const block = (sel: string, p: Period) => {
+    const ps = t.periods[p];
+    const vars = Object.entries(ps.vars).map(([k, v]) => `--${KEBAB[k as keyof ThemeVars]}:${v}`);
+    vars.push(`--hero-sub:${ps.heroSub ?? ps.vars.heroInk}`, `--hero-img:url("${t.hero.image(p)}")`, `--hero-x:${t.hero.x}`);
+    return `${sel}{${vars.join(';')};color-scheme:${ps.dark ? 'dark' : 'light'}}`;
+  };
   return [block(':root', 'del'), ...PERIODS.map((p) => block(`:root[data-period="${p}"]`, p))].join('\n');
 }
 

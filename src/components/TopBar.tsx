@@ -1,31 +1,68 @@
+import { Children } from 'react';
 import Link from 'next/link';
 import { Bell } from './Bell';
 import { AutoBack, BackButton } from './BackButton';
+import { ArctaviaLogo, Icon } from './Icon';
 
-/** Sötét fejléc a logóval; opcionális fülek alatta (pl. Új / Folyamatban / Lezárt). */
-export function TopBar({ title, back, children, tabs }: {
-  title: string; back?: string; children?: React.ReactNode;
-  tabs?: { href: string; label: string; active: boolean; testid?: string }[];
-}) {
+type Tab = { href: string; label: string; active: boolean; testid?: string };
+
+/** A fülek sora (pl. Új / Folyamatban / Lezárt) – a fejléc alatt, görgetéskor felül marad. */
+function TopTabs({ tabs }: { tabs: Tab[] }) {
   return (
-    <header className="topbar">
+    <nav className="toptabs" aria-label="Nézetek">
+      {tabs.map((t) => <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} data-testid={t.testid}>{t.label}</Link>)}
+    </nav>
+  );
+}
+
+function HeaderIcons() {
+  return (
+    <>
+      <Bell />
+      <Link className="iconbtn" href="/beallitasok" aria-label="Beállítások"><Icon name="settings" /></Link>
+    </>
+  );
+}
+
+/**
+ * Fejléc. Fő oldalakon (vissza gomb nélkül) a nagy, képes arculati fejléc: logó, ARCTAVIA, „PC & VR publishing”, nagy cím
+ * narancs ponttal, mögötte a napszakhoz illő illusztráció. Aloldalakon (`back`) kisebb fejléc vissza gombbal.
+ * A kép és a színek az arculatból jönnek (src/theme) – itt nincs beégetett szín.
+ */
+export function TopBar({ title, back, children, tabs }: {
+  title: string; back?: string; children?: React.ReactNode; tabs?: Tab[];
+}) {
+  if (back === undefined) {
+    const size = title.length > 22 ? 'xlong' : title.length > 13 ? 'long' : '';
+    const dot = !/[.!?]$/.test(title);
+    return (
+      <>
+        <header className="topbar hero">
+          <div className="hero-top">
+            <AutoBack />
+            <span className="brand"><ArctaviaLogo /><span>ARCTAVIA</span></span>
+            <span className="spacer" />
+            <HeaderIcons />
+          </div>
+          <div className="hero-text">
+            <div className="hero-sub">PC &amp; VR publishing</div>
+            <h1 className={size}>{title}{dot && <span className="hero-dot" aria-hidden="true">.</span>}</h1>
+            {Children.toArray(children).length > 0 && <div className="hero-actions">{children}</div>}
+          </div>
+        </header>
+        {tabs && <TopTabs tabs={tabs} />}
+      </>
+    );
+  }
+  return (
+    <header className="topbar compact">
       <div className="topbar-row">
         {back ? <BackButton href={back} /> : <AutoBack />}
-        <svg className="logo" width="26" height="28" viewBox="20 60 150 165" aria-hidden="true">
-          <polygon points="82,64 107,64 167,212 141,212 123.6,169 68,169 52,212 27,212" fill="#FF8046" />
-          <polygon points="94.5,94 115.5,147 74.3,147" fill="#101923" />
-          <polygon points="157,169 88,194 97,222 166,197" fill="#2A3340" />
-        </svg>
         <h1>{title}</h1>
         {children}
-        <Bell />
-        <Link className="iconbtn" href="/beallitasok" aria-label="Beállítások">⚙</Link>
+        <HeaderIcons />
       </div>
-      {tabs && (
-        <nav className="toptabs" aria-label="Nézetek">
-          {tabs.map((t) => <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} data-testid={t.testid}>{t.label}</Link>)}
-        </nav>
-      )}
+      {tabs && <TopTabs tabs={tabs} />}
     </header>
   );
 }
