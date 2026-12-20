@@ -15,6 +15,7 @@ import { callTool } from '@/lib/mcp/tools';
 import { buildFacts } from '@/lib/monthly-report';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /** Teljes rendszerteszt, 1. kör (2026-12-19, Dani: „teljes teszt az egész rendszerre, bugjavítás és optimalizálás”): a levélfolyamat javításai. */
 
@@ -73,6 +74,7 @@ describe('adatbázis', () => {
   });
 
   it('önálló küldés: a próbaüzem nem fogyasztja az éles napi limitet', async () => {
+    await scoreSeedPitches();
     const t = (await q1<{ id: string; provider_thread_id: string; last_inbound: string }>(`SELECT t.id, t.provider_thread_id, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last_inbound
       FROM mail_threads t WHERE t.subject ILIKE '%Publishing pitch: Lantern%'`))!;
     await ingestBriefing({ items: [{ providerThreadId: t.provider_thread_id, lastInboundMessageId: t.last_inbound, priority: 'kozepes', summary: 'Pitch.', suggestedAction: 'Válasz.', needsReply: true, waitingFor: '',
