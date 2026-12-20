@@ -42,7 +42,7 @@ import { cleanupFreePartnerDomains, clearDetachedTopics, detachNonGameThreads, h
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { recoverStuckJobs } from '../src/lib/send';
-import { jobError, runJob } from '../src/lib/worker-jobs';
+import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
@@ -370,10 +370,16 @@ const every = (name: string, fn: () => Promise<unknown>) => () => {
 const jobTick = every('Ritkább feladatok (5 percenként)', tick);
 const jobReminders = every('Emlékeztetők, feldolgozás, napi összefoglaló', reminders);
 const jobHistory = every('Előzmény-import', historyImport);
-void runJob('Egyszeri karbantartás', oneTime).then(syncTick).then(jobTick);
+// az előző folyamat félbemaradt köre ne látsszon „elakadtnak” (4. csomag), utána indul minden
+void resetRunningJobs().then(() => runJob('Egyszeri karbantartás', oneTime)).then(syncTick).then(jobTick);
 jobReminders();
 setInterval(syncTick, minutes * 60_000);
 setInterval(jobTick, 5 * 60_000);
+// elakadt / ismétlődően hibázó háttérfeladat → értesítés az adminoknak, egyszer gondonként (4. csomag, Dani 2026-12-20)
+setInterval(every('Háttérfeladat-figyelés', async () => {
+  const r = await checkJobAlerts();
+  if (r.notified || r.cleared) console.log(new Date().toISOString(), 'háttérfeladat-figyelés:', JSON.stringify(r));
+}), 5 * 60_000);
 setInterval(jobReminders, 60_000);
 setInterval(every('Creator-megkeresések küldési sora', outreach), 30_000);
 setInterval(every('Creator-keresés és -felderítés', influencers), 20_000);
