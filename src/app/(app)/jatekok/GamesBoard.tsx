@@ -122,7 +122,7 @@ function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; r
   );
 }
 
-export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, projSettings = null }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
+export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, projSettings = null, outreachWaiting = 0 }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts; outreachWaiting?: number;
   excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
   sources: Source[]; projSettings?: ProjSettings | null }) {
   const router = useRouter();
@@ -143,6 +143,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
         <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
         <Link href="/jatekok/megjelenes" className="chip2" role="tab" aria-selected={false} data-testid="gview-release">Megjelenés után</Link>
+        {isAdmin && <Link href="/jatekok/megkeresesek" className="chip2" role="tab" aria-selected={false} data-testid="gview-outreach">Megkeresések{outreachWaiting ? ` (${outreachWaiting})` : ''}</Link>}
       </div>
       {scoutView && <>
         <div className="card small tiny muted" data-testid="scout-intro">
@@ -208,11 +209,11 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       ) : <>
         <div className="sec">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
         {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
-        <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} />
+        <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} canOutreach={isAdmin} />
         {cards.length > TOP_N && (
           <details className="card small" data-testid="games-more">
             <summary>A többi játék ({cards.length - TOP_N})</summary>
-            <div style={{ marginTop: 8 }}><GameCards cards={cards.slice(TOP_N)} canDecide={canDecide} /></div>
+            <div style={{ marginTop: 8 }}><GameCards cards={cards.slice(TOP_N)} canDecide={canDecide} canOutreach={isAdmin} /></div>
           </details>
         )}
       </>}

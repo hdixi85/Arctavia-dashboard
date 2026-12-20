@@ -3276,6 +3276,73 @@ try {
     check('Mentett szűrő belépés nélkül 401', r401.status === 401);
   }
 
+  // 34) Proaktív fejlesztő-megkeresés (Dani 2026-12-20, 1. rész): „Érdekel” kártyán „✉ Megkeresés” → a Claude írja → Dani „Elküldöm” / „Nem érdekel”; kézbesíthetetlen címek
+  {
+    const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const profile = { developerType: 'studio', developerName: 'E2E Forge', typeEvidence: null, website: null, prevGames: [], publishers: [], studioFacts: [], potential: 'Ígéretes.',
+      contact: { email: 'biz@e2eforge.example', url: 'https://e2eforge.example/about' }, dropped: 0 };
+    const g = await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage, developer, scout_decision, scout_decided_at, scout_profile)
+      VALUES ('E2E Dev Outreach', 'e2e dev outreach', '{"Quest"}', 'vr', 'scout', 'felderitve', 'E2E Forge', 'erdekel', now(), $1::jsonb) RETURNING id`, [JSON.stringify(profile)]);
+    const outBefore = (await one(`SELECT count(*)::int AS n FROM mail_messages WHERE direction = 'out'`)).n;
+    await page.goto(BASE + '/jatekok');
+    await page.click('[data-testid=gview-new]');
+    await page.waitForSelector('[data-testid=scout-f-erdekel]', { timeout: 10000 }).catch(() => null);
+    await page.click('[data-testid=scout-f-erdekel]');
+    await page.waitForSelector('[data-testid=game-card]:has-text("E2E Dev Outreach")', { timeout: 10000 }).catch(() => null);
+    const card = page.locator('[data-testid=game-card]:has-text("E2E Dev Outreach")').first();
+    check('Fejlesztő-megkeresés: „✉ Megkeresés” gomb az „Érdekel” kártyán (admin)', await card.locator('[data-testid=dev-outreach-request]').isVisible());
+    await card.locator('[data-testid=dev-outreach-request]').click();
+    await page.waitForSelector('[data-testid=game-card]:has-text("E2E Dev Outreach") [data-testid=dev-outreach-state]', { timeout: 10000 }).catch(() => null);
+    const req = await one(`SELECT id, status FROM dev_outreach WHERE game_id = $1`, [g.id]).catch(() => null);
+    check('kérés a Claude-nak: „A Claude írja” állapot a kártyán, a gomb eltűnik; levél nem ment ki', req?.status === 'chatre_var'
+      && /A Claude írja/.test((await card.locator('[data-testid=dev-outreach-state]').textContent().catch(() => '')) ?? '') && !(await card.locator('[data-testid=dev-outreach-request]').isVisible()), JSON.stringify(req));
+    await page.screenshot({ path: `${SHOTS}/p36a-fejleszto-megkereses-kartya.png` }).catch(() => null);
+    const ingestKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${me.id}', 'e2e-devout')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const auth = { authorization: `Bearer ${ingestKey}` };
+    const pend = await (await page.request.get(BASE + '/api/ingest/dev-outreach', { headers: auth })).json();
+    check('a Claude megkapja: a játék, a felderítés címe (knownContact), a szabályok', pend.requests?.length === 1 && pend.requests[0].knownContact?.email === 'biz@e2eforge.example' && pend.howTo?.length > 3, JSON.stringify(pend).slice(0, 300));
+    const bad = await (await page.request.post(BASE + '/api/ingest/dev-outreach', { headers: auth, data: { items: [{ requestId: req.id, subject: 'E2E Dev Outreach – publishing', body: 'Hi E2E Forge team,\n\nWe love E2E Dev Outreach and can offer a revenue share with a big advance right away if you sign.\n\nBest regards,\nThe Arctavia Team', contact: null }] } })).json();
+    check('ígéretes levél (bevételmegosztás, előleg) → az app elutasítja', bad.results?.[0]?.ok === false && /Ígéret/.test(bad.results[0].reason ?? ''), JSON.stringify(bad));
+    const okr = await (await page.request.post(BASE + '/api/ingest/dev-outreach', { headers: auth, data: { items: [{ requestId: req.id, subject: 'E2E Dev Outreach – a quick publishing chat?',
+      body: 'Hi E2E Forge team,\n\nWe are Arctavia, a publisher focused on VR games. E2E Dev Outreach caught our eye while browsing upcoming Quest titles, and we would love to learn more about it.\n\nWould you be open to a short call about publishing, and is there a playable build we could try?\n\nBest regards,\nThe Arctavia Team', contact: null }] } })).json();
+    check('rendes levél → piszkozat a felderítés címére', okr.results?.[0]?.ok === true && okr.results[0].status === 'piszkozat', JSON.stringify(okr));
+    await page.goto(BASE + '/jatekok');
+    check('Játékok: „Megkeresések (1)” gomb az adminnak', /Megkeresések \(1\)/.test((await page.textContent('[data-testid=gview-outreach]').catch(() => '')) ?? ''));
+    await page.goto(BASE + '/jatekok/megkeresesek');
+    await page.waitForSelector('[data-testid=devout-row]', { timeout: 10000 }).catch(() => null);
+    const row = page.locator('[data-testid=devout-row]:has-text("E2E Dev Outreach")').first();
+    check('Megkeresések oldal: címzett + forrás, tárgy, szöveg, Márk CC, Elküldöm / Nem érdekel', ((await row.locator('[data-testid=devout-to]').inputValue().catch(() => '')) === 'biz@e2eforge.example')
+      && /felderítés/i.test((await row.locator('[data-testid=devout-source]').textContent().catch(() => '')) ?? '') && /mark\.ablonczy/.test((await row.textContent()) ?? '')
+      && await row.locator('[data-testid=devout-send]').isEnabled() && await row.locator('[data-testid=devout-no]').isVisible());
+    check('Megkeresések: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.screenshot({ path: `${SHOTS}/p36b-fejleszto-megkeresesek.png`, fullPage: true }).catch(() => null);
+    await row.locator('[data-testid=devout-send]').click();
+    await page.waitForSelector('[data-testid=devout-row][data-status=sorban]', { timeout: 10000 }).catch(() => null);
+    check('Elküldöm (megerősítéssel) → sorba kerül (a worker küldi, napi kerettel); ennek a tesztnek nincs workere, levél nem ment ki',
+      (await one(`SELECT status FROM dev_outreach WHERE id = $1`, [req.id])).status === 'sorban' && (await one(`SELECT count(*)::int AS n FROM mail_messages WHERE direction = 'out'`)).n === outBefore);
+    await page.locator('[data-testid=devout-row]:has-text("E2E Dev Outreach") [data-testid=devout-unqueue]').click();
+    await page.waitForSelector('[data-testid=devout-row][data-status=piszkozat]', { timeout: 10000 }).catch(() => null);
+    check('Kivétel a sorból → újra piszkozat', (await one(`SELECT status FROM dev_outreach WHERE id = $1`, [req.id])).status === 'piszkozat');
+    await page.locator('[data-testid=devout-row]:has-text("E2E Dev Outreach") [data-testid=devout-no]').click();
+    await page.waitForSelector('[data-testid=devout-row]:has-text("E2E Dev Outreach")', { state: 'detached', timeout: 10000 }).catch(() => null);
+    const after = await one(`SELECT d.status, g.scout_decision, (SELECT count(*)::int FROM undeliverable_emails) AS und FROM dev_outreach d JOIN games g ON g.id = d.game_id WHERE d.id = $1`, [req.id]);
+    check('Nem érdekel → lekerül a listáról, a játék „Nem érdekel”; nem kerül tiltólistára', after.status === 'elvetve' && after.scout_decision === 'nem_erdekel' && after.und === 0
+      && !(await page.isVisible('[data-testid=devout-row]:has-text("E2E Dev Outreach")')), JSON.stringify(after));
+    // kézbesíthetetlen cím: listázva, az admin leveheti
+    await one(`INSERT INTO undeliverable_emails (email, source, note) VALUES ('gone@e2e.example', 'dev_outreach', 'E2E: végleges kézbesítési hiba') RETURNING email`);
+    await page.goto(BASE + '/jatekok/megkeresesek');
+    await page.click('[data-testid=devout-undeliverable] summary').catch(() => null);
+    check('Kézbesíthetetlen címek: listázva', await page.isVisible('[data-testid=devout-undeliverable-row]:has-text("gone@e2e.example")'));
+    await page.screenshot({ path: `${SHOTS}/p36c-kezbesithetetlen.png`, fullPage: true }).catch(() => null);
+    await page.locator('[data-testid=devout-undeliverable-row]:has-text("gone@e2e.example") [data-testid=devout-undeliverable-clear]').click();
+    await page.waitForTimeout(1200);
+    check('Kézbesíthetetlen cím levétele (admin)', !!(await one(`SELECT cleared_at IS NOT NULL AS c FROM undeliverable_emails WHERE email = 'gone@e2e.example'`)).c);
+    const u1 = await fetch(BASE + `/api/games/${g.id}/dev-outreach`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const u2 = await fetch(BASE + `/api/dev-outreach/${req.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'send', version: 1 }) });
+    const u3 = await fetch(BASE + '/api/ingest/dev-outreach');
+    check('Fejlesztő-megkeresés API belépés / kulcs nélkül 401', u1.status === 401 && u2.status === 401 && u3.status === 401, `${u1.status} ${u2.status} ${u3.status}`);
+  }
+
   // 33) Hangasszisztens „A” (az appban), 1. lépés – próba: alapból KI, admin kapcsolja; csak olvas; kulcs nélkül érthető, kimondható hibaüzenet
   {
     check('Hangasszisztens: belépés nélkül az API 401', (await fetch(BASE + '/api/voice')).status === 401 && (await fetch(BASE + '/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Mi van ma?' }) })).status === 401);

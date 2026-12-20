@@ -1142,7 +1142,7 @@ Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána ke
 - Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
 - Ellenőrzés: `tests/release-watch.test.ts` (19 teszt); vitest 916/916, e2e 704/704. Képernyőképek: `kepernyokepek-22/`.
 
-## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – a munkaágon
+## 83. 4. csomag: elakadt háttérfeladatok jelzése + mentett szűrők (V1.8 2., 5.1., 20.) – ÖSSZEVONVA (PR #101, 2026-12-20; élesítés ellenőrizve)
 Dani 2026-12-20: „Mehet a 4 es” (a csatlakozó bővítése a hangasszisztens-szálé).
 - **Elakadt / ismétlődően hibázó háttérfeladat (migráció 096, `src/lib/worker-jobs.ts`):** minden kör elején a `worker_jobs` sorba kerül az indulás ideje (`started_at`), a hibás körök
   egymás utáni száma (`fail_streak`, sikeres körnél 0). **Elakadt:** a kör elindult, de nem fejeződött be, és régebben fut, mint a határ (alap 30 perc; Gmail-beolvasás 15, előzmény-import 60,
@@ -1169,6 +1169,26 @@ Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre ado
 - Napló: `voice_conversations`, `voice_turns` (migráció 100), `ai_calls` purpose `hang`, `audit_log`. Mindenki csak a saját beszélgetését látja; 30 perc csend után új beszélgetés; az utolsó 12 mondat megy vissza összefüggésnek; játékkulcs kitakarva.
 - Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
 - Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
+
+## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – munkaágon
+Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem erdekel gomb is es akkor lekerul a listarol. Nem kell tiltolistara kerulnie. Egyelore csak admin a tobbi ok.”; a gomb „Mindkét helyre”; indítás: „Ok mehet”.
+- **Menet (migráció 098, `src/lib/dev-outreach.ts`):** Projektkereső → „Érdekel” kártya → „✉ Megkeresés” (csak admin; csak ha a játékkal még nincs levelezésünk, és még nem kerestük meg) →
+  kérés a Claude-nak (`GET/POST /api/ingest/dev-outreach`, pendingben `devOutreach.open`; a kézi „Frissítés most” / a gomb a Claude-futást is indítja, 10 percenként max. 1) → a Claude megírja az angol első levelet →
+  az app ellenőrzi → **piszkozat** → Játékok → „Megkeresések” (`/jatekok/megkeresesek`, csak admin) → átírható → **„Elküldöm”** (megerősítéssel, a látott verzióval) → küldési sor → a worker küldi (info@-ról, Márk CC).
+- **Az app ellenőrzése (a Claude szövegén):** teljes szöveg (nincs kitöltendő rész); nincs ár / díj / összeg; nincs ígéret vagy üzleti feltétel (szerződés, bevételmegosztás, előleg, finanszírozás, garancia, kizárólagosság, marketingbüdzsé);
+  nincs részletes adatkérés (wishlist, eladás, bevétel – az V1.8 6.1 szerint az előszűrés utáni levél); minden legalább kétjegyű szám csak akkor, ha a játék adataiban (felderítés, bolti szöveg, stúdió-kutatás) szó szerint szerepel.
+- **Címzett:** a stúdió-kutatás ellenőrzött nyilvános címe; ha nincs, a Claude forrással adott címe – az app lekéri az oldalt, és csak akkor fogadja el, ha az idézet szó szerint ott van és a cím benne van; különben „Nincs cím”, az admin kézzel adja meg.
+  Saját cím, leiratkozott cím (opt-out) és kézbesíthetetlen cím nem lehet címzett.
+- **„Nem érdekel” mindkét helyen:** a piszkozaton (csak admin) → a megkeresés lekerül, a játék a Projektkeresőben „Nem érdekel” lesz; a felderítési listán (Admin / Csapattag, a meglévő gomb) → a nyitott megkeresés is lekerül.
+  Nem tiltólista: visszaállítható, utána újra kérhető.
+- **Kézbesíthetetlen cím (bounce):** a postafiók-szolgáltató (mailer-daemon / postmaster) végleges hibaüzenete a mi levelezésünkben, a címzett címével → „Visszapattant”, a cím a kézbesíthetetlenek közé kerül (oda többé nem megy
+  megkeresés – a creator-megkeresés is ezt nézi), a kézbesítési értesítés levelezése „Nem igényel választ” (ha az az utolsó levél, és kézzel nem állították), értesítés az adminoknak. A késleltetési értesítés („Delay”) nem bounce.
+  Visszapattant megkeresésből „Új cím” → új piszkozat másik címre. A listáról az admin leveheti a címet. A creator-megkeresésnél a mailer-daemon levele eddig „válaszolt”-nak számított – javítva („Visszapattant”).
+- **Válasz:** a fejlesztő válasza a levelezésben → „Válaszolt”, a levelezés a játékhoz kötődik (nem lesz belőle új adatlap); a házon kívül-válasz nem számít. A levelezés a szokásos módon (Claude-választerv, jóváhagyás) megy tovább.
+- **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
+- Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
+- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
+- Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

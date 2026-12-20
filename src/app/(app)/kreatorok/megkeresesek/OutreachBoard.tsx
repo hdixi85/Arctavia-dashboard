@@ -9,13 +9,13 @@ import type { OutreachDraft } from '@/lib/outreach';
 const GOAL: Record<string, string> = GOAL_LABEL;
 export const STATUS: Record<string, [string, string]> = {
   piszkozat: ['Piszkozat', 'b-info'], jovahagyva: ['Jóváhagyva', 'b-ok'], kezi_atvetel: ['Kézi átvétel (nincs nyilvános kontakt)', 'b-warn'], sorban: ['Sorban – küldésre vár', 'b-info'],
-  kuldes_alatt: ['Küldés alatt', 'b-info'], elkuldve: ['Elküldve', 'b-ok'], sikertelen: ['Sikertelen', 'b-bad'], ellenorizendo: ['Ellenőrizendő', 'b-warn'], valaszolt: ['Válaszolt', 'b-ok'],
+  kuldes_alatt: ['Küldés alatt', 'b-info'], elkuldve: ['Elküldve', 'b-ok'], sikertelen: ['Sikertelen', 'b-bad'], ellenorizendo: ['Ellenőrizendő', 'b-warn'], valaszolt: ['Válaszolt', 'b-ok'], visszapattant: ['Visszapattant (kézbesíthetetlen cím)', 'b-bad'],
 };
 const BRAND: Record<string, string> = { arctavia: 'Arctavia', xreal: 'XREAL Games' };
 const CH: Record<string, string> = { email: 'E-mail', x: 'X (Twitter)', instagram: 'Instagram', discord: 'Discord', tiktok: 'TikTok', egyeb: 'Egyéb' };
 const FILTERS: [string, string][] = [['', 'Mind'], ['piszkozat', 'Piszkozat'], ['jovahagyva', 'Jóváhagyva'], ['sorban', 'Sorban'], ['elkuldve', 'Elküldve'], ['valaszolt', 'Válaszolt'],
   ['gond', 'Gond'], ['kezi_atvetel', 'Kézi átvétel']];
-const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt'];
+const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt', 'visszapattant'];
 const MISSING = '[[HIÁNYZIK: ';
 const dt = (s: string | null) => (s ? new Date(s).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' }) : '');
 

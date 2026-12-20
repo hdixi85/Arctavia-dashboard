@@ -94,6 +94,14 @@ function contextOf(g: ScoutRow) {
     .filter(Boolean).join('\n');
 }
 
+/** Proaktív fejlesztő-megkeresés (dev-outreach.ts): a játék bolti adata és a felderítés profilja – ugyanaz a forrás, mint a pontozásnál. */
+export async function scoutContextFor(gameId: string): Promise<{ context: string; storeText: string; links: string[]; name: string; developer: string; profile: ScoutProfile | null } | null> {
+  const row = await scoutRow(gameId);
+  if (!row) return null;
+  const p = await q1<{ scout_profile: ScoutProfile | null }>(`SELECT scout_profile FROM games WHERE id = $1`, [gameId]);
+  return { context: contextOf(row), storeText: storeTextOf(row), links: row.links, name: row.name, developer: row.developer, profile: p?.scout_profile ?? null };
+}
+
 /**
  * Pontozandó / kutatandó felderített Quest-játékok: nincs még pontja vagy profilja, a pont régi szabályú, vagy azóta változott a bolti adat.
  * A „Nem érdekel” jelölésűeket nem pontozzuk újra. Sorrend: még pont nélküliek, hamarosan megjelenők, legújabbak.
@@ -253,6 +261,11 @@ export async function decideScout(gameId: string, decision: ScoutDecision | null
       updated_at = now() WHERE id = $1 AND scout_decision IS NOT DISTINCT FROM $4 RETURNING id`, [gameId, decision, userId, g.prev]);
   if (!upd.length) throw new ConflictError('CHANGED', 'Közben valaki más módosította a döntést – frissítsd az oldalt.');
   await q(`INSERT INTO game_scout_decisions (game_id, decision, previous, decided_by) VALUES ($1, $2, $3, $4)`, [gameId, decision, g.prev, userId]);
+  // proaktív megkeresés (Dani 2026-12-20): ha már nem „Érdekel”, a még el nem küldött megkeresés lekerül (nem tiltólista – a döntés bármikor visszaállítható)
+  if (decision !== 'erdekel') {
+    await q(`UPDATE dev_outreach SET status = 'elvetve', note = $2, done_at = now(), updated_at = now()
+      WHERE game_id = $1 AND status IN ('chatre_var', 'piszkozat', 'nincs_cim', 'sorban', 'sikertelen')`, [gameId, decision === 'nem_erdekel' ? 'Nem érdekel (felderítési lista).' : 'A döntést visszavonták.']);
+  }
   await addEvent(gameId, { at: new Date(), kind: 'allapot', sourceType: 'kezi',
     text: decision ? `${DECISION_LABEL[decision]}${g.prev ? ` (korábban: ${DECISION_LABEL[g.prev]})` : ''} – felderített Quest-játék.` : `Döntés visszavonva (korábban: ${DECISION_LABEL[g.prev!]}).` });
   await audit({ userId, action: 'scout_decision', entityType: 'game', entityId: gameId, details: { decision, previous: g.prev } });
