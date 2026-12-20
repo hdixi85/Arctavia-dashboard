@@ -42,14 +42,15 @@ async function handleSteam(it: { id: number; name: string }, listUrl: string, b:
     // levelezésben lévő (pitch) vagy versenytárs-adatlapot nem érintünk; a ma már frissítettet sem kérjük le újra
     if (!g || g.threads > 0 || !['scout', 'kezi', 'csv'].includes(g.origin)) return 'kihagyva';
     if (g.release_watch_at && Date.now() - Date.parse(g.release_watch_at) < 20 * 3600_000) return 'kihagyva';
-  } else if (await seenRecently(it.id)) return 'kihagyva';
+  }
+  if (await seenRecently(it.id)) return 'kihagyva';
   if (b.details <= 0) return 'nincs_keret';
   b.details--;
   const sd = (await steamData(it.id, null)).data;
   if (!sd) return 'hiba';
-  if (sd.comingSoon) { if (!gid) await markSeen(it.id, 'hamarosan'); return 'hamarosan'; }
+  if (sd.comingSoon) { await markSeen(it.id, 'hamarosan'); return 'hamarosan'; }
   const watch = watchKindOf({ comingSoon: false, releaseOn: sd.releaseOn ?? null, earlyAccess: !!sd.earlyAccess }, today);
-  if (!watch) { if (!gid) await markSeen(it.id, sd.releaseOn ? 'regi' : 'ismeretlen'); return sd.releaseOn ? 'regi' : 'ismeretlen'; }
+  if (!watch) { await markSeen(it.id, sd.releaseOn ? 'regi' : 'ismeretlen'); return sd.releaseOn ? 'regi' : 'ismeretlen'; }
   if (gid && g) {
     await q(`UPDATE games SET store_check = $2, scout_vr = coalesce(scout_vr, $3), publisher = CASE WHEN publisher = '' THEN $4 ELSE publisher END WHERE id = $1`,
       [gid, JSON.stringify(mergeStoreItem(g.store_check, { store: 'steam', url: sd.url, steam: sd })), sd.vrOnly ? 'vr_only' : 'vr_supported', (sd.publishers?.[0] ?? '').slice(0, 200)]);
@@ -219,10 +220,10 @@ export async function checkPublishers(limit = 5, today = new Date()): Promise<{ 
  * Minden bekapcsolt felderítési forrás egymás után (a worker naponta egyszer, vagy az „Átnézés most” gomb): Meta Quest / SideQuest (hamarosan + megjelent / Early Access),
  * Steam hamarosan megjelenő VR, Steam megjelent / Early Access VR; utána néhány kiadó-ellenőrzés.
  */
-export async function scoutAll(): Promise<{ sidequest: ScoutRun; steam: ScoutRun | null; released: ScoutRun | null; publishers: { checked: number; likelyNone: number; blocked: boolean } }> {
+export async function scoutAll(opts: { details?: number; adds?: number } = {}): Promise<{ sidequest: ScoutRun; steam: ScoutRun | null; released: ScoutRun | null; publishers: { checked: number; likelyNone: number; blocked: boolean } }> {
   const r = await scoutQuestAll();
   const on = (await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'steam_released'`))?.active ?? false;
-  const released = on ? await watchSteamReleased() : null;
+  const released = on ? await watchSteamReleased(opts) : null;
   const publishers = await checkPublishers(5);
   return { ...r, released, publishers };
 }

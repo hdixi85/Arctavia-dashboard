@@ -1123,6 +1123,25 @@ Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám
 - A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
 - Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
 
+## 82. Megjelent VR- és Early Access-játékok figyelése + kiadó-ellenőrzés (V1.8 7.) – munkaágon
+Dani 2026-12-19 / 12-20: a kiadó mezőt kötelező kitölteni, ezért utána kell nézni a kiadónak; „nagyon kicsi” = legfeljebb 3 Steam-játék („1. Ok”), „nagyon friss” = az első játéka legfeljebb 90 napos
+(„max 90 napos”); „steamen is lehet külön, questen is lehet külön, és ha mindkettőn rajta van, akkor is jó”.
+- **Források (migráció 095, alapból KI, admin kapcsolja):** `steam_released` – a Steam bolt nyilvános keresője (VR, csak játékok): (1) a legújabb megjelenések oldalanként, amíg az oldalon van
+  90 napon belüli (legfeljebb 6 oldal); (2) az Early Access VR-játékok (a Steamen ezernél is több) lapozva, naponta 2 oldal, a hely megjegyezve. Naponta legfeljebb 40 bolti adatlekérés és 20 új adatlap
+  (a kézi „Átnézés most”: 15 / 10). `quest_released` – a Meta Quest elmúlt 90 napban megjelent és Early Access játékai a SideQuest adatszolgáltatásából (engedély-megjegyzéssel, mint a többi
+  SideQuest-forrás); a SideQuest-saját játékok ehhez nem tartoznak (azokra ott a „SideQuest: minden” forrás). Elutasításnál (401 / 403 / 429) a forrás magától leáll.
+- **Quest-változat nem kell:** a Steam-only VR-játék is a Projektkereső kártyái közé kerül („VR (Steam)”, „Quest-változat nem ismert”). A „hamarosan megjelenő” felderítés nem változott (ott marad a Quest-feltétel).
+- **Kiadó-ellenőrzés** (`src/lib/release-watch-util.ts` – tiszta függvények, `src/lib/games/release-watch.ts`): kiadó nincs megadva → „nincs kiadó megadva”; kiadó = fejlesztő → „saját kiadás”;
+  különben a Steam kiadó-keresője: legfeljebb 3 játék → „nagyon kicsi”; az első játéka legfeljebb 90 napos (legfeljebb 6 játékának megjelenési napjából; ha van 90 napnál régebbi, biztosan nem friss) → „nagyon friss”.
+  Bármelyik → „⚠ Valószínűleg nincs valódi kiadója” (kártya + szűrő). 0 találat → „nem eldönthető” (NEM „kicsi”: a kereső csak a pontos nevet találja – próbán az nDreams-re 6 játékot adott,
+  pedig valószínűleg több van neki, ezt nem ellenőriztem). A Steam nem adja meg, mikor jött létre egy kiadó – ezért az első játékából számolunk. Kiadónként 30 naponta egyszer (`steam_publisher_stats`),
+  a worker 5 percenként legfeljebb 5 játékot néz.
+- **Claude:** a felderített játékoknál (`scoutGames`, 3j) a context-ben ott az app kiadó-jelzése; ha „nem eldönthető” vagy Quest-játék, a Claude utánanéz: `profile.publisherCheck` {kind: sajat / kicsi / friss /
+  van / ismeretlen, evidence {text, url, quote}} – csak szó szerinti idézettel (az app ellenőrzi az oldalon), különben kimarad. A kártyán „Claude (forrással): …”.
+- **Szűrő:** Játékok → Projektkereső: Mind / Hamarosan / Megjelent (90 nap) / Early Access / Valószínűleg nincs kiadója.
+- Levelet nem ír, senkit nem keres meg, feladatot nem hoz létre; a döntés (Érdekel / Nem érdekel) a csapaté.
+- Ellenőrzés: `tests/release-watch.test.ts` (19 teszt).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

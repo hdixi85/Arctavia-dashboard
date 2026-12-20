@@ -2833,6 +2833,45 @@ try {
     check('Projektkereső: a Quest nélküli VR-játék kártyája megjelenik „PC VR – Quest-változat nem említve” jelöléssel, „Quest VR” címke nélkül', nq.includes('PC VR') && nq.includes('Quest-változat nem említve') && chip === 'VR (Quest nélkül)', `${nq} | ${chip}`);
     await pc.scrollIntoViewIfNeeded().catch(() => null);
     await page.screenshot({ path: `${SHOTS}/p21a-projektkereso-pcvr.png`, fullPage: true }).catch(() => null);
+    // Megjelent VR / Early Access figyelés + kiadó-ellenőrzés (Dani 2026-12-20): Steam-only is; „nagyon kicsi” ≤ 3 Steam-játék, „nagyon friss” ≤ 90 napos első játék
+    {
+      check('források: Steam és Meta Quest megjelent / Early Access figyelés alapból KI', /KI/.test((await page.textContent('[data-testid=scout-src-steam_released]')) ?? '')
+        && /KI/.test((await page.textContent('[data-testid=scout-src-quest_released]')) ?? ''));
+      const src = (key, active) => page.evaluate(async (b) => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).status, { key, active, note: '' });
+      const noNote = await src('quest_released', true), stOn = await src('steam_released', true), stOff = await src('steam_released', false);
+      check('Meta Quest megjelent figyelés: engedély-megjegyzés nélkül nem kapcsolható be (400); a Steam-figyelés megjegyzés nélkül be- és kikapcsolható', noNote === 400 && stOn === 200 && stOff === 200
+        && (await one(`SELECT active FROM scout_sources WHERE key = 'steam_released'`)).active === false, `${noNote} ${stOn} ${stOff}`);
+      const pc = JSON.stringify({ publisher: 'Tiny Pub E2E', flags: ['kicsi', 'friss'], likelyNone: true, status: 'ok', steamCount: 2, capped: false, firstRelease: null,
+        sourceUrl: 'https://store.steampowered.com/search/results/?json=1&publisher=Tiny%20Pub%20E2E&category1=998&count=50&cc=us&l=english',
+        note: 'Tiny Pub E2E: 2 Steam-játék a Steam kiadó-keresője szerint, az első megjelenése 2026-11-10.' });
+      const w1 = await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage, publisher, developer, release_watch, release_watch_on, release_watch_at, publisher_check, publisher_checked_at)
+        VALUES ('E2E Watch Neon', 'e2e watch neon', '{"PC VR"}', 'vr', 'scout', 'felderitve', 'Tiny Pub E2E', 'Solo E2E', 'megjelent', current_date - 6, now(), $1::jsonb, now()) RETURNING id`, [pc]);
+      await one(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type) VALUES ($1, 'steam', 'https://store.steampowered.com/app/7700001/', 'store.steampowered.com/app/7700001', '7700001', 'scout') RETURNING id`, [w1.id]);
+      await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage, publisher, developer, release_watch, release_watch_on, release_watch_ea, release_watch_at)
+        VALUES ('E2E Watch Beta', 'e2e watch beta', '{"PC VR"}', 'vr', 'scout', 'felderitve', 'Big Real Pub', 'Beta Dev', 'early_access', current_date - 300, true, now()) RETURNING id`);
+      await page.goto(BASE + '/jatekok?nezet=uj&allapot=megjelent');
+      await page.waitForSelector('[data-testid=scout-watch-filter]');
+      const names = async () => (await page.locator('[data-testid=game-card] b').allTextContents()).filter((t) => t.startsWith('E2E Watch'));
+      const card = page.locator('[data-testid=game-card]:has-text("E2E Watch Neon")').first();
+      const chipW = (await card.locator('[data-testid=scout-watch]').textContent().catch(() => '')) ?? '';
+      const nopub = await card.locator('[data-testid=scout-nopub]').isVisible().catch(() => false);
+      const pcl = (await card.locator('[data-testid=scout-pubcheck]').textContent().catch(() => '')) ?? '';
+      const nq = (await card.locator('[data-testid=scout-noquest]').textContent().catch(() => '')) ?? '';
+      check('„Megjelent (90 nap)” szűrő: csak a 90 napon belül megjelent játék; kártyán címke, „valószínűleg nincs kiadója” jelzés, ok és Steam-keresés link, „Quest-változat nem ismert”',
+        JSON.stringify(await names()) === JSON.stringify(['E2E Watch Neon']) && chipW.startsWith('Megjelent (90 napon belül)') && nopub
+        && pcl.includes('nagyon kicsi kiadó · nagyon friss kiadó') && pcl.includes('2 Steam-játék') && (await card.locator('[data-testid=scout-pubcheck] a').getAttribute('href') ?? '').includes('publisher=Tiny')
+        && nq.includes('Quest-változat nem ismert'), `${JSON.stringify(await names())} | ${chipW} | ${pcl} | ${nq}`);
+      await card.scrollIntoViewIfNeeded().catch(() => null);
+      await card.screenshot({ path: `${SHOTS}/p33-megjelent-kiado.png` }).catch(() => null);
+      await page.goto(BASE + '/jatekok?nezet=uj&allapot=early_access');
+      await page.waitForSelector('[data-testid=scout-watch-filter]');
+      check('„Early Access” szűrő: csak az Early Access játék', JSON.stringify(await names()) === JSON.stringify(['E2E Watch Beta']), JSON.stringify(await names()));
+      await page.goto(BASE + '/jatekok?nezet=uj&allapot=nincs_kiado');
+      await page.waitForSelector('[data-testid=scout-watch-filter]');
+      check('„Valószínűleg nincs kiadója” szűrő: csak a jelzett játék', JSON.stringify(await names()) === JSON.stringify(['E2E Watch Neon']), JSON.stringify(await names()));
+      await page.screenshot({ path: `${SHOTS}/p34-nincs-kiado-szuro.png`, fullPage: true }).catch(() => null);
+      check('Projektkereső szűrők: nincs vízszintes túlcsordulás (iPhone 13 és 360 px)', await noOverflow() && await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    }
     // Ma, második csemposor (Dani 2026-12-18): utolsó 7 nap – új talált játék / új talált creator / kiment tartalom; a szám = a lista hossza
     {
       const srch = await one(`INSERT INTO influencer_searches (hardware, kind, channels, status) VALUES ('vr', 'kereses', '{youtube}', 'kesz') RETURNING id`);
