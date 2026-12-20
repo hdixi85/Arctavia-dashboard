@@ -1168,7 +1168,7 @@ Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre ado
 - **Alapból KI**, csak admin kapcsolja (Beállítások → Hangasszisztens); **saját havi keret** (induló 30 USD, csak a `hang` célú költés számít); a külső AI módtól független; vészleállítás és AI-szünet megállít (API-hívás nélkül); kulcs nélkül érthető, kimondható üzenet.
 - Napló: `voice_conversations`, `voice_turns` (migráció 100), `ai_calls` purpose `hang`, `audit_log`. Mindenki csak a saját beszélgetését látja; 30 perc csend után új beszélgetés; az utolsó 12 mondat megy vissza összefüggésnek; játékkulcs kitakarva.
 - Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
-- Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719. Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
+- Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -3274,6 +3274,8 @@ try {
     await page.screenshot({ path: `${SHOTS}/p35d-jatekok-mentett-szuro.png` }).catch(() => null);
     const r401 = await fetch(BASE + '/api/saved-filters', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: 'jatekok', name: 'x', query: 'q=x' }) });
     check('Mentett szűrő belépés nélkül 401', r401.status === 401);
+  }
+
   // 33) Hangasszisztens „A” (az appban), 1. lépés – próba: alapból KI, admin kapcsolja; csak olvas; kulcs nélkül érthető, kimondható hibaüzenet
   {
     check('Hangasszisztens: belépés nélkül az API 401', (await fetch(BASE + '/api/voice')).status === 401 && (await fetch(BASE + '/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Mi van ma?' }) })).status === 401);
