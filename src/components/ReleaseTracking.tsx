@@ -30,7 +30,7 @@ function checkText(c: FCheck, unit: string) {
   const when = c.offset === 365 ? 'az első év' : `az első év ${pctTxt(c.share ?? 0)}-a a saját eladási görbe szerint`;
   if (!c.expected) return <span className="muted">nincs saját 12 havi eladási görbe – a +{c.offset}. napnál nem mérhető</span>;
   return <>várt {n(c.expected.pesszimista)} – {n(c.expected.alap)} – {n(c.expected.optimista)} {unit} <span className="muted">({when})</span>
-    {' · '}{c.actual !== null ? <>tény <b>{n(c.actual)}</b> → <b>{VERDICT_LABEL[c.verdict!]}</b></> : <span className="muted">tény még nincs</span>}</>;
+    {' · '}{c.actual !== null ? <>tény <b>{n(c.actual)}</b> → <b>{VERDICT_LABEL[c.verdict!]}</b></> : <span className="muted">nincs tény ehhez a naphoz (még nem tartunk itt, vagy nem készült adat a nap körül)</span>}</>;
 }
 
 export function ReleaseTracking({ r, admin, title = true }: { r: ReleaseRow; admin: boolean; title?: boolean }) {
