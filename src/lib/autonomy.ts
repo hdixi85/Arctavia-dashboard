@@ -546,14 +546,19 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
  *  QA 2026-12-19: egy oldalbetöltésen belül egyszer számol (React cache – a workerben nincs gyorsítótár). */
 export const autoWaiting = cache((): ReturnType<typeof autoWaitingRaw> => autoWaitingRaw());
 async function autoWaitingRaw(now = new Date()): Promise<{ threadId: string; providerThreadId: string; subject: string; category: Category | null; categoryLabel: string | null;
-  reasons: { code: AutoBlock; label: string }[]; lastTry: string | null }[]> {
+  reasons: { code: AutoBlock; label: string }[]; lastTry: string | null; sendAt: string | null }[]> {
   const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
   const th = await getThresholds();
-  return (await candidates()).map((d) => ({
-    threadId: d.thread_id, providerThreadId: d.provider_thread_id, subject: d.subject, category: d.cat, categoryLabel: d.cat ? CAT_LABEL[d.cat] : null,
-    reasons: autoBlockReasons(d, active, th.graceMinutes, now).map((code) => ({ code, label: AUTO_BLOCK_LABEL[code] })),
-    lastTry: d.tried_status ? `${d.tried_status}: ${d.tried_message ?? ''}`.slice(0, 300) : null,
-  }));
+  return (await candidates()).map((d) => {
+    const reasons = autoBlockReasons(d, active, th.graceMinutes, now);
+    return {
+      threadId: d.thread_id, providerThreadId: d.provider_thread_id, subject: d.subject, category: d.cat, categoryLabel: d.cat ? CAT_LABEL[d.cat] : null,
+      reasons: reasons.map((code) => ({ code, label: AUTO_BLOCK_LABEL[code] })),
+      lastTry: d.tried_status ? `${d.tried_status}: ${d.tried_message ?? ''}`.slice(0, 300) : null,
+      // Dani 2026-12-20: a Ma oldal kártyáján „kb. N perc múlva magától kimegy” – a várakozási idő a tervezet utolsó (Claude-)átírásától számít
+      sendAt: reasons.includes('varakozas') ? new Date(new Date(d.updated_at).getTime() + th.graceMinutes * 60_000).toISOString() : null,
+    };
+  });
 }
 
 const SKIP_CODES = new Set(['AUTO_CHANGED', 'ALREADY_APPROVED', 'VERSION_CONFLICT', 'PENDING_SEND', 'DRAFT_INACTIVE', 'NOT_FOUND']);
