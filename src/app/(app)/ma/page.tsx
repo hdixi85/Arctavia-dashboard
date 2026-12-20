@@ -14,6 +14,7 @@ import { OwnFinanceCard } from '@/components/OwnFinanceCard';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
 import { socialCounts } from '@/lib/social';
+import { voiceEnabled } from '@/lib/voice/agent';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,10 +36,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   // Social Inbox (14.3): nyitott kommentek / üzenetek – Admin / Csapattag
   const social = staff ? await socialCounts().catch(() => null) : null;
   const socialOpen = social ? social.uj + social.valaszra_var : 0;
+  // hangasszisztens (Dani 2026-12-20): Admin / Csapattag, ha az admin bekapcsolta
+  const voice = staff ? await voiceEnabled().catch(() => false) : false;
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
       <TopBar title={`Ma · ${day}`}>
+        {voice && <a href="/hang" className="btn ghost small" data-testid="ma-voice" aria-label="Hangasszisztens" title="Hangasszisztens: kérdezz szóban">🎙️</a>}
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>

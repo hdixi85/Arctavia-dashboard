@@ -429,3 +429,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    +30 / +90 / +365, sávlefedettség, átlagos és medián abszolút hiba, mintaelemszám (3 alatt nincs szám); csak admin; Játékok → Megjelenés után. Migráció nincs.
    **(3) Megjelent VR / Early Access figyelés + kiadó-ellenőrzés – kész a munkaágon** (Dani 2026-12-20: „Mehet a 3. csomag”; nagyon kicsi = legfeljebb 3 Steam-játék, nagyon friss = az első játéka legfeljebb 90 napos; Steamen vagy Questen, vagy mindkettőn; migráció 095, források alapból KI; állapot `IMPLEMENTATION_STATUS.md` 82.).
    Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 096+ (a munkaágon már van 090–095 – előtte nézd meg mindkét ágat).
+50. **Hangasszisztens „A” (az appban)** – külön szál, ág `claude/hangasszisztens` (Dani 2026-12-20: „erre a hang alapu agentre kulon szalat kerek”; „1 igen 2 igen”).
+   1. lépés (próba, csak olvas) kész a munkaágon: Ma → 🎙️ → `/hang`; `src/lib/voice/agent.ts`, `/api/voice`, `/api/settings/voice`, migráció 100; alapból KI, saját havi keret (30 USD induló), a külső AI módtól független;
+   leírás `docs/HANGASSZISZTENS.md`, állapot `IMPLEMENTATION_STATUS.md` 84. Daninak kell: Anthropic-kredit, `ANTHROPIC_API_KEY` a Renderben (web), próba iPhone-on.
+   **2. lépés – Dani döntései (2026-12-20), TUDATOS ELTÉRÉS a fenti biztonsági szabálytól:** adminként szóban kiadott döntést (levél küldése, tervezet, szabály élesítése, projektdöntés, feladat, spam / lezárás)
+   koppintás nélkül végrehajt – előtte felolvassa (levélnél a teljes szöveget), csak „igen”-re (a szerver is ellenőrzi), levél 10 perc visszavonható várakozással, naplózva;
+   ár / pénzügy / szerződés / NDA csak Dani kifejezett szavára; Márk csak kérdez; külön 2FA nem kell. Összevonás a `main`-be csak Dani engedélyével.
