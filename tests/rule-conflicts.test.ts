@@ -14,6 +14,7 @@ import { GET as confGET, POST as confPOST } from '@/app/api/ingest/rule-conflict
 import { GET as sugGET, POST as sugPOST } from '@/app/api/ingest/rule-suggestions/route';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
+import { scoreSeedPitches } from './_scored-pitches';
 
 /**
  * Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2; Dani 2026-12-19: „Mehet, álljon meg a küldés”).
@@ -43,6 +44,7 @@ beforeEach(async () => {
   await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(false);
   await seed(false);
+  await scoreSeedPitches();
   resetSendAsCache();
   dani = (await q1<U>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
   mark = (await q1<U>(`SELECT id, role FROM users WHERE email = 'mark.ablonczy@arctavia.games'`))!;

@@ -2710,6 +2710,9 @@ try {
           [t.id, t.last_inbound_id, 'Hi Ivy,\n\nThank you for the pitch. Could you send us the Steam store link and a playable build?\n\nBest regards,\nThe Arctavia Team']);
       })();
     await db.query(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id]);
+    // 2026-12-20: az első pitch-válasz csak Publisher Score után megy ki magától – a mintaadat beküldése „már pontozott”
+    await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen)
+      SELECT d.thread_id, 'e2e', '', '{}', 0, 100, 0, 'adat_kell' FROM drafts d WHERE d.id = $1 AND NOT EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = d.thread_id)`, [d.id]);
     const tick = execSync(`npx tsx -e "import('./src/lib/autonomy.ts').then(m => m.autoSendTick()).then((r) => { console.log('TICK=' + JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/TICK=(\S+)/)[1];
     check('próbaüzem: rögzítette, mit küldene', JSON.parse(tick).dry === 1 && JSON.parse(tick).sent === 0, tick);
     await page.reload();
