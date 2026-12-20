@@ -1531,6 +1531,33 @@ try {
     await page.setViewportSize({ width: 360, height: 800 });
     check('creator-összevonás: 360 px-en nincs vízszintes görgetés', await noOverflow());
     await page.setViewportSize(devices['iPhone 13'].viewport);
+
+    // Fizetett együttműködés (V1.8 11. + 20.): rögzítés UTM-linkkel, megállapodás, teljesítés csak megjelent linkkel + ellenőrzött hirdetésjelöléssel
+    await page.goto(BASE + '/kreatorok/' + keepId);
+    await page.waitForSelector('[data-testid=creator-deals]', { timeout: 15000 }).catch(() => null);
+    check('fizetett együttműködés: a rész látszik (admin), még üres', await page.isVisible('[data-testid=creator-deals]') && (await page.locator('[data-testid=deal-card]').count()) === 0);
+    await page.click('[data-testid=creator-deals] > summary');   // üres listánál becsukva indul
+    await page.click('[data-testid=deal-new] summary');
+    await page.fill('[data-testid=deal-deliverable]', '1 hosszú videó + 1 Shorts');
+    await page.click('[data-testid=deal-save]');
+    await page.waitForSelector('[data-testid=deal-card]', { timeout: 15000 }).catch(() => null);
+    const dl = await one(`SELECT id, status, tracking_url FROM creator_deals WHERE creator_id = $1`, [keepId]);
+    check('fizetett együttműködés: rögzítve, „Egyeztetés alatt”', dl?.status === 'egyeztetes' && ((await page.textContent('[data-testid=deal-status]').catch(() => '')) ?? '').includes('Egyeztetés alatt'), JSON.stringify(dl));
+    await page.click('[data-testid=deal-agree]');
+    await page.waitForSelector('[data-testid=deal-content]', { timeout: 15000 }).catch(() => null);
+    await page.fill('[data-testid=deal-content]', 'https://www.youtube.com/watch?v=e2edeal');
+    check('fizetett együttműködés: hirdetésjelölés-ellenőrzés nélkül nem jelölhető teljesítettnek', await page.isDisabled('[data-testid=deal-done]'));
+    await page.check('[data-testid=deal-disclosure]');
+    await page.evaluate(() => document.querySelector('[data-testid=creator-deals]')?.scrollIntoView({ block: 'start' }));
+    await page.locator('[data-testid=creator-deals]').screenshot({ path: `${SHOTS}/p27-fizetett-egyuttmukodes.png` });
+    await page.click('[data-testid=deal-done]');
+    await page.waitForFunction(() => (document.querySelector('[data-testid=deal-status]')?.textContent ?? '').includes('Teljesítve'), null, { timeout: 15000 }).catch(() => null);
+    const dd = await one(`SELECT status, content_url, disclosure_checked_at IS NOT NULL AS disc FROM creator_deals WHERE id = $1`, [dl.id]);
+    check('fizetett együttműködés: teljesítve, link + ellenőrzött hirdetésjelölés mentve, napló', dd.status === 'teljesitve' && dd.disc === true && dd.content_url === 'https://www.youtube.com/watch?v=e2edeal'
+      && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'creator_deal_delivered' AND entity_id = $1`, [keepId])), JSON.stringify(dd));
+    await page.setViewportSize({ width: 360, height: 800 });
+    check('fizetett együttműködés: 360 px-en nincs vízszintes görgetés', await noOverflow());
+    await page.setViewportSize(devices['iPhone 13'].viewport);
   }
 
   // 17) Megkeresés-piszkozat és Marketing Studio – semmi nem megy ki
@@ -1642,8 +1669,24 @@ try {
   check('levélíró: mező beszúrása és előnézet mintaadattal', (await page.inputValue('[data-testid=tpl-body]')).includes('{nev}') && ((await page.textContent('[data-testid=tpl-preview]')) ?? '').includes('Hi Alex'));
   await page.fill('[data-testid=tpl-body]', 'Hi {nev}, we would love to show you {jatek}.\n\n{alairas}');
   await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
-  await page.waitForSelector('[data-testid=tpl-card]', { timeout: 10000 }).catch(() => null);
-  check('sablon mentve', (await page.locator('[data-testid=tpl-card]').count()) === 1);
+  await page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' }).waitFor({ timeout: 10000 }).catch(() => null);
+  const e2eTpl = page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' });
+  check('sablon mentve (a 9 kezdő sablon mellé, legfelül)', (await page.locator('[data-testid=tpl-card]').count()) === 10 && ((await page.locator('[data-testid=tpl-card]').first().textContent()) ?? '').includes('E2E intro'));
+  check('kezdő sablonok: mind a 9 megvan (Bemutatkozás … Köszönet)', (await page.locator('[data-testid=tpl-card]', { hasText: 'Kezdő – ' }).count()) === 9);
+  // V1.8 19.: verziózott sablon – szerkesztés új verzió, a régi visszaállítható
+  await e2eTpl.locator('[data-testid=tpl-edit]').click();
+  await page.fill('[data-testid=tpl-body]', 'Hi {nev}, here is {jatek} – v2.\n\n{alairas}');
+  await page.locator('[data-testid=tpl-save]').dispatchEvent('click');
+  await page.locator('[data-testid=tpl-card]', { hasText: 'E2E intro' }).filter({ hasText: 'v2' }).waitFor({ timeout: 10000 }).catch(() => null);
+  await e2eTpl.locator('[data-testid=tpl-versions]').click();
+  await page.waitForSelector('[data-testid=tpl-version-list] details', { timeout: 10000 }).catch(() => null);
+  check('sablonverziók: 2 verzió, a mostani jelölve', (await page.locator('[data-testid=tpl-version-list] details').count()) === 2 && ((await page.textContent('[data-testid=tpl-version-list]')) ?? '').includes('v2 (mostani)'));
+  await page.locator('[data-testid=tpl-version-list] details').nth(1).locator('summary').click();
+  await page.locator('[data-testid=templates]').screenshot({ path: `${SHOTS}/p28-sablon-verziok.png` });
+  await page.locator('[data-testid=tpl-restore]').click();
+  await page.waitForFunction(() => (document.querySelector('[data-testid=tpl-msg]')?.textContent ?? '').includes('visszaállítva'), null, { timeout: 10000 }).catch(() => null);
+  const tv = await one(`SELECT version, body FROM outreach_templates WHERE name = 'E2E intro'`);
+  check('sablonverziók: az 1. verzió visszaállítva, új (3.) verzióként', tv.version === 3 && !tv.body.includes('v2'), JSON.stringify(tv));
   check('al-oldalon van vissza gomb', await page.isVisible('[data-testid=back]'));
   const qq = (await one(`SELECT id FROM creators WHERE name = 'Quest Queen'`)).id;
   await page.goto(BASE + '/kreatorok/' + qq);
@@ -1826,6 +1869,9 @@ try {
       const two = (await db.query(`SELECT id FROM creators WHERE deleted_at IS NULL ORDER BY created_at LIMIT 2`)).rows.map((r) => r.id);
       const ms = await p2.evaluate(async ([a, b]) => (await fetch(`/api/creators/${a}/merge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ otherId: b, reason: 'próba' }) })).status, two);
       check('Közreműködő: creator-összevonás API 403, és semmi nem változott', ms === 403 && (await one(`SELECT count(*)::int AS n FROM creators WHERE id = ANY($1) AND deleted_at IS NULL`, [two])).n === 2, String(ms));
+      const dg = await p2.evaluate(async (a) => (await fetch(`/api/creators/${a}/deals`)).status, two[0]);
+      await p2.goto(BASE + '/kreatorok/' + two[0]);
+      check('Közreműködő: fizetett együttműködést (költség) nem lát – API 403, az adatlapon nincs', dg === 403 && !(await p2.isVisible('[data-testid=creator-deals]')), String(dg));
     }
     // Dani 2026-12-19 (A): a játék üzleti kalkulációját a Közreműködő nem látja és nem mentheti
     await p2.goto(BASE + `/jatekok/${anyGame}`);
@@ -2527,6 +2573,39 @@ try {
     check('saját szabály mentve és aktív', (await one(`SELECT status, kind FROM reply_rules WHERE text = 'Magyar partnernek tegezve írj.'`))?.kind === 'szemelyes');
     check('szabálytár: nincs vízszintes túlcsordulás', await noOverflow());
     await page.screenshot({ path: `${SHOTS}/101-szabalyok.png`, fullPage: true });
+    // ütköző szabályok (Dani 2026-12-19: „álljon meg a küldés”) + szabályjavaslat a javításokból
+    {
+      const meU = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+      const ck = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meU.id}', 'e2e-rule-conflicts')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+      const cAuth = { authorization: `Bearer ${ck}` };
+      await page.fill('[data-testid=rule-new-text]', 'Játék-pitchnél soha ne kérj store linket, amíg nem játszottunk vele.');
+      await page.selectOption('[data-testid=rule-new-kind]', 'vallalati');
+      await page.click('[data-testid=rule-new-save]');
+      await page.waitForSelector('[data-testid=rule]:has-text("soha ne kérj")');
+      const g = await (await page.request.get(BASE + '/api/ingest/rule-conflicts', { headers: cAuth })).json();
+      const ra = g.companyRules.find((r) => r.text === 'Játék-pitchnél mindig kérj store linket.'), rb = g.companyRules.find((r) => r.text.startsWith('Játék-pitchnél soha'));
+      check('ütközés-ellenőrzés kell (a szabályok változtak), mindkét szabály a listában', g.needed === true && !!ra && !!rb);
+      const fake = await (await page.request.post(BASE + '/api/ingest/rule-conflicts', { headers: cAuth, data: { stamp: g.stamp, conflicts: [{ ruleA: ra.id, versionA: ra.version, quoteA: 'mindig küldj buildet', ruleB: rb.id, versionB: rb.version, quoteB: 'soha ne kérj store linket', explanation: 'Kitalált idézet próbája – el kell utasítani.' }] } })).json();
+      check('kitalált idézettel nem jelezhető ütközés', fake.accepted === 0);
+      const okc = await (await page.request.post(BASE + '/api/ingest/rule-conflicts', { headers: cAuth, data: { stamp: g.stamp, conflicts: [{ ruleA: ra.id, versionA: ra.version, quoteA: 'mindig kérj store linket', ruleB: rb.id, versionB: rb.version, quoteB: 'soha ne kérj store linket', explanation: 'Az egyik mindig kéri a store linket, a másik tiltja – egyszerre nem tartható be.' }] } })).json();
+      check('szó szerinti idézettel az ütközés felkerül', okc.accepted === 1 && okc.checkSaved === true);
+      // szabályjavaslat két különböző levelezés javításából (a kártyán a forrás látszik)
+      const th = (await db.query(`SELECT id, subject FROM mail_threads WHERE NOT internal ORDER BY subject LIMIT 2`)).rows;
+      await db.query(`INSERT INTO reply_rules (text, scope, kind, status, proposed_by, evidence) VALUES ('Első válaszban kérj rövid gameplay-videót.', '', 'vallalati', 'javaslat', 'ai', $1)`,
+        [JSON.stringify(th.map((t, i) => ({ kind: 'edit', id: `x:${i}`, quote: 'Could you also share a short gameplay video?', threadId: t.id, subject: t.subject })))]);
+      await page.reload();
+      await page.waitForSelector('[data-testid=rule-conflict]');
+      const cTxt = (await page.textContent('[data-testid=rule-conflict]')) ?? '';
+      check('Szabályok: „Ütköző szabályok” kártya – mindkét szabály, az ütköző rész és a megálló témák (minden téma)', cTxt.includes('mindig kérj store linket') && cTxt.includes('soha ne kérj') && cTxt.includes('minden téma'));
+      check('szabályjavaslat: a javítások forrása látszik', ((await page.textContent('[data-testid=rule-evidence]')) ?? '').includes('gameplay video'));
+      check('szabálytár (ütközés): nincs vízszintes túlcsordulás', await noOverflow());
+      await page.locator('[data-testid=rule-conflict]').screenshot({ path: `${SHOTS}/p29-utkozo-szabalyok.png` });
+      await page.locator('[data-testid=rule-evidence]').locator('xpath=ancestor::li[1]').screenshot({ path: `${SHOTS}/p30-szabalyjavaslat.png` });
+      await page.click('[data-testid=conflict-b-off]');
+      await page.waitForSelector('[data-testid=rule-conflict]', { state: 'detached' });
+      check('„2. kikapcsolása”: a 2. szabály kikapcsolva, az ütközés megoldva', (await one(`SELECT status FROM reply_rules WHERE id = $1`, [rb.id])).status === 'inaktiv'
+        && (await one(`SELECT status, decision FROM rule_conflicts ORDER BY created_at DESC LIMIT 1`)).decision === 'b_ki');
+    }
     check('5.2: egyetlen levél sem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   }
 
@@ -2917,12 +2996,17 @@ try {
       VALUES ($1, 'steam', 900077, current_date - 400, 'kesz', 80, 80, $2, 'A ma is látható értékelések létrehozási ideje alapján.') RETURNING 1`,
       [own.id, JSON.stringify([{ offset: 7, day: 'x', total: 12, positive: 10, negative: 2 }, { offset: 365, day: 'y', total: 80, positive: 70, negative: 10 }])]);
     await one(`INSERT INTO publisher_scores (game_id, basis_key, dims, score_min, score_max, trust, prescreen, facts, created_at)
-      VALUES ($1, 'e2e', '{}', 50, 70, 60, 'atment', $2, now() - interval '410 days') RETURNING 1`, [own.id, JSON.stringify({ own: { estimate: { units: { pesszimista: 100, alap: 140, optimista: 200 }, basis: 'darab' } } })]);
+      VALUES ($1, 'e2e', '{}', 50, 70, 60, 'atment', $2, now() - interval '410 days') RETURNING 1`, [own.id, JSON.stringify({ own: { estimate: { units: { pesszimista: 100, alap: 140, optimista: 200 }, basis: 'darab' } },
+        peers: { store: 'steam', used: [{ store: 'steam', reviews: 40 }, { store: 'steam', reviews: 60 }, { store: 'steam', reviews: 100 }] } })]);
     await page.goto(BASE + '/jatekok');
     await page.click('[data-testid=gview-release]');
     await page.waitForSelector('[data-testid=release-row]');
     check('Megjelenés után: a nézetváltóból elérhető, a saját játék a listán', page.url().endsWith('/jatekok/megjelenes') && await page.isVisible('[data-testid=release-row]:has-text("E2E Release Own")'));
     check('Megjelenés után: admin látja az előrejelzés-összesítőt (3 játék alatt nincs szám)', await page.isVisible('[data-testid=release-summary]') && ((await page.textContent('[data-testid=release-summary]')) ?? '').includes('kevés adat'));
+    const fe = (await page.textContent('[data-testid=forecast-error]').catch(() => '')) ?? '';
+    check('Előrejelzés pontossága: eladás és értékelésszám, +30 / +90 / +365; 1 játéknál nincs hibaszám („kevés adat”)', (await page.locator('[data-testid^=forecast-eladas-], [data-testid^=forecast-ertekeles-]').count()) === 6
+      && /Eladás \(db\) · \+365\. nap.*kevés adat/.test(fe) && fe.includes('százalékos hibát nem számolunk'), fe.slice(0, 300));
+    await page.locator('[data-testid=forecast-error]').screenshot({ path: `${SHOTS}/p31-elorejelzes-pontossag.png` });
     await page.click('[data-testid=release-row]:has-text("E2E Release Own") summary');
     const box = page.locator('[data-testid=release-row]:has-text("E2E Release Own") [data-testid=release-tracking]');
     const p7 = (await box.locator('[data-testid=release-p7]').textContent()) ?? '';
@@ -2933,6 +3017,11 @@ try {
     check('+90. nap: nincs adat – nem pótoljuk becsléssel', p90.includes('Nincs adat ehhez a naphoz'), p90);
     const pred = (await box.locator('[data-testid=release-prediction]').textContent()) ?? '';
     check('előrejelzés: megjelenés előtti pont (60), becsült sáv, tény a +365. napon a sávon belül', pred.includes('60') && pred.includes('100 – 140 – 200 db') && pred.includes('a becsült sávon belül'), pred);
+    const ce = (await box.locator('[data-testid=release-check-eladas-365]').textContent()) ?? '';
+    const cr = (await box.locator('[data-testid=release-check-ertekeles-365]').textContent()) ?? '';
+    check('becslés vs. tény a +365. napon: eladás 150 db és értékelésszám 80 (becslés 50 – 60 – 80) – mindkettő a sávon belül', ce.includes('tény 150') && ce.includes('a becsült sávon belül')
+      && cr.includes('50 – 60 – 80') && cr.includes('tény 80') && cr.includes('a becsült sávon belül'), ce + ' | ' + cr);
+    await box.locator('[data-testid=release-prediction]').screenshot({ path: `${SHOTS}/p32-becsles-vs-teny.png` });
     check('Megjelenés után: nincs vízszintes túlcsordulás (iPhone 13 és 360 px)', await noOverflow() && await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     await page.screenshot({ path: `${SHOTS}/p17a-megjelenes-utan.png`, fullPage: true });
     await page.goto(BASE + `/jatekok/${own.id}`);
@@ -2952,7 +3041,8 @@ try {
     await pr.goto(BASE + '/jatekok/megjelenes');
     await pr.waitForSelector('[data-testid=release-row]');
     const html = await pr.content();
-    check('Csapattag: lát értékelést, de eladást, előrejelzést, összesítőt nem (a HTML-ben sincs)', !(await pr.isVisible('[data-testid=release-summary]')) && !html.includes('release-admin') && !html.includes('Eladás eddig') && !html.includes('Becsült eladás'));
+    check('Csapattag: lát értékelést, de eladást, előrejelzést, összesítőt nem (a HTML-ben sincs)', !(await pr.isVisible('[data-testid=release-summary]')) && !html.includes('release-admin') && !html.includes('Eladás eddig') && !html.includes('Becsült eladás')
+      && !html.includes('forecast-error') && !html.includes('Előrejelzés pontossága') && !html.includes('release-check'));
     const r403 = await pr.request.post(BASE + `/api/games/${own.id}/release`, { data: {} });
     check('Csapattag: a visszaszámolás tiltott (403)', r403.status() === 403);
     await ctxR.close();

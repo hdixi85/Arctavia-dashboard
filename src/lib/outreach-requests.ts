@@ -27,7 +27,7 @@ export async function okResult(resultId: string, p: { gameId: string; goal: Goal
   const g = await q1(`SELECT 1 FROM games WHERE id = $1 AND merged_into IS NULL AND deleted_at IS NULL`, [p.gameId]);
   if (!g) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
   const { creatorId } = await addToCreators(resultId, userId);
-  const skipped = await outreachSkipReason(creatorId, p.gameId);
+  const skipped = await outreachSkipReason(creatorId, p.gameId, p.goal);
   if (skipped) return { creatorId, requestId: null, skipped };
   const r = await q1<{ id: string }>(`INSERT INTO outreach_requests (creator_id, game_id, result_id, goal, brand, requested_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,
     [creatorId, p.gameId, resultId, p.goal, p.brand, userId]);
@@ -77,7 +77,8 @@ export async function outreachForChat() {
       'Megkereső levél egy creatornak (YouTuber stb.), akit Dani jóváhagyott („OK”). A levél PISZKOZAT lesz: Dani átnézi, és ő küldi el az „Elküldöm” gombbal. Te semmit nem küldesz.',
       'Nyelv: a creator nyelve (creator.languages első eleme), ha ismert; különben angol. Rövid (kb. 80–180 szó), személyes, udvarias; a tárgy rövid (max. 140 karakter).',
       'Tartalom: ki vagyunk (a brand), melyik játékunkról van szó (game.name, game.about), miért pont ő (creator.topics vagy egy példavideó a exampleVideos-ból – CSAK onnan, cím szerint; ha üres, ne hivatkozz videóra), mit kérünk a cél szerint (goal / goalLabel: bemutatkozás, tesztkulcs, preview, launch coverage, fizetett együttműködés), és a store link, ha van (game.storeLink).',
-      'Szám, dátum, ár: CSAK a game.facts-ból, szó szerint; árat, díjat, összeget, jutalékot SOHA ne írj és ne ígérj (fizetett együttműködésnél is csak annyit, hogy szívesen egyeztetünk a feltételekről). Követőszámot, nézettséget ne írj bele.',
+      'Cél szerinti különbségek: „embargo” – embargós anyag, az embargó időpontját (embargo) egyértelműen írd bele; „utankovetes” – rövid (40–80 szó) utánkövetés a korábbi levelünkre, nyomás nélkül, és írd bele, hogy ha most nem aktuális, szóljon, és nem keressük tovább; „frissites” – frissítés / DLC hír, csak a game.facts tényeivel; „koszonet” – köszönet a játékról készült tartalmáért, semmit nem kérünk. Pozitív értékelést SOHA ne kérj, és ne is sugallj.',
+      'Szám, dátum, ár: CSAK a game.facts-ból, szó szerint; árat, díjat, összeget, jutalékot SOHA ne írj és ne ígérj (fizetett együttműködésnél is csak annyit, hogy szívesen egyeztetünk a feltételekről, és hogy a fizetett tartalmat a platformon hirdetésként jelölni kell). Követőszámot, nézettséget ne írj bele.',
       'TELJES, azonnal küldhető szöveg: semmi [kitöltendő], {{változó}}, TODO, „X”, „[név]”. Ha a név ismeretlen: „Hi,”. Aláírás: a signature mező szó szerint.',
       'Ha template van: a szöveg ennek a sablonnak a tartalmát és szerkezetét kövesse (a {{…}} mezőket a fenti adatokkal töltsd ki, ha nincs adat, hagyd ki a mondatot).',
       'Ha a levelet nem lehet tisztességesen megírni (pl. a játékról semmi adat), skip: true + reason – az app kihagyja.',
@@ -116,7 +117,7 @@ export async function ingestOutreach(items: z.infer<typeof Item>[]) {
     // feltételes: két egyidejű betöltés közül csak az egyik ír piszkozatot (a saját kérését a kizárás-ellenőrzés ne számolja nyitottnak)
     const claimed = await q(`UPDATE outreach_requests SET status = 'kesz', done_at = now() WHERE id = $1 AND status = 'chatre_var' RETURNING id`, [r.id]);
     if (!claimed.length) { results.push({ requestId: r.id, ok: false, reason: 'Nincs ilyen váró kérés (már kész vagy kihagyva).' }); continue; }
-    const why = await outreachSkipReason(r.creator_id, r.game_id);
+    const why = await outreachSkipReason(r.creator_id, r.game_id, r.goal);
     if (why) {
       await q(`UPDATE outreach_requests SET status = 'kihagyva', note = $2 WHERE id = $1`, [r.id, why]);
       results.push({ requestId: r.id, ok: false, reason: `Kihagyva: ${why}` }); continue;

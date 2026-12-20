@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { externalActive, runOutreach } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
 import { audit } from './audit';
-import { q, q1 } from './db';
+import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, teamDomains } from './email';
 import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
-import { hasMissing, renderTemplate, type TemplateField } from './outreach-template';
+import { type Goal, GOAL_LABEL, MAX_FOLLOWUPS } from './outreach-goals';
+import { embargoText, hasMissing, renderTemplate, type TemplateField } from './outreach-template';
 import { creatorOptedOut, isOptedOut } from './optout';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
@@ -21,8 +22,7 @@ import { emailStopped } from './stops';
  * a szöveg kimásolható, a profil megnyitható, és te jelölöd „Elküldtem kézzel”-ként.
  * Árat / együttműködési összeget az AI nem ígérhet. Leiratkozási mondat nincs (kézi gyűjtés, nem hírlevél); tiltólista van.
  */
-export const GOAL_LABEL = { bemutatkozas: 'Bemutatkozás', tesztkulcs: 'Tesztkulcs', preview: 'Preview', launch: 'Launch coverage', fizetett: 'Fizetett együttműködés' } as const;
-export type Goal = keyof typeof GOAL_LABEL;
+export { GOAL_LABEL, type Goal } from './outreach-goals';
 export const BRAND_LABEL = { arctavia: 'Arctavia', xreal: 'XREAL Games' } as const;
 export type Brand = keyof typeof BRAND_LABEL;
 export const CHANNEL_KINDS = ['email', 'x', 'instagram', 'discord', 'tiktok', 'egyeb'] as const;
@@ -74,7 +74,7 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
   if (tpl && mode !== 'ai') {
     const ch = await q1<{ handle: string; url: string }>(`SELECT handle, url FROM creator_channels WHERE creator_id = $1 ORDER BY followers DESC NULLS LAST LIMIT 1`, [creatorId]);
     const data: Partial<Record<TemplateField, string | null>> = { nev: c!.name, csatorna: ch?.handle || null, peldavideo: ex?.title ?? null, peldavideo_link: ex?.url ?? null,
-      jatek: ctx.g.name, store_link: ctx.link || null, alairas: SIGNATURE[brand] };
+      jatek: ctx.g.name, store_link: ctx.link || null, alairas: SIGNATURE[brand], embargo: embargoText(embargo) };
     const subj = renderTemplate(tpl.subject, data), body = renderTemplate(tpl.body, data);
     const verbatim = { subject: subj.text.slice(0, 140), body: ensureSignature(body.text, brand), ex, mode: 'sablon' as Mode };
     // hiányzó adatnál nincs AI: a jelölés látható marad, és jóváhagyás előtt kézzel kell pótolni
@@ -99,8 +99,15 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
 
 export type CreateOpts = { channel?: OutreachChannel; templateId?: string | null; mode?: Mode; ccMark?: boolean };
 
-/** Miért nem készülhet megkeresés (null = készülhet): tiltólista, leiratkozás, nyitott megkeresés / chatre váró kérés ehhez a játékhoz, 30 napon belüli megkeresés. */
-export async function outreachSkipReason(cid: string, gameId: string): Promise<string | null> {
+/** Utánkövetés napjai az első elküldött megkeresés után. V1.8 5.: „5 és 12 nap, max. 2” – Dani döntése (2026-12-19, tudatos eltérés): creatornál egy utánkövetés, a 12. napon. */
+export const FOLLOWUP_DAYS = [12] as const;
+
+/**
+ * Miért nem készülhet megkeresés (null = készülhet): tiltólista, leiratkozás, nyitott megkeresés / chatre váró kérés ehhez a játékhoz, 30 napon belüli megkeresés.
+ * Cél szerint (V1.8 11.): az utánkövetés csak elküldött, válasz nélküli megkeresés után mehet, egyszer, a 12. napon (Dani 2026-12-19);
+ * a köszönet csak annak, akit ehhez a játékhoz már megkerestünk (rá nem vonatkozik a 30 napos szünet).
+ */
+export async function outreachSkipReason(cid: string, gameId: string, goal: Goal = 'bemutatkozas'): Promise<string | null> {
   const c = await q1<{ blocked: boolean; name: string }>(`SELECT blocked, name FROM creators WHERE id = $1 AND deleted_at IS NULL`, [cid]);
   if (!c) return 'Nincs ilyen creator.';
   if (c.blocked) return `${c.name}: tiltólistán.`;
@@ -110,6 +117,20 @@ export async function outreachSkipReason(cid: string, gameId: string): Promise<s
   if (open) return `${c.name}: ehhez a játékhoz már van nyitott megkeresése.`;
   const req = await q1(`SELECT 1 FROM outreach_requests WHERE creator_id = $1 AND game_id = $2 AND status = 'chatre_var'`, [cid, gameId]);
   if (req) return `${c.name}: ehhez a játékhoz a Claude már írja a megkeresést.`;
+  if (goal === 'utankovetes' || goal === 'koszonet') {
+    const h = await q1<{ first_sent: string | null; followups: number; replied: boolean }>(`SELECT min(sent_at) FILTER (WHERE goal <> 'utankovetes') AS first_sent,
+        count(*) FILTER (WHERE goal = 'utankovetes' AND sent_at IS NOT NULL)::int AS followups,
+        bool_or(replied_at IS NOT NULL OR status = 'valaszolt') AS replied
+      FROM outreach_drafts WHERE creator_id = $1 AND game_id = $2 AND sent_at IS NOT NULL`, [cid, gameId]);
+    if (!h?.first_sent) return `${c.name}: ehhez a játékhoz még nem ment ki megkeresés – ${goal === 'utankovetes' ? 'utánkövetés' : 'köszönet'} csak utána.`;
+    if (goal === 'koszonet') return null;
+    if (h.replied) return `${c.name}: már válaszolt – utánkövetés nem kell.`;
+    if (h.followups >= MAX_FOLLOWUPS) return `${c.name}: már kiment ${MAX_FOLLOWUPS === 1 ? 'az' : MAX_FOLLOWUPS} utánkövetés – több nem.`;
+    const days = FOLLOWUP_DAYS[h.followups];
+    const due = new Date(new Date(h.first_sent).getTime() + days * 86_400_000);
+    if (due.getTime() > Date.now()) return `${c.name}: ${MAX_FOLLOWUPS === 1 ? 'az' : `a(z) ${h.followups + 1}.`} utánkövetés az első megkeresés után ${days} nappal mehet (${due.toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' })}).`;
+    return null;
+  }
   const recent = await q1<{ sent_at: string }>(`SELECT sent_at FROM outreach_drafts WHERE creator_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at DESC LIMIT 1`, [cid, RECENT_DAYS]);
   if (recent) return `${c.name}: ${RECENT_DAYS} napon belül már megkerestük (${new Date(recent.sent_at).toLocaleDateString('hu-HU')}).`;
   return null;
@@ -151,6 +172,7 @@ export async function insertOutreachDraft(p: { cid: string; gameId: string; goal
  */
 export async function createOutreachDrafts(creatorIds: string[], gameId: string, goal: Goal, brand: Brand, embargo: string | null, userId: string, opts: CreateOpts = {}) {
   const channel = opts.channel ?? 'email';
+  if (goal === 'embargo' && !embargo) throw new ConflictError('EMBARGO', 'Embargós anyaghoz add meg az embargó időpontját.');
   let mode: Mode = opts.mode ?? 'ai';
   const tpl = opts.templateId ? await q1<{ id: string; subject: string; body: string }>(`SELECT id, subject, body FROM outreach_templates WHERE id = $1 AND deleted_at IS NULL`, [opts.templateId]) : null;
   if (opts.templateId && !tpl) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
@@ -164,7 +186,7 @@ export async function createOutreachDrafts(creatorIds: string[], gameId: string,
   const requested: string[] = [];
   const skipped: { creatorId: string; reason: string }[] = [];
   for (const cid of ids) {
-    const why = await outreachSkipReason(cid, gameId);
+    const why = await outreachSkipReason(cid, gameId, goal);
     if (why) { skipped.push({ creatorId: cid, reason: why }); continue; }
     const k = await channelContact(cid, channel);
     if (!k) { const n = await q1<{ name: string }>(`SELECT name FROM creators WHERE id = $1`, [cid]); skipped.push({ creatorId: cid, reason: `${n?.name ?? ''}: nincs ${OUTREACH_CHANNEL_LABEL[channel]}-kontaktja.` }); continue; }
@@ -222,8 +244,8 @@ export async function updateOutreach(id: string, expectedVersion: number, p: { s
 
 /** Jóváhagyás – csak a megtekintett verzióra; kétszeri kattintás nem hoz létre második jóváhagyást. Kontakt nélkül és hiányzó adattal nem hagyható jóvá. */
 export async function approveOutreach(id: string, version: number, userId: string) {
-  const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean; creator_id: string }>(
-    `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked, d.creator_id FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
+  const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean; creator_id: string; goal: Goal; embargo_at: string | null }>(
+    `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked, d.creator_id, d.goal, d.embargo_at FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
   const oo = await draftOptedOut(d.creator_id, d.to_email);
   if (oo) throw new ConflictError('OPTED_OUT', OPTED_OUT_MSG(oo));
@@ -231,6 +253,7 @@ export async function approveOutreach(id: string, version: number, userId: strin
   if (d.version !== version) throw new ConflictError('VERSION_CONFLICT', 'A szöveg közben változott – nézd át újra, és az új verziót hagyd jóvá.');
   if (d.blocked) throw new ConflictError('BLOCKED', 'A creator tiltólistán van.');
   if (d.channel === 'email' ? !d.to_email : !d.to_contact) throw new ConflictError('NO_CONTACT', 'Nincs hiteles, nyilvános kontakt – kézi átvétel kell.');
+  if (d.goal === 'embargo' && !d.embargo_at) throw new ConflictError('EMBARGO', 'Embargós anyagnál az embargó időpontja kötelező – add meg, és mentsd.');
   if (hasMissing(d.subject) || hasMissing(d.body)) throw new ConflictError('MISSING_DATA', 'A szövegben hiányzó adat van ([[HIÁNYZIK: …]]) – pótold vagy töröld, és mentsd.');
   const ph = incompleteParts(d.subject + '\n' + d.body);
   if (ph.length) throw new ConflictError('INCOMPLETE', 'Kitöltetlen sablonrész maradt a szövegben: ' + ph.join(', ') + ' – javítsd, és mentsd.');
@@ -410,19 +433,52 @@ export async function outreachStats() {
 
 // ---------------------------------------------------------------------------------------------
 // Sablonok
-export type OutreachTemplate = { id: string; name: string; goal: Goal | null; language: string; subject: string; body: string; updated_at: string };
+export type OutreachTemplate = { id: string; name: string; goal: Goal | null; language: string; subject: string; body: string; updated_at: string; version: number };
 export async function listTemplates(): Promise<OutreachTemplate[]> {
-  return q<OutreachTemplate>(`SELECT id, name, goal, language, subject, body, updated_at FROM outreach_templates WHERE deleted_at IS NULL ORDER BY updated_at DESC`);
+  return q<OutreachTemplate>(`SELECT id, name, goal, language, subject, body, updated_at, version FROM outreach_templates WHERE deleted_at IS NULL ORDER BY updated_at DESC`);
 }
-export async function saveTemplate(t: { id?: string; name: string; goal?: Goal | null; language?: string; subject: string; body: string }, userId: string): Promise<string> {
+type TplIn = { id?: string; name: string; goal?: Goal | null; language?: string; subject: string; body: string };
+/**
+ * Sablon mentése – V1.8 19.: a sablonok verziózottak. Minden mentés új verzió (a régi szöveg megmarad és visszaállítható);
+ * ha semmi nem változott, nincs új verzió.
+ */
+export async function saveTemplate(t: TplIn, userId: string, restoredFrom?: number): Promise<string> {
   if (!t.name.trim() || !t.body.trim()) throw new ConflictError('EMPTY', 'Adj nevet és szöveget a sablonnak.');
-  const args = [t.name.trim().slice(0, 120), t.goal ?? null, (t.language || 'en').slice(0, 10), t.subject.slice(0, 200), t.body.slice(0, 5000)];
-  const r = t.id
-    ? await q1<{ id: string }>(`UPDATE outreach_templates SET name = $2, goal = $3, language = $4, subject = $5, body = $6, updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING id`, [t.id, ...args])
-    : await q1<{ id: string }>(`INSERT INTO outreach_templates (name, goal, language, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [...args, userId]);
-  if (!r) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
-  await audit({ userId, action: t.id ? 'template_updated' : 'template_created', entityType: 'outreach_template', entityId: r.id });
-  return r.id;
+  const v = { name: t.name.trim().slice(0, 120), goal: t.goal ?? null, language: (t.language || 'en').slice(0, 10), subject: t.subject.slice(0, 200), body: t.body.slice(0, 5000) };
+  return tx(async (c) => {
+    let id: string, version: number;
+    if (t.id) {
+      const cur = (await c.query<{ name: string; goal: string | null; language: string; subject: string; body: string; version: number }>(
+        `SELECT name, goal, language, subject, body, version FROM outreach_templates WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [t.id])).rows[0];
+      if (!cur) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablon.');
+      if (cur.name === v.name && cur.goal === v.goal && cur.language === v.language && cur.subject === v.subject && cur.body === v.body) return t.id;
+      id = t.id; version = cur.version + 1;
+      await c.query(`UPDATE outreach_templates SET name = $2, goal = $3, language = $4, subject = $5, body = $6, version = $7, updated_at = now() WHERE id = $1`,
+        [id, v.name, v.goal, v.language, v.subject, v.body, version]);
+    } else {
+      version = 1;
+      id = (await c.query<{ id: string }>(`INSERT INTO outreach_templates (name, goal, language, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [v.name, v.goal, v.language, v.subject, v.body, userId])).rows[0].id;
+    }
+    await c.query(`INSERT INTO outreach_template_versions (template_id, version, name, goal, language, subject, body, saved_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, version, v.name, v.goal, v.language, v.subject, v.body, userId]);
+    await audit({ userId, action: restoredFrom ? 'template_restored' : t.id ? 'template_updated' : 'template_created', entityType: 'outreach_template', entityId: id,
+      details: { version, ...(restoredFrom ? { restoredFrom } : {}) } }, c);
+    return id;
+  });
+}
+export type TemplateVersion = { version: number; name: string; goal: Goal | null; language: string; subject: string; body: string; saved_at: string; saved_by_name: string | null };
+export async function templateVersions(id: string): Promise<TemplateVersion[]> {
+  return q<TemplateVersion>(`SELECT v.version, v.name, v.goal, v.language, v.subject, v.body, v.saved_at, u.name AS saved_by_name
+    FROM outreach_template_versions v LEFT JOIN users u ON u.id = v.saved_by WHERE v.template_id = $1 ORDER BY v.version DESC LIMIT 50`, [id]);
+}
+/** Régi verzió visszaállítása: a régi szöveg új verzióként kerül vissza (a köztes verziók is megmaradnak). */
+export async function restoreTemplateVersion(id: string, version: number, userId: string): Promise<string> {
+  const old = await q1<{ name: string; goal: Goal | null; language: string; subject: string; body: string }>(
+    `SELECT v.name, v.goal, v.language, v.subject, v.body FROM outreach_template_versions v JOIN outreach_templates t ON t.id = v.template_id
+     WHERE v.template_id = $1 AND v.version = $2 AND t.deleted_at IS NULL`, [id, version]);
+  if (!old) throw new ConflictError('NOT_FOUND', 'Nincs ilyen sablonverzió.');
+  return saveTemplate({ id, ...old }, userId, version);
 }
 export async function deleteTemplate(id: string, userId: string) {
   await q(`UPDATE outreach_templates SET deleted_at = now() WHERE id = $1`, [id]);

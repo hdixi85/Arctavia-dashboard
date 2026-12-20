@@ -235,9 +235,10 @@ describe('Creator-lista: szűrők, kontaktok, CSV-export; sablonok', () => {
   it('sablon mentése, szerkesztése, törlése', async () => {
     const id = await saveTemplate(TPL, userId);
     await saveTemplate({ ...TPL, id, name: 'Új név' }, userId);
-    expect((await listTemplates()).map((t) => t.name)).toEqual(['Új név']);
+    const own = async () => (await listTemplates()).filter((t) => !t.name.startsWith('Kezdő – '));   // a 093-as kezdő sablonok nélkül
+    expect((await own()).map((t) => t.name)).toEqual(['Új név']);
     await expect(saveTemplate({ ...TPL, body: ' ' }, userId)).rejects.toThrow(/nevet és szöveget/);
     await deleteTemplate(id, userId);
-    expect(await listTemplates()).toEqual([]);
+    expect(await own()).toEqual([]);
   });
 });

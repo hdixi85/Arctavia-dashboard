@@ -1,14 +1,15 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/components/api';
-import type { OutreachTemplate } from '@/lib/outreach';
+import type { OutreachTemplate, TemplateVersion } from '@/lib/outreach';
+import { GOAL_LABEL } from '@/lib/outreach-goals';
 import { renderTemplate, TEMPLATE_FIELDS, type TemplateField } from '@/lib/outreach-template';
 
-const GOAL: Record<string, string> = { '': 'Bármely cél', bemutatkozas: 'Bemutatkozás', tesztkulcs: 'Tesztkulcs', preview: 'Preview', launch: 'Launch coverage', fizetett: 'Fizetett együttműködés' };
+const GOAL: Record<string, string> = { '': 'Bármely cél', ...GOAL_LABEL };
 /** Előnézeti mintaadat – csak a szerkesztőben látszik, levélbe sosem kerül. */
 const SAMPLE: Record<TemplateField, string> = { nev: 'Alex', csatorna: '@alexvr', peldavideo: 'Top 5 Quest shooters', peldavideo_link: 'https://youtube.com/watch?v=…', jatek: 'Lantern Drift',
-  store_link: 'https://store.steampowered.com/app/…', alairas: 'Best regards,\nThe Arctavia Team' };
+  store_link: 'https://store.steampowered.com/app/…', alairas: 'Best regards,\nThe Arctavia Team', embargo: '10 January 2027, 09:00 UTC' };
 const EMPTY = { id: '', name: '', goal: '', language: 'en', subject: '', body: '' };
 
 export function TemplatesBoard({ items }: { items: OutreachTemplate[] }) {
@@ -16,6 +17,7 @@ export function TemplatesBoard({ items }: { items: OutreachTemplate[] }) {
   const [t, setT] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [openV, setOpenV] = useState('');
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const insert = (k: string) => {
     const el = bodyRef.current, tag = `{${k}}`;
@@ -39,9 +41,11 @@ export function TemplatesBoard({ items }: { items: OutreachTemplate[] }) {
       {items.length === 0 && <p className="empty">Még nincs sablon. Lent írhatsz egyet.</p>}
       {items.map((x) => (
         <div key={x.id} className="card small row" style={{ gap: 8, flexWrap: 'wrap' }} data-testid="tpl-card">
-          <span style={{ flex: 1, minWidth: 0 }}><b>{x.name}</b> <span className="tiny muted">{GOAL[x.goal ?? '']} · {x.language}</span><div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>{x.subject}</div></span>
+          <span style={{ flex: 1, minWidth: 0 }}><b>{x.name}</b> <span className="tiny muted">{GOAL[x.goal ?? '']} · {x.language} · v{x.version}</span><div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>{x.subject}</div></span>
           <button className="btn ghost small" onClick={() => setT({ id: x.id, name: x.name, goal: x.goal ?? '', language: x.language, subject: x.subject, body: x.body })} data-testid="tpl-edit">Szerkesztés</button>
+          <button className="btn ghost small" onClick={() => setOpenV(openV === x.id ? '' : x.id)} aria-expanded={openV === x.id} data-testid="tpl-versions">Verziók</button>
           <button className="btn ghost small" disabled={busy} onClick={async () => { if (!confirm(`Törlöd a(z) „${x.name}” sablont? A már elkészült megkeresések nem változnak.`)) return; await api(`/api/templates/${x.id}`, 'DELETE'); router.refresh(); }}>Törlés</button>
+          {openV === x.id && <Versions id={x.id} current={x.version} onRestored={(v) => { setMsg(`A(z) ${v}. verzió visszaállítva – új verzióként mentve.`); setOpenV(''); router.refresh(); }} />}
         </div>
       ))}
 
@@ -65,8 +69,37 @@ export function TemplatesBoard({ items }: { items: OutreachTemplate[] }) {
           <button className="btn" disabled={busy} data-testid="tpl-save">{t.id ? 'Mentés' : 'Sablon mentése'}</button>
           {t.id && <button type="button" className="btn ghost" onClick={() => setT(EMPTY)}>Mégse</button>}
         </div>
+        <div className="tiny muted">Minden mentés új verzió – a régi szöveg a „Verziók” alatt megmarad és visszaállítható.</div>
         <div className="tiny muted">A mezőket a rendszer creatoronként az adatokból tölti ki. Ha valamelyikhez nincs adat (pl. nincs mért példavideó), a helyén „[[HIÁNYZIK: …]]” jelenik meg – ezt pótolni kell, addig a megkeresés nem hagyható jóvá. Az aláírás mindig a választott márkáé.</div>
       </form>
+    </div>
+  );
+}
+
+/** Egy sablon korábbi verziói – megnézhető és visszaállítható (új verzióként). */
+function Versions({ id, current, onRestored }: { id: string; current: number; onRestored: (v: number) => void }) {
+  const [items, setItems] = useState<TemplateVersion[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api<{ items: TemplateVersion[] }>(`/api/templates/${id}/versions`).then((r) => { if (alive) { if (r.ok && r.data) setItems(r.data.items); else setErr('Nem sikerült betölteni.'); } });
+    return () => { alive = false; };
+  }, [id]);
+  if (err) return <div className="tiny b-warn" style={{ width: '100%' }}>{err}</div>;
+  if (!items) return <div className="tiny muted" style={{ width: '100%' }}>Betöltés…</div>;
+  return (
+    <div className="stack" style={{ width: '100%', gap: 4 }} data-testid="tpl-version-list">
+      {items.map((v) => (
+        <details key={v.version} className="small">
+          <summary>v{v.version}{v.version === current ? ' (mostani)' : ''} · {new Date(v.saved_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })}{v.saved_by_name ? ` · ${v.saved_by_name}` : ''}</summary>
+          <div className="card small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><b>{v.subject}</b>{'\n\n'}{v.body}</div>
+          {v.version !== current && <button className="btn ghost small" data-testid="tpl-restore" onClick={async () => {
+            if (!confirm(`Visszaállítod a(z) ${v.version}. verziót? A mostani szöveg is megmarad a verziók között.`)) return;
+            const r = await api<{ error?: string }>(`/api/templates/${id}/versions`, 'POST', { version: v.version });
+            if (r.ok) onRestored(v.version); else setErr(r.data?.error ?? 'Nem sikerült.');
+          }}>Visszaállítás</button>}
+        </details>
+      ))}
     </div>
   );
 }

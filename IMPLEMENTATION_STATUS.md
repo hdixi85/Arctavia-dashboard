@@ -1065,6 +1065,64 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - „Lehetséges duplikátum” jelzés az adatlapon: azonos normalizált név vagy azonos üzleti e-mail (csak jelzés, összevonni ember dönt). Levelet nem küld, senkit nem keres meg.
 - Ellenőrzés: `tests/creator-merge.test.ts` 4 teszt (mezők, átkerülés, dupla kontakt / kérés, átirányítás, lánc, tiltás megmarad, indok / önmaga / ismétlés elutasítva, duplikátum-jelzés); mutáció 7/7; e2e: jelzés, indok nélkül tiltott gomb, összevonás a felületen, átirányítás, 360 px, Közreműködő 403.
 
+## 78. Fizetett creator-együttműködések naplója + sablonkönyvtár (V1.8 11., 19., 20.) – összevonva, PR #93
+**Fizetett együttműködés** (11.: „fizetett együttműködés költsége, ad disclosure, affiliate/UTM, státusz és teljesítés”; 20.: „Fizetett promóciónál megfelelő disclosure”):
+- Creator adatlap → „💰 Fizetett együttműködések”: játék, platform, vállalás, határidő, költség (nem kötelező), affiliate-link. Csak Admin / Csapattag látja és kezeli (költség; az API is: más szerep 403).
+- Követő link: ha nincs megadott affiliate-link, a játék bolti linkjéből UTM-link készül (`utm_source` = platform, `utm_medium` = creator, `utm_campaign` = játék, `utm_content` = creator).
+- Költség: „tervezett” tételként a játék marketingbüdzséjébe kerül (a határidő hónapjára) a meglévő szabályokkal – 80% figyelmeztetés, keret túllépése: admin indoklással jóváhagyja, csapattagé jóváhagyásra vár. Utólag is rögzíthető (egyszer).
+- Állapot: Egyeztetés alatt → Megállapodva → Teljesítve / Elmaradt; lezárt nem nyílik újra; lejárt határidőnél „késik”. Teljesítettnek csak megjelent tartalom linkjével ÉS ember által ellenőrzött hirdetésjelöléssel jelölhető
+  (a platformot az app nem nézi meg – nincs scraping); ezt az adatbázis is kikényszeríti. Elmaradtnál a büdzsététel nem változik magától (figyelmeztet).
+- Csak napló: az app nem fizet, nem köt szerződést, nem ír senkinek. Creator-összevonáskor az együttműködések a megtartott creatorhoz kerülnek. Napló: `creator_deal_*`.
+**Sablonkönyvtár** (11.: első kapcsolat, launch preview, embargó, review key, paid collaboration, follow-up, update/DLC, köszönet; 19.: verziózott sablonok):
+- Új célok: Embargós anyag, Utánkövetés, Frissítés / DLC, Köszönet (a meglévők mellé). A célok egy helyen (`src/lib/outreach-goals.ts`).
+- Utánkövetés: csak elküldött, válasz nélküli megkeresés után; az 1. az első levél után 5, a 2. 12 nappal; legfeljebb 2 (5.: „5 és 12 nap, max. 2”); válasz, tiltás, leiratkozás után nincs.
+  (A levelezés emlékeztetője ettől eltér – 3 munkanap –, erről Dani még nem döntött.) Köszönet: csak akinek ehhez a játékhoz már ment levél; rá nem vonatkozik a 30 napos szünet.
+- Embargós anyag: időpont nélkül nem készül, és nem hagyható jóvá. A Claude / AI utasítása: utánkövetésnél „ha nem aktuális, szóljon, és nem keressük tovább”; fizetettnél árat nem ír, de jelzi, hogy hirdetésként jelölni kell; pozitív értékelést soha nem kér.
+- Verziók: minden mentés új verzió (változatlan mentés nem), Sablonok → „Verziók”: megnézhető, visszaállítható (új verzióként, semmi nem vész el); napló.
+- Indulósablon-szöveg: lásd 79. (Dani 2026-12-19: „írd meg a kezdő sablonokat”).
+- Migráció 092 (`creator_deals`, `outreach_template_versions`, a célok CHECK-jei). Ellenőrzés: `tests/creator-deals.test.ts` (6), `tests/outreach-goals.test.ts` (4); mutáció 15/15; e2e: rögzítés, teljesítés hirdetésjelöléssel, sablonverzió + visszaállítás, Közreműködő 403, 360 px.
+
+## 79. Kezdő levélsablonok creator-megkereséshez (V1.8 11. + 19.; Dani 2026-12-19: „írd meg a kezdő sablonokat”) – összevonva, PR #94 (2026-12-19)
+- Migráció 093: 9 angol sablon, minden célhoz egy (Bemutatkozás, Preview, Embargós anyag, Tesztkulcs, Launch coverage, Fizetett együttműködés, Utánkövetés, Frissítés / DLC, Köszönet), név: „Kezdő – …”.
+  Csak akkor kerül be, ha még nincs ilyen nevű sablon; a felületen szerkeszthető, törölhető (1. verzióként indul).
+- Csak mindig kitölthető mezők: {nev}, {jatek}, {alairas}; az embargós sablonban az új {embargo} mező (angolul, UTC-ben, pl. „10 January 2027 at 09:00 UTC”) – az embargós megkeresés időpont nélkül el sem készül.
+  Példavideó és bolti link szándékosan nincs bennük (nem minden creatornál / játéknál van – hiányzó mezőnél a megkeresés nem hagyható jóvá).
+- Tartalmi szabályok: márkanév nincs a szövegben (az aláírás adja); ár / díj / garancia nincs; pozitív értékelést nem kér; fizetettnél „clearly disclosed as sponsored”; utánkövetésnél a leírás 19. F mondata („let us know and we won't keep following up”).
+- Ellenőrzés: `tests/outreach-goals.test.ts` (minden cél, minden mező kitölthető, nincs kitöltendő rész / ár / márkanév / értékelés-kérés, embargós sablon szó szerint jóváhagyható); mutáció 7/7; e2e: a 9 sablon a Sablonok fülön.
+
+## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – ÖSSZEVONVA (PR #95, 2026-12-20)
+- Dani döntései (2026-12-19): „Mehet, álljon meg a küldés, és creatornak 12 napnál egy utánkövetés”.
+- **Ütköző szabályok:** ha a közös szabályok változtak, a pendingben `ruleConflicts.needed = true`; a Claude a `/api/ingest/rule-conflicts` végponton lekéri az aktív közös szabályokat,
+  és az egymásnak ellentmondó párokat szó szerinti idézettel küldi vissza mindkettőből. Az app ellenőrzi az idézetet, az aktív állapotot és a verziót; ugyanazt a párt nem nyitja meg kétszer,
+  és az admin által „nem ütközik”-nek jelölt párt (ugyanazzal a verzióval) sem. Az ujjlenyomat csak akkor mentődik, ha közben nem változott szabály.
+- **Megáll az önálló küldés** (új ok: `szabaly_utkozes`): amíg egy érvényes ütközés nyitott, az érintett témá(k)ban semmi nem megy ki magától; ha valamelyik szabály minden levélre szól
+  (vagy a hatóköre nem egy téma neve), minden témában. Értesítés az adminnak (app + push).
+- **Döntés** (Levelek → Szabályok, „⚠️ Ütköző szabályok”, csak admin): 1. / 2. kikapcsolása, 1. / 2. átírása, „Nem ütközik”. Ha egy szabály változik (átírás, ki- / bekapcsolás,
+  visszaállítás), a jelzés magától lezárul („elavult”), és a következő ellenőrzés újranézi. Migráció 094 (`rule_conflicts`, `reply_rules.evidence`, `reply_rules.conflicts`).
+- **Javaslatnál jelzett ütközés:** a „Mit változtassak?” szabályjavaslatánál és a javításokból jött javaslatnál a Claude `conflictsWith`-ben jelezheti; csak a szó szerint ellenőrzött hivatkozás
+  marad meg, a kártyán figyelmeztetés látszik, és bekapcsoláskor nyitott ütközés lesz belőle.
+- **Szabályjavaslat ismétlődő javításból:** javítás = egy tervezet kézi átírása (az előtte lévő AI-változathoz képest) vagy egy elkészült „Mit változtassak?” kérés, az utolsó feldolgozás óta
+  (legfeljebb 30 napra visszamenőleg). A pendingben `ruleSuggestions.newCorrections`; 2-től a Claude a `/api/ingest/rule-suggestions` végponton kéri le, és javaslatot küld, ha ugyanaz a javítás
+  legalább 2 különböző levelezésben megismétlődik. Minden bizonyíték szó szerinti idézet, kézi átírásnál olyan rész, ami csak az egyik változatban van (tehát tényleg javítás). Duplikált szöveg nem kerül be.
+  A javaslat közös szabály-JAVASLAT (gazda nélkül): csak admin kapcsolhatja be; a kártyán a forrás (levelezés + idézet) látszik. Értesítés az adminnak. Levelet nem küld.
+- **Creator-utánkövetés:** egy utánkövetés, az első megkeresés után 12 nappal (`FOLLOWUP_DAYS = [12]`, `MAX_FOLLOWUPS = 1`). Tudatos eltérés a leírás 5. fejezetétől (5. és 12. nap, max. 2) – Dani döntése.
+  A levelezés 3 munkanapos emlékeztetője nem változott.
+- Ellenőrzés: `tests/rule-conflicts.test.ts` (11 teszt), `tests/outreach-goals.test.ts` (12 napos utánkövetés); mutáció 15/15; e2e: ütközés a Szabályok oldalon, kitalált idézet elutasítva, „2. kikapcsolása”, a javaslat forrása. Teljes: vitest 889/889, e2e 696/696. Képernyőképek: `e2e-screens/p29-utkozo-szabalyok.png`, `p30-szabalyjavaslat.png`. Átnézéskor javítva: a chatnek átadott szabálylistát az utasítás-sor felülírta (most `companyRules`), és az ellenőrzés-bélyeg csak az aktív közös szabályokból készül.
+
+## 81. Előrejelzési hibamérés (V1.8 15.) – munkaágon
+Dani 2026-12-20: „Első év + saját görbe”, „Eladás + értékelésszám”.
+- **Mit mér:** a megjelenés ELŐTT készült utolsó Publisher Score becslését a tényhez a +30 / +90 / +365. napon. Két mérés: eladás (db; csak a saját játékainknál van
+  tény – a Steam pénzügyi letöltésből) és értékelésszám (minden figyelt, megjelent játék; Steam vagy Meta Quest, ahogy a hasonló játékok boltja).
+- **A becslés időtávja:** az első év (12 hónap). A +30. napi várt rész = a saját 12 havi eladási görbe 1. hónapja, a +90. napi = az első 3 hónapja (ugyanaz a görbe, mint a pénzügyi
+  12 havi bontásnál: csak azok a saját játékok, amelyeknek mind a 12 hónapja lezárt). Görbe nélkül a +30 / +90 nem mérhető (kiírja). Az értékelésszámot is ezzel a görbével arányosítjuk – ez feltételezés.
+- **Értékelésszám-becslés:** a darabszám-becslés alapja – az azonos boltbeli hasonló játékok értékelésszámának alsó negyede / mediánja / felső negyede (legalább 3 hasonló játék).
+- **Mérőszámok** (`src/lib/forecast-error.ts`, tiszta függvények): sávlefedettség (a tény a pesszimista–optimista sávban), átlagos és medián abszolút hiba (az alap becsléshez), mintaelemszám,
+  alatta / sávon belül / felette. Százalékos hiba (MAPE) nincs – 0 ténynél félrevezető. 3 játék alatt nincs hibaszám, 5 alatt „kevés adat, csak tájékoztató”.
+- **Hol:** Játékok → Megjelenés után → „🎯 Előrejelzés pontossága” (összesítő), és játékonként a „Becslés vs. tény” sorok (a megjelenés-nézetben és az adatlapon). BIZALMAS: csak admin
+  (a szerver másnak nem is küldi). Levelet nem küld, adatot nem módosít.
+- A kvantilis-számítás átkerült a tiszta `release-util.ts`-be (a `ps-data.ts` továbbadja), hogy a felület is használhassa.
+- Ellenőrzés: `tests/forecast-error.test.ts` (8 teszt); mutáció 12/13 (a 13. egyenértékű: az eladás a még el nem ért napnál amúgy is üres); e2e: összesítő 6 sorral, „kevés adat”, becslés vs. tény a +365. napon, Csapattagnál a HTML-ben sincs. Teljes: vitest 897/897, e2e 698/698. Képernyőképek: `e2e-screens/p31-elorejelzes-pontossag.png`, `p32-becsles-vs-teny.png`.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
