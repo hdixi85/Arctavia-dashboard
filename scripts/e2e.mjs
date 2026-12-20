@@ -2996,12 +2996,17 @@ try {
       VALUES ($1, 'steam', 900077, current_date - 400, 'kesz', 80, 80, $2, 'A ma is látható értékelések létrehozási ideje alapján.') RETURNING 1`,
       [own.id, JSON.stringify([{ offset: 7, day: 'x', total: 12, positive: 10, negative: 2 }, { offset: 365, day: 'y', total: 80, positive: 70, negative: 10 }])]);
     await one(`INSERT INTO publisher_scores (game_id, basis_key, dims, score_min, score_max, trust, prescreen, facts, created_at)
-      VALUES ($1, 'e2e', '{}', 50, 70, 60, 'atment', $2, now() - interval '410 days') RETURNING 1`, [own.id, JSON.stringify({ own: { estimate: { units: { pesszimista: 100, alap: 140, optimista: 200 }, basis: 'darab' } } })]);
+      VALUES ($1, 'e2e', '{}', 50, 70, 60, 'atment', $2, now() - interval '410 days') RETURNING 1`, [own.id, JSON.stringify({ own: { estimate: { units: { pesszimista: 100, alap: 140, optimista: 200 }, basis: 'darab' } },
+        peers: { store: 'steam', used: [{ store: 'steam', reviews: 40 }, { store: 'steam', reviews: 60 }, { store: 'steam', reviews: 100 }] } })]);
     await page.goto(BASE + '/jatekok');
     await page.click('[data-testid=gview-release]');
     await page.waitForSelector('[data-testid=release-row]');
     check('Megjelenés után: a nézetváltóból elérhető, a saját játék a listán', page.url().endsWith('/jatekok/megjelenes') && await page.isVisible('[data-testid=release-row]:has-text("E2E Release Own")'));
     check('Megjelenés után: admin látja az előrejelzés-összesítőt (3 játék alatt nincs szám)', await page.isVisible('[data-testid=release-summary]') && ((await page.textContent('[data-testid=release-summary]')) ?? '').includes('kevés adat'));
+    const fe = (await page.textContent('[data-testid=forecast-error]').catch(() => '')) ?? '';
+    check('Előrejelzés pontossága: eladás és értékelésszám, +30 / +90 / +365; 1 játéknál nincs hibaszám („kevés adat”)', (await page.locator('[data-testid^=forecast-eladas-], [data-testid^=forecast-ertekeles-]').count()) === 6
+      && /Eladás \(db\) · \+365\. nap.*kevés adat/.test(fe) && fe.includes('százalékos hibát nem számolunk'), fe.slice(0, 300));
+    await page.locator('[data-testid=forecast-error]').screenshot({ path: `${SHOTS}/p31-elorejelzes-pontossag.png` });
     await page.click('[data-testid=release-row]:has-text("E2E Release Own") summary');
     const box = page.locator('[data-testid=release-row]:has-text("E2E Release Own") [data-testid=release-tracking]');
     const p7 = (await box.locator('[data-testid=release-p7]').textContent()) ?? '';
@@ -3012,6 +3017,11 @@ try {
     check('+90. nap: nincs adat – nem pótoljuk becsléssel', p90.includes('Nincs adat ehhez a naphoz'), p90);
     const pred = (await box.locator('[data-testid=release-prediction]').textContent()) ?? '';
     check('előrejelzés: megjelenés előtti pont (60), becsült sáv, tény a +365. napon a sávon belül', pred.includes('60') && pred.includes('100 – 140 – 200 db') && pred.includes('a becsült sávon belül'), pred);
+    const ce = (await box.locator('[data-testid=release-check-eladas-365]').textContent()) ?? '';
+    const cr = (await box.locator('[data-testid=release-check-ertekeles-365]').textContent()) ?? '';
+    check('becslés vs. tény a +365. napon: eladás 150 db és értékelésszám 80 (becslés 50 – 60 – 80) – mindkettő a sávon belül', ce.includes('tény 150') && ce.includes('a becsült sávon belül')
+      && cr.includes('50 – 60 – 80') && cr.includes('tény 80') && cr.includes('a becsült sávon belül'), ce + ' | ' + cr);
+    await box.locator('[data-testid=release-prediction]').screenshot({ path: `${SHOTS}/p32-becsles-vs-teny.png` });
     check('Megjelenés után: nincs vízszintes túlcsordulás (iPhone 13 és 360 px)', await noOverflow() && await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     await page.screenshot({ path: `${SHOTS}/p17a-megjelenes-utan.png`, fullPage: true });
     await page.goto(BASE + `/jatekok/${own.id}`);
@@ -3031,7 +3041,8 @@ try {
     await pr.goto(BASE + '/jatekok/megjelenes');
     await pr.waitForSelector('[data-testid=release-row]');
     const html = await pr.content();
-    check('Csapattag: lát értékelést, de eladást, előrejelzést, összesítőt nem (a HTML-ben sincs)', !(await pr.isVisible('[data-testid=release-summary]')) && !html.includes('release-admin') && !html.includes('Eladás eddig') && !html.includes('Becsült eladás'));
+    check('Csapattag: lát értékelést, de eladást, előrejelzést, összesítőt nem (a HTML-ben sincs)', !(await pr.isVisible('[data-testid=release-summary]')) && !html.includes('release-admin') && !html.includes('Eladás eddig') && !html.includes('Becsült eladás')
+      && !html.includes('forecast-error') && !html.includes('Előrejelzés pontossága') && !html.includes('release-check'));
     const r403 = await pr.request.post(BASE + `/api/games/${own.id}/release`, { data: {} });
     check('Csapattag: a visszaszámolás tiltott (403)', r403.status() === 403);
     await ctxR.close();

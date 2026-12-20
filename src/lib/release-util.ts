@@ -84,3 +84,11 @@ export function cumulativeAt(rows: { day: string; units: number; netUsd: number 
   for (const r of rows) if (r.day <= day) { units += r.units; netUsd += r.netUsd; }
   return { units, netUsd: Math.round(netUsd * 100) / 100 };
 }
+
+/** Kvantilis lineáris interpolációval (rendezett másolaton). Üres → null. */
+export function quantile(xs: number[], p: number): number | null {
+  const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  return s[lo] + (s[hi] - s[lo]) * (i - lo);
+}
