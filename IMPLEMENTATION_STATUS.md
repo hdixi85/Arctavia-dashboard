@@ -1090,7 +1090,7 @@ Dani: „A publishing score-ok ne tól–ig legyenek, hanem egy szám. Akkor als
 - Tartalmi szabályok: márkanév nincs a szövegben (az aláírás adja); ár / díj / garancia nincs; pozitív értékelést nem kér; fizetettnél „clearly disclosed as sponsored”; utánkövetésnél a leírás 19. F mondata („let us know and we won't keep following up”).
 - Ellenőrzés: `tests/outreach-goals.test.ts` (minden cél, minden mező kitölthető, nincs kitöltendő rész / ár / márkanév / értékelés-kérés, embargós sablon szó szerint jóváhagyható); mutáció 7/7; e2e: a 9 sablon a Sablonok fülön.
 
-## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – munkaágon
+## 80. Ütköző szabályok + szabályjavaslat a javításokból (V1.8 5.2, 22.); creator-utánkövetés 12 nap (Dani 2026-12-19) – ÖSSZEVONVA (PR #95, 2026-12-20)
 - Dani döntései (2026-12-19): „Mehet, álljon meg a küldés, és creatornak 12 napnál egy utánkövetés”.
 - **Ütköző szabályok:** ha a közös szabályok változtak, a pendingben `ruleConflicts.needed = true`; a Claude a `/api/ingest/rule-conflicts` végponton lekéri az aktív közös szabályokat,
   és az egymásnak ellentmondó párokat szó szerinti idézettel küldi vissza mindkettőből. Az app ellenőrzi az idézetet, az aktív állapotot és a verziót; ugyanazt a párt nem nyitja meg kétszer,
