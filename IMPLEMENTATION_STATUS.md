@@ -1218,6 +1218,32 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 
 - „Legfeljebb kettő” a leírás (V1.8 5.) szerint – Dani ezt külön nem mondta.
 - Ellenőrzés: `tests/dev-outreach.test.ts` 4 új teszt (14); mutáció 4/4 (tiltó ok, besorolás-kivétel, 5 / 12 nap, kiszorítás).
 
+## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – munkaágon (2026-12-20)
+Dani (az állapotlista-szálon át, szó szerint): „Egy adott slack channelben es az appban is megjelolne a tesztelot kikuldi neki a kulcsot/linket videoval kis leirassal a jatekrol es h hol all a fejlesztes
+es threadbe betesz olyan kerdeseket ami alapjan a tesztelo pontozza es szovegesen is ertekeli … visszajelez az ugyfelnek (h folytatjuk az egyuttmukodest es mi a next step vagy nem folytatjuk tovabb) ha a leirastol elter ird hogy hol”.
+Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Igen, alapból kikapcsolva”; indítás: „Kezdheted”.
+1. **Slack-főüzenet** (`src/lib/slack/*`): játék, rövid leírás (1–3 mondat), hol tart a fejlesztés, a bolt nyilvános trailere, kérdések a threadben. A kulcs és a build-link **csak a kijelölt tesztelőnek**, a „Kulcs / build lekérése”
+   gombra adott privát (ephemeral) válaszban – a csatornába, a naplóba és a kimenő sorba nem kerül. Az appban ugyanúgy (Admin-jóváhagyás után a tesztelő oldalán).
+2. **„Tesztelésre javasolt”** (migráció 102, `src/lib/qa-auto.ts`, `/api/qa/suggestions`): ha a fejlesztő levelében build-link (megbízható tárhelyről), kulcs vagy build-melléklet érkezik, és a játékhoz nincs nyitott
+   tesztfeladat → javaslat a Tesztelés oldalon és a játékkártyán („🧪”), egy kattintással kiosztható vagy elvethető. A nyers kulcs nem kerül a javaslatba; mellékletet az app nem nyit meg.
+   **Tesztelő-profil** (eszköz, VR-tapasztalat, műfaj, ráér-e, egyszerre legfeljebb hány feladat; a tesztelő maga csak a „Ráérek” kapcsolót állítja). **Automatikus kiosztás** a profil szerint: **alapból KI**, csak admin kapcsolja;
+   ha nincs szabad tesztelő, egyszer szól; mellékletnél nem oszt ki magától; a kulcs kiadását továbbra is Admin hagyja jóvá.
+3. **Csatolmány** (migráció 103, `src/lib/qa-files.ts`, `/api/qa/[id]/files`): képernyőkép (PNG / JPEG / WebP a fájl eleje alapján, ≤ 2 MB, ≤ 6 db) + videó- / hibajegy-link (https). Csak a kijelölt tesztelő, nyitott feladatnál;
+   látja ő és Admin / Csapattag. Törlés csak az appból.
+4. **A tesztek Claude-összefoglalója** (migráció 104, `src/lib/qa-feedback.ts`, `/api/ingest/qa-summaries`): a chat a lezárt értékelésekből összefoglalót, megállapításokat és ellentmondásokat ír; minden megállapításhoz
+   szó szerinti idézet kell ugyanabból az értékelésből (különben kiesik), szám csak idézetben lehet. A tesztelő pontjait NEM változtatja. Kártya a feladat és a játék oldalán (Admin / Csapattag); ha azóta új értékelés jött, „régebbi tesztkörről” jelzés.
+   A félúti újrapontozás (Publisher Score 2. lépcső a tesztek után) a meglévő menet szerint.
+5. **Visszajelzés a fejlesztőnek** – új önálló téma `qa_visszajelzes` („Visszajelzés a fejlesztőnek a tesztelés után”, **alapból KI**, kapu nélkül bekapcsolható): ha a tesztkör lezárult (nincs nyitott feladat, nincs átnézetlen kritikus hiba,
+   nem kell újrateszt) és megvan a tesztek utáni Publisher Score: félúti ellenőrzésen átment → „folytatjuk + következő lépés”; nem ment át → „most nem folytatjuk”. A levelet a Claude írja; a levelezés „válaszra vár” lesz.
+   **Nem megy ki magától** (`qa_feltetel`, ember dönt): kritikus hiba, erős eltérés a tesztelők között, szerződés / NDA / kizárólagosság / pénz a levelezésben, „Kell” döntés, nyitott feladat vagy újrateszt, ill. ha a pont azóta változott.
+   Ha a tesztek óta már írtunk a fejlesztőnek, nem készül újabb. „Most nem folytatjuk” után nincs emlékeztető. A tervezet a saját utolsó levelünkre is épülhet (küldéskor nem „frissült szál”).
+**Eltérések a leírástól (Dani tudtával vagy most jelezve):**
+- „Most nem folytatjuk” levél magától is kimehet (Dani: „Magától megy ki”) – a leírás (8. / 9.) szerint ez emberi döntés, és a CLAUDE.md szerint az AI magától nem küld levelet. A téma alapból KI.
+- Videó és fejlesztési állapot a Slack-üzenetben: bővítés (a leírás nem írja).
+- A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
+- „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
+- Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
