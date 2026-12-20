@@ -1242,7 +1242,7 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - Videó és fejlesztési állapot a Slack-üzenetben: bővítés (a leírás nem írja).
 - A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
 - „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
-- Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20.
+- Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -98,8 +98,8 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
         return (
           <details key={t.id} className="card small" data-testid="qa-tester">
             <summary className="row" style={{ gap: 6, flexWrap: 'wrap', cursor: 'pointer' }}>
-              <b style={{ flex: 1 }}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</b>
-              {!t.has_profile ? <span className="badge">Nincs profil – automatikusan nem kap feladatot</span>
+              <b style={{ flex: '1 1 150px', minWidth: 0, overflowWrap: 'anywhere' }}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</b>
+              {!t.has_profile ? <span className="badge">Nincs profil – magától nem kap feladatot</span>
                 : <span className={`badge ${t.available ? 'b-ok' : ''}`}>{t.available ? 'Ráér' : 'Nem ér rá'}</span>}
               <span className="tiny muted">nyitott: {t.open} / {t.max_open}</span>
             </summary>
