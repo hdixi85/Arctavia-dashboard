@@ -3210,6 +3210,65 @@ try {
     check('Excel-feltöltés belépés nélkül 401', r403.status === 401);
   }
 
+  // 32) 4. csomag (Dani 2026-12-20): elakadt / ismétlődően hibázó háttérfeladat jelzése; mentett szűrők (Levelek, Játékok) + Levelek-szűrők
+  {
+    await page.setViewportSize(devices['iPhone 13'].viewport);
+    await one(`INSERT INTO worker_jobs (name, started_at, last_run_at, fail_streak, last_error, last_error_at) VALUES
+      ('E2E Piacelemzés', now() - interval '40 minutes', now() - interval '50 minutes', 0, NULL, NULL),
+      ('E2E Steam-letöltés', NULL, now() - interval '2 minutes', 3, 'HTTP 503', now()) RETURNING 1`);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=ma-job-alert]', { timeout: 15000 }).catch(() => null);
+    const ja = (await page.textContent('[data-testid=ma-job-alert]').catch(() => '')) ?? '';
+    check('Ma: háttérfeladat-gond sáv (elakadt: 40 perce fut; hibázik: 3 egymás utáni kör)', ja.includes('E2E Piacelemzés: 40 perce fut') && ja.includes('E2E Steam-letöltés: 3 egymás utáni kör hibás'), ja);
+    check('Ma: a sáv a Beállítások háttérfolyamatok részére visz', (await page.getAttribute('[data-testid=ma-job-alert]', 'href')) === '/beallitasok#hatter');
+    await page.locator('[data-testid=ma-job-alert]').screenshot({ path: `${SHOTS}/p35a-ma-hatterfeladat-gond.png` }).catch(() => null);
+    await page.goto(BASE + '/beallitasok');
+    await page.waitForSelector('[data-testid=worker-health]');
+    check('Beállítások: összesítő + feladatonkénti jelzés („40 perce fut”, „3 egymás utáni hibás kör”)', await page.isVisible('[data-testid=worker-issues]')
+      && ((await page.textContent('[data-testid=worker-health]')) ?? '').includes('40 perce fut') && ((await page.textContent('[data-testid=worker-health]')) ?? '').includes('3 egymás utáni hibás kör'));
+    await page.locator('[data-testid=worker-health]').screenshot({ path: `${SHOTS}/p35b-beallitasok-hatterfeladatok.png` }).catch(() => null);
+    await one(`DELETE FROM worker_jobs WHERE name LIKE 'E2E %' RETURNING 1`).catch(() => null);
+    await page.goto(BASE + '/ma');
+    check('Ma: a gond megszűnése után nincs sáv', !(await page.isVisible('[data-testid=ma-job-alert]')));
+
+    // Levelek: keresés + mentett szűrő
+    await page.goto(BASE + '/levelek?f=osszes');
+    await page.waitForSelector('[data-testid=mail-filters]');
+    await page.click('[data-testid=mail-filters] summary');
+    await page.fill('[data-testid=mail-search]', 'Agreement');
+    await page.check('[data-testid=mail-ido]');
+    await Promise.all([page.waitForURL(/q=Agreement/), page.click('[data-testid=mail-filter-go]')]);
+    const subs = await page.locator('[data-testid=mail-card] .subj').allTextContents();
+    check('Levelek: keresés („Agreement”) → csak a találat, „szűrve” jelzés', subs.length >= 1 && subs.every((x) => x.includes('Agreement')) && await page.isVisible('[data-testid=mail-filters-on]'), subs.join(' | '));
+    check('Levelek: az URL-ben a nézet, a keresés és az időrend', /f=osszes/.test(page.url()) && /rend=ido/.test(page.url()));
+    await page.click('[data-testid=saved-filter-open]');
+    await page.fill('[data-testid=saved-filter-name]', 'Szerződések');
+    await page.click('[data-testid=saved-filter-save]');
+    await page.waitForSelector('[data-testid=saved-filter]:has-text("Szerződések")', { timeout: 10000 }).catch(() => null);
+    check('Levelek: a mentett szűrő megjelent és aktív', await page.isVisible('[data-testid=saved-filter] a[aria-current=true]:has-text("Szerződések")'));
+    check('Levelek: ugyanezt nem kínálja újra mentésre', !(await page.isVisible('[data-testid=saved-filter-open]')));
+    check('Levelek (mentett szűrő): nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.screenshot({ path: `${SHOTS}/p35c-levelek-mentett-szuro.png` }).catch(() => null);
+    await page.goto(BASE + '/levelek');
+    await Promise.all([page.waitForURL(/q=Agreement/), page.click('[data-testid=saved-filter] a:has-text("Szerződések")')]);
+    check('Levelek: a mentett szűrőre koppintva visszaáll (nézet + keresés + időrend)', /f=osszes/.test(page.url()) && /rend=ido/.test(page.url()) && (await page.inputValue('[data-testid=mail-search]')) === 'Agreement');
+    await page.click('[data-testid=saved-filter-del]');
+    await page.waitForSelector('[data-testid=saved-filter]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Levelek: a mentett szűrő törölhető (csak a mentés, a levelek maradnak)', !(await page.isVisible('[data-testid=saved-filter]')) && (await page.locator('[data-testid=mail-card]').count()) >= 1);
+
+    // Játékok: a meglévő szűrők menthetők
+    await page.goto(BASE + '/jatekok?p=vr&sort=uj');
+    await page.waitForSelector('[data-testid=saved-filters]');
+    await page.click('[data-testid=saved-filter-open]');
+    await page.fill('[data-testid=saved-filter-name]', 'VR, legújabb');
+    await page.click('[data-testid=saved-filter-save]');
+    await page.waitForSelector('[data-testid=saved-filter]:has-text("VR, legújabb")', { timeout: 10000 }).catch(() => null);
+    check('Játékok: mentett szűrő (platform + rendezés)', ((await one(`SELECT query FROM saved_filters WHERE page = 'jatekok' AND name = 'VR, legújabb'`).catch(() => null))?.query) === 'p=vr&sort=uj');
+    await page.screenshot({ path: `${SHOTS}/p35d-jatekok-mentett-szuro.png` }).catch(() => null);
+    const r401 = await fetch(BASE + '/api/saved-filters', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: 'jatekok', name: 'x', query: 'q=x' }) });
+    check('Mentett szűrő belépés nélkül 401', r401.status === 401);
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);

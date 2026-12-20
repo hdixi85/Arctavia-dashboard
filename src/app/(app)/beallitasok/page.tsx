@@ -127,7 +127,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
             {wj.heartbeat && Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000 && <span className="b-bad"> – több mint 5 perce nem fut!</span>}
             {stops.workers.on && <span className="b-bad"> · ⛔ leállítva (csak a Gmail-beolvasás fut)</span>}</div>
           {(() => { const iss = jobIssues(wj.jobs, { stopped: stops.workers.on }); return iss.length ? <div className="alert bad" data-testid="worker-issues">
-            {iss.length} feladattal gond van (elakadt: legalább 30 perce fut – a Gmail-beolvasásnál 15 –, vagy legalább {FAIL_STREAK_ALERT} egymás utáni kör hibás). Az adminok értesítést kaptak róla.</div> : null; })()}
+            {iss.length} feladattal gond van (elakadt: legalább 30 perce fut – a Gmail-beolvasásnál 15 –, vagy legalább {FAIL_STREAK_ALERT} egymás utáni kör hibás). Az adminok értesítést kapnak róla (a figyelő 5 percenként néz rá).</div> : null; })()}
           {wj.jobs.length === 0 ? <div className="muted">Még nincs adat (a háttérfeldolgozó első köre után jelenik meg).</div> : wj.jobs.map((j) => {
             const bad = !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at));
             const issue = jobIssues([j], { stopped: stops.workers.on })[0];
