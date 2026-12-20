@@ -3276,7 +3276,7 @@ try {
     check('Mentett szűrő belépés nélkül 401', r401.status === 401);
   }
 
-  // 36) Proaktív fejlesztő-megkeresés (Dani 2026-12-20, 1. rész): „Érdekel” kártyán „✉ Megkeresés” → a Claude írja → Dani „Elküldöm” / „Nem érdekel”; kézbesíthetetlen címek
+  // 34) Proaktív fejlesztő-megkeresés (Dani 2026-12-20, 1. rész): „Érdekel” kártyán „✉ Megkeresés” → a Claude írja → Dani „Elküldöm” / „Nem érdekel”; kézbesíthetetlen címek
   {
     const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
     const profile = { developerType: 'studio', developerName: 'E2E Forge', typeEvidence: null, website: null, prevGames: [], publishers: [], studioFacts: [], potential: 'Ígéretes.',
@@ -3341,6 +3341,66 @@ try {
     const u2 = await fetch(BASE + `/api/dev-outreach/${req.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'send', version: 1 }) });
     const u3 = await fetch(BASE + '/api/ingest/dev-outreach');
     check('Fejlesztő-megkeresés API belépés / kulcs nélkül 401', u1.status === 401 && u2.status === 401 && u3.status === 401, `${u1.status} ${u2.status} ${u3.status}`);
+  }
+
+  // 33) Hangasszisztens „A” (az appban), 1. lépés – próba: alapból KI, admin kapcsolja; csak olvas; kulcs nélkül érthető, kimondható hibaüzenet
+  {
+    check('Hangasszisztens: belépés nélkül az API 401', (await fetch(BASE + '/api/voice')).status === 401 && (await fetch(BASE + '/api/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Mi van ma?' }) })).status === 401);
+    check('Hangasszisztens: belépés nélkül az oldal a belépőre visz', (await fetch(BASE + '/hang', { redirect: 'manual' })).status === 307);
+    await page.goto(BASE + '/ma');
+    check('Ma: kikapcsolva nincs 🎙️ gomb', !(await page.isVisible('[data-testid=ma-voice]')));
+    await page.goto(BASE + '/hang');
+    check('Hang oldal kikapcsolva: magyarázat + link a beállításhoz (admin)', await page.isVisible('[data-testid=voice-off] a[href="/beallitasok#hangasszisztens"]'));
+    await page.goto(BASE + '/beallitasok#hangasszisztens');
+    await page.locator('[data-testid=voice-panel]').scrollIntoViewIfNeeded();
+    check('Beállítások: kulcs nélkül figyelmeztetés', await page.isVisible('[data-testid=voice-nokey]'));
+    await page.check('[data-testid=voice-toggle]');
+    await page.waitForSelector('[data-testid=voice-panel] [role=status]:has-text("Mentve")');
+    check('admin bekapcsolta (napló)', (await one(`SELECT value FROM app_settings WHERE key = 'voice.enabled'`))?.value === true && (await one(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'voice_enabled'`)).n === 1);
+    await page.fill('[data-testid=voice-cap]', '45');
+    await page.click('[data-testid=voice-cap-save]');
+    for (let i = 0; i < 30 && (await one(`SELECT value FROM app_settings WHERE key = 'voice.monthly_cap_usd'`))?.value !== 45; i++) await page.waitForTimeout(100);
+    await page.waitForSelector('[data-testid=voice-spent]:has-text("0,00 / 45 USD")', { timeout: 5000 }).catch(() => null);
+    check('havi keret mentve (45 USD), a kiírás is frissül', (await one(`SELECT value FROM app_settings WHERE key = 'voice.monthly_cap_usd'`))?.value === 45 && ((await page.textContent('[data-testid=voice-spent]')) ?? '').includes('0,00 / 45 USD'));
+    await page.locator('[data-testid=voice-panel]').screenshot({ path: `${SHOTS}/p21a-hangasszisztens-beallitas.png` });
+    await page.goto(BASE + '/ma');
+    check('Ma: bekapcsolva megjelenik a 🎙️ gomb', await page.isVisible('[data-testid=ma-voice]'));
+    await page.click('[data-testid=ma-voice]');
+    await page.waitForSelector('[data-testid=voice-chat]');
+    check('Hang oldal: mikrofon gomb, Állj, szövegmező, folyamatos mód alapból be', await page.isVisible('[data-testid=voice-mic]') && await page.isVisible('[data-testid=voice-stop]') && await page.isVisible('[data-testid=voice-input]') && await page.isChecked('[data-testid=voice-loop]'));
+    await page.uncheck('[data-testid=voice-speak]');
+    await page.fill('[data-testid=voice-input]', 'Mi van ma?');
+    await page.click('[data-testid=voice-send]');
+    await page.waitForSelector('[data-testid=voice-a]');
+    const a = (await page.textContent('[data-testid=voice-a]')) ?? '';
+    check('kulcs nélkül: a kérdés látszik, a válasz érthető hibaüzenet (nem szerverhiba)', ((await page.textContent('[data-testid=voice-q]')) ?? '').includes('Mi van ma?') && a.includes('Anthropic API-kulcs'), a);
+    check('kulcs nélkül nem ment ki AI-hívás', (await one(`SELECT count(*)::int AS n FROM ai_calls WHERE purpose = 'hang'`)).n === 0);
+    check('Hang oldal: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
+    await page.screenshot({ path: `${SHOTS}/p21b-hangasszisztens.png`, fullPage: true });
+    // a mikrofon útja (a böngésző beszédfelismerését itt egy helyettesítő adja: „Mi a helyzet?”) – a kérdés a szerverhez megy, a válasz megjelenik
+    await page.addInitScript(() => {
+      // az újabb Chromiumban van saját (előtag nélküli) SpeechRecognition is – mindkét nevet a helyettesítőre állítjuk
+      window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'Mi a helyzet?' }], { isFinal: true })] }); this.onend?.(); }, 50); } stop() { this.onend?.(); } abort() {} };
+    });
+    await page.goto(BASE + '/hang');
+    await page.waitForSelector('[data-testid=voice-chat]');
+    await page.click('[data-testid=voice-mic]');
+    await page.waitForSelector('[data-testid=voice-q]:has-text("Mi a helyzet?")', { timeout: 10000 }).catch(() => null);
+    await page.waitForSelector('[data-testid=voice-a]', { timeout: 10000 }).catch(() => null);
+    check('mikrofon: a felismert mondat kérdésként megy, a válasz megjelenik', await page.isVisible('[data-testid=voice-q]:has-text("Mi a helyzet?")') && ((await page.locator('[data-testid=voice-a]').last().textContent()) ?? '').includes('Anthropic API-kulcs'));
+    const ctxV = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+    const pv2 = await ctxV.newPage();
+    pv2.on('pageerror', (e) => errors.push('voice-csapattag: ' + e.message));
+    await pv2.goto(BASE + '/belepes');
+    await pv2.fill('#email', 'mark.ablonczy@arctavia.games');
+    await pv2.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+    await pv2.click('button:has-text("Belépés")');
+    await pv2.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
+    await pv2.goto(BASE + '/hang');
+    check('Csapattag: a hangoldal elérhető, Dani beszélgetését nem látja', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')));
+    const r = await pv2.evaluate(async () => (await fetch('/api/settings/voice', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).status);
+    check('Csapattag: a hangasszisztenst nem kapcsolhatja ki (403)', r === 403);
+    await ctxV.close();
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));

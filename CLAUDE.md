@@ -441,8 +441,14 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    4) lead-benchmark: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (tudatos eltérés az 5–15-től);
    5) marketing-életciklus + publikálás: „kulon ful … kulon nagy subagent”; 6) szerződés / árfolyam / adatvédelem / staging: „utoljara”; 7) tartalomgyártás: „eloszor a sajat jatekainkra … egyesevel … kulon sub agent”.
    Sorrend: 1 → 2 → 3 → 4, aztán 5 és 7 (külön fül / agent), a 6. a végén. Élesítés továbbra is csak Dani itt adott engedélyével.
-   **1. rész – proaktív fejlesztő-megkeresés (Dani: „Ok mehet”, 2026-12-20): kész a munkaágon** (migráció 098, `src/lib/dev-outreach.ts`, `/jatekok/megkeresesek`, `/api/ingest/dev-outreach`; állapot `IMPLEMENTATION_STATUS.md` 84.):
+   **1. rész – proaktív fejlesztő-megkeresés (Dani: „Ok mehet”, 2026-12-20): kész a munkaágon** (migráció 098, `src/lib/dev-outreach.ts`, `/jatekok/megkeresesek`, `/api/ingest/dev-outreach`; állapot `IMPLEMENTATION_STATUS.md` 85.):
    „Érdekel” kártya → „✉ Megkeresés” (csak admin) → a Claude írja (app ellenőrzi: teljes, ár / ígéret / adatkérés / forrás nélküli szám nélkül; cím csak igazolt forrásból) → piszkozat → „Elküldöm” (Márk CC; napi 25 közösen a creator-megkeresésekkel);
    „Nem érdekel” mindkét helyen (nem tiltólista); kézbesíthetetlen cím (mailer-daemon végleges hibája) → „Visszapattant”, oda többé nem megy (creatornál is). Nyitott: külön fejlesztő-utánkövetés (leírás 5. / 12. nap), napi 25 vs. 10-es pilot.
    Élesítés után: az ütemezett levélfeldolgozó promptjába a `devOutreach` lépés (csak ha `open > 0`).
-   Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 099, 101+ (a 098 a fejlesztő-megkeresésé) (a mainben már van 083 és 090–097; a **100-at a hangasszisztens szál lefoglalta** – `100_voice.sql`, ág `claude/hangasszisztens`; előtte nézd meg az összes ágat).
+   Kihagyva, Dani dönt: USD alapdeviza, szerepenkénti óradíj, F2P-mutatók, jogosultságok. Következő szabad migrációszám: 083 (a hibajavító szálé lehet) vagy 099, 101+ (a 098 a fejlesztő-megkeresésé, a 100 a hangasszisztensé; előtte nézd meg az összes ágat).
+50. **Hangasszisztens „A” (az appban)** – külön szál, ág `claude/hangasszisztens` (Dani 2026-12-20: „erre a hang alapu agentre kulon szalat kerek”; „1 igen 2 igen”).
+   1. lépés (próba, csak olvas) kész a munkaágon: Ma → 🎙️ → `/hang`; `src/lib/voice/agent.ts`, `/api/voice`, `/api/settings/voice`, migráció 100; alapból KI, saját havi keret (30 USD induló), a külső AI módtól független;
+   leírás `docs/HANGASSZISZTENS.md`, állapot `IMPLEMENTATION_STATUS.md` 84. Daninak kell: Anthropic-kredit, `ANTHROPIC_API_KEY` a Renderben (web), próba iPhone-on.
+   **2. lépés – Dani döntései (2026-12-20), TUDATOS ELTÉRÉS a fenti biztonsági szabálytól:** adminként szóban kiadott döntést (levél küldése, tervezet, szabály élesítése, projektdöntés, feladat, spam / lezárás)
+   koppintás nélkül végrehajt – előtte felolvassa (levélnél a teljes szöveget), csak „igen”-re (a szerver is ellenőrzi), levél 10 perc visszavonható várakozással, naplózva;
+   ár / pénzügy / szerződés / NDA csak Dani kifejezett szavára; Márk csak kérdez; külön 2FA nem kell. Összevonás a `main`-be csak Dani engedélyével.
