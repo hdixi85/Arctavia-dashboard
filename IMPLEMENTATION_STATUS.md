@@ -1187,8 +1187,22 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - **Válasz:** a fejlesztő válasza a levelezésben → „Válaszolt”, a levelezés a játékhoz kötődik (nem lesz belőle új adatlap); a házon kívül-válasz nem számít. A levelezés a szokásos módon (Claude-választerv, jóváhagyás) megy tovább.
 - **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
 - Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
-- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
+- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresés utánkövetése – Dani 2026-12-20: „Utánkövetés 5. és 12. nap, maradjon a 25” → lásd 86.
 - Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
+
+## 86. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – munkaágon (2026-12-20)
+Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 5. és 12. nap, maradjon a 25”.
+- **Menet (`src/lib/followup.ts`, `DEV_FOLLOWUP_DAYS`):** ha a levelezés egy általunk elküldött fejlesztő-megkeresésé, és a fejlesztő még nem válaszolt („Elküldve”), az emlékeztető-tervezet
+  az első küldés utáni **5.** és **12. naptári napon** készül (a 3 munkanapos szabály helyett), legfeljebb kettő. A második akkor is csak a 12. napon, ha az elsőt később hagyták jóvá.
+  A szokásos utánkövetés-szabályok maradnak (aktív tervezet mellett nincs, leiratkozott címre nincs, lezáró levél után nincs).
+- **Magától soha nem megy ki:** új önálló küldést tiltó ok `proaktiv` („Emlékeztető a megkeresésünkre – te küldöd el”), akkor is, ha a Claude „utánkövetés” témába sorolja és az Utánkövetés téma be van kapcsolva
+  (CLAUDE.md: megkeresés soha nem automatikus). Döntésre vár kártyán látszik.
+- **Ha a fejlesztő válaszolt** („Válaszolt”): a levelezés a rendes szabály szerint megy tovább (3 munkanap, a téma szerinti önálló küldéssel).
+- A megkereső levelünket nem kell a Claude-nak besorolnia (ismert első megkeresés) – így külső AI módban sem késik az 5. napos emlékeztető.
+- A még nem esedékes megkeresések nem foglalják a feldolgozási helyet (adatbázis-szűrés), így nem szorítják ki a többi emlékeztetőt.
+- **A napi 25 marad** (Dani), közösen a creator-megkeresésekkel. A bejövő levelezés 3 munkanapos emlékeztetője nem változott (arról Dani nem döntött).
+- „Legfeljebb kettő” a leírás (V1.8 5.) szerint – Dani ezt külön nem mondta.
+- Ellenőrzés: `tests/dev-outreach.test.ts` 4 új teszt (14); mutáció 4/4 (tiltó ok, besorolás-kivétel, 5 / 12 nap, kiszorítás).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

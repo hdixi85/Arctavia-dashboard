@@ -18,6 +18,9 @@ import { addCreator } from '@/lib/creators';
 import { decideScout } from '@/lib/scout-vr';
 import { apiDenied } from '@/lib/permissions';
 import { clearWebVerifyCache, setWebVerifyForTests } from '@/lib/web-verify';
+import { createFollowUps, DEV_FOLLOWUP_DAYS } from '@/lib/followup';
+import { autoBlockNow } from '@/lib/autonomy';
+import { BLOCK_SHORT } from '@/lib/decisions';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -265,6 +268,98 @@ describe('visszapattanás és válasz', () => {
     await createOutreachDrafts([c.id], (await scoutGame('Masik', null)), 'bemutatkozas', 'arctavia', null, userId, { templateId: tplId, mode: 'sablon' });
     const nd = (await listOutreach()).find((x) => x.status === 'piszkozat')!;
     await expect(approveOutreach(nd.id, nd.version, userId)).rejects.toThrow(/kézbesíthetetlen/);
+  });
+});
+
+describe('utánkövetés (Dani 2026-12-20: „Utánkövetés 5. és 12. nap, maradjon a 25”)', () => {
+  // hétfő 10:00 (Budapest) – a 3 munkanapos szabály már a 4. napon (péntek) emlékeztetőt adna
+  const T0 = new Date('2027-01-04T09:00:00Z');
+  const at = (days: number, hours = 0) => new Date(T0.getTime() + days * 864e5 + hours * 36e5);
+  const active = (th: string) => q1<{ id: string; source: string }>(`SELECT id, source FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [th]);
+
+  /** elküldött megkeresés + a hozzá tartozó (szinkronnal bejött) levelezés, utolsó levél a miénk */
+  async function sentThread() {
+    const { id } = await requestDevOutreach(gameId, userId);
+    await ingestDevOutreach([{ requestId: id, ...GOOD, contact: null, skip: false, reason: '' }], keyId);
+    await sendDevOutreach(id, (await row(id))!.version, userId);
+    expect(await devOutreachSendTick()).toBe('kuldve');
+    const o = (await q1<{ provider_thread_id: string; provider_message_id: string }>(`SELECT provider_thread_id, provider_message_id FROM dev_outreach WHERE id = $1`, [id]))!;
+    await q(`UPDATE dev_outreach SET sent_at = $2 WHERE id = $1`, [id, T0]);
+    const th = (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, state, category, created_at) VALUES ('demo', $1, $2, 'megvalaszolva', 'normal', $3) RETURNING id`,
+      [o.provider_thread_id, GOOD.subject, T0]))!.id;
+    await ourMail(th, o.provider_message_id, T0);
+    return { id, th };
+  }
+  async function ourMail(th: string, pmid: string, sentAt: Date) {
+    const m = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, cc_addrs, subject, body_text, sent_at)
+      VALUES ($1, $2, 'out', 'info@arctavia.games', '{biz@novaforge.example}', '{}', $3, $4, $5) RETURNING id`, [th, pmid, GOOD.subject, GOOD.body, sentAt]))!.id;
+    await q(`UPDATE mail_threads SET last_message_id = $2, last_message_at = $3, state = 'megvalaszolva' WHERE id = $1`, [th, m, sentAt]);
+  }
+  /** a jóváhagyott emlékeztető kiment (a levél a szálba kerül) */
+  async function followUpSent(th: string, draftId: string, sentAt: Date, n: number) {
+    await q(`UPDATE drafts SET status = 'elkuldve' WHERE id = $1`, [draftId]);
+    await ourMail(th, `fu-${n}`, sentAt);
+    await q(`UPDATE mail_messages SET sent_kind = 'egyeb' WHERE provider_message_id = $1`, [`fu-${n}`]);
+  }
+
+  it('az 5. és a 12. naptári napon készül emlékeztető (a 3 munkanapos helyett), legfeljebb kettő; magától soha nem megy ki', async () => {
+    expect(DEV_FOLLOWUP_DAYS).toEqual([5, 12]);
+    const { th } = await sentThread();
+    expect((await createFollowUps(at(4))).created).toBe(0);           // a 4. napon (4 munkanap) még nincs
+    expect(await active(th)).toBeNull();
+    expect((await createFollowUps(at(5))).created).toBe(1);
+    const fu1 = (await active(th))!;
+    expect(fu1.source).toBe('utankovetes');
+    expect((await q1<{ priority_reason: string }>(`SELECT priority_reason FROM mail_threads WHERE id = $1`, [th]))!.priority_reason).toBe('Utánkövetés: 5 napja nem jött válasz a megkeresésünkre.');
+    // akkor sem megy ki magától, ha a Claude utánkövetésnek sorolja és az Utánkövetés téma be van kapcsolva
+    await q(`UPDATE autonomy_categories SET mode = 'auto', dry_run = false WHERE key = 'utankovetes'`);
+    await q(`UPDATE drafts SET auto_category = 'utankovetes' WHERE id = $1`, [fu1.id]);
+    expect(await autoBlockNow(fu1.id)).toContain('proaktiv');
+    expect(BLOCK_SHORT.proaktiv).toMatch(/te küldöd/);
+
+    await followUpSent(th, fu1.id, at(5, 2), 1);
+    expect((await createFollowUps(at(11))).created).toBe(0);          // a 2. csak a 12. napon
+    expect((await createFollowUps(at(12, 3))).created).toBe(1);
+    const fu2 = (await active(th))!;
+    await followUpSent(th, fu2.id, at(12, 4), 2);
+    expect((await createFollowUps(at(13, 5))).created).toBe(0);       // legfeljebb kettő
+    expect((await createFollowUps(at(20))).created).toBe(0);
+  });
+
+  it('a még nem esedékes megkeresések (20+) nem szorítják ki a többi esedékes emlékeztetőt', async () => {
+    const { th } = await sentThread();
+    await q(`UPDATE dev_outreach SET status = 'valaszolt' WHERE provider_thread_id = (SELECT provider_thread_id FROM mail_threads WHERE id = $1)`, [th]);   // ez a rendes szabály szerint esedékes (4. nap)
+    for (let i = 0; i < 22; i++) {   // korábban küldött, de még nem esedékes (3. napos) megkeresések – a sorrendben elöl állnak
+      const sent = new Date(T0.getTime() - 3600_000 - i * 60_000 + 864e5);
+      await q(`INSERT INTO dev_outreach (game_id, status, to_email, sent_at, provider_message_id, provider_thread_id) VALUES ($1, 'elkuldve', $2, $3, $4, $5)`,
+        [gameId, `x${i}@novaforge.example`, new Date(sent.getTime() - 864e5), `nd-m${i}`, `nd-t${i}`]);
+      const t = (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, state, category, created_at) VALUES ('demo', $1, 'x', 'megvalaszolva', 'normal', $2) RETURNING id`, [`nd-t${i}`, T0]))!.id;
+      const m = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, subject, body_text, sent_at) VALUES ($1, $2, 'out', 'info@arctavia.games', $3, 'x', 'x', $4) RETURNING id`,
+        [t, `nd-m${i}`, [`x${i}@novaforge.example`], new Date(sent.getTime() - 864e5)]))!.id;
+      await q(`UPDATE mail_threads SET last_message_id = $2 WHERE id = $1`, [t, m]);
+    }
+    expect((await createFollowUps(at(4))).created).toBe(1);
+    expect(await active(th)).toBeTruthy();
+  });
+
+  it('ha a fejlesztő válaszolt, a megkeresés már nem „proaktív”: a rendes szabály érvényes, az emlékeztető nem tiltott', async () => {
+    const { id, th } = await sentThread();
+    await q(`UPDATE dev_outreach SET status = 'valaszolt', replied_at = $2 WHERE id = $1`, [id, at(1)]);
+    expect((await createFollowUps(at(4))).created).toBe(1);           // 3 munkanap (a 4. napon) – a rendes szabály
+    const fu = (await active(th))!;
+    expect(await autoBlockNow(fu.id)).not.toContain('proaktiv');
+  });
+
+  it('a megkereső levelünket nem kell besorolni (külső módban sem várunk vele)', async () => {
+    const { th } = await sentThread();
+    const { externalActive, setAiMode } = await import('@/lib/ai');
+    process.env.AI_PROVIDER = 'anthropic';
+    await setAiMode('kulso');
+    try {
+      expect(externalActive()).toBe(true);
+      expect((await createFollowUps(at(5))).created).toBe(1);
+      expect(await active(th)).toBeTruthy();
+    } finally { delete process.env.AI_PROVIDER; await setAiMode('api').catch(() => {}); }
   });
 });
 

@@ -37,6 +37,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
   visszanyitva: 'Kézzel visszanyitott levelezés',
+  proaktiv: 'Emlékeztető a megkeresésünkre – te küldöd el',
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
   kuldes_sikertelen: 'A küldés nem sikerült – újrapróbálás kell',

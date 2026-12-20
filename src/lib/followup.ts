@@ -30,6 +30,12 @@ export function workdaysBetween(from: Date, to: Date): number {
 
 export const FOLLOWUP_WORKDAYS = () => Number(process.env.FOLLOWUP_WORKDAYS ?? 3);
 export const FOLLOWUP_MAX_IN_ROW = 2;
+/**
+ * Proaktív fejlesztő-megkeresés (Dani 2026-12-20: „Utánkövetés 5. és 12. nap”): amíg a fejlesztő nem válaszolt, az első
+ * emlékeztető az első küldés utáni 5., a második a 12. naptári napon készül (legfeljebb kettő, V1.8 5.). Tervezet, jóváhagyással.
+ */
+export const DEV_FOLLOWUP_DAYS = [5, 12] as const;
+const DAY_MS = 86_400_000;
 
 /**
  * Utánkövetés: ha a szál utolsó levele a miénk, és N munkanapja nem jött rá válasz, utánkövető TERVEZET készül
@@ -37,8 +43,11 @@ export const FOLLOWUP_MAX_IN_ROW = 2;
  */
 export async function createFollowUps(now = new Date()): Promise<{ created: number }> {
   const min = FOLLOWUP_WORKDAYS();
-  const cands = await q<{ id: string; sent_at: string }>(`
-    SELECT t.id, m.sent_at FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+  const cands = await q<{ id: string; sent_at: string; followup_count: number; dev_first_sent: string | null }>(`
+    SELECT t.id, m.sent_at, t.followup_count, dev.first AS dev_first_sent
+      FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+      -- általunk kezdeményezett fejlesztő-megkeresés, amelyre még nem jött válasz → 5. / 12. naptári nap (nem 3 munkanap)
+      CROSS JOIN LATERAL (SELECT min(o.sent_at) AS first FROM dev_outreach o WHERE o.provider_thread_id = t.provider_thread_id AND o.status = 'elkuldve') dev
     WHERE m.direction = 'out' AND t.category = 'normal' AND t.state = 'megvalaszolva' AND t.hidden_at IS NULL AND NOT t.internal   -- törölt / belső levelezésre nincs (2026-12-20)
       AND t.followup_for_message_id IS DISTINCT FROM t.last_message_id AND t.followup_count < $2
       AND m.sent_at < $1::timestamptz - interval '1 day' AND m.sent_at > $1::timestamptz - interval '14 days'
@@ -52,12 +61,18 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       AND coalesce(m.sent_kind, '') NOT IN ('elutasitas', 'koszono', 'nemleges', 'lezaras')
       -- amíg nincs besorolva (külső AI módban a Claude kétóránként sorol), legfeljebb ${CLASSIFY_WAIT_DAYS} napig várunk vele
       AND NOT ($4 AND m.sent_at > $1::timestamptz - interval '${CLASSIFY_WAIT_DAYS} days' AND ${NEEDS_KIND_SQL})
-    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff(), externalActive()]);
+      -- a még nem esedékes fejlesztő-megkeresés ne foglalja a helyet a többi elől
+      AND (dev.first IS NULL OR dev.first <= $1::timestamptz - ($5::int[])[t.followup_count + 1] * interval '1 day')
+    ORDER BY m.sent_at LIMIT 20`, [now, FOLLOWUP_MAX_IN_ROW, await historyCutoff(), externalActive(), [...DEV_FOLLOWUP_DAYS]]);
   const cfg = await getSendConfig();
   let created = 0;
   for (const c of cands) {
     const wd = workdaysBetween(new Date(c.sent_at), now);
-    if (wd < min) continue;
+    const devDays = c.dev_first_sent ? Math.floor((now.getTime() - new Date(c.dev_first_sent).getTime()) / DAY_MS) : null;
+    if (devDays !== null) {
+      const due = DEV_FOLLOWUP_DAYS[c.followup_count];
+      if (due === undefined || devDays < due) continue;
+    } else if (wd < min) continue;
     const msgs = await q<MessageRow & { thread_subject: string }>(`SELECT m.*, t.subject AS thread_subject FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.thread_id = $1 ORDER BY m.sent_at, m.created_at`, [c.id]);
     const lastOut = msgs[msgs.length - 1];
     const subjectT = msgs[0]?.thread_subject ?? lastOut.subject;
@@ -102,8 +117,8 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       await cx.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`, [d.rows[0].id, g.body, to, cc]);
       await cx.query(`UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, priority_reason = $2, followup_for_message_id = $3,
                         followup_count = followup_count + 1, updated_at = now() WHERE id = $1`,
-        [c.id, `Utánkövetés: ${wd} munkanapja nem jött válasz a levelünkre.`, lastOut.id]);
-      await audit({ action: 'followup_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId: c.id, workdays: wd, ai: f.provider, fallback: f.fallback } }, cx);
+        [c.id, devDays !== null ? `Utánkövetés: ${devDays} napja nem jött válasz a megkeresésünkre.` : `Utánkövetés: ${wd} munkanapja nem jött válasz a levelünkre.`, lastOut.id]);
+      await audit({ action: 'followup_created', entityType: 'draft', entityId: d.rows[0].id, details: { threadId: c.id, workdays: wd, devDays, ai: f.provider, fallback: f.fallback } }, cx);
       return true;
     });
     if (ok) created++;

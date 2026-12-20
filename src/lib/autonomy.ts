@@ -423,6 +423,7 @@ export const AUTO_BLOCK_LABEL = {
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
   pont_var: 'Új játékbeküldés, még nincs Publisher Score – a pontozás után megy ki (különben a nem átmenő játéktól is anyagot kérnénk).',
   visszanyitva: 'Kézzel visszanyitott levelezés – ember nyitotta vissza, ő nézi át.',
+  proaktiv: 'Emlékeztető egy általunk kezdeményezett fejlesztő-megkeresésre (még nem válaszolt) – megkeresés soha nem megy ki magától, te küldöd el.',
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   kuldes_sikertelen: 'Ennek a változatnak a jóváhagyott küldése nem sikerült – a levélnél „Újrapróbálás”.',
@@ -448,7 +449,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** ember nyitotta vissza („Visszasorolom”) – a chat későbbi átírása után sem megy ki magától (2026-12-20, átnézés) */
   reopened?: boolean;
   /** ember (vagy az app) már jóváhagyta ezt a verziót, de a küldés nem sikerült – nem próbálja percenként újra, és nem „folyamatban” (2026-12-20) */
-  send_failed?: boolean };
+  send_failed?: boolean;
+  /** általunk kezdeményezett fejlesztő-megkeresés levelezése, amelyre még nem jött válasz (Dani 2026-12-20: utánkövetés az 5. és 12. napon – csak jóváhagyással) */
+  dev_cold?: boolean };
 
 async function candidates(onlyDraft?: string): Promise<Candidate[]> {
   return q<Candidate>(
@@ -468,7 +471,8 @@ async function candidates(onlyDraft?: string): Promise<Candidate[]> {
             (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen,
             (t.is_pitch AND t.category = 'normal' AND NOT t.internal AND NOT EXISTS (SELECT 1 FROM publisher_scores ps WHERE ps.thread_id = t.id)
               AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')) AS unscored_pitch,
-            coalesce(t.state_overridden, false) AS reopened
+            coalesce(t.state_overridden, false) AS reopened,
+            EXISTS (SELECT 1 FROM dev_outreach o WHERE o.provider_thread_id = t.provider_thread_id AND o.status = 'elkuldve') AS dev_cold
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} AND ($1::uuid IS NULL OR d.id = $1) ORDER BY d.ready_at`, [onlyDraft ?? null]).then(async (rows) => {
@@ -527,6 +531,8 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // az újrapontozás (új levél, új szabályverzió) nem tartja vissza. Nem játékról szóló nemleges válasznál és saját emlékeztetőnél nem számít.
   if (d.unscored_pitch && d.cat && d.cat !== 'nemleges' && d.cat !== 'utankovetes') r.push('pont_var');
   if (d.reopened) r.push('visszanyitva');
+  // proaktív fejlesztő-megkeresés: amíg nem válaszolt, az emlékeztető is megkeresés – soha nem megy ki magától (CLAUDE.md: megkeresés soha nem automatikus)
+  if (d.dev_cold) r.push('proaktiv');
   // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt
   if (d.cat === 'lezaras' && (!d.closing || d.qa_tested || d.kell || d.build_untested || d.prescreen === 'atment')) r.push('lezaras_feltetel');
   if (d.decision_deadline) r.push('hatarido');
