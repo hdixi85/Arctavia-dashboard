@@ -1234,7 +1234,7 @@ try {
   // 14.1 Kiment tartalmak (posztnapló): link → platform, játékhoz kötés, kézi számok, mérföldkövek
   await page.goto(BASE + '/tartalmak');
   await page.waitForSelector('[data-testid=content]', { timeout: 10000 }).catch(() => null);
-  check('Tartalmak fül a Játékok alatt', await page.isVisible('[data-testid=tab-tartalmak]') && await page.isVisible('[data-testid=content-empty]'));
+  check('Videók (Tartalmak) fül a Marketing alatt', await page.isVisible('[data-testid=tab-tartalmak]') && await page.isVisible('[data-testid=content-empty]'));
   await page.fill('[data-testid=content-url]', 'https://youtu.be/dQw4w9WgXcQ?si=e2e');
   await page.selectOption('[data-testid=content-add-game]', grId);
   await page.click('[data-testid=content-add]');
@@ -1449,8 +1449,14 @@ try {
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
   const tabs = await page.locator('nav.tabbar a').allTextContents();
-  check('alsó menü: 5 fül, köztük Creatorok; az Asztalon a Játékok alnézete', tabs.length === 5 && tabs.some((t) => t.includes('Creatorok')) && !tabs.some((t) => t.includes('Asztalon')) && await page.isVisible('[data-testid=tab-asztalon]'), tabs.join(' | '));
+  check('alsó menü: 4 csoport-fül (Ma · Levelek · Projektek · Marketing; Dani 2026-12-20); az Asztalon a Játékok alnézete', tabs.length === 4 && tabs.some((t) => t.includes('Marketing')) && !tabs.some((t) => t.includes('Asztalon')) && await page.isVisible('[data-testid=tab-asztalon]'), tabs.join(' | '));
   check('fő fülön nincs vissza gomb', !(await page.isVisible('[data-testid=back]')));
+  // UI 7. szakasz (Dani 2026-12-20): az „A” logóra koppintva lenyíló, agent-csoportos menü
+  await page.click('[data-testid=app-menu-button]');
+  await page.waitForSelector('[data-testid=app-menu]');
+  check('„A” menü: Ma · Levelezés · Projektek / Játékok · Marketing; adminnak a Saját eladások is', (await page.locator('[data-testid=app-menu] section[data-testid^=app-menu-]').count()) === 4
+    && await page.isVisible('[data-testid=app-menu] >> text=Számok – saját eladások') && await page.isVisible('[data-testid=app-menu] >> text=Videók'));
+  await page.keyboard.press('Escape');
   await page.locator('nav.tabbar a[href="/kreatorok"]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=creators]');
   check('Creatorok fül: Lista / Megkeresések / Sablonok / Kampányok', await page.isVisible('[data-testid=tab-megkeresesek]') && await page.isVisible('[data-testid=tab-sablonok]') && await page.isVisible('[data-testid=tab-kampanyok]'));
@@ -1859,7 +1865,12 @@ try {
   await p2.click('[data-testid=invite-accept]');
   await p2.waitForURL('**/jatekok**', { timeout: 15000 }).catch(() => null);
   const kTabs = await p2.locator('nav.tabbar a').allTextContents();
-  check('Közreműködő: belépett, csak Játékok és Creatorok fül', p2.url().includes('/jatekok') && kTabs.length === 2 && kTabs.join().includes('Creatorok'), kTabs.join(' | '));
+  check('Közreműködő: belépett, csak Játékok és Marketing (Creatorok) fül', p2.url().includes('/jatekok') && kTabs.length === 2 && kTabs.join().includes('Játékok') && kTabs.join().includes('Marketing'), kTabs.join(' | '));
+  await p2.click('[data-testid=app-menu-button]');
+  await p2.waitForSelector('[data-testid=app-menu]');
+  check('Közreműködő: az „A” menüben nincs Levelezés, Ma és Saját eladások', (await p2.locator('[data-testid=app-menu-levelezes]').count()) === 0 && (await p2.locator('[data-testid=app-menu-ma]').count()) === 0
+    && (await p2.locator('[data-testid=app-menu] >> text=Számok – saját eladások').count()) === 0 && await p2.isVisible('[data-testid=app-menu-marketing]'));
+  await p2.keyboard.press('Escape');
   await p2.goto(BASE + '/levelek');
   check('Közreműködő: a Levelek közvetlen linkkel sem nyílik meg', !p2.url().includes('/levelek'), p2.url());
   {
@@ -1912,7 +1923,7 @@ try {
   await page.locator('[data-testid=user-role-save]').dispatchEvent('click');
   await page.waitForTimeout(1000);
   await p2.goto(BASE + '/levelek');
-  check('szerepváltás azonnal érvényes (Kata Csapattag lett → látja a Leveleket)', p2.url().includes('/levelek') && (await p2.locator('nav.tabbar a').count()) === 5, p2.url());
+  check('szerepváltás azonnal érvényes (Kata Csapattag lett → látja a Leveleket)', p2.url().includes('/levelek') && (await p2.locator('nav.tabbar a').count()) === 4, p2.url());
   // 15. saját eladási adat: bizalmas, csak admin
   const ownGame = (await one(`SELECT game_id FROM mail_threads WHERE subject = 'Publishing pitch: Glacier Run (VR runner)'`)).game_id;
   await p2.goto(BASE + '/jatekok/' + ownGame);

@@ -438,3 +438,24 @@ html, body { overflow-x: clip; }
 .section-title { margin: 22px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -0.6px; text-transform: none; color: var(--ink); }
 .card { border: 0; border-radius: 16px; }
 .card.neg { border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); }
+
+/* ===== „A” menü (UI-szál, 7. szakasz – Dani 2026-12-20): a logóra koppintva felülről lenyíló, agent-csoportos menü ===== */
+.menubtn { cursor: pointer; font: inherit; color: inherit; }
+button.brand.menubtn { background: none; border: 0; padding: 0 6px 0 0; border-radius: 12px; }
+.topbar .iconbtn.menubtn { gap: 2px; padding: 0 4px; min-width: 44px; }
+.menubtn-chev { opacity: .7; }
+.appmenu-bg { align-items: flex-start; }
+.appmenu { width: 100%; max-width: 520px; max-height: 92dvh; overflow: auto; background: var(--bg); color: var(--ink);
+  border-radius: 0 0 22px 22px; padding: calc(8px + env(safe-area-inset-top)) 16px 16px; box-shadow: 0 12px 40px rgba(10, 14, 22, .25); }
+.appmenu-head { display: flex; align-items: center; min-height: 52px; }
+.appmenu-head .brand { display: inline-flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 700; letter-spacing: 2.6px; }
+.appmenu-group { border-top: 1px solid var(--line); padding: 10px 0 8px; display: grid; }
+.appmenu-group h2 { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; font-size: 17px; font-weight: 700; letter-spacing: -0.6px; color: var(--ink); }
+.appmenu-group h2 svg { color: var(--mark); }
+.appmenu-group a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 27px; border-radius: 10px; text-decoration: none; color: var(--sub); font-size: 15.5px; letter-spacing: -0.3px; }
+.appmenu-group a > span { flex: 1; display: inline-flex; align-items: center; gap: 8px; }
+.appmenu-group a small { font-size: 12px; color: var(--quiet); }
+.appmenu-group a > svg:last-child { color: var(--quiet); }
+.appmenu-group a:hover { background: var(--surface); }
+.appmenu-group a[aria-current="page"] { background: var(--soft); color: var(--brand); font-weight: 700; }
+.appmenu-group:last-child a { padding-left: 8px; color: var(--ink); }

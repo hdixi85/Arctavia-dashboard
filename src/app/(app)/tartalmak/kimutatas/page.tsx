@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
-import { hubTabs } from '@/components/HubTabs';
+import { marketingTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { contentAnalytics } from '@/lib/content/analytics';
 import { PLATFORM_LABEL, metricLabel } from '@/lib/content/shared';
@@ -20,7 +20,7 @@ export default async function Page() {
   const maxWeek = Math.max(1, ...a.weeks.map((w) => w.views ?? 0));
   return (
     <>
-      <TopBar title="Tartalmak – kimutatás" tabs={hubTabs('tartalmak', hasArea(u, 'projektek'), hasArea(u, 'teszteles'))} />
+      <TopBar title="Tartalmak – kimutatás" tabs={marketingTabs('kimutatas', hasArea(u, 'kreatorok'))} />
       <div className="stack" data-testid="content-stats">
         <div className="row" style={{ gap: 6 }}>
           <Link href="/tartalmak" className="chip2" data-testid="content-view-list">Lista</Link>

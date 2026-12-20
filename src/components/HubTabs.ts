@@ -1,7 +1,6 @@
-/** A „Játékok” fül alnézetei: Játékok, Tartalmak (kiment posztok), Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). */
+/** A „Játékok” fül alnézetei: Játékok, Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). A Tartalmak 2026-12-20 óta a Marketing alatt van (marketingTabs). */
 export const hubTabs = (active: 'jatekok' | 'tartalmak' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
   { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
-  { href: '/tartalmak', label: 'Tartalmak', active: active === 'tartalmak', testid: 'tab-tartalmak' },
   ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
   ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
 ];
@@ -12,4 +11,12 @@ export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | '
   { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
   { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },
   { href: '/kampanyok', label: 'Kampányok', active: active === 'kampanyok', testid: 'tab-kampanyok' },
+];
+
+/** A Marketing csoport alnézetei (Dani 2026-12-20): Creatorok (csak creator-joggal), Videók (kiment posztok / videók), Social Inbox, Számok (tartalmak kimutatás). */
+export const marketingTabs = (active: 'tartalmak' | 'social' | 'kimutatas', creators = true) => [
+  ...(creators ? [{ href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-mkt-kreatorok' }] : []),
+  { href: '/tartalmak', label: 'Videók', active: active === 'tartalmak', testid: 'tab-tartalmak' },
+  { href: '/tartalmak/social', label: 'Social Inbox', active: active === 'social', testid: 'tab-social' },
+  { href: '/tartalmak/kimutatas', label: 'Számok', active: active === 'kimutatas', testid: 'tab-kimutatas' },
 ];

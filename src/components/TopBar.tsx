@@ -2,7 +2,8 @@ import { Children } from 'react';
 import Link from 'next/link';
 import { Bell } from './Bell';
 import { AutoBack, BackButton } from './BackButton';
-import { ArctaviaLogo, Icon } from './Icon';
+import { Icon } from './Icon';
+import { MenuButton } from './AppMenu';
 
 type Tab = { href: string; label: string; active: boolean; testid?: string };
 
@@ -40,7 +41,7 @@ export function TopBar({ title, back, children, tabs }: {
         <header className="topbar hero">
           <div className="hero-top">
             <AutoBack />
-            <span className="brand"><ArctaviaLogo /><span>ARCTAVIA</span></span>
+            <MenuButton withName />
             <span className="spacer" />
             <HeaderIcons />
           </div>
@@ -58,6 +59,7 @@ export function TopBar({ title, back, children, tabs }: {
     <header className="topbar compact">
       <div className="topbar-row">
         {back ? <BackButton href={back} /> : <AutoBack />}
+        <MenuButton />
         <h1>{title}</h1>
         {children}
         <HeaderIcons />
