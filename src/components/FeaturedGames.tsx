@@ -157,7 +157,7 @@ export function Media({ g }: { g: MediaGame }) {
   const first = g.videos[0];
   const link = !pick && first ? watchUrl(first) : null;
   return (
-    <div ref={ref} className="fimg" style={bg} data-testid="featured-media" data-video={first ? (first.kind === 'store' ? first.store : first.kind) : 'none'} data-main={g.mainStore ?? ''}>
+    <div ref={ref} className="fimg" style={bg} data-testid="featured-media" data-video={first ? (first.kind === 'store' ? first.store : first.kind) : 'none'} data-main={g.mainStore ?? ''} data-empty={!first && !g.image ? '' : undefined}>
       {pick?.src && vis && (
         <StoreVideo key={vidKey(pick.v)} src={pick.src} poster={g.image ?? (pick.v.kind === 'store' ? pick.v.poster : null) ?? undefined} onFail={failPick} />
       )}

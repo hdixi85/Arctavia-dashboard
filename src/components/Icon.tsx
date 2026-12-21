@@ -24,6 +24,8 @@ const GLYPHS = {
   flag: <path d="M5 21V4q4-2 7 0t7 0v10q-4 2-7 0t-7 0" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   batch: <><rect x="7" y="3" width="14" height="14" rx="2.5" /><path d="M3 7v11q0 3 3 3h11M11 8h6m-6 4h4" /></>,
+  filter: <path d="M3 5h18M6.5 12h11M10 19h4" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   edit: <><path d="M12 5H6q-3 0-3 3v10q0 3 3 3h10q3 0 3-3v-6" /><path d="m10 11 8.5-8.5a2.1 2.1 0 0 1 3 3L13 14l-4 1Z" /></>,
 } as const;
 export type IconName = keyof typeof GLYPHS;

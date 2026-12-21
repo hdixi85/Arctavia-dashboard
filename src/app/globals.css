@@ -494,3 +494,37 @@ input.switch:disabled { opacity: .45; cursor: default; }
 .running-list a { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); text-decoration: none; color: var(--ink); font-size: 14.5px; }
 .running-list li:first-child a { border-top: 0; }
 .running-list a > span:first-child { flex: 1; min-width: 0; }
+
+/* UI 9. szakasz – Játékok (Dani 2026-12-21: „Mehet a Játékok oldal is részletesen”): a Levelek / Ma kártyastílusa */
+.chiprow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
+.chiprow::-webkit-scrollbar { display: none; }
+.chiprow > .chip2 { flex: none; }
+.filters { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.filters-sum { display: flex; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; list-style: none; font-size: 14.5px; font-weight: 700; letter-spacing: -0.3px; color: var(--ink); }
+.filters-sum::-webkit-details-marker { display: none; }
+.filters-sum > svg { color: var(--quiet); }
+.filters-sum .ibadge { position: static; margin-left: 2px; }
+.filters-body { padding: 2px 0 12px; }
+.infobox > summary, .addbox > summary { cursor: pointer; list-style: none; }
+.infobox > summary { font-size: 13.5px; color: var(--brand); min-height: 32px; display: flex; align-items: center; }
+.infobox > summary::-webkit-details-marker, .addbox > summary::-webkit-details-marker { display: none; }
+.addbox { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 8px; }
+.gcard { border: 0; border-radius: 16px; background: var(--surface); }
+.gcard .gbody { display: grid; padding: 12px 14px 4px; }
+.gcard .p-title { font-size: 21px; line-height: 25px; letter-spacing: -0.9px; }
+.gcard .p-meta { margin-top: 4px; }
+.gcard .ptag { background: var(--bg); }
+.gcard .ginfo { gap: 0; margin-top: 2px; }
+.gcard .ginfo > [data-testid=scout-info] { margin-top: 8px; }
+.gcard .p-line { margin-top: 6px; font-size: 14px; line-height: 19.5px; }
+.gcard .gverdict { display: inline; padding: 0; margin: 0; font-weight: 700; }
+.gcard .p-actions { margin-top: 4px; }
+.fimg[data-empty] { height: 64px !important; background: linear-gradient(120deg, color-mix(in srgb, var(--brand) 70%, #3a2418), var(--cta)); align-items: center; }
+.gcard [data-testid=scout-info] .tiny { font-size: 13px; line-height: 18px; }
+
+/* UI 9. szakasz – egységes jelvények és kártyacímek minden oldalon: a jelvény halvány kitöltés (mint a Status / ptag), a kártya címe nem aláhúzott */
+.badge { border: 0; padding: 3px 9px; background: color-mix(in srgb, currentColor 12%, transparent); }
+.card a:has(> b:first-child), .card a:has(> strong:first-child) { text-decoration: none; color: var(--ink); }
+.card a:has(> b:first-child):hover { color: var(--brand); }
+.card a.title, a.title { text-decoration: none; color: var(--ink); } a.title:hover { color: var(--brand); }
+.gcard .p-title b { font-weight: inherit; }

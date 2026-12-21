@@ -776,6 +776,7 @@ try {
   await page.waitForSelector('[data-testid=games]');
   check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
   // 2026-12-20 (a fejlesztő szál jelezte): a „Minden állapot” kiválasztható (eddig az üres érték kimaradt a címsorból, és visszaállt „Aktív”-ra)
+  { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.selectOption('[data-testid=g-stage]', 'minden');
   await page.waitForURL(/s=minden/, { timeout: 10000 }).catch(() => null);
   await page.waitForSelector('[data-testid=games]');
@@ -822,6 +823,7 @@ try {
       check('„A többi játék” lenyitva mutatja a többit', await page.locator('[data-testid=games-more] [data-testid=game-card]').first().isVisible());
     }
   }
+  { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.click('[data-testid=gp-vr]');
   await page.waitForURL('**p=vr**');
   const vrCards = await page.locator('[data-testid=game-card]').allTextContents();
@@ -1340,6 +1342,7 @@ try {
     && (await one(`SELECT count(*)::int AS n FROM sales_monthly WHERE game_id = $1`, [grId])).n === 2);
   await page.screenshot({ path: `${SHOTS}/p16d-sajat-adat-adatlap.png`, fullPage: true });
   await page.goto(BASE + '/jatekok?s=');
+  { const f = page.locator('[data-testid=add-game-box]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');
   await page.click('[data-testid=add-game]');
@@ -1352,6 +1355,7 @@ try {
 
   // 15c) Új vizsgált Quest VR-játékok (Dani 2026-12-17): SideQuest-link kézzel → külön nézet, „x / 60” helye, Érdekel / Nem érdekel módosítható, szűrhető; levél és feladat nincs
   for (const [u, n] of [['https://sidequestvr.com/app/990001/e2e-scout-alpha', 'E2E Scout Alpha'], ['https://sidequestvr.com/app/990002/e2e-scout-beta', 'E2E Scout Beta']]) {
+  { const f = page.locator('[data-testid=add-game-box]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
     await page.fill('[data-testid=add-url]', u); await page.fill('input[aria-label="Játék neve"]', n); await page.click('[data-testid=add-game]');
     await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(400);
   }
