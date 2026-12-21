@@ -1244,7 +1244,7 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
 - Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
 
-## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
+## 89. Hangasszisztens – javítások Dani első próbája után – ÖSSZEVONVA (PR #108, 2026-12-21; élesítés ellenőrizve)
 
 Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”. Az ok élesben innen nem látható (külső AI módban az „Utolsó AI-hiba” nem jelenik meg).
 - Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.
