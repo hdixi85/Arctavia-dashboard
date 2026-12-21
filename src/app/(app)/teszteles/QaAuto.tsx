@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Toggle } from '@/components/Toggle';
 
 /**
  * QA 2. rész: „Tesztelésre javasolt” (build / kulcs érkezett levélben → egy kattintásos kiosztás) és a tesztelők profilja
@@ -88,8 +89,7 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
     <div className="stack" style={{ gap: 6 }} id="tesztelok" data-testid="qa-testers">
       <div className="section-title">Tesztelők – automatikus kiosztás</div>
       <div className="card small stack" style={{ gap: 6 }}>
-        <label className="checkline"><input type="checkbox" checked={auto} disabled={!admin || busy} onChange={(e) => toggleAuto(e.target.checked)} data-testid="qa-auto-toggle" />
-          <span><b>Automatikus kiosztás</b> {auto ? '(bekapcsolva)' : '(kikapcsolva)'}</span></label>
+        <Toggle on={auto} disabled={!admin} busy={busy} onChange={toggleAuto} label="Automatikus kiosztás" testid="qa-auto-toggle" />
         <div className="tiny muted">Bekapcsolva: ha build-link vagy kulcs érkezik levélben, az app kiválaszt egy tesztelőt – eszköz, VR-tapasztalat, kedvelt műfaj, ráér-e, hány nyitott feladata van –, és kiosztja. Felülbírálhatod (visszavonás + új kiosztás). Ha nincs szabad tesztelő, szól. Melléklet esetén nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
       </div>
       {msg && <div className="card small" role="status" data-testid="qa-testers-msg">{msg}</div>}
@@ -139,7 +139,7 @@ export function MyAvailability({ userId, available, hasProfile }: { userId: stri
   };
   return (
     <div className="card small stack" style={{ gap: 4 }} data-testid="qa-my-avail">
-      <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={v} onChange={(e) => change(e.target.checked)} data-testid="qa-my-avail-toggle" /> Ráérek új tesztre</label>
+      <Toggle on={v} onChange={change} label="Ráérek új tesztre" testid="qa-my-avail-toggle" />
       <div className="tiny muted">{hasProfile ? 'Ha nem érsz rá, az app nem oszt ki neked automatikusan új tesztet.' : 'A többi adatodat (eszköz, tapasztalat) az Admin vagy a Csapattag állítja be.'}{msg ? ` ${msg}` : ''}</div>
     </div>
   );

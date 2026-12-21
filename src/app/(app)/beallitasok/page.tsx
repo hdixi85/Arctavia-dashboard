@@ -48,6 +48,7 @@ import { listIngestKeys } from '@/lib/ingest';
 import { pendingOptoutCount } from '@/lib/optout';
 import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
+import { autoAssignEnabled } from '@/lib/qa-auto';
 
 export const dynamic = 'force-dynamic';
 /** A Beállítások fülei (Dani 2026-12-21: „egy globális beállítások, és aztán a sub agentek alatt nekik egy külön beállítás fül”). A Ma csoportnak nincs saját beállítása. */
@@ -111,6 +112,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
     `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`).catch(() => []);
   const projSettings = user.role === 'admin' ? await getProjSettings().catch(() => null) : null;
   const autoOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM autonomy_categories WHERE mode = 'auto'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
+  const qaAuto = user.role === 'admin' ? await autoAssignEnabled().catch(() => false) : false;
   const rulesOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM reply_rules WHERE kind = 'vallalati' AND status = 'aktiv'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
   const arMode = await autoReadMode();
   const [voiceOn, mcpOn] = await Promise.all([voiceEnabled().catch(() => false), mcpEnabled().catch(() => false)]);
@@ -268,6 +270,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/sajat-adatok" data-testid="own-data-link">📊 <b>Saját eladási adatok (Steam / Meta)</b> – havi import, bizalmas<span className="spacer" />›</a>}
 
+        {user.role === 'admin' && <a className="card small row dlink" href="/teszteles#tesztelok" data-testid="set-qa-auto-link" style={{ display: 'flex' }}><span>🧪 <b>Tesztelés – automatikus kiosztás</b></span><span className="spacer" /><Status kind={qaAuto ? 'fut' : 'ki'}>{qaAuto ? 'BE' : 'KI'}</Status> ›</a>}
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/slack" data-testid="slack-link">💬 <b>Slack (játéktesztelés)</b> – csatorna, próbaüzem / éles, STOP<span className="spacer" />›</a>}
         </>}
         {tab === 'marketing' && <>

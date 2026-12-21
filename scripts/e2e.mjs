@@ -2182,6 +2182,9 @@ try {
       const autoOnNow = (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.auto_assign'`))?.e;
       await page.locator('[data-testid=qa-auto-toggle]').click();
       await page.waitForSelector('[data-testid=qa-testers-msg]:has-text("kikapcsolva")', { timeout: 10000 }).catch(() => null);
+      { const sq = await page.context().newPage(); await sq.goto(BASE + "/beallitasok?f=projektek");
+        check('Beállítások → Projektek: automatikus kiosztás jelzése (KI)', (await sq.getAttribute('[data-testid=set-qa-auto-link] .status', 'data-status').catch(() => null)) === 'ki');
+        await sq.close(); }
       check('automatikus kiosztás: Admin be- és kikapcsolja (megerősítéssel)', autoOnNow === 'true' && (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.auto_assign'`))?.e === 'false');
       const tAuto = await p4.evaluate(async () => (await fetch('/api/settings/qa-auto', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status);
       check('Tesztelő: az automatikus kiosztást nem kapcsolhatja be', tAuto === 403, String(tAuto));

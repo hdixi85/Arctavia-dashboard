@@ -463,4 +463,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    hős-fejléc + 4 csoportos alsó menü (`src/components/nav.ts`), „A” lenyíló menü agent-csoportokkal (`AppMenu.tsx`); Levelek / Ma / Projektek új lista-kártyák;
    egységes kapcsoló `src/components/Toggle.tsx` (`Toggle` zöld BE / piros KI, `Status` fut / ki / hiba narancs ⚠ / var); Beállítások 4 fül `?f=altalanos|levelezes|projektek|marketing`,
    „Mi fut most?” (`RunningOverview.tsx`), régi `#horgony` → megfelelő fül (`SettingsHashTab.tsx`); felderítési források + projekt-pont a Projektek fülön (`src/components/settings/ScoutSettings.tsx`).
-   Összevonás előtt (a main PR #105-tel együtt): vitest 988/988, e2e 759/759. Backend / AI / jogosultság nem változott. Új be/ki kapcsoló mindig `Toggle`-lel, beállítás a Beállítások megfelelő fülére. Migráció nincs.
+   Összevonás előtt (a main PR #105 és #106 beolvasztva; a QA két kapcsolója `Toggle`, Beállítások → Projektek: „Tesztelés – automatikus kiosztás” jelzés): vitest 1016/1016, e2e 776/776. Backend / AI / jogosultság nem változott. Új be/ki kapcsoló mindig `Toggle`-lel, beállítás a Beállítások megfelelő fülére. Migráció nincs.
