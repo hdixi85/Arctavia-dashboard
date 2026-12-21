@@ -463,4 +463,9 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    hős-fejléc + 4 csoportos alsó menü (`src/components/nav.ts`), „A” lenyíló menü agent-csoportokkal (`AppMenu.tsx`); Levelek / Ma / Projektek új lista-kártyák;
    egységes kapcsoló `src/components/Toggle.tsx` (`Toggle` zöld BE / piros KI, `Status` fut / ki / hiba narancs ⚠ / var); Beállítások 4 fül `?f=altalanos|levelezes|projektek|marketing`,
    „Mi fut most?” (`RunningOverview.tsx`), régi `#horgony` → megfelelő fül (`SettingsHashTab.tsx`); felderítési források + projekt-pont a Projektek fülön (`src/components/settings/ScoutSettings.tsx`).
-   Összevonás előtt (a main PR #105 és #106 beolvasztva; a QA két kapcsolója `Toggle`, Beállítások → Projektek: „Tesztelés – automatikus kiosztás” jelzés): vitest 1016/1016, e2e 776/776. Backend / AI / jogosultság nem változott. Új be/ki kapcsoló mindig `Toggle`-lel, beállítás a Beállítások megfelelő fülére. Migráció nincs.
+   **Élesítve: PR #107** (2026-12-21; a main PR #105 és #106 beolvasztva; a QA két kapcsolója `Toggle`, Beállítások → Projektek: „Tesztelés – automatikus kiosztás” jelzés; vitest 1016/1016, e2e 776/776). Backend / AI / jogosultság nem változott. Új be/ki kapcsoló mindig `Toggle`-lel, beállítás a Beállítások megfelelő fülére. Migráció nincs.
+   **2. kör (Dani 2026-12-21: „minden mehet élesben egyszerre”):** Játékok oldal kártyái a Levelek-stílusban, „Szűrők és keresés” lenyíló (Játékok, Creatorok), jelvények kitöltve;
+   betűtípus **Figtree** (Dani: „E”; helyben `public/fonts/figtree`, OFL) + levegősebb tagolás; reggel / délután semleges meleg fehér háttér (Dani: „B”);
+   fejléckép fő témánként (`data-section`; Ma = Kapu + Nap, Levelezés = Hegyek, Projektek / Játékok = Orbit, Marketing = Titán; `public/theme/<kép>/<napszak>.webp`);
+   alsó menü húzással vált (azonnal); „A” menü csoportcímei kattinthatók; az „A” betű a Ma oldalra visz, az „ARCTAVIA ˅” nyitja a menüt;
+   rezgés koppintáskor (`src/lib/haptic.ts`: Android vibrate, iPhone iOS 18+ rendszer-kapcsoló; Beállítások → Általános: készülékenként kikapcsolható). Migráció nincs. Összevonás előtt (a main PR #108 beolvasztva): vitest 1020/1020, e2e 781/781.
