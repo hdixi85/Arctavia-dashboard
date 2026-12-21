@@ -70,13 +70,13 @@ const today = () => budapestDay(new Date());
 // ---------------------------------------------------------------------------------------------
 // Értesítés (csak a jogosultaknak; kulcs soha nincs benne)
 // ---------------------------------------------------------------------------------------------
-async function notifyUsers(ids: string[], title: string, body: string, url: string) {
+export async function notifyUsers(ids: string[], title: string, body: string, url: string) {
   const uniq = [...new Set(ids.filter(Boolean))];
   if (!uniq.length) return;
   await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $2, $3, $4 FROM users WHERE id = ANY($1::uuid[]) AND active`, [uniq, title, body, url]);
   await pushToUsers(uniq, { title, body, url }).catch(() => undefined);
 }
-async function notifyManagers(title: string, body: string, url: string) {
+export async function notifyManagers(title: string, body: string, url: string) {
   await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, $3 FROM users WHERE active AND role IN ('admin', 'csapattag')`, [title, body, url]);
   await pushToAll({ title, body, url }).catch(() => undefined);
 }
@@ -104,8 +104,14 @@ export function validUrl(s: string) {
   try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:'; } catch { return false; }
 }
 
-export async function createAssignment(input: { gameId: string; testerId: string; dueOn?: string | null; platform?: string; build?: string; buildUrl?: string; brief?: string; retestOf?: string | null }, by: Actor) {
+export type AssignInput = { gameId: string; testerId: string; dueOn?: string | null; platform?: string; build?: string; buildUrl?: string; brief?: string; retestOf?: string | null };
+export async function createAssignment(input: AssignInput, by: Actor) {
   needManager(by);
+  return insertAssignment(input, by.id);
+}
+
+/** A kiosztás maga. byId = null: automatikus kiosztás (QA 2. rész, csak ha az admin bekapcsolta) – a jogosultságot a hívó ellenőrzi. */
+export async function insertAssignment(input: AssignInput, byId: string | null, opts: { auto?: boolean; reasons?: string[] } = {}) {
   const game = await q1<{ id: string; name: string }>(`SELECT id, name FROM games WHERE id = $1 AND deleted_at IS NULL AND merged_into IS NULL`, [input.gameId]);
   if (!game) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
   const tester = await q1<{ id: string; role: string }>(`SELECT id, role FROM users WHERE id = $1 AND active`, [input.testerId]);
@@ -121,13 +127,14 @@ export async function createAssignment(input: { gameId: string; testerId: string
   try {
     id = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, due_on, platform, build, build_url, brief, retest_of)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [game.id, tester.id, by.id, due, (input.platform ?? '').slice(0, 40), (input.build ?? '').slice(0, 120), (input.buildUrl ?? '').slice(0, 500), (input.brief ?? '').slice(0, 4000), input.retestOf ?? null]))!.id;
+      [game.id, tester.id, byId, due, (input.platform ?? '').slice(0, 40), (input.build ?? '').slice(0, 120), (input.buildUrl ?? '').slice(0, 500), (input.brief ?? '').slice(0, 4000), input.retestOf ?? null]))!.id;
   } catch (e) {
     if ((e as { code?: string }).code === '23505') throw new ConflictError('EXISTS', 'Ennek a tesztelőnek már van nyitott feladata ehhez a játékhoz.');
     throw e;
   }
-  await audit({ userId: by.id, action: 'qa_assigned', entityType: 'qa_assignment', entityId: id, details: { gameId: game.id, testerId: tester.id, due } });
-  await notifyUsers([tester.id], 'Új tesztfeladat', `${game.name} – határidő: ${due}`, `/teszteles/${id}`);
+  await audit({ userId: byId, action: opts.auto ? 'qa_auto_assigned' : 'qa_assigned', entityType: 'qa_assignment', entityId: id,
+    details: { gameId: game.id, testerId: tester.id, due, ...(opts.auto ? { auto: true, reasons: opts.reasons ?? [] } : {}) } });
+  await notifyUsers([tester.id], 'Új tesztfeladat', `${game.name} – határidő: ${due}${opts.auto ? ' (automatikus kiosztás)' : ''}`, `/teszteles/${id}`);
   return { id, dueOn: due };
 }
 
@@ -377,14 +384,14 @@ const REPORT_SQL = `SELECT r.*, u.name AS tester_name, a.status, a.review_note F
 
 export type InboxItem = { id: string; game_id: string; game_name: string; tester_id: string; tester_name: string; status: QaStatus; due_on: string; overdue: boolean;
   platform: string; build: string; has_key: boolean; key_approved: boolean; key_status: string | null; key_hint: string | null; critical: boolean | null; score: number | null; created_at: Date;
-  slack_permalink: string | null; source: string | null };
+  slack_permalink: string | null; source: string | null; auto: boolean };
 
 /** QA-beérkező: Admin / Csapattag. A kulcs-részlet (utolsó 4 karakter) csak Adminnak. */
 export async function qaInbox(u: Who, f: { gameId?: string | null } = {}): Promise<InboxItem[]> {
   needManager(u);
   const rows = await q<InboxItem & Record<DimKey, number | null>>(`SELECT a.id, a.game_id, g.name AS game_name, a.tester_id, t.name AS tester_name, a.status, a.due_on,
       (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build, (a.key_id IS NOT NULL) AS has_key, (a.key_approved_at IS NOT NULL) AS key_approved,
-      k.status AS key_status, '••••' || k.key_hint AS key_hint, r.critical, a.slack_permalink, r.source, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial, a.created_at
+      k.status AS key_status, '••••' || k.key_hint AS key_hint, r.critical, a.slack_permalink, r.source, (a.assigned_by IS NULL) AS auto, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial, a.created_at
     FROM qa_assignments a JOIN games g ON g.id = a.game_id JOIN users t ON t.id = a.tester_id LEFT JOIN game_keys k ON k.id = a.key_id LEFT JOIN qa_reports r ON r.assignment_id = a.id
     WHERE ($1::uuid IS NULL OR a.game_id = $1)
     ORDER BY CASE a.status WHEN 'submitted' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'assigned' THEN 2 WHEN 'retest_required' THEN 3 WHEN 'reviewed' THEN 4 ELSE 5 END, a.due_on, a.created_at DESC

@@ -70,6 +70,7 @@ const SHORT: Record<string, string> = {
   hatarido: 'döntési határidő', ai_hiba: 'tartalék szöveg', kezi: 'kézi tervezet', nem_kell_valasz: '„nem igényel választ” javaslat', ai_var: 'AI-feldolgozásra vár',
   futo_projekt: 'futó projekt (tárgyalás)', coach: 'nyitott „Mit változtassak?” kérés', spam_gyanu: 'spam-gyanú', szabaly_utkozes: 'két szabály ütközik', mar_megprobalta: 'a küldés nem sikerült',
   nincs_elutasitasi_alap: 'elutasítás, de nem biztos az előszűrés', jogi: 'szerződés / NDA / kizárólagosság', build_kiprobalatlan: 'kipróbálatlan build', lezaras_feltetel: 'lezárás, de a feltételei nem teljesülnek',
+  qa_feltetel: 'tesztelés utáni visszajelzés, de ember dönt',
 };
 
 /** negatives: a Ma oldal „negatív fejlemény” csempéjének száma (ugyanaz a lekérdezés, az overview adja át). */

@@ -6,7 +6,9 @@ import { q } from '@/lib/db';
 import { hasArea, isAdmin, isQaManager } from '@/lib/permissions';
 import { listKeys, listTesters, myAssignments, qaInbox, QA_STATUS } from '@/lib/qa';
 import { fmtDate } from '@/lib/time';
+import { autoAssignEnabled, DEVICES, openSuggestions, testerCandidates } from '@/lib/qa-auto';
 import { QaBoard } from './QaBoard';
+import { MyAvailability, QaSuggestions, QaTesters } from './QaAuto';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,12 +18,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sp = await searchParams;
   const u = await requirePageUser();
   if (!isQaManager(u)) {
-    const mine = await myAssignments(u);
+    const [mine, prof] = await Promise.all([myAssignments(u), q<{ available: boolean }>(`SELECT available FROM qa_tester_profiles WHERE user_id = $1`, [u.id])]);
     return (
       <>
         <TopBar title="Tesztelés" />
         <div className="stack" data-testid="qa-mine">
           <div className="tiny muted">Itt látod a neked kiosztott játékteszteket. Nyisd meg a feladatot: ott a leírás, a build, a kulcs (ha már kiadták) és az értékelő űrlap.</div>
+          <MyAvailability userId={u.id} available={prof[0]?.available ?? true} hasProfile={!!prof[0]} />
           {mine.length === 0 && <div className="card small muted" data-testid="qa-mine-empty">Most nincs kiosztott tesztfeladatod.</div>}
           {mine.map((a) => (
             <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 4 }} data-testid="qa-mine-item">
@@ -34,16 +37,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     );
   }
   const gameId = sp.game && /^[0-9a-f-]{36}$/i.test(sp.game) ? sp.game : null;
-  const [inbox, testers, games, keys] = await Promise.all([
+  const [inbox, testers, games, keys, suggestions, profiles, autoOn] = await Promise.all([
     qaInbox(u), listTesters(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL ORDER BY lower(name) LIMIT 1000`),
     isQaManager(u) ? listKeys(u) : Promise.resolve([]),
+    openSuggestions(u), testerCandidates(), autoAssignEnabled(),
   ]);
   return (
     <>
       <TopBar title="Tesztelés" tabs={hubTabs('teszteles', hasArea(u, 'projektek'), true)} />
+      <div className="stack">
+      <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />
       <QaBoard inbox={JSON.parse(JSON.stringify(inbox))} testers={testers} games={games} keys={JSON.parse(JSON.stringify(keys))} admin={isAdmin(u)}
         preset={{ gameId, retestOf: sp.retest && /^[0-9a-f-]{36}$/i.test(sp.retest) ? sp.retest : null, testerId: sp.tester && /^[0-9a-f-]{36}$/i.test(sp.tester) ? sp.tester : null }} />
+      <QaTesters testers={profiles} devices={DEVICES.map(([k, l]) => [k, l] as [string, string])} admin={isAdmin(u)} autoOn={autoOn} />
+      </div>
     </>
   );
 }
