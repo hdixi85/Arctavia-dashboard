@@ -1262,7 +1262,7 @@ de ha nem valaszol ra 24h belul akkor az altala javasolt szerint megy”; itt: �
    árfolyam, 3 fő ok mellette és 3 fő kockázat, tesztek (darab, medián, kritikus hiba, Claude-összefoglaló), versenytársak, következő lépés. Csak admin.
 5. **Mérés**: a javaslatok sorsa (elfogadva / felülbírálva / magától / nyitott) a Beállításokban; a döntésnél „magától (24 óra után, az app javaslata)” jelölés.
 **Eltérések a leírástól:** a 24 órás automatikus „Nem kell” / „További adat” Dani döntése (a leírás szerint a végső döntés ember); a ±10%-os sáv Dani kérése (a leírásban nincs).
-- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd); e2e 14 új pont. Teljes: vitest 1030/1030, e2e 790/790 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-26/`.
+- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd); e2e 14 új pont. Teljes: vitest 1034/1034, e2e 795/795 (`TZ=Europe/Budapest`, a main PR #108–109-cel együtt); képernyőképek `kepernyokepek-26/`.
 
 ## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
 
