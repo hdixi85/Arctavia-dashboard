@@ -173,6 +173,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
             <div className="chips2">
               {!g.scout && g.prescreen && <span className={`chip2 ${PRE[g.prescreen].cls}`}>{PRE[g.prescreen].t}</span>}
               {g.hasDemo && <span className="chip2">demó</span>}
+              {g.qaSuggested && <Link href="/teszteles#javasolt" className="chip2 b-info" style={{ textDecoration: 'none' }} title="Build / kulcs érkezett levélben – egy kattintással kiosztható" data-testid="game-card-qa-sugg">🧪 Tesztelésre javasolt</Link>}
               {g.steam && <span className="chip2" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
               {g.scout && <span className="chip2" data-testid="scout-vr">{g.scout.noQuest ? (g.scout.watch ? 'VR (Steam)' : 'VR (Quest nélkül)') : 'Quest VR'}</span>}
               {g.scout?.watch && <span className="chip2" data-testid="scout-watch">{g.scout.watch.label}{g.scout.watch.earlyAccess && g.scout.watch.label !== 'Early Access' ? ' · Early Access' : ''}</span>}

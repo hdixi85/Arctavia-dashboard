@@ -374,6 +374,10 @@ export async function mergeGames(keepId: string, dropId: string, userId: string 
       AND tester_id IN (SELECT tester_id FROM qa_assignments WHERE game_id = $1 AND status IN ('assigned','in_progress'))`, [keepId, dropId]);
     await c.query(`UPDATE qa_assignments SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`UPDATE qa_reports SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
+    // „Tesztelésre javasolt” (QA 2. rész): ha mindkét játéknak van nyitott javaslata, a megszűnőé lezárul (egy játékhoz egy nyitott javaslat)
+    await c.query(`UPDATE qa_suggestions SET status = 'elvetve', decided_at = now(), auto_note = 'A játékot összevonták.' WHERE game_id = $2 AND status = 'nyitott'
+      AND EXISTS (SELECT 1 FROM qa_suggestions k WHERE k.game_id = $1 AND k.status = 'nyitott')`, [keepId, dropId]);
+    await c.query(`UPDATE qa_suggestions SET game_id = $1 WHERE game_id = $2`, [keepId, dropId]);
     await c.query(`UPDATE game_keys d SET game_id = $1 WHERE d.game_id = $2 AND NOT EXISTS (SELECT 1 FROM game_keys k WHERE k.game_id = $1 AND k.key_hash = d.key_hash)`, [keepId, dropId]);
     // versenytárs-kapcsolatok átkerülnek (önmagára mutató és ismétlődő kapcsolat nélkül)
     await c.query(`INSERT INTO game_competitors (game_id, competitor_id, status, position, note, added_by, added_at, archived_at)

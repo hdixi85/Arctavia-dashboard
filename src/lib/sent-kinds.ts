@@ -22,7 +22,8 @@ export const CLASSIFY_WAIT_DAYS = 7;
 /** A besorolásra váró kimenő levelek SQL-feltétele (m = mail_messages, t = mail_threads). Az appból témával küldött levél nem kell (ismert). */
 export const NEEDS_KIND_SQL = `m.direction = 'out' AND m.sent_kind IS NULL AND NOT t.internal AND t.hidden_at IS NULL AND t.category = 'normal'
   AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
-                   WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IS NOT NULL)`;
+                   WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM dev_outreach dvo WHERE dvo.provider_message_id = m.provider_message_id)`;   // a fejlesztő-megkeresésünk ismert (első megkeresés) – nem kell besorolni (2026-12-20)
 
 type Row = { id: string; provider_message_id: string; provider_thread_id: string; subject: string; from_addr: string; to_addrs: string[]; cc_addrs: string[];
   body_text: string; sent_at: string; prev_in: string | null };
