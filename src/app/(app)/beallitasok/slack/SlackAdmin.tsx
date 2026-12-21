@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { Status } from '@/components/Toggle';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { ROLE_LABEL, type Role } from '@/lib/permissions';
@@ -37,14 +38,14 @@ export function SlackAdmin({ v }: { v: V }) {
     <div className="stack" data-testid="slack-admin">
       <div className="card stack small">
         <div className="row" style={{ gap: 6 }}>
-          <span className={`badge ${s.paused ? 'b-bad' : s.live ? 'b-ok' : 'b-info'}`} data-testid="slack-mode">{s.paused ? 'STOP' : s.live ? 'Éles' : 'Próbaüzem'}</span>
+          <Status kind={s.paused ? 'ki' : s.live ? 'fut' : 'var'} testid="slack-mode">{s.paused ? 'STOP' : s.live ? 'Éles' : 'Próbaüzem'}</Status>
           <b>{mode}</b>
         </div>
         <div className="muted">A Slackbe csak a tesztfeladat megy (játék neve, platform, határidő, kijelölt tesztelő, ellenőrzött store-link). Kulcs, build-link, pénzügyi vagy szerződéses adat soha.
           A kulcsot a tesztelő az appban kapja meg. A pontozást Slackben az „Értékelés kitöltése” gombbal vagy az appban lehet beküldeni; a threadbe írt szöveg csak kiegészítő vélemény.</div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <span className={`badge ${v.tokenSet ? 'b-ok' : 'b-bad'}`} data-testid="slack-token">{v.tokenSet ? 'Bot-token beállítva' : 'Bot-token hiányzik'}</span>
-          <span className={`badge ${v.secretSet ? 'b-ok' : 'b-bad'}`} data-testid="slack-secret">{v.secretSet ? 'Aláíró titok beállítva' : 'Aláíró titok hiányzik'}</span>
+          <Status kind={v.tokenSet ? 'fut' : 'hiba'} testid="slack-token">{v.tokenSet ? 'Bot-token beállítva' : 'Bot-token hiányzik'}</Status>
+          <Status kind={v.secretSet ? 'fut' : 'hiba'} testid="slack-secret">{v.secretSet ? 'Aláíró titok beállítva' : 'Aláíró titok hiányzik'}</Status>
         </div>
         {!v.configured && <div className="tiny muted">A két titok a szerver beállításaiba kerül (Render → arctavia-desk és arctavia-desk-worker → Environment: <code>SLACK_BOT_TOKEN</code>, <code>SLACK_SIGNING_SECRET</code>), nem ide. Addig csak próbaüzem lehet.</div>}
         <div className="tiny muted">Utolsó kimenő üzenet: {dt(v.lastOutbound)} · utolsó beérkező Slack-esemény: {dt(v.lastInbound?.at)}</div>

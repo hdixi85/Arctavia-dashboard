@@ -1,4 +1,11 @@
 import { TopBar } from '@/components/TopBar';
+import { Status } from '@/components/Toggle';
+import { ScoutSettings } from '@/components/settings/ScoutSettings';
+import { RunningOverview, type OverviewRow } from './RunningOverview';
+import { SettingsHashTab } from './SettingsHashTab';
+import { getProjSettings } from '@/lib/project-score-db';
+import { SCOUT_TOGGLE_KEYS } from '@/components/settings/scout-keys';
+import { voiceEnabled } from '@/lib/voice/agent';
 import { aiStatus } from '@/lib/ai';
 import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
@@ -43,6 +50,9 @@ import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 
 export const dynamic = 'force-dynamic';
+/** A Beállítások fülei (Dani 2026-12-21: „egy globális beállítások, és aztán a sub agentek alatt nekik egy külön beállítás fül”). A Ma csoportnak nincs saját beállítása. */
+const SET_TABS = [['altalanos', 'Általános'], ['levelezes', 'Levelezés'], ['projektek', 'Projektek'], ['marketing', 'Marketing']] as const;
+type Tab = (typeof SET_TABS)[number][0];
 
 const ACTION: Record<string, string> = {
   send_approved: 'Küldés jóváhagyva', send_succeeded: 'Küldés sikeres', send_failed: 'Küldés sikertelen', send_uncertain: 'Küldés bizonytalan (időtúllépés)',
@@ -57,8 +67,9 @@ const ACTION: Record<string, string> = {
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string }> }) {
   const sp = await searchParams;
+  const tab: Tab = (SET_TABS.map((t) => t[0]) as string[]).includes(sp.f ?? '') ? (sp.f as Tab) : sp.gmail ? 'levelezes' : 'altalanos';
   const user = await requirePageUser();
   // Közreműködő / Olvasó: csak a saját fiókja (a levelezés és a csapatbeállítások nem tartoznak rá)
   if (!hasArea(user, 'levelek')) return (
@@ -95,36 +106,51 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const jobs = await q<{ id: string; status: string; subject: string; approved_at: string; last_error: string | null; thread_id: string }>(
     `SELECT j.id, j.status, a.subject, a.approved_at, j.last_error, a.thread_id FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
      WHERE j.status IN ('ellenorzes_alatt', 'sikertelen') ORDER BY a.approved_at DESC`);
+  // új fülek adatai (UI 8. szakasz): felderítési források, Projekt-pont (admin), önálló témák, aktív szabályok, „Mi fut most?”
+  const scoutSources = await q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
+    `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`).catch(() => []);
+  const projSettings = user.role === 'admin' ? await getProjSettings().catch(() => null) : null;
+  const autoOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM autonomy_categories WHERE mode = 'auto'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
+  const rulesOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM reply_rules WHERE kind = 'vallalati' AND status = 'aktiv'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
+  const arMode = await autoReadMode();
+  const [voiceOn, mcpOn] = await Promise.all([voiceEnabled().catch(() => false), mcpEnabled().catch(() => false)]);
+  const heartbeatOld = !wj.heartbeat || Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000;
+  const jobProblems = jobIssues(wj.jobs, { stopped: stops.workers.on }).length + wj.jobs.filter((j) => !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at))).length;
+  const togglable = scoutSources.filter((x) => SCOUT_TOGGLE_KEYS.includes(x.key));
+  const srcOn = togglable.filter((x) => x.active).length, srcBlocked = togglable.filter((x) => x.blocked_at && !x.active).length;
+  const stopRow = (label: string, on: boolean): OverviewRow => ({ label, kind: on ? 'ki' : 'fut', text: on ? 'Leállítva' : 'Fut', href: '/beallitasok#veszleallitas' });
+  const overview: OverviewRow[] = [
+    stopRow('Levélküldés', stops.email.on), stopRow('Költés (fizetős hívások)', stops.spend.on), stopRow('Slack-üzenetek', stops.slack.on),
+    { label: 'Háttérfolyamatok', kind: stops.workers.on ? 'ki' : heartbeatOld || jobProblems > 0 ? 'hiba' : 'fut', text: stops.workers.on ? 'Leállítva' : heartbeatOld ? 'Nem jelentkezik' : jobProblems > 0 ? `${jobProblems} hiba` : 'Fut', href: '/beallitasok#hatter' },
+    { label: 'Levelezés (postafiók)', kind: status.connected ? 'fut' : 'hiba', text: status.connected ? 'Él' : 'Nincs kapcsolat', href: '/beallitasok?f=levelezes#gmail' },
+    { label: 'AI', kind: ai.provider === 'demo' ? 'var' : process.env.ANTHROPIC_API_KEY ? (ai.lastError ? 'hiba' : 'fut') : 'hiba', text: ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? (ai.lastError ? 'Volt hiba' : 'Él') : 'Nincs kulcs', href: '/beallitasok#ai-keret' },
+    { label: 'Önálló válaszolás', kind: autoOn > 0 ? 'fut' : 'ki', text: autoOn > 0 ? `${autoOn} téma` : 'KI', href: '/levelek/onallosag' },
+    { label: 'Automatikus olvasottság', kind: arMode === 'ki' ? 'ki' : 'fut', text: arMode === 'ki' ? 'KI' : 'BE', href: '/beallitasok?f=levelezes#gmail' },
+    { label: 'Felderítési források', kind: srcBlocked > 0 ? 'hiba' : srcOn > 0 ? 'fut' : 'ki', text: `${srcOn} BE · ${togglable.length - srcOn} KI${srcBlocked ? ` · ${srcBlocked} letiltva` : ''}`, href: '/beallitasok?f=projektek#forrasok' },
+    { label: 'Hangasszisztens', kind: voiceOn ? 'fut' : 'ki', text: voiceOn ? 'BE' : 'KI', href: '/beallitasok#hangasszisztens' },
+    { label: 'Claude-csatlakozó', kind: mcpOn ? 'fut' : 'ki', text: mcpOn ? 'BE' : 'KI', href: '/beallitasok#claude-csatlakozo' },
+  ];
   const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
   const dur = (s: number | null) => (s === null ? '—' : s < 3600 ? `${Math.round(s / 60)} perc` : `${(s / 3600).toFixed(1)} óra`);
   return (
     <>
-      <TopBar title="Beállítások" back="/levelek" />
+      <TopBar title="Beállítások" back="/levelek" tabs={SET_TABS.map(([k, l]) => ({ href: `/beallitasok?f=${k}`, label: l, active: tab === k, testid: `set-tab-${k}` }))} />
+      <SettingsHashTab />
       <div className="stack">
+        {tab === 'altalanos' && <>
+        <RunningOverview rows={overview} />
         <div className="section-title" id="veszleallitas">Vészleállítás</div>
         <div className="card"><StopsPanel initial={JSON.parse(JSON.stringify(stops))} isAdmin={user.role === 'admin'} /></div>
         <div className="section-title">Kapcsolatok</div>
         <div className="card stack small">
-          <div className="row"><span className={`badge ${status.connected ? 'b-ok' : 'b-bad'}`}>{status.connected ? 'Él' : 'Nincs kapcsolat'}</span>
+          <div className="row"><Status kind={status.connected ? 'fut' : 'hiba'}>{status.connected ? 'Él' : 'Nincs kapcsolat'}</Status>
             <b>Levelezés: {status.provider === 'demo' ? 'Demó postafiók' : status.provider === 'gmail' ? 'Gmail / Google Workspace' : status.provider}</b></div>
           <div className="muted">{status.detail}{status.account ? ` Fiók: ${status.account}.` : ''}</div>
-          <div className="row"><span className={`badge ${ai.provider === 'demo' ? 'b-info' : process.env.ANTHROPIC_API_KEY ? 'b-ok' : 'b-bad'}`}>{ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? 'Él' : 'Nincs kulcs'}</span><b>AI: {ai.provider === 'demo' ? 'szabályalapú demó' : `Anthropic (${ai.model})`}</b></div>
+          <div className="row"><Status kind={ai.provider === 'demo' ? 'var' : process.env.ANTHROPIC_API_KEY ? 'fut' : 'hiba'}>{ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? 'Él' : 'Nincs kulcs'}</Status><b>AI: {ai.provider === 'demo' ? 'szabályalapú demó' : `Anthropic (${ai.model})`}</b></div>
           <div className="muted">{ai.detail}</div>
           <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.searches ? `, ${ai.month.searches} webes keresés` : ''}{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
-        <div className="section-title" id="ai-keret">AI-költség és keret</div>
-        {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
-        <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
-        {user.role === 'admin' && <><div className="section-title" id="hangasszisztens">Hangasszisztens (az appban)</div>
-        <div className="card"><VoicePanel {...await voiceStatus()} /></div></>}
-        {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
-        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
-
-        <div className="section-title" id="gmail">Gmail-kapcsolat</div>
-        <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
-          isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
-        <div className="card"><AutoReadToggle mode={await autoReadMode()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
         <div className="section-title" id="hatter">Háttérfolyamatok állapota</div>
         <div className="card small stack" data-testid="worker-health" style={{ gap: 4 }}>
           <div>Háttérfeldolgozó utoljára jelentkezett: <b data-testid="worker-heartbeat">{wj.heartbeat ? when(wj.heartbeat) : 'még nem'}</b>
@@ -137,7 +163,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
             const issue = jobIssues([j], { stopped: stops.workers.on })[0];
             return (
               <div key={j.name} className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="worker-job" data-bad={bad ? '1' : '0'}>
-                <span className={`badge ${bad || issue ? 'b-bad' : 'b-ok'}`}>{issue?.kind === 'elakadt' ? 'Elakadt' : bad ? 'Hiba' : 'OK'}</span><b>{j.name}</b>
+                {stops.workers.on ? <Status kind="ki">Leállítva</Status> : <Status kind={bad || issue ? 'hiba' : 'fut'}>{issue?.kind === 'elakadt' ? 'Elakadt' : bad ? 'Hiba' : 'Fut'}</Status>}<b>{j.name}</b>
                 {issue && <span className="b-bad tiny" data-testid="worker-job-issue">{issue.kind === 'elakadt' ? `${issue.minutes} perce fut` : `${issue.streak} egymás utáni hibás kör`}</span>}
                 <span className="muted">utolsó futás {when(j.last_run_at)}{j.failures ? ` · ${j.failures} / ${j.runs} hibás kör` : ''}{j.skipped_at && stops.workers.on ? ' · szünetel' : ''}</span>
                 {bad && j.last_error && <div className="tiny b-bad" style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{j.last_error}</div>}
@@ -146,24 +172,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           })}
         </div>
 
-        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
-        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/slack" data-testid="slack-link">💬 <b>Slack (játéktesztelés)</b> – csatorna, próbaüzem / éles, STOP<span className="spacer" />›</a>}
-        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/sajat-adatok" data-testid="own-data-link">📊 <b>Saját eladási adatok (Steam / Meta)</b> – havi import, bizalmas<span className="spacer" />›</a>}
+        <div className="section-title" id="ai-keret">AI-költség és keret</div>
+        {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
+        <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
+        {user.role === 'admin' && <><div className="section-title" id="hangasszisztens">Hangasszisztens (az appban)</div>
+        <div className="card"><VoicePanel {...await voiceStatus()} /></div></>}
+        {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
+        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
 
         {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Felhasználók és meghívók</div>
         <div className="card"><UsersAdmin users={JSON.parse(JSON.stringify(users))} invitations={JSON.parse(JSON.stringify(invitations))} me={user.id} mfaRequired={!!user.mfa_required} /></div></>}
-
-        <div className="section-title">Küldési beállítások</div>
-        <div className="card stack">
-          {problems.length ? problems.map((p) => <div key={p.code} className="alert bad" role="alert">{p.message}</div>)
-            : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}; Márk ({cfg.bccAddress}) {cfg.copyMode === 'cc' ? 'másolatban (CC)' : 'titkos másolatban (BCC)'}.</div>}
-          <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
-        </div>
-
-        <a className="card small row dlink" href="/beallitasok/leiratkozas" data-testid="optout-link">🚫 <b>Leiratkozott címek</b> – akiket nem keresünk{optoutPending > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }} data-testid="optout-pending-count">{optoutPending} jóváhagyásra vár</span>}<span className="spacer" />›</a>
-
-        <div className="section-title">Feladói szabályok (Tájékoztató)</div>
-        <div className="card"><SenderRules rules={rules} /></div>
 
         <div className="section-title">Jelszó</div>
         <div className="card"><PasswordForm /></div>
@@ -172,13 +190,58 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="section-title">Értesítések</div>
         <div className="card"><PushToggle /></div>
 
-        <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
-        <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
-        {user.role === 'admin' && <>
-          <div className="section-title" id="marketing">Marketingbüdzsé – portfólió-plafon</div>
-          <div className="card"><MarketingCapForm cap={await portfolioCap()} /></div>
+        <div className="section-title">Tevékenységnapló (legutóbbi 40)</div>
+        <div className="card" style={{ overflowX: 'auto' }}>
+          <table className="log"><thead><tr><th>Időpont</th><th>Ki</th><th>Mi</th><th>Részlet</th></tr></thead>
+            <tbody>{log.map((l, i) => (
+              <tr key={i}><td className="muted" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(l.at)}</td><td>{l.name ?? 'rendszer'}</td><td>{ACTION[l.action] ?? l.action}</td>
+                <td className="muted" style={{ minWidth: 180, maxWidth: 260, overflowWrap: 'anywhere' }}>{summarize(l.details)}</td></tr>))}
+            </tbody></table>
+        </div>
         </>}
+        {tab === 'levelezes' && <>
+        <div className="section-title" id="gmail">Gmail-kapcsolat</div>
+        <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
+          isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
+        <div className="card"><AutoReadToggle mode={await autoReadMode()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
+        <div className="section-title">Önálló válaszolás és szabályok</div>
+        <a className="card small row dlink" href="/levelek/onallosag" data-testid="set-autonomy-link" style={{ display: 'flex' }}><span>🤖 <b>Önálló válaszolás – témák</b></span><span className="spacer" /><Status kind={autoOn > 0 ? 'fut' : 'ki'}>{autoOn > 0 ? `${autoOn} téma önálló` : 'Önálló: KI'}</Status> ›</a>
+        <a className="card small row dlink" href="/levelek/szabalyok" data-testid="set-rules-link" style={{ display: 'flex' }}><span>📏 <b>Válaszszabályok</b></span><span className="spacer" /><Status kind={rulesOn > 0 ? 'fut' : 'var'}>{rulesOn} aktív</Status> ›</a>
+        <div className="section-title">Küldési beállítások</div>
+        <div className="card stack">
+          {problems.length ? problems.map((p) => <div key={p.code} className="alert bad" role="alert">{p.message}</div>)
+            : <div className="alert ok">A küldés engedélyezett: feladó {cfg.fromAddress}; Márk ({cfg.bccAddress}) {cfg.copyMode === 'cc' ? 'másolatban (CC)' : 'titkos másolatban (BCC)'}.</div>}
+          <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
+        </div>
 
+        <div className="section-title">Feladói szabályok (Tájékoztató)</div>
+        <div className="card"><SenderRules rules={rules} /></div>
+
+        <a className="card small row dlink" href="/beallitasok/leiratkozas" data-testid="optout-link">🚫 <b>Leiratkozott címek</b> – akiket nem keresünk{optoutPending > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }} data-testid="optout-pending-count">{optoutPending} jóváhagyásra vár</span>}<span className="spacer" />›</a>
+
+        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
+        <div className="section-title" id="kuldesek">Ellenőrizendő küldések</div>
+        {jobs.length === 0 ? <p className="muted small">Nincs ellenőrizendő vagy sikertelen küldés.</p> : (
+          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {jobs.map((j) => <li key={j.id} className="card small"><a href={`/levelek/${j.thread_id}`}><b>{j.subject}</b></a><div className="muted">{j.status === 'ellenorzes_alatt' ? 'Ellenőrzés alatt' : 'Sikertelen'} · {fmtDateTime(j.approved_at)} · {j.last_error}</div></li>)}
+          </ul>
+        )}
+
+        <div className="section-title">Mérőszámok (utolsó 30 nap)</div>
+        <div className="card">
+          <dl className="kv">
+            <dt>Jóváhagyott válaszok</dt><dd data-testid="m-approvals">{m.approvals}</dd>
+            <dt>Kézi szerkesztés nélkül jóváhagyva</dt><dd data-testid="m-unedited">{pct(m.uneditedRatio)}</dd>
+            <dt>Idő a jóváhagyási sorban (átlag / medián)</dt><dd>{dur(m.avgQueueSeconds)} / {dur(m.medianQueueSeconds)}</dd>
+            <dt>Elakadt ügyek</dt><dd data-testid="m-stuck">{m.stuck.waitingOver3Days + m.stuck.sendProblems + m.stuck.overdueSnoozed}
+              <span className="muted"> (3 napja válaszra vár: {m.stuck.waitingOver3Days}, küldési probléma: {m.stuck.sendProblems}, lejárt „Későbbre”: {m.stuck.overdueSnoozed})</span></dd>
+          </dl>
+        </div>
+
+        </>}
+        {tab === 'projektek' && <>
+        <div className="section-title" id="forrasok">Felderítési források</div>
+        <ScoutSettings sources={JSON.parse(JSON.stringify(scoutSources))} isAdmin={user.role === 'admin'} projSettings={projSettings ? JSON.parse(JSON.stringify(projSettings)) : null} />
         {user.role === 'admin' && await (async () => {
           const cal = await ownCalibration();
           return <>
@@ -193,6 +256,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <div className="card"><CompetitorAlertsForm t={await getThresholds()} /></div>
         </>}
 
+        <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
+        <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
         <div className="section-title" id="ajanlo">Ajánló – mit tanult a döntéseitekből</div>
         <div className="card small stack" data-testid="decisions">
           <div className="muted">Az ajánló nem a modellt tanítja át: minden új store-linknél megkapja a legutóbbi döntéseiteket (mit tettetek az Asztalra, mit utasítottatok el), és ezekhez hasonlít. Kb. 10–20 döntés után kezd igazán hasznos lenni.</div>
@@ -201,32 +266,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           )}
         </div>
 
-        <div className="section-title">Mérőszámok (utolsó 30 nap)</div>
-        <div className="card">
-          <dl className="kv">
-            <dt>Jóváhagyott válaszok</dt><dd data-testid="m-approvals">{m.approvals}</dd>
-            <dt>Kézi szerkesztés nélkül jóváhagyva</dt><dd data-testid="m-unedited">{pct(m.uneditedRatio)}</dd>
-            <dt>Idő a jóváhagyási sorban (átlag / medián)</dt><dd>{dur(m.avgQueueSeconds)} / {dur(m.medianQueueSeconds)}</dd>
-            <dt>Elakadt ügyek</dt><dd data-testid="m-stuck">{m.stuck.waitingOver3Days + m.stuck.sendProblems + m.stuck.overdueSnoozed}
-              <span className="muted"> (3 napja válaszra vár: {m.stuck.waitingOver3Days}, küldési probléma: {m.stuck.sendProblems}, lejárt „Későbbre”: {m.stuck.overdueSnoozed})</span></dd>
-          </dl>
-        </div>
+        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/sajat-adatok" data-testid="own-data-link">📊 <b>Saját eladási adatok (Steam / Meta)</b> – havi import, bizalmas<span className="spacer" />›</a>}
 
-        <div className="section-title" id="kuldesek">Ellenőrizendő küldések</div>
-        {jobs.length === 0 ? <p className="muted small">Nincs ellenőrizendő vagy sikertelen küldés.</p> : (
-          <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {jobs.map((j) => <li key={j.id} className="card small"><a href={`/levelek/${j.thread_id}`}><b>{j.subject}</b></a><div className="muted">{j.status === 'ellenorzes_alatt' ? 'Ellenőrzés alatt' : 'Sikertelen'} · {fmtDateTime(j.approved_at)} · {j.last_error}</div></li>)}
-          </ul>
-        )}
+        {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/slack" data-testid="slack-link">💬 <b>Slack (játéktesztelés)</b> – csatorna, próbaüzem / éles, STOP<span className="spacer" />›</a>}
+        </>}
+        {tab === 'marketing' && <>
+        {user.role === 'admin' && <>
+          <div className="section-title" id="marketing">Marketingbüdzsé – portfólió-plafon</div>
+          <div className="card"><MarketingCapForm cap={await portfolioCap()} /></div>
+        </>}
 
-        <div className="section-title">Tevékenységnapló (legutóbbi 40)</div>
-        <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="log"><thead><tr><th>Időpont</th><th>Ki</th><th>Mi</th><th>Részlet</th></tr></thead>
-            <tbody>{log.map((l, i) => (
-              <tr key={i}><td className="muted" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(l.at)}</td><td>{l.name ?? 'rendszer'}</td><td>{ACTION[l.action] ?? l.action}</td>
-                <td className="muted" style={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{summarize(l.details)}</td></tr>))}
-            </tbody></table>
-        </div>
+        <div className="section-title">Tartalmak és közösség</div>
+        <a className="card small row dlink" href="/tartalmak/social/fiokok" data-testid="set-social-link">💬 <b>Social Inbox – fiókok</b> – aktív fiókok, átadás a Claude-nak<span className="spacer" />›</a>
+        <a className="card small row dlink" href="/tartalmak" data-testid="set-content-link">🎬 <b>Videó kreátor – automatikus számok</b> – YouTube, Meta, saját csatornák<span className="spacer" />›</a>
+        <a className="card small row dlink" href="/kreatorok" data-testid="set-creators-link">👥 <b>Creatorlista</b> – havi frissítés (a hónap 1-jétől), kézi frissítés<span className="spacer" />›</a>
+        </>}
         <LogoutButton />
       </div>
     </>

@@ -165,7 +165,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
             <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra</Link>
             {(counts.magas ?? 0) > 0 && <> · <span className="ball-n">{counts.magas} magas</span></>}
             {' · '}<Link href="/levelek?f=kesobbre" style={{ textDecoration: 'none', color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }}><span data-testid="kpi-lejart">{counts.lejart ?? 0}</span> lejárt „Későbbre”</Link>
-            {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
+            {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok?f=levelezes#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
           </div>
           {(counts.ai_pending ?? 0) > 0 && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {counts.ai_pending} levél AI-feldolgozásra vár – {pendingNote}</div>}
           {(due.decisions.length > 0 || suggestions.length > 0 || due.overdueTodos > 0 || due.overdueDecisions > 0) && (

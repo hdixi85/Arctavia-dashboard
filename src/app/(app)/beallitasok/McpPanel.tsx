@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Toggle } from '@/components/Toggle';
 import { api } from '@/components/api';
 
 type Grant = { id: string; user: string; client: string; created_at: string; last_used_at: string | null };
@@ -21,8 +22,7 @@ export function McpPanel({ on, grants, url, isAdmin }: { on: boolean; grants: Gr
   };
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="mcp-panel">
-      <label className="checkline"><input type="checkbox" checked={v} disabled={!isAdmin} onChange={(e) => change(e.target.checked)} data-testid="mcp-toggle" />
-        <span><b>Claude-csatlakozó bekapcsolva</b> (a Claude-app – szövegben és hangmódban – olvashatja az Arctavia adatait)</span></label>
+      <Toggle on={v} disabled={!isAdmin} adminOnly onChange={(n) => change(n)} testid="mcp-toggle" label="Claude-csatlakozó" note="A Claude-app – szövegben és hangmódban – olvashatja az Arctavia adatait." />
       <div className="tiny muted"><b>Alapból kikapcsolva.</b> Csak olvasás: levelet nem küld, semmit nem módosít. Admin és Csapattag a saját fiókjával lép be és hagyja jóvá. Kikapcsolva minden hozzáférés azonnal megszűnik.</div>
       <div className="small">A Claude-ba ezt a címet kell beírni (Beállítások → Csatlakozók → Egyéni csatlakozó hozzáadása):</div>
       <code className="small" data-testid="mcp-url" style={{ wordBreak: 'break-all' }}>{url}</code>

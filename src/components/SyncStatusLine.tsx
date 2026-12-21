@@ -38,7 +38,7 @@ export function SyncStatusLine({ s }: { s: SyncStatus }) {
   };
   return (
     <div className={cls === 'muted' ? 'row tiny muted' : `alert ${cls} small`} data-testid="sync-status" role={cls === 'muted' ? undefined : 'status'}>
-      <span style={{ flex: 1 }}>{text}{msg && <> · <b data-testid="sync-msg">{msg}</b></>}</span>
+      <span style={{ flex: 1 }} suppressHydrationWarning>{text}{msg && <> · <b data-testid="sync-msg">{msg}</b></>}</span>
       <button className="btn ghost small" disabled={busy} onClick={syncNow} data-testid="sync-now">{busy ? 'Frissítés…' : 'Frissítés most'}</button>
     </div>
   );

@@ -459,3 +459,38 @@ button.brand.menubtn { background: none; border: 0; padding: 0 6px 0 0; border-r
 .appmenu-group a:hover { background: var(--surface); }
 .appmenu-group a[aria-current="page"] { background: var(--soft); color: var(--brand); font-weight: 700; }
 .appmenu-group:last-child a { padding-left: 8px; color: var(--ink); }
+
+/* ===== Egységes kapcsoló és állapotjel (UI-szál, 8. szakasz – Dani 2026-12-21): BE zöld · KI piros · Hiba narancs ⚠ ===== */
+:root { --st-on: #1f9d55; --st-off: #d1343a; --st-err: #e07a10; --st-wait: #8a94a3; }
+:root[data-scheme="dark"] { --st-on: #3ccf7a; --st-off: #ff6b6b; --st-err: #ffa33d; --st-wait: #8f9aa8; }
+.toggle { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; cursor: pointer; }
+.toggle + .toggle { border-top: 1px solid var(--line); }
+.toggle.is-disabled { cursor: default; }
+.toggle-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.toggle-label { font-size: 15px; font-weight: 700; letter-spacing: -0.3px; color: var(--ink); }
+.toggle-note { font-size: 12.5px; color: var(--quiet); line-height: 1.35; }
+.toggle-ctl { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.toggle-state { min-width: 22px; text-align: right; font-size: 12.5px; font-weight: 800; letter-spacing: .3px; }
+.toggle.is-on .toggle-state { color: var(--st-on); } .toggle.is-off .toggle-state { color: var(--st-off); }
+input.switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 52px; height: 30px; min-height: 0; margin: 7px 0; padding: 0;
+  border: 0; border-radius: 999px; background: var(--st-off); cursor: pointer; transition: background .15s; }
+input.switch::before { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .15s; }
+input.switch:checked { background: var(--st-on); }
+input.switch:checked::before { transform: translateX(22px); }
+input.switch:focus-visible { outline: 3px solid color-mix(in srgb, var(--mark) 60%, transparent); outline-offset: 2px; }
+input.switch:disabled { opacity: .45; cursor: default; }
+@media (prefers-reduced-motion: reduce) { input.switch, input.switch::before { transition: none; } }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; line-height: 1; padding: 5px 9px 5px 7px; border-radius: 999px; white-space: nowrap; }
+.status .st-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.status.st-fut { color: var(--st-on); background: color-mix(in srgb, var(--st-on) 13%, transparent); } .status.st-fut .st-dot { background: var(--st-on); }
+.status.st-ki { color: var(--st-off); background: color-mix(in srgb, var(--st-off) 12%, transparent); } .status.st-ki .st-dot { background: var(--st-off); }
+.status.st-var { color: var(--st-wait); background: color-mix(in srgb, var(--st-wait) 14%, transparent); } .status.st-var .st-dot { background: var(--st-wait); }
+.status.st-hiba { color: var(--st-err); background: color-mix(in srgb, var(--st-err) 14%, transparent); }
+.status.st-hiba .st-dot { width: auto; height: auto; border-radius: 0; background: none; font-size: 12px; }
+/* „Mi fut most?” összesítő */
+.running { display: grid; gap: 8px; }
+.running-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.running-list a { display: flex; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); text-decoration: none; color: var(--ink); font-size: 14.5px; }
+.running-list li:first-child a { border-top: 0; }
+.running-list a > span:first-child { flex: 1; min-width: 0; }

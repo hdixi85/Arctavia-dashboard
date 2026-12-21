@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Status } from '@/components/Toggle';
 
 type Mode = 'ki' | 'nem_kell' | 'minden';
 const OPTS: { v: Mode; label: string; help: string }[] = [
@@ -21,7 +22,9 @@ export function AutoReadToggle({ mode, isAdmin, gmailModify }: { mode: Mode; isA
   };
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="auto-read" data-mode={v}>
-      <div><b>Automatikus olvasottság</b> (az appban és a Gmailben is)</div>
+      <div className="row" style={{ gap: 8 }}><b>Automatikus olvasottság</b>
+        {v === 'ki' ? <Status kind="ki" testid="auto-read-status">KI</Status> : <Status kind="fut" testid="auto-read-status">BE</Status>}
+        <span className="tiny muted">(az appban és a Gmailben is)</span></div>
       {OPTS.map((o) => (
         <label key={o.v} className="checkline">
           <input type="radio" name="auto-read" value={o.v} checked={v === o.v} disabled={!isAdmin} onChange={() => change(o.v)} data-testid={`auto-read-${o.v}`} />

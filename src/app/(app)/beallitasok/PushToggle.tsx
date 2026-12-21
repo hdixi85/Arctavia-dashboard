@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '@/components/api';
+import { Toggle } from '@/components/Toggle';
 
 const b64ToBytes = (s: string) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
 
@@ -40,9 +41,9 @@ export function PushToggle() {
   }[state];
   return (
     <div className="stack small">
-      <div>{text}</div>
-      {state === 'ki' && <button className="btn" onClick={on}>Push értesítés bekapcsolása</button>}
-      {state === 'be' && <button className="btn ghost" onClick={off}>Kikapcsolás ezen az eszközön</button>}
+      {state === 'ki' || state === 'be'
+        ? <Toggle on={state === 'be'} onChange={(n) => (n ? on() : off())} label="Push értesítés ezen az eszközön" note={text} testid="push-toggle" />
+        : <div>{text}</div>}
       {err && <div className="alert bad">{err}</div>}
     </div>
   );

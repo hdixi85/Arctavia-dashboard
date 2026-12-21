@@ -7,6 +7,7 @@ import type { IconName } from './Icon';
  * A láthatóság a meglévő szerep-szabályokat követi (src/lib/permissions.ts) – ez csak megjelenítés,
  * a hozzáférést továbbra is a src/proxy.ts és az oldalak ellenőrzik.
  */
+/** A „⚙ Beállítások” sorok a Beállítások csoport-fülére visznek (Dani 2026-12-21); a teljes Beállítások oldal Admin / Csapattag (levél-jog) számára él. */
 export type NavItem = { href: string; label: string; area?: Area; adminOnly?: boolean; hint?: string };
 /** area: a csoport csak ezzel a joggal látszik (pl. a Ma csoport a Ma-joghoz kötött, ahogy eddig a Ma fül). */
 export type NavGroup = { id: string; label: string; tabLabel?: string; icon: IconName; area?: Area; match: string[]; items: NavItem[] };
@@ -18,8 +19,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: 'levelezes', label: 'Levelezés', tabLabel: 'Levelek', icon: 'mail', match: ['/levelek'], items: [
     { href: '/levelek', label: 'Levelek', area: 'levelek' },
-    { href: '/levelek/onallosag', label: 'Önálló válaszolás', area: 'levelek' },
-    { href: '/levelek/szabalyok', label: 'Válaszszabályok', area: 'levelek' },
+    { href: '/beallitasok?f=levelezes', label: '⚙ Beállítások', area: 'levelek', hint: 'önálló válaszolás, szabályok, olvasottság, küldés' },
   ] },
   { id: 'projektek', label: 'Projektek / Játékok', icon: 'folder', match: ['/projektek', '/jatekok', '/asztalon', '/teszteles'], items: [
     { href: '/projektek', label: 'Projektek', area: 'projektek' },
@@ -27,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/asztalon', label: 'Asztalon', area: 'projektek' },
     { href: '/teszteles', label: 'Tesztelés', area: 'teszteles' },
     { href: '/jatekok/megjelenes', label: 'Megjelenés után', area: 'jatekok' },
+    { href: '/beallitasok?f=projektek', label: '⚙ Beállítások', area: 'levelek', hint: 'források, pontozás, pénzügy' },
   ] },
   { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak'], items: [
     { href: '/kreatorok', label: 'Creatorok', area: 'kreatorok' },
@@ -35,6 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/tartalmak/social', label: 'Social Inbox', area: 'jatekok' },
     { href: '/tartalmak/kimutatas', label: 'Számok – tartalmak', area: 'jatekok' },
     { href: '/beallitasok/sajat-adatok', label: 'Számok – saját eladások', adminOnly: true, hint: 'bizalmas' },
+    { href: '/beallitasok?f=marketing', label: '⚙ Beállítások', area: 'levelek', hint: 'marketingkeret, fiókok' },
   ] },
 ];
 
