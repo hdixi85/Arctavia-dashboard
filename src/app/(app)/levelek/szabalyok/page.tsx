@@ -11,7 +11,7 @@ export default async function Page() {
   const [rules, conflicts] = await Promise.all([listRules(u.id), openConflicts()]);
   return (
     <>
-      <TopBar title="Válaszszabályok" back="/levelek" />
+      <TopBar title="Válaszszabályok" back="/beallitasok?f=levelezes" />
       <RulesView rules={JSON.parse(JSON.stringify(rules))} conflicts={JSON.parse(JSON.stringify(conflicts))} admin={u.role === 'admin'} userId={u.id} />
     </>
   );

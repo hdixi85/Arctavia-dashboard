@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Status, Toggle } from '@/components/Toggle';
 import { useRouter } from 'next/navigation';
 import { api } from './api';
 import { CAPS, CAP_LABEL, CAP_STATE_LABEL, PLATFORMS, PLATFORM_LABEL, PLATFORM_NEEDS, type Cap, type CapState, type SocialPlatform } from '@/lib/social-shared';
@@ -37,7 +38,7 @@ function AccountForm({ pid, initial, games, people, onSave, busy, saveLabel }: {
       <div className="field"><label htmlFor={`${pid}-games`}>Játékok (több is lehet)</label>
         <select id={`${pid}-games`} multiple size={Math.min(5, Math.max(2, games.length))} value={f.gameIds} onChange={(e) => setF({ ...f, gameIds: Array.from(e.target.selectedOptions, (o) => o.value) })} data-testid="sacc-games">
           {games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></div>
-      {saveLabel !== 'Fiók felvétele' && <label className="checkline small"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Aktív</label>}
+      {saveLabel !== 'Fiók felvétele' && <Toggle on={f.active} onChange={(n) => setF({ ...f, active: n })} label="Fiók aktív" note="A „Mentés” gombbal lép életbe." testid="sacc-active" />}
       <button className="btn primary" disabled={busy || !f.name.trim()} onClick={() => onSave(f)} data-testid="sacc-save">{saveLabel}</button>
     </div>
   );
@@ -76,7 +77,7 @@ export function SocialAccounts({ accounts, admin, games, people, hasYoutubeKey }
           </tbody></table>
           <div className="tiny muted">{PLATFORM_NEEDS[a.platform]}</div>
           <div className="box small" data-testid="sacc-ai" data-on={a.ai_allowed ? '1' : '0'}>
-            <b>Átadás a Claude-nak (prioritás, összefoglaló, válaszjavaslat): {a.ai_allowed ? 'engedélyezve' : 'KI'}</b>
+            <div className="row" style={{ gap: 8 }}><b>Átadás a Claude-nak (prioritás, összefoglaló, válaszjavaslat)</b>{a.ai_allowed ? <Status kind="fut">BE</Status> : <Status kind="ki">KI</Status>}</div>
             {a.ai_allowed && a.ai_allowed_note && <div className="tiny muted">Indoklás: {a.ai_allowed_note}</div>}
             {admin && (a.ai_allowed
               ? <div className="row" style={{ marginTop: 4 }}><button className="btn ghost small" disabled={busy} data-testid="sacc-ai-off" onClick={() => call(`/api/social/accounts/${a.id}`, { action: 'ai', allowed: false, note: '' }, 'Kikapcsolva – a Claude ennél a fióknál nem kap tételt.')}>Kikapcsolás</button></div>

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Status } from '@/components/Toggle';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
@@ -52,10 +53,11 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
 
       <div className="section-title">Témák</div>
       {data.categories.map((c) => {
-        const mode = c.mode === 'auto' ? (c.dryRun ? ['Próbaüzem', 'b-info'] : ['Önálló – éles', 'b-ok']) : ['Jóváhagyás', 'b-muted'];
+        // Dani 2026-12-21: egységes állapotjel – önálló küldés élesben zöld, próbaüzemben szürke, jóváhagyással (önálló KI) piros
+        const mode: [string, 'fut' | 'var' | 'ki'] = c.mode === 'auto' ? (c.dryRun ? ['Próbaüzem', 'var'] : ['Önálló – éles', 'fut']) : ['Önálló: KI – jóváhagyással', 'ki'];
         return (
           <section key={c.key} className="card stack" style={{ gap: 6 }} data-testid={`cat-${c.key}`} data-mode={c.mode} data-dry={c.dryRun ? '1' : '0'}>
-            <div className="row" style={{ gap: 6 }}><b>{c.label}</b><span className="spacer" /><span className={`badge ${mode[1]}`}>{mode[0]}</span></div>
+            <div className="row" style={{ gap: 6 }}><b>{c.label}</b><span className="spacer" /><Status kind={mode[1]} testid={`cat-status-${c.key}`}>{mode[0]}</Status></div>
             <div className="tiny muted">{data.help[c.key]}</div>
             <div className="small" data-testid="cat-numbers">Ellenőrzött eset: <b>{c.cases}/{data.thresholds.minCases}</b> · változtatás nélkül jó: <b>{pctTxt(c.acceptPct)}</b> · kritikus hiba: <b>{c.critical}</b>
               <span className="muted"> · ebből próbakör: {c.probaCases} ({pctTxt(c.probaPct)}){c.probaOptional ? ' – ennél a témánál nem kötelező' : ''}, élő: {c.live}</span></div>
