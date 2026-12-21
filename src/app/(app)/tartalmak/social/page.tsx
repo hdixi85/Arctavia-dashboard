@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
-import { hubTabs } from '@/components/HubTabs';
+import { marketingTabs } from '@/components/HubTabs';
 import { SocialItems, SocialManualAdd, SocialSyncButton } from '@/components/SocialInbox';
 import { requireArea } from '@/lib/auth';
 import { q } from '@/lib/db';
@@ -38,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ];
   return (
     <>
-      <TopBar title="Social Inbox" tabs={hubTabs('tartalmak', hasArea(u, 'projektek'), hasArea(u, 'teszteles'))} />
+      <TopBar title="Social Inbox" tabs={marketingTabs('social', hasArea(u, 'kreatorok'))} />
       <div className="stack" data-testid="social">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <Link href="/tartalmak" className="chip2">Lista</Link>

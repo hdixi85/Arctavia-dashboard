@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Toggle } from '@/components/Toggle';
 
 type Entry = { on: boolean; by: string | null; byName?: string | null; at: string | null; reason: string | null };
 type View = { email: Entry; spend: Entry; workers: Entry; slack: { on: boolean } };
@@ -34,15 +35,11 @@ export function StopsPanel({ initial, isAdmin }: { initial: View; isAdmin: boole
         const e = v[r.key] as Entry | { on: boolean };
         const full = 'by' in e ? e : null;
         return (
-          <div key={r.key} className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }} data-testid={`stop-${r.key}`} data-on={e.on ? '1' : '0'}>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div><span className={`badge ${e.on ? 'b-bad' : 'b-ok'}`}>{e.on ? '⛔ LEÁLLÍTVA' : 'Fut'}</span> <b>{r.label}</b></div>
-              <div className="tiny muted">{r.explain}</div>
-              {e.on && full?.at && <div className="tiny muted">Leállította: {full.byName ?? '—'}, {when(full.at)}</div>}
-            </div>
-            {e.on
-              ? <button className="btn small" disabled={busy || !isAdmin} title={isAdmin ? '' : 'Feloldani csak admin tudja'} data-testid={`stop-${r.key}-off`} onClick={() => flip(r.key, false)}>Feloldás</button>
-              : <button className="btn danger small" disabled={busy} data-testid={`stop-${r.key}-on`} onClick={() => flip(r.key, true)}>STOP</button>}
+          <div key={r.key} data-testid={`stop-${r.key}`} data-on={e.on ? '1' : '0'}>
+            {/* Dani 2026-12-21: egységes kapcsoló – zöld FUT, piros LEÁLLÍTVA; leállítani bárki tud, feloldani csak admin */}
+            <Toggle on={!e.on} onChange={(run) => flip(r.key, !run)} label={r.label} testid={`stop-${r.key}-switch`} busy={busy}
+              disabled={e.on && !isAdmin} onText="FUT" offText="LEÁLLÍTVA"
+              note={<>{r.explain}{e.on && full?.at ? <><br />Leállította: {full.byName ?? '—'}, {when(full.at)}{!isAdmin ? ' · feloldani csak admin tudja' : ''}</> : null}</>} />
           </div>
         );
       })}

@@ -3,10 +3,10 @@ import { q, q1 } from '../db';
 import { ConflictError } from '../errors';
 import type { Role } from '../permissions';
 import { DIMENSIONS } from '../qa-dims';
-import { loadDraft, reportProblems, saveDraft, submitReport, type ReportInput } from '../qa';
+import { loadDraft, reportProblems, revealKey, saveDraft, submitReport, type ReportInput } from '../qa';
 import { budapestDay } from '../time';
 import { slackApi, slackRespond } from './client';
-import { draftFromState, formModal, previewModal, type FormDraft } from './messages';
+import { accessReply, draftFromState, formModal, previewModal, type FormDraft } from './messages';
 import { enqueueThread } from './outbox';
 import { getSlackSettings, type SlackSettings } from './settings';
 
@@ -106,6 +106,31 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
   await q(`INSERT INTO slack_events (id, kind, team_id, channel, slack_user, payload, processed_at, result) VALUES ($1, $2, $3, $4, $5, $6, now(), 'interakció') ON CONFLICT (id) DO NOTHING`,
     [`int:${p.trigger_id ?? p.view?.id ?? Date.now()}:${p.view?.callback_id ?? p.actions?.[0]?.action_id ?? p.type}`, `interakcio:${p.type}`, p.team?.id ?? null, p.channel?.id ?? null, p.user?.id ?? null,
       JSON.stringify({ type: p.type, action: p.actions?.[0]?.action_id, callback: p.view?.callback_id })]).catch(() => undefined);   // csak metaadat (az űrlap szövege nem)
+
+  if (p.type === 'block_actions' && p.actions?.[0]?.action_id === 'qa_get_key') {
+    // „Kulcs / build lekérése” (8.1/2): csak a kijelölt tesztelő, nyitott feladatnál; a válasz privát (ephemeral), nem marad meg a csatornában.
+    // A kulcs nem kerül naplóba, outboxba, adatbázisba (a reveal csak számlál és auditál).
+    if (s.channelId && p.channel?.id && p.channel.id !== s.channelId) return null;
+    if (!p.response_url) return null;
+    const ok = await allowedTester(p, p.actions[0].value ?? '', s);
+    const say = (text: string) => slackRespond(p.response_url!, { response_type: 'ephemeral', replace_original: false, text });
+    if ('error' in ok) { await say(ok.error); return null; }
+    const a = (await q1<{ key_id: string | null; key_approved_at: Date | null; build_url: string; build: string }>(`SELECT key_id, key_approved_at, build_url, build FROM qa_assignments WHERE id = $1`, [ok.a.id]))!;
+    let key: Awaited<ReturnType<typeof revealKey>> | null = null;
+    if (a.key_id && a.key_approved_at) {
+      try { key = await revealKey(ok.a.id, { id: ok.u.id, role: ok.u.role }); } catch (e) {
+        if (!a.build_url) { await say((e as Error).message); return null; }
+      }
+    }
+    if (!key && !a.build_url) {
+      await say(a.key_id && !a.key_approved_at ? 'A kulcs kiadását még nem hagyták jóvá – amint az admin jóváhagyja, itt lekérheted.' : 'Ehhez a feladathoz még nincs kulcs vagy build – szólj az adminnak.');
+      return null;
+    }
+    await audit({ userId: ok.u.id, action: 'qa_access_slack', entityType: 'qa_assignment', entityId: ok.a.id, details: { key: !!key, build: !!a.build_url } });
+    await slackRespond(p.response_url, accessReply({ gameName: ok.a.game_name, key: key?.key ?? null, platform: key?.platform ?? null, expiresOn: key?.expiresOn ?? null, expired: key?.expired ?? false,
+      buildUrl: a.build_url || null, build: a.build, appUrl: (s.appUrl || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''), assignmentId: ok.a.id }));
+    return null;
+  }
 
   if (p.type === 'block_actions') {
     const act = p.actions?.[0];

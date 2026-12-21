@@ -14,6 +14,7 @@ import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSe
 import { getProjSettings } from './project-score-db';
 import { publisherLine, type PubCheck } from './release-watch-util';
 import { devOutreachByGame } from './dev-outreach';
+import { suggestedGames } from './qa-auto';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
@@ -34,6 +35,8 @@ export type GameCard = {
   scout: ScoutCard | null;
   /** csak Admin / Csapattag (különben null) */
   mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
+  /** QA 2. rész: build / kulcs érkezett levélben, és nincs nyitott tesztfeladat – csak Admin / Csapattag kártyáján */
+  qaSuggested?: boolean;
 };
 
 export type ScoutCard = {
@@ -109,6 +112,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     getProjSettings()]);
   const dimsOf = new Map(psDims.map((r) => [r.game_id, r.dims ?? {}]));
   const devOut = await devOutreachByGame(scoutIds);
+  const qaSugg = mailView ? await suggestedGames(ids) : new Set<string>();
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -155,6 +159,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
         messages: ts.reduce((n, t) => n + t.n_in + t.n_out, 0), inbound: ts.reduce((n, t) => n + t.n_in, 0), outbound: ts.reduce((n, t) => n + t.n_out, 0),
         threads: ts.length, lastAt: latest?.last_message_at ? fmtDate(latest.last_message_at) : null,
       } : null,
+      qaSuggested: qaSugg.has(g.id),
     };
   });
 }

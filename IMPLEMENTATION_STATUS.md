@@ -1170,7 +1170,7 @@ Anthropic API-kredittel, havi kerettel („1 igen 2 igen”). A 2. lépésre ado
 - Hivatalos tények (2026-12-20): a Claude API leírásában nincs hang (szöveg, kép, PDF) → a beszédet a telefon alakítja; Safari iOS beszédfelismerés 14.5-től „részleges”, a kezdőképernyős appról a leírás nem szól → **Dani próbája dönti el**.
 - Tesztek: `tests/voice.test.ts` (13); 11 szándékos hibából 11-et elkap; e2e 33. szakasz (a mikrofon útja helyettesítő beszédfelismerővel). vitest 932/932, e2e 719/719 (a main PR #100–#101 beolvasztása után: vitest 960/960, e2e 733/733). Képernyőképek: `kepernyokepek-hang-1/`. Leírás: `docs/HANGASSZISZTENS.md`.
 
-## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – munkaágon
+## 85. Proaktív fejlesztő-megkeresés + „Nem érdekel” + kézbesíthetetlen címek (V1.8 6., 6.1.) – élesítve (PR #103, 2026-12-20)
 Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem erdekel gomb is es akkor lekerul a listarol. Nem kell tiltolistara kerulnie. Egyelore csak admin a tobbi ok.”; a gomb „Mindkét helyre”; indítás: „Ok mehet”.
 - **Menet (migráció 098, `src/lib/dev-outreach.ts`):** Projektkereső → „Érdekel” kártya → „✉ Megkeresés” (csak admin; csak ha a játékkal még nincs levelezésünk, és még nem kerestük meg) →
   kérés a Claude-nak (`GET/POST /api/ingest/dev-outreach`, pendingben `devOutreach.open`; a kézi „Frissítés most” / a gomb a Claude-futást is indítja, 10 percenként max. 1) → a Claude megírja az angol első levelet →
@@ -1187,7 +1187,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - **Válasz:** a fejlesztő válasza a levelezésben → „Válaszolt”, a levelezés a játékhoz kötődik (nem lesz belőle új adatlap); a házon kívül-válasz nem számít. A levelezés a szokásos módon (Claude-választerv, jóváhagyás) megy tovább.
 - **Napi keret:** a creator- és a fejlesztő-megkeresés együtt legfeljebb napi 25 (`OUTREACH_DAILY_LIMIT`), 2–4 perc szünettel; vészleállításnál nem küld; időtúllépésnél „Ellenőrizendő” (a Gmailben jelölő alapján visszakeresi, magától nem küldi újra).
 - Az app magától senkit nem keres meg; levél csak az admin „Elküldöm” gombja után megy ki.
-- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresésre külön utánkövetés nincs – ha nem válaszolnak, a szokásos 3 munkanapos emlékeztető-tervezet készülhet (jóváhagyással), a leírás 5. és 12. nap, max. 2.
+- **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresés utánkövetése – Dani 2026-12-20: „Utánkövetés 5. és 12. nap, maradjon a 25” → lásd 86.
 - Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
 ## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – ÖSSZEVONVA (PR #105, 2026-12-20; élesítés ellenőrizve)
@@ -1204,7 +1204,47 @@ Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja m
 - Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
 - Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
-## 87. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
+## 87. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – munkaágon (2026-12-20)
+Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 5. és 12. nap, maradjon a 25”.
+- **Menet (`src/lib/followup.ts`, `DEV_FOLLOWUP_DAYS`):** ha a levelezés egy általunk elküldött fejlesztő-megkeresésé, és a fejlesztő még nem válaszolt („Elküldve”), az emlékeztető-tervezet
+  az első küldés utáni **5.** és **12. naptári napon** készül (a 3 munkanapos szabály helyett), legfeljebb kettő. A második akkor is csak a 12. napon, ha az elsőt később hagyták jóvá.
+  A szokásos utánkövetés-szabályok maradnak (aktív tervezet mellett nincs, leiratkozott címre nincs, lezáró levél után nincs).
+- **Magától soha nem megy ki:** új önálló küldést tiltó ok `proaktiv` („Emlékeztető a megkeresésünkre – te küldöd el”), akkor is, ha a Claude „utánkövetés” témába sorolja és az Utánkövetés téma be van kapcsolva
+  (CLAUDE.md: megkeresés soha nem automatikus). Döntésre vár kártyán látszik.
+- **Ha a fejlesztő válaszolt** („Válaszolt”): a levelezés a rendes szabály szerint megy tovább (3 munkanap, a téma szerinti önálló küldéssel).
+- A megkereső levelünket nem kell a Claude-nak besorolnia (ismert első megkeresés) – így külső AI módban sem késik az 5. napos emlékeztető.
+- A még nem esedékes megkeresések nem foglalják a feldolgozási helyet (adatbázis-szűrés), így nem szorítják ki a többi emlékeztetőt.
+- **A napi 25 marad** (Dani), közösen a creator-megkeresésekkel. A bejövő levelezés 3 munkanapos emlékeztetője nem változott (arról Dani nem döntött).
+- „Legfeljebb kettő” a leírás (V1.8 5.) szerint – Dani ezt külön nem mondta.
+- Ellenőrzés: `tests/dev-outreach.test.ts` 4 új teszt (14); mutáció 4/4 (tiltó ok, besorolás-kivétel, 5 / 12 nap, kiszorítás).
+
+## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – munkaágon (2026-12-20)
+Dani (az állapotlista-szálon át, szó szerint): „Egy adott slack channelben es az appban is megjelolne a tesztelot kikuldi neki a kulcsot/linket videoval kis leirassal a jatekrol es h hol all a fejlesztes
+es threadbe betesz olyan kerdeseket ami alapjan a tesztelo pontozza es szovegesen is ertekeli … visszajelez az ugyfelnek (h folytatjuk az egyuttmukodest es mi a next step vagy nem folytatjuk tovabb) ha a leirastol elter ird hogy hol”.
+Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Igen, alapból kikapcsolva”; indítás: „Kezdheted”.
+1. **Slack-főüzenet** (`src/lib/slack/*`): játék, rövid leírás (1–3 mondat), hol tart a fejlesztés, a bolt nyilvános trailere, kérdések a threadben. A kulcs és a build-link **csak a kijelölt tesztelőnek**, a „Kulcs / build lekérése”
+   gombra adott privát (ephemeral) válaszban – a csatornába, a naplóba és a kimenő sorba nem kerül. Az appban ugyanúgy (Admin-jóváhagyás után a tesztelő oldalán).
+2. **„Tesztelésre javasolt”** (migráció 102, `src/lib/qa-auto.ts`, `/api/qa/suggestions`): ha a fejlesztő levelében build-link (megbízható tárhelyről), kulcs vagy build-melléklet érkezik, és a játékhoz nincs nyitott
+   tesztfeladat → javaslat a Tesztelés oldalon és a játékkártyán („🧪”), egy kattintással kiosztható vagy elvethető. A nyers kulcs nem kerül a javaslatba; mellékletet az app nem nyit meg.
+   **Tesztelő-profil** (eszköz, VR-tapasztalat, műfaj, ráér-e, egyszerre legfeljebb hány feladat; a tesztelő maga csak a „Ráérek” kapcsolót állítja). **Automatikus kiosztás** a profil szerint: **alapból KI**, csak admin kapcsolja;
+   ha nincs szabad tesztelő, egyszer szól; mellékletnél nem oszt ki magától; a kulcs kiadását továbbra is Admin hagyja jóvá.
+3. **Csatolmány** (migráció 103, `src/lib/qa-files.ts`, `/api/qa/[id]/files`): képernyőkép (PNG / JPEG / WebP a fájl eleje alapján, ≤ 2 MB, ≤ 6 db) + videó- / hibajegy-link (https). Csak a kijelölt tesztelő, nyitott feladatnál;
+   látja ő és Admin / Csapattag. Törlés csak az appból.
+4. **A tesztek Claude-összefoglalója** (migráció 104, `src/lib/qa-feedback.ts`, `/api/ingest/qa-summaries`): a chat a lezárt értékelésekből összefoglalót, megállapításokat és ellentmondásokat ír; minden megállapításhoz
+   szó szerinti idézet kell ugyanabból az értékelésből (különben kiesik), szám csak idézetben lehet. A tesztelő pontjait NEM változtatja. Kártya a feladat és a játék oldalán (Admin / Csapattag); ha azóta új értékelés jött, „régebbi tesztkörről” jelzés.
+   A félúti újrapontozás (Publisher Score 2. lépcső a tesztek után) a meglévő menet szerint.
+5. **Visszajelzés a fejlesztőnek** – új önálló téma `qa_visszajelzes` („Visszajelzés a fejlesztőnek a tesztelés után”, **alapból KI**, kapu nélkül bekapcsolható): ha a tesztkör lezárult (nincs nyitott feladat, nincs átnézetlen kritikus hiba,
+   nem kell újrateszt) és megvan a tesztek utáni Publisher Score: félúti ellenőrzésen átment → „folytatjuk + következő lépés”; nem ment át → „most nem folytatjuk”. A levelet a Claude írja; a levelezés „válaszra vár” lesz.
+   **Nem megy ki magától** (`qa_feltetel`, ember dönt): kritikus hiba, erős eltérés a tesztelők között, szerződés / NDA / kizárólagosság / pénz a levelezésben, „Kell” döntés, nyitott feladat vagy újrateszt, ill. ha a pont azóta változott.
+   Ha a tesztek óta már írtunk a fejlesztőnek, nem készül újabb. „Most nem folytatjuk” után nincs emlékeztető. A tervezet a saját utolsó levelünkre is épülhet (küldéskor nem „frissült szál”).
+**Eltérések a leírástól (Dani tudtával vagy most jelezve):**
+- „Most nem folytatjuk” levél magától is kimehet (Dani: „Magától megy ki”) – a leírás (8. / 9.) szerint ez emberi döntés, és a CLAUDE.md szerint az AI magától nem küld levelet. A téma alapból KI.
+- Videó és fejlesztési állapot a Slack-üzenetben: bővítés (a leírás nem írja).
+- A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
+- „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
+- Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
+
+## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
 
 Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”. Az ok élesben innen nem látható (külső AI módban az „Utolsó AI-hiba” nem jelenik meg).
 - Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.

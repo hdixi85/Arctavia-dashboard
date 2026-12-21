@@ -57,6 +57,8 @@ export async function sendConfigProblems(): Promise<ConfigProblem[]> {
 /** A tervezet a szál legutolsó állapotára épül-e. Válasznál: az utolsó levél a megválaszolt bejövő; utánkövetésnél: a saját utolsó levelünk. */
 function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: Pick<ThreadRow, 'last_message_id' | 'last_inbound_id'>): boolean {
   if (d.source === 'utankovetes') return !!t.last_message_id && d.reply_to_message_id === t.last_message_id;
+  // QA 2. rész (2026-12-20): a tesztelés utáni visszajelzés a saját utolsó levelünkre épülhet (a „kipróbáljuk” után) – friss, ha azóta semmi nem jött
+  if (t.last_message_id && d.reply_to_message_id === t.last_message_id) return true;
   return d.reply_to_message_id === t.last_inbound_id && (!t.last_message_id || t.last_message_id === t.last_inbound_id);
 }
 

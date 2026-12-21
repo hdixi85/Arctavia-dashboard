@@ -1,6 +1,7 @@
 'use client';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { Icon } from './Icon';
 
 /**
  * Vissza gomb. Telepített appban (PWA) nincs böngésző-vissza, ezért minden aloldalon saját gomb van.
@@ -20,7 +21,7 @@ export function BackButton({ href }: { href: string }) {
     <a className="iconbtn" href={href} aria-label="Vissza" data-testid="back" onClick={(e) => {
       e.preventDefault();
       if (steps > 1 && typeof window !== 'undefined' && window.history.length > 1) { steps -= 2; router.back(); } else router.push(href);
-    }}>‹</a>
+    }}><Icon name="back" size={24} /></a>
   );
 }
 

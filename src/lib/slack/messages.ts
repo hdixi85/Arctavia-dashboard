@@ -3,7 +3,8 @@ import { DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
 /**
  * Slack-üzenetek és -űrlapok (Block Kit) – tiszta függvények.
  * A QA-csatornába NEM kerül: nyers kulcs, pénzügyi adat, tárgyalás, privát e-mail, Publisher Score, build/demó link
- * (az lehet bizalmas – a tesztelő az appban, belépve látja). Csak ellenőrzött bolti link mehet.
+ * (az lehet bizalmas – a kijelölt tesztelő a „Kulcs / build lekérése” gombbal privátban, ill. az appban, belépve látja).
+ * Csak ellenőrzött bolti link és a bolt nyilvános trailere mehet (2026-12-20, QA 2. rész).
  */
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const STATUS: Record<string, string> = { assigned: 'tesztelésre vár', in_progress: 'tesztelés folyamatban', submitted: 'értékelés beküldve – átnézésre vár', reviewed: 'átnézve', retest_required: 'újrateszt kell', cancelled: 'visszavonva' };
@@ -11,25 +12,64 @@ const day = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/
 const mention = (slackUser: string | null, name: string) => (slackUser && /^[UW][A-Z0-9]{2,}$/.test(slackUser) ? `<@${slackUser}>` : esc(name));
 
 export type MainData = { assignmentId: string; gameName: string; storeUrl: string | null; platform: string; build: string; genre: string; dueOn: string; status: string;
-  testerName: string; testerSlack: string | null; appUrl: string; retest: boolean };
+  testerName: string; testerSlack: string | null; appUrl: string; retest: boolean;
+  /** a kiosztó rövid leírása a játékról / a feladatról (1–3 mondat; a levelezésből semmi nem kerül ide) */
+  blurb?: string;
+  /** hol tart a fejlesztés (a játék adatlapjáról: megjelent / hamarosan / early access / prototípus, demó) */
+  devStage?: string;
+  /** a bolt nyilvános trailere (Steam / Meta CDN) – privát (pl. nem listázott) videó nem */
+  videoUrl?: string | null;
+  /** van-e lekérhető kulcs vagy build-link (a gomb csak ekkor jelenik meg) */
+  hasAccess?: boolean };
+
+/** Rövid leírás: legfeljebb 3 mondat, 400 karakter – a Slackbe nem kerül hosszú szöveg. */
+export function shortBlurb(s: string): string {
+  const t = (s ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const sentences = t.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [t];
+  const out = sentences.slice(0, 3).join('').trim();
+  return out.length > 400 ? out.slice(0, 399).trimEnd() + '…' : out;
+}
+const safeUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s<>|]+$/.test(u) ? u : null);
 
 export function mainMessage(d: MainData) {
+  const blurb = shortBlurb(d.blurb ?? '');
+  const video = safeUrl(d.videoUrl);
   const lines = [
     [d.platform && `Platform: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
-    d.genre ? `Rövid leírás: ${esc(d.genre)}` : '',
+    d.genre ? `Műfaj: ${esc(d.genre)}` : '',
+    blurb ? `Rövid leírás: ${esc(blurb)}` : '',
+    d.devStage ? `Hol tart a fejlesztés: ${esc(d.devStage)}` : '',
     d.storeUrl ? `Bolti oldal: <${d.storeUrl}|${esc(d.gameName)}>` : '',
-    `Hozzáférés (build / kulcs): biztonságosan az Arctavia appban, a kijelölt tesztelőnek.`,
+    video ? `Videó: <${video}|trailer>` : '',
+    d.hasAccess ? `Hozzáférés (build / kulcs): a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le – csak ő látja, és nem marad meg a csatornában. Az appban is elérhető.`
+      : `Hozzáférés (build / kulcs): biztonságosan az Arctavia appban, a kijelölt tesztelőnek.`,
     `Tesztelő: ${mention(d.testerSlack, d.testerName)} | Határidő: ${day(d.dueOn)} | Státusz: *${STATUS[d.status] ?? d.status}*`,
   ].filter(Boolean);
   const title = `${d.retest ? 'Újrateszt' : 'Új játék tesztelésre'}: ${d.gameName}`;
+  const open = d.status === 'assigned' || d.status === 'in_progress';
   return {
     text: `${title} – tesztelő: ${d.testerName}, határidő: ${d.dueOn}`,
     blocks: [
       { type: 'header', text: { type: 'plain_text', text: title.slice(0, 150) } },
       { type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } },
-      { type: 'actions', elements: [{ type: 'button', action_id: 'qa_open_app', text: { type: 'plain_text', text: 'Tesztfeladat megnyitása' }, url: `${d.appUrl}/teszteles/${d.assignmentId}` }] },
+      { type: 'actions', elements: [
+        ...(d.hasAccess && open ? [{ type: 'button', style: 'primary', action_id: 'qa_get_key', value: d.assignmentId, text: { type: 'plain_text', text: 'Kulcs / build lekérése' } }] : []),
+        { type: 'button', action_id: 'qa_open_app', text: { type: 'plain_text', text: 'Tesztfeladat megnyitása' }, url: `${d.appUrl}/teszteles/${d.assignmentId}` },
+      ] },
     ],
   };
+}
+
+/** Privát (csak a kattintónak látszó, ideiglenes) válasz a „Kulcs / build lekérése” gombra. A kulcs csak itt, a naplóba / outboxba nem kerül. */
+export function accessReply(d: { gameName: string; key: string | null; platform: string | null; expiresOn: string | null; expired: boolean; buildUrl: string | null; build: string; appUrl: string; assignmentId: string }) {
+  const lines = [`*${esc(d.gameName)}* – hozzáférés (csak te látod, és nem marad meg a csatornában):`];
+  if (d.key) lines.push(`Kulcs${d.platform ? ` (${esc(d.platform)})` : ''}: \`${esc(d.key)}\`${d.expiresOn ? ` – lejár: ${d.expiresOn}${d.expired ? ' (LEJÁRT – szólj az adminnak)' : ''}` : ''}`);
+  const url = safeUrl(d.buildUrl) ?? (d.buildUrl && /^http:\/\/[^\s<>|]+$/.test(d.buildUrl) ? d.buildUrl : null);
+  if (url) lines.push(`Build${d.build ? ` (${esc(d.build)})` : ''}: <${url}|letöltés / megnyitás>`);
+  lines.push(`Később az appban is megtalálod: <${d.appUrl}/teszteles/${d.assignmentId}|tesztfeladat>`);
+  const text = lines.join('\n');
+  return { response_type: 'ephemeral', replace_original: false, unfurl_links: false, unfurl_media: false, text };
 }
 
 export function threadIntro(d: { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string }) {
@@ -42,7 +82,7 @@ export function threadIntro(d: { assignmentId: string; testerSlack: string | nul
         { type: 'button', style: 'primary', action_id: 'qa_open_form', value: d.assignmentId, text: { type: 'plain_text', text: 'Értékelés kitöltése' } },
         { type: 'button', action_id: 'qa_open_app', text: { type: 'plain_text', text: 'Tesztfeladat megnyitása' }, url: `${d.appUrl}/teszteles/${d.assignmentId}` },
       ] },
-      { type: 'context', elements: [{ type: 'mrkdwn', text: 'A kulcsot és a buildet az appban, belépve éred el (ide nem kerül). A beküldött értékelés utólag nem módosítható.' }] },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'A kulcsot és a buildet a főüzenet „Kulcs / build lekérése” gombjával (csak te látod) vagy az appban, belépve éred el – ide nem kerül. A képernyőképet / videót az appban csatolhatod. A beküldött értékelés utólag nem módosítható.' }] },
     ],
   };
 }

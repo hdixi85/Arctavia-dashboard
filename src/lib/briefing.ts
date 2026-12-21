@@ -64,11 +64,17 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     if (d && (d.edited || pending)) return { draftId: d.id, edited: true };
     // a válasz mindig a szál legutolsó bejövő levelére szól (ugyanaz, amit a küldés frissnek tekint: mail_threads.last_inbound_id)
     const lastIn = (await c.query<MessageRow>(`SELECT m.* FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId])).rows[0];
+    // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél, ha a levelezés utolsó levele a miénk (pl. „kipróbáljuk”), és az a visszajelzés
+    // előtt ment ki, a tervezet arra épül (mint az emlékeztető) – különben a küldés „új levél érkezett” miatt tiltva maradna. Címzett: a partner (lastIn).
+    const fbAt = (await c.query<{ at: string | null }>(`SELECT max(created_at) AS at FROM qa_feedback WHERE thread_id = $1 AND status = 'var'`, [threadId])).rows[0]?.at ?? null;
+    const fbTarget = fbAt ? (await c.query<{ id: string }>(`SELECT m.id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
+        WHERE t.id = $1 AND m.direction = 'out' AND t.last_message_id IS DISTINCT FROM t.last_inbound_id AND m.sent_at <= $2`, [threadId, fbAt])).rows[0]?.id ?? null : null;
     if (d) {
       const v = d.version + 1;
       // 2026-12-15 (Battle Chicks): az átírt tervezet eddig a régi levélre és a régi címzettekre szólt → a küldés „elavult” miatt tiltva maradt.
       // Ha közben újabb bejövő levél jött, a tervezet arra szóljon, a rendszer által adott címzettekkel (kézzel szerkesztetthez nem nyúlunk – lásd fent).
-      const retarget = d.source !== 'utankovetes' && !!lastIn && d.reply_to_message_id !== lastIn.id;
+      const target = fbTarget ?? lastIn?.id;
+      const retarget = d.source !== 'utankovetes' && !!lastIn && d.reply_to_message_id !== target;
       const r = retarget ? defaultRecipients(lastIn, false, cfg.fromAddress) : { to: d.to_addrs, cc: d.cc_addrs };
       const replyAll = retarget ? false : d.reply_all;
       await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, source = CASE WHEN source IN ('utankovetes', 'kezi') THEN source ELSE 'ai' END, ai_fallback = false,
@@ -77,9 +83,9 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
           -- (az új levelet a szerveroldali jogi / pénzügyi ellenőrzés a küldés előtt ugyanúgy megnézi). Ugyanarra a levélre írt szövegnél megmarad.
           risk_flags = CASE WHEN $11 THEN '{}'::text[] ELSE risk_flags END, risk_note = CASE WHEN $11 THEN '' ELSE risk_note END,
           decision_deadline = CASE WHEN $11 THEN NULL ELSE decision_deadline END, updated_at = now() WHERE id = $1`,
-        [d.id, body, lang, summary.slice(0, 300), v, draftTags(body), retarget ? lastIn.id : d.reply_to_message_id, r.to, r.cc, replyAll, retarget]);
+        [d.id, body, lang, summary.slice(0, 300), v, draftTags(body), retarget ? target : d.reply_to_message_id, r.to, r.cc, replyAll, retarget]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1,$2,$3,$4,$5,$6)`, [d.id, v, body, r.to, r.cc, replyAll]);
-      if (retarget) await audit({ action: 'draft_retargeted', entityType: 'draft', entityId: d.id, details: { from: d.reply_to_message_id, to: lastIn.id } }, c);
+      if (retarget) await audit({ action: 'draft_retargeted', entityType: 'draft', entityId: d.id, details: { from: d.reply_to_message_id, to: target } }, c);
       await c.query(`UPDATE mail_threads SET ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
       return { draftId: d.id, edited: false };
     }
@@ -88,14 +94,16 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     if (!lastIn) return { draftId: null, edited: false };
     // 2026-12-17: amíg a chat dolgozott, válaszoltunk (pl. a Gmailből), vagy ember lezárta a levelezést → nem nyitjuk újra, nem készül új tervezet
     // 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás (az info@-ról) nem válasz (PR #90) – különben a chat válasza minden futásban elveszne
+    // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél a visszajelzés létrejötte ELŐTT küldött levelünk (pl. „kipróbáljuk”) nem válasz rá
     const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[] }>(
-      `SELECT from_addr, to_addrs, cc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2`, [threadId, lastIn.sent_at])).rows : [];
+      `SELECT from_addr, to_addrs, cc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)`,
+      [threadId, lastIn.sent_at, fbAt])).rows : [];
     const realReply = outs.some((m) => { const rc = [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])];
       return !(normEmail(m.from_addr) === normEmail(cfg.fromAddress) && rc.length > 0 && rc.every((a) => isTeamAddress(a))); });
     if (realReply || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'ai',$9) RETURNING id`, [threadId, lastIn.id, lang, summary.slice(0, 300), /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`, body, r.to, r.cc, draftTags(body)]);
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,'ai',$9) RETURNING id`, [threadId, fbTarget ?? lastIn.id, lang, summary.slice(0, 300), /^re:/i.test(t.subject) ? t.subject : `Re: ${t.subject}`, body, r.to, r.cc, draftTags(body)]);
     await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all) VALUES ($1, 1, $2, $3, $4, false)`, [ins.rows[0].id, body, r.to, r.cc]);
     await c.query(`UPDATE mail_threads SET state = 'valaszra_var', ${CLEAR_PENDING} WHERE id = $1`, [threadId]);
     return { draftId: ins.rows[0].id, edited: false };

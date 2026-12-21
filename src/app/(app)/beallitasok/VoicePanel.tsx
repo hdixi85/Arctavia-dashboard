@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Toggle } from '@/components/Toggle';
 import { api } from '@/components/api';
 
 /** Hangasszisztens (az appba építve, „A”): be/ki + havi keret – csak admin. A költés becslés a listaár alapján. */
@@ -17,8 +18,7 @@ export function VoicePanel({ on, cap, spent, hasKey, lastError }: { on: boolean;
   };
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="voice-panel">
-      <label className="checkline"><input type="checkbox" checked={v} onChange={async (e) => { const n = e.target.checked; setV(n); if (!(await save({ on: n }))) setV(!n); }} data-testid="voice-toggle" />
-        <span><b>Hangasszisztens bekapcsolva</b> (Ma oldal → 🎙️; Admin és Csapattag kérdezhet)</span></label>
+      <Toggle on={v} onChange={async (n) => { setV(n); if (!(await save({ on: n }))) setV(!n); }} testid="voice-toggle" label="Hangasszisztens" note="Ma oldal → 🎙️; Admin és Csapattag kérdezhet" />
       <div className="tiny muted"><b>Alapból kikapcsolva.</b> Próbaüzem: csak olvas – levelet nem küld, semmit nem módosít. A Claude API-t hívja (Sonnet 5.5), ezért kredit kell hozzá;
         a külső AI módtól független, a levélfeldolgozás marad a chatnél. A vészleállítás itt is megállít.</div>
       {!hasKey && <div className="alert warn small" data-testid="voice-nokey">Nincs beállítva az <code>ANTHROPIC_API_KEY</code> (Render → web szolgáltatás → Environment) – kulcs nélkül nem tud válaszolni.</div>}
