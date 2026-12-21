@@ -176,6 +176,7 @@ try {
   // UI 11. szakasz (Dani 2026-12-21): rezgő visszajelzés kapcsolója (készülékenként) + fő témánként más fejléckép
   check('Beállítások: „Rezgés koppintáskor” kapcsoló (alapból BE, készülékenként)', await page.isChecked('[data-testid=haptic-toggle]'));
   await page.click('[data-testid=haptic-test]');
+  check('látható koppintás-visszajelzés: a gombok benyomódnak (transform-átmenet)', ((await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=haptic-test]')).transitionProperty)) ?? '').includes('transform'));
   check('Rezgés kipróbálása: iPhone-on a rendszer-kapcsolós mód fut (a vibrate nem nyeli el), nem marad rejtett elem',
     /iPhone-mód/.test((await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? '') && (await page.locator('label input[switch]').count()) === 0);
   {
