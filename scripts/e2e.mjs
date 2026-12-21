@@ -184,6 +184,11 @@ try {
     // ügyféloldali váltás után is (az alsó menüvel)
     await page.click('.tabbar a[href="/levelek"]'); await page.waitForURL('**/levelek', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(300);
     check('fejléckép: az alsó menüvel váltva is a téma képe', (await page.evaluate(() => document.documentElement.dataset.section)) === 'levelezes');
+    // Dani 2026-12-21: az „A” betű a Ma oldalra visz, az „ARCTAVIA ˅” a menüt nyitja
+    await page.goto(BASE + '/jatekok'); await page.click('[data-testid=brand-home]'); await page.waitForURL('**/ma', { timeout: 10000 }).catch(() => null);
+    const onMa = new URL(page.url()).pathname === '/ma';
+    await page.click('[data-testid=app-menu-button]'); const menuOpen = await page.isVisible('[data-testid=app-menu]'); await page.keyboard.press('Escape');
+    check('„A” betű → Ma oldal; az „ARCTAVIA ˅” a menüt nyitja', onMa && menuOpen, page.url());
     await page.goto(BASE + '/beallitasok');
   }
   await page.goto(BASE + '/beallitasok?f=levelezes');   // UI 8. szakasz: a Beállítások fülekre bontva

@@ -580,3 +580,8 @@ html, body { letter-spacing: 0; line-height: 1.5; }
 .toptabs a { letter-spacing: 0; }
 .appmenu-group a > svg:last-child { margin-left: auto; flex: none; }
 .appmenu-group h2 a { flex: 1; }
+/* „A” betű → Ma oldal; mellette a felirat / nyíl nyitja a menüt */
+.brandwrap { display: inline-flex; align-items: center; gap: 0; min-width: 0; }
+.brandhome { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 44px; margin-left: -6px; padding: 0 4px 0 6px; color: inherit; border-radius: 12px; }
+.brandwrap button.brand.menubtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 8px; }
+.brandwrap .iconbtn.menubtn { min-width: 32px; padding: 0 2px; }

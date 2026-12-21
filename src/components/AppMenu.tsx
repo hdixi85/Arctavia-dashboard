@@ -9,13 +9,19 @@ import { groupsFor } from './nav';
 
 const OPEN_EVENT = 'arctavia:app-menu';
 
-/** A fejléc Arctavia-logója: koppintásra lenyílik az agent-csoportos menü (Dani 2026-12-20). */
+/**
+ * A fejléc Arctavia-logója. Az „A” betű a Ma oldalra visz (Dani 2026-12-21: „az A betűre kattintva visszahozna a főoldalra”);
+ * az „ARCTAVIA ˅” felirat / nyíl nyitja az agent-csoportos menüt (Dani 2026-12-20). Akinek nincs Ma oldala, a proxy a saját kezdőoldalára viszi.
+ */
 export function MenuButton({ withName = false }: { withName?: boolean }) {
   return (
-    <button type="button" className={withName ? 'brand menubtn' : 'iconbtn menubtn'} aria-haspopup="dialog" aria-label="Menü – az app részei" data-testid="app-menu-button"
-      onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
-      <ArctaviaLogo />{withName && <span>ARCTAVIA</span>}<Icon name="down" size={16} stroke={2} className="menubtn-chev" />
-    </button>
+    <span className="brandwrap">
+      <Link href="/ma" className="brandhome" aria-label="Főoldal (Ma)" data-testid="brand-home"><ArctaviaLogo /></Link>
+      <button type="button" className={withName ? 'brand menubtn' : 'iconbtn menubtn'} aria-haspopup="dialog" aria-label="Menü – az app részei" data-testid="app-menu-button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
+        {withName && <span>ARCTAVIA</span>}<Icon name="down" size={16} stroke={2} className="menubtn-chev" />
+      </button>
+    </span>
   );
 }
 
