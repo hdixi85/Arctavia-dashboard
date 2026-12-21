@@ -30,7 +30,8 @@ const CONV_IDLE_MIN = 30;                        // ennyi perc csend után új b
 
 export type VoiceUser = { id: string; name: string; role: Role };
 export class VoiceError extends Error {
-  constructor(public code: 'OFF' | 'ROLE' | 'PAUSED' | 'BUDGET' | 'NO_KEY' | 'HTTP' | 'BAD_INPUT', message: string) { super(message); this.name = 'VoiceError'; }
+  /** detail: a technikai ok (pl. az API hibaüzenete) – csak a naplóba / az admin Beállításaiba, nem a felolvasott mondatba */
+  constructor(public code: 'OFF' | 'ROLE' | 'PAUSED' | 'BUDGET' | 'NO_KEY' | 'HTTP' | 'BAD_INPUT', message: string, public detail?: string) { super(message); this.name = 'VoiceError'; }
 }
 
 async function setting<T>(key: string): Promise<T | null> {
@@ -53,8 +54,14 @@ export async function voiceSpent(): Promise<number> {
     WHERE purpose = $1 AND at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' GROUP BY model`, [VOICE_PURPOSE]);
   return rows.reduce((s, r) => { const p = PRICE_PER_MTOK[r.model] ?? PRICE_PER_MTOK[VOICE_MODEL]; return s + (Number(r.i) * p.in + Number(r.o) * p.out) / 1e6; }, 0);
 }
+/** Az utolsó hiba pontos (technikai) szövege – az admin a Beállításokban látja, hogy a hibát meg lehessen keresni (7 napon belül). */
+export async function voiceLastError(): Promise<{ at: string; error: string } | null> {
+  return q1<{ at: string; error: string }>(`SELECT at, error FROM (
+      SELECT at, error FROM ai_calls WHERE purpose = $1 AND NOT ok AND error IS NOT NULL AND at > now() - interval '7 days'
+      UNION ALL SELECT t.at, t.error FROM voice_turns t WHERE t.error IS NOT NULL AND t.at > now() - interval '7 days') x ORDER BY at DESC LIMIT 1`, [VOICE_PURPOSE]);
+}
 export async function voiceStatus() {
-  return { on: await voiceEnabled(), cap: await voiceCap(), spent: await voiceSpent(), hasKey: !!process.env.ANTHROPIC_API_KEY };
+  return { on: await voiceEnabled(), cap: await voiceCap(), spent: await voiceSpent(), hasKey: !!process.env.ANTHROPIC_API_KEY, lastError: await voiceLastError() };
 }
 export async function setVoiceSettings(s: { on?: boolean; cap?: number }, userId: string) {
   if (typeof s.on === 'boolean') {
@@ -112,12 +119,14 @@ async function logCall(model: string, ok: boolean, i: number, o: number, error: 
     [model, VOICE_PURPOSE, ok, i, o, error]).catch(() => {});
 }
 
-async function callApi(messages: Msg[], system: string, tools: unknown[]): Promise<ApiResp> {
+let fallbackOff = false;   // ha a fiók / API nem fogadja el a fallbacks mezőt, a folyamat végéig nélküle hívunk
+async function callApi(messages: Msg[], system: string, tools: unknown[], retry = true): Promise<ApiResp> {
+  const withFallback = !fallbackOff;
   const headers: Record<string, string> = { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY ?? '', 'anthropic-version': API_VERSION,
-    'anthropic-beta': 'server-side-fallback-2026-07-01' };
+    ...(withFallback ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}) };
   if (process.env.ANTHROPIC_WORKSPACE_ID) headers['anthropic-workspace-id'] = process.env.ANTHROPIC_WORKSPACE_ID;
   // Sonnet 5.5: a gondolkodás nem kapcsolható ki; beszélgetéshez alacsony erőfeszítés (gyorsabb, olcsóbb). Elutasításnál a szerver másik modellre vált (fallbacks).
-  const body = JSON.stringify({ model: VOICE_MODEL, max_tokens: 4000, system, tools, messages, output_config: { effort: 'low' }, fallbacks: 'default' });
+  const body = JSON.stringify({ model: VOICE_MODEL, max_tokens: 4000, system, tools, messages, output_config: { effort: 'low' }, ...(withFallback ? { fallbacks: 'default' } : {}) });
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 45_000);
   try {
@@ -127,15 +136,18 @@ async function callApi(messages: Msg[], system: string, tools: unknown[]): Promi
     if (!r.ok) {
       const msg = `Anthropic API ${r.status}: ${j?.error?.message ?? 'ismeretlen hiba'}`.slice(0, 300);
       await logCall(VOICE_MODEL, false, i, o, msg);
+      // 400 a fallbacks miatt (pl. a fiókban nem elérhető): egyszer újra, nélküle
+      if (r.status === 400 && withFallback && retry && /fallback|beta|extra inputs/i.test(msg)) { fallbackOff = true; clearTimeout(timer); return callApi(messages, system, tools, false); }
       await aiHttpFailure(r.status, msg);
-      throw new VoiceError('HTTP', /credit balance|billing/i.test(msg) ? 'Elfogyott az Anthropic-kredit, ezért most nem tudok válaszolni.' : 'Most nem érem el a Claude-ot. Kérlek, próbáld újra.');
+      throw new VoiceError('HTTP', /credit balance|billing/i.test(msg) ? 'Elfogyott az Anthropic-kredit, ezért most nem tudok válaszolni.' : 'Most nem érem el a Claude-ot. Kérlek, próbáld újra.', msg);
     }
     await logCall(VOICE_MODEL, j?.stop_reason !== 'refusal', i, o, j?.stop_reason === 'refusal' ? 'refusal' : null);
     return j ?? {};
   } catch (e) {
     if (e instanceof VoiceError) throw e;
     await logCall(VOICE_MODEL, false, 0, 0, (e as Error).name === 'AbortError' ? 'időtúllépés' : 'hálózati hiba');
-    throw new VoiceError('HTTP', (e as Error).name === 'AbortError' ? 'Túl sokáig tartott a válasz. Kérlek, kérdezd újra.' : 'Most nem érem el a Claude-ot. Kérlek, próbáld újra.');
+    throw new VoiceError('HTTP', (e as Error).name === 'AbortError' ? 'Túl sokáig tartott a válasz. Kérlek, kérdezd újra.' : 'Most nem érem el a Claude-ot. Kérlek, próbáld újra.',
+      (e as Error).name === 'AbortError' ? 'Időtúllépés (45 mp) az Anthropic API-nál.' : `Hálózati hiba: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
   } finally { clearTimeout(timer); }
 }
 
@@ -243,7 +255,10 @@ export async function voiceTurn(u: VoiceUser, input: string, opts: { conversatio
     }
   } catch (e) {
     const msg = e instanceof VoiceError ? e.message : 'Váratlan hiba történt. Kérlek, próbáld újra.';
-    await q(`INSERT INTO voice_turns (conversation_id, role, text, tools, error) VALUES ($1, 'assistant', $2, $3, $2)`, [conversationId, msg, used]);
+    if (!(e instanceof VoiceError)) console.error(e);
+    // a naplóba a technikai ok is (az admin a Beállításokban látja) – a felhasználó a kimondható mondatot hallja
+    const detail = e instanceof VoiceError ? (e.detail ?? `${e.code}: ${e.message}`) : `Váratlan hiba: ${String((e as Error)?.message ?? e).slice(0, 300)}`;
+    await q(`INSERT INTO voice_turns (conversation_id, role, text, tools, error) VALUES ($1, 'assistant', $2, $3, $4)`, [conversationId, msg, used, detail]);
     await q(`UPDATE voice_conversations SET last_at = now() WHERE id = $1`, [conversationId]);
     return { conversationId, reply: msg, tools: used, error: e instanceof VoiceError ? e.code : 'HTTP' };
   }

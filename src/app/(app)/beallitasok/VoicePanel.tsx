@@ -4,7 +4,7 @@ import { Toggle } from '@/components/Toggle';
 import { api } from '@/components/api';
 
 /** Hangasszisztens (az appba építve, „A”): be/ki + havi keret – csak admin. A költés becslés a listaár alapján. */
-export function VoicePanel({ on, cap, spent, hasKey }: { on: boolean; cap: number; spent: number; hasKey: boolean }) {
+export function VoicePanel({ on, cap, spent, hasKey, lastError }: { on: boolean; cap: number; spent: number; hasKey: boolean; lastError?: { at: string; error: string } | null }) {
   const [v, setV] = useState(on);
   const [c, setC] = useState(String(cap));
   const [saved, setSaved] = useState(cap);   // a mentett keret (a kiírás ezt mutatja, nem a betöltéskorit)
@@ -28,6 +28,8 @@ export function VoicePanel({ on, cap, spent, hasKey }: { on: boolean; cap: numbe
         <button className="btn small" onClick={() => save({ cap: Number(c) })} disabled={!(Number(c) >= 1 && Number(c) <= 1000)} data-testid="voice-cap-save">Mentés</button>
       </div>
       <div className="small" data-testid="voice-spent">E havi becsült költés: {spent.toFixed(2).replace('.', ',')} / {saved} USD (listaár alapján). A keret elérésekor a hónap végéig nem válaszol.</div>
+      {lastError && <div className="alert warn small" data-testid="voice-last-error" style={{ overflowWrap: 'anywhere' }}>
+        <b>Utolsó hiba</b> ({new Date(lastError.at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', dateStyle: 'short', timeStyle: 'short' })}): {lastError.error}</div>}
       {msg && <div className="tiny muted" role="status">{msg}</div>}
     </div>
   );
