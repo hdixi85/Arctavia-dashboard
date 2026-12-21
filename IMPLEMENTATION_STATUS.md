@@ -1204,7 +1204,7 @@ Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja m
 - Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
 - Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
-## 87. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – munkaágon (2026-12-20)
+## 87. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – összevonva, PR #106 (2026-12-21)
 Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 5. és 12. nap, maradjon a 25”.
 - **Menet (`src/lib/followup.ts`, `DEV_FOLLOWUP_DAYS`):** ha a levelezés egy általunk elküldött fejlesztő-megkeresésé, és a fejlesztő még nem válaszolt („Elküldve”), az emlékeztető-tervezet
   az első küldés utáni **5.** és **12. naptári napon** készül (a 3 munkanapos szabály helyett), legfeljebb kettő. A második akkor is csak a 12. napon, ha az elsőt később hagyták jóvá.
@@ -1218,7 +1218,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 
 - „Legfeljebb kettő” a leírás (V1.8 5.) szerint – Dani ezt külön nem mondta.
 - Ellenőrzés: `tests/dev-outreach.test.ts` 4 új teszt (14); mutáció 4/4 (tiltó ok, besorolás-kivétel, 5 / 12 nap, kiszorítás).
 
-## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – munkaágon (2026-12-20)
+## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – összevonva, PR #106 (2026-12-21)
 Dani (az állapotlista-szálon át, szó szerint): „Egy adott slack channelben es az appban is megjelolne a tesztelot kikuldi neki a kulcsot/linket videoval kis leirassal a jatekrol es h hol all a fejlesztes
 es threadbe betesz olyan kerdeseket ami alapjan a tesztelo pontozza es szovegesen is ertekeli … visszajelez az ugyfelnek (h folytatjuk az egyuttmukodest es mi a next step vagy nem folytatjuk tovabb) ha a leirastol elter ird hogy hol”.
 Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Igen, alapból kikapcsolva”; indítás: „Kezdheted”.
@@ -1243,6 +1243,7 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
 - „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
 - Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
+- Élesítés (Dani: „Igen, élesítheted”, 2026-12-21): PR #106; web + worker success, `/api/health` 200, `/teszteles`, `/ma` 307 (8 bájt), `GET /api/qa/suggestions`, `PUT /api/settings/qa-auto`, `POST /api/qa/…/files` belépés nélkül 401 (JSON nélkül 415 – a meglévő CSRF-védelem, a belépés előtt), `GET /api/ingest/qa-summaries` él, a pendingben `qaSummaries`. A levélfeldolgozó ütemezett feladat promptja kiegészítve (3t játéktesztek összefoglalója, qaFeedback a 2. lépésben és a jelentésben; a cron változatlan).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
