@@ -1262,7 +1262,7 @@ de ha nem valaszol ra 24h belul akkor az altala javasolt szerint megy”; itt: �
    árfolyam, 3 fő ok mellette és 3 fő kockázat, tesztek (darab, medián, kritikus hiba, Claude-összefoglaló), versenytársak, következő lépés. Csak admin.
 5. **Mérés**: a javaslatok sorsa (elfogadva / felülbírálva / magától / nyitott) a Beállításokban; a döntésnél „magától (24 óra után, az app javaslata)” jelölés.
 **Eltérések a leírástól:** a 24 órás automatikus „Nem kell” / „További adat” Dani döntése (a leírás szerint a végső döntés ember); a ±10%-os sáv Dani kérése (a leírásban nincs).
-- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd).
+- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd); e2e 14 új pont. Teljes: vitest 1030/1030, e2e 790/790 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-26/`.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

@@ -41,7 +41,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
   };
   return (
     <div className="stack" data-testid="ps-settings">
-      <div className="small muted">Lépcsők (a te döntésed, 2026-12-16): első szűrés 40, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
+      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>

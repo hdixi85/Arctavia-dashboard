@@ -65,7 +65,7 @@ export type ScoutCard = {
 
 /**
  * „Menjünk tovább?” – csak a Publisher Score-ból és az emberi döntésből (nem kitalált szöveg). Az emberi döntés mindig előbbre való.
- * A lépések (Dani 2026-12-16): első szűrés 40 (QA előtt), félúti ellenőrzés 60 (beküldött QA után), végső kapu 80.
+ * A lépések (Dani 2026-12-16; 12-17: 45): első szűrés 45 (QA előtt), félúti ellenőrzés 60 (beküldött QA után), végső kapu 80.
  */
 const GROUP: Record<string, string> = { pc: 'PC', vr: 'VR / Quest', mobil: 'Mobil', egyeb: 'Egyéb platform' };
 
