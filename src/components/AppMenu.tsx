@@ -9,13 +9,19 @@ import { groupsFor } from './nav';
 
 const OPEN_EVENT = 'arctavia:app-menu';
 
-/** A fejléc Arctavia-logója: koppintásra lenyílik az agent-csoportos menü (Dani 2026-12-20). */
+/**
+ * A fejléc Arctavia-logója. Az „A” betű a Ma oldalra visz (Dani 2026-12-21: „az A betűre kattintva visszahozna a főoldalra”);
+ * az „ARCTAVIA ˅” felirat / nyíl nyitja az agent-csoportos menüt (Dani 2026-12-20). Akinek nincs Ma oldala, a proxy a saját kezdőoldalára viszi.
+ */
 export function MenuButton({ withName = false }: { withName?: boolean }) {
   return (
-    <button type="button" className={withName ? 'brand menubtn' : 'iconbtn menubtn'} aria-haspopup="dialog" aria-label="Menü – az app részei" data-testid="app-menu-button"
-      onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
-      <ArctaviaLogo />{withName && <span>ARCTAVIA</span>}<Icon name="down" size={16} stroke={2} className="menubtn-chev" />
-    </button>
+    <span className="brandwrap">
+      <Link href="/ma" className="brandhome" aria-label="Főoldal (Ma)" data-testid="brand-home"><ArctaviaLogo /></Link>
+      <button type="button" className={withName ? 'brand menubtn' : 'iconbtn menubtn'} aria-haspopup="dialog" aria-label="Menü – az app részei" data-testid="app-menu-button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
+        {withName && <span>ARCTAVIA</span>}<Icon name="down" size={16} stroke={2} className="menubtn-chev" />
+      </button>
+    </span>
   );
 }
 
@@ -46,10 +52,10 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
         </div>
         {groups.map((g) => (
           <section key={g.id} className="appmenu-group" data-testid={`app-menu-${g.id}`}>
-            <h2><Icon name={g.icon} size={19} />{g.label}</h2>
+            <h2><Link href={g.items[0].href} onClick={() => setOpen(false)} data-testid={`app-menu-head-${g.id}`}><Icon name={g.icon} size={19} />{g.label}<Icon name="next" size={15} stroke={2} /></Link></h2>
             {g.items.map((it) => (
               <Link key={it.href} href={it.href} aria-current={isOn(it.href) ? 'page' : undefined} onClick={() => setOpen(false)}>
-                <span>{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
+                <span>{it.settings && <Icon name="settings" size={17} />}{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
               </Link>
             ))}
           </section>

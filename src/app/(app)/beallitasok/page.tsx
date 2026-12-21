@@ -24,6 +24,7 @@ import { decisionStats, getPsSettings, suggestedAnchors } from '@/lib/publisher-
 import { ownCalibration } from '@/lib/ps-data';
 import { getThresholds } from '@/lib/games/competitor-alerts';
 import { PushToggle } from './PushToggle';
+import { HapticToggle } from './HapticToggle';
 import { AutoReadToggle } from './AutoReadToggle';
 import { McpPanel } from './McpPanel';
 import { VoicePanel } from './VoicePanel';
@@ -85,7 +86,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card"><PasswordForm /></div>
         <a className="card small row dlink" href="/beallitasok/ketlepcsos" data-testid="mfa-link">🔐 <b>Kétlépcsős belépés</b> – {user.mfa ? 'bekapcsolva' : 'kikapcsolva'}<span className="spacer" />›</a>
         {user.role === 'tesztelo' && <><div className="section-title">Értesítések</div>
-        <div className="card"><PushToggle /></div></>}
+        <div className="card"><PushToggle /></div>
+        <div className="card"><HapticToggle /></div></>}
         <LogoutButton />
       </div>
     </>
@@ -181,7 +183,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
         <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
         {user.role === 'admin' && <><div className="section-title" id="hangasszisztens">Hangasszisztens (az appban)</div>
-        <div className="card"><VoicePanel {...await voiceStatus()} /></div></>}
+        <div className="card"><VoicePanel {...JSON.parse(JSON.stringify(await voiceStatus()))} /></div></>}
         {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
         <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
 
@@ -194,6 +196,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         <div className="section-title">Értesítések</div>
         <div className="card"><PushToggle /></div>
+        <div className="card"><HapticToggle /></div>
 
         <div className="section-title">Tevékenységnapló (legutóbbi 40)</div>
         <div className="card" style={{ overflowX: 'auto' }}>

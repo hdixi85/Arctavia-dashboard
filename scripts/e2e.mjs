@@ -173,6 +173,24 @@ try {
     && (await page.locator('[data-testid=running-row]:not([data-status])').count()) === 0 && (await page.locator('[data-testid^=set-tab-]').count()) === 4
     && (await page.locator('[data-testid=stop-email-switch][role=switch]').count()) === 1);
   check('a napló rögzíti a jóváhagyást', await page.isVisible('text=Küldés jóváhagyva'));
+  // UI 11. szakasz (Dani 2026-12-21): rezgő visszajelzés kapcsolója (készülékenként) + fő témánként más fejléckép
+  check('Beállítások: „Rezgés koppintáskor” kapcsoló (alapból BE, készülékenként)', await page.isChecked('[data-testid=haptic-toggle]'));
+  {
+    const heroOf = async (u) => { await page.goto(BASE + u); return page.evaluate(() => [document.documentElement.dataset.section, getComputedStyle(document.documentElement).getPropertyValue('--hero-img')]); };
+    const [sMa, iMa] = await heroOf('/ma'); const [sLev, iLev] = await heroOf('/levelek'); const [sJat, iJat] = await heroOf('/jatekok'); const [sKr, iKr] = await heroOf('/kreatorok');
+    check('fejléckép fő témánként: Ma = Kapu + Nap, Levelezés = Hegyek, Projektek / Játékok = Orbit, Marketing = Titán',
+      sMa === 'ma' && iMa.includes('/theme/kapu-nap/') && sLev === 'levelezes' && iLev.includes('/theme/hegyek/') && sJat === 'projektek' && iJat.includes('/theme/orbit/')
+      && sKr === 'marketing' && iKr.includes('/theme/titan/'), [sMa, iMa, sLev, iLev, sJat, iJat, sKr, iKr].join(' | '));
+    // ügyféloldali váltás után is (az alsó menüvel)
+    await page.click('.tabbar a[href="/levelek"]'); await page.waitForURL('**/levelek', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(300);
+    check('fejléckép: az alsó menüvel váltva is a téma képe', (await page.evaluate(() => document.documentElement.dataset.section)) === 'levelezes');
+    // Dani 2026-12-21: az „A” betű a Ma oldalra visz, az „ARCTAVIA ˅” a menüt nyitja
+    await page.goto(BASE + '/jatekok'); await page.click('[data-testid=brand-home]'); await page.waitForURL('**/ma', { timeout: 10000 }).catch(() => null);
+    const onMa = new URL(page.url()).pathname === '/ma';
+    await page.click('[data-testid=app-menu-button]'); const menuOpen = await page.isVisible('[data-testid=app-menu]'); await page.keyboard.press('Escape');
+    check('„A” betű → Ma oldal; az „ARCTAVIA ˅” a menüt nyitja', onMa && menuOpen, page.url());
+    await page.goto(BASE + '/beallitasok');
+  }
   await page.goto(BASE + '/beallitasok?f=levelezes');   // UI 8. szakasz: a Beállítások fülekre bontva
   const appr = Number(await page.textContent('[data-testid=m-approvals]'));
   check('mérőszámok: jóváhagyások száma', appr >= 3, String(appr));
@@ -776,6 +794,7 @@ try {
   await page.waitForSelector('[data-testid=games]');
   check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
   // 2026-12-20 (a fejlesztő szál jelezte): a „Minden állapot” kiválasztható (eddig az üres érték kimaradt a címsorból, és visszaállt „Aktív”-ra)
+  { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.selectOption('[data-testid=g-stage]', 'minden');
   await page.waitForURL(/s=minden/, { timeout: 10000 }).catch(() => null);
   await page.waitForSelector('[data-testid=games]');
@@ -822,6 +841,7 @@ try {
       check('„A többi játék” lenyitva mutatja a többit', await page.locator('[data-testid=games-more] [data-testid=game-card]').first().isVisible());
     }
   }
+  { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.click('[data-testid=gp-vr]');
   await page.waitForURL('**p=vr**');
   const vrCards = await page.locator('[data-testid=game-card]').allTextContents();
@@ -1340,6 +1360,7 @@ try {
     && (await one(`SELECT count(*)::int AS n FROM sales_monthly WHERE game_id = $1`, [grId])).n === 2);
   await page.screenshot({ path: `${SHOTS}/p16d-sajat-adat-adatlap.png`, fullPage: true });
   await page.goto(BASE + '/jatekok?s=');
+  { const f = page.locator('[data-testid=add-game-box]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');
   await page.click('[data-testid=add-game]');
@@ -1352,6 +1373,7 @@ try {
 
   // 15c) Új vizsgált Quest VR-játékok (Dani 2026-12-17): SideQuest-link kézzel → külön nézet, „x / 60” helye, Érdekel / Nem érdekel módosítható, szűrhető; levél és feladat nincs
   for (const [u, n] of [['https://sidequestvr.com/app/990001/e2e-scout-alpha', 'E2E Scout Alpha'], ['https://sidequestvr.com/app/990002/e2e-scout-beta', 'E2E Scout Beta']]) {
+  { const f = page.locator('[data-testid=add-game-box]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
     await page.fill('[data-testid=add-url]', u); await page.fill('input[aria-label="Játék neve"]', n); await page.click('[data-testid=add-game]');
     await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(400);
   }
@@ -3559,6 +3581,7 @@ try {
     check('Ma: bekapcsolva megjelenik a 🎙️ gomb', await page.isVisible('[data-testid=ma-voice]'));
     await page.click('[data-testid=ma-voice]');
     await page.waitForSelector('[data-testid=voice-chat]');
+    check('Hang oldal: hangválasztó, tempó és próba gomb (felolvasás bekapcsolva)', await page.isVisible('[data-testid=voice-voice]') && await page.isVisible('[data-testid=voice-rate]') && await page.isVisible('[data-testid=voice-test]'));
     check('Hang oldal: mikrofon gomb, Állj, szövegmező, folyamatos mód alapból be', await page.isVisible('[data-testid=voice-mic]') && await page.isVisible('[data-testid=voice-stop]') && await page.isVisible('[data-testid=voice-input]') && await page.isChecked('[data-testid=voice-loop]'));
     await page.uncheck('[data-testid=voice-speak]');
     await page.fill('[data-testid=voice-input]', 'Mi van ma?');

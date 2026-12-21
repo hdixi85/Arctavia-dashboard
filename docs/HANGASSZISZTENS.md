@@ -60,3 +60,12 @@ Kód: `src/lib/voice/agent.ts`, `src/app/(app)/hang/`, `/api/voice`, `/api/setti
 - **Napi összefoglaló:** „☀️ Napi összefoglaló” gomb, vagy „mi a helyzet?” → rövid összefoglaló + 1–3 javasolt teendő; ha egyetért, javaslatként egy „igen”-nel végrehajtható.
 - Kód: `src/lib/voice/actions.ts`, `src/lib/voice/agent.ts`, `/api/voice/waiting/[id]`, `/api/voice/memories/[id]`, worker „Hangasszisztens: jóváhagyott levelek” (30 mp), migráció `101_voice_actions.sql`.
   Tesztek: `tests/voice-actions.test.ts` (14); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása).
+
+## Javítások Dani első próbája után (2026-12-21)
+Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”.
+- **Hibakeresés:** a Beállítások → Hangasszisztens alján „Utolsó hiba” – az API / hálózat pontos technikai üzenete (csak admin; 7 napig). A felhasználó továbbra is kimondható mondatot hall.
+- **Védőháló:** ha az API a `fallbacks` mező miatt 400-at ad, egyszer újrapróbálja nélküle (és a folyamat végéig nélküle hív). A valódi okot az „Utolsó hiba” mutatja meg.
+- **Felolvasás:** a legjobb telepített magyar hangot választja (prémium / továbbfejlesztett előre), mondatonként olvas (a hosszú egyben sok telefonon akadozik),
+  hangválasztó + tempó (lassabb / normál / gyorsabb) + „▶ Próba” a Hang oldalon; a választás a telefonon megmarad.
+  Szebb hang iPhone-on: Beállítások → Kisegítő lehetőségek → Felolvasott tartalom → Hangok → Magyar → ha van „továbbfejlesztett” változat, letöltés.
+- Nyitott (Dani dönt): felhős, természetes hang (fizetős; a válasz szövege a szolgáltatóhoz kerül) – előtte hivatalos árak.
