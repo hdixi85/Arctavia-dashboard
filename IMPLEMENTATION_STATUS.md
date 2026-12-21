@@ -1250,7 +1250,7 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.
 - 400 a `fallbacks` miatt → egyszer újra nélküle (`fallbackOff`).
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
-- Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756.
+- Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
