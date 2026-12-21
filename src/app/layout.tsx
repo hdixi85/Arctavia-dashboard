@@ -1,15 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import localFont from 'next/font/local';
 import './globals.css';
 import { SwRegister } from '@/components/SwRegister';
 import { ACTIVE_THEME, themeCss, themeInitScript } from '@/theme';
 import { ThemeClock } from '@/theme/ThemeClock';
 
-// Inter (SIL Open Font License – src/theme/fonts/OFL.txt); Apple-eszközön a rendszerbetű az első, mint a mintában
-const inter = localFont({
-  src: [{ path: '../theme/fonts/Inter_400Regular.ttf', weight: '400', style: 'normal' }, { path: '../theme/fonts/Inter_700Bold.ttf', weight: '700', style: 'normal' }],
-  variable: '--font-inter', display: 'swap', fallback: ['system-ui', 'sans-serif'],
-});
+// Betűtípus: Figtree (SIL Open Font License – public/fonts/figtree/OFL.txt), Dani 2026-12-21 („E – Figtree”); a @font-face a globals.css elején
 
 export const metadata: Metadata = {
   title: 'Arctavia Desk',
@@ -29,10 +24,12 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   // suppressHydrationWarning: a <html> data-period / data-scheme attribútumát a megjelenés előtt a szkript állítja be
   return (
-    <html lang="hu" data-theme={ACTIVE_THEME.id} className={inter.variable} suppressHydrationWarning>
+    <html lang="hu" data-theme={ACTIVE_THEME.id} suppressHydrationWarning>
       <head>
         <style id="theme-vars" dangerouslySetInnerHTML={{ __html: themeCss() }} />
         <script id="theme-init" dangerouslySetInnerHTML={{ __html: themeInitScript() }} />
+        <link rel="preload" href="/fonts/figtree/figtree-latin-400-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/figtree/figtree-latin-700-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body>
         {children}

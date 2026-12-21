@@ -46,10 +46,10 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
         </div>
         {groups.map((g) => (
           <section key={g.id} className="appmenu-group" data-testid={`app-menu-${g.id}`}>
-            <h2><Icon name={g.icon} size={19} />{g.label}</h2>
+            <h2><Link href={g.items[0].href} onClick={() => setOpen(false)} data-testid={`app-menu-head-${g.id}`}><Icon name={g.icon} size={19} />{g.label}<Icon name="next" size={15} stroke={2} /></Link></h2>
             {g.items.map((it) => (
               <Link key={it.href} href={it.href} aria-current={isOn(it.href) ? 'page' : undefined} onClick={() => setOpen(false)}>
-                <span>{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
+                <span>{it.settings && <Icon name="settings" size={17} />}{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
               </Link>
             ))}
           </section>

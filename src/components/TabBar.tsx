@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Area, Role } from '@/lib/permissions';
 import { Icon } from './Icon';
@@ -18,11 +18,36 @@ export function TabBar({ badges = {}, areas, role }: { badges?: Record<string, n
   useEffect(() => { setPending(null); }, [path]);
   const active = pending ?? path;
   const shown = tabsFor(areas, role);
+  const router = useRouter();
+  const drag = useRef<{ id: number; x: number; moved: boolean; last: string | null } | null>(null);
+  const suppress = useRef(false);
+  const tabAt = (nav: HTMLElement, x: number) => {
+    const r = nav.getBoundingClientRect();
+    const i = Math.min(shown.length - 1, Math.max(0, Math.floor(((x - r.left) / r.width) * shown.length)));
+    return shown[i]?.href ?? null;
+  };
+  const onDown = (e: React.PointerEvent<HTMLElement>) => { drag.current = { id: e.pointerId, x: e.clientX, moved: false, last: null }; };
+  const onMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - d.x) < 10) return;
+      d.moved = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* régi böngésző */ }
+    }
+    const href = tabAt(e.currentTarget, e.clientX);
+    if (!href || href === d.last) return;
+    d.last = href;
+    if (href !== (pending ?? path)) { setPending(href); router.push(href); }
+  };
+  const onUp = () => { if (drag.current?.moved) suppress.current = true; drag.current = null; };
   return (
     <>
       {pending && <div className="navbar-progress" aria-hidden />}
       <div className="dockwrap">
-        <nav className="tabbar" aria-label="Fő nézetek" style={{ gridTemplateColumns: `repeat(${Math.max(1, shown.length)}, 1fr)` }}>
+        <nav className="tabbar" aria-label="Fő nézetek" style={{ gridTemplateColumns: `repeat(${Math.max(1, shown.length)}, 1fr)` }}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}
+          onClickCapture={(e) => { if (suppress.current) { suppress.current = false; e.preventDefault(); e.stopPropagation(); } }}>
           {shown.map((t) => {
             const on = [t.href, ...t.match].some((h) => active === h || active.startsWith(h + '/') || active.startsWith(h + '?'));
             return (
