@@ -1,13 +1,14 @@
 'use client';
 /**
  * Rezgő visszajelzés (Dani 2026-12-21: „haptic feedback legyen, amikor valami akció történik”).
- * - Android / Chrome: navigator.vibrate (rövid, 10 ms).
- * - iPhone (Safari, iOS 18-tól): a Safari nem engedi a vibrate-et; a rendszer-kapcsoló (`<input type="checkbox" switch>`)
- *   átbillentése viszont rendszer-rezgést ad – ezt egy rejtett kapcsolóval váltjuk ki. Régebbi iOS-en egyszerűen nem rezeg.
+ * - iPhone / iPad (Safari, iOS 18-tól): a Safari nem rezget a `navigator.vibrate`-tel, ezért iOS-en azt nem is próbáljuk
+ *   (Dani 2026-12-21: „nincs haptic jelzés” – ha a böngésző üres vibrate-et ad, az korábban elnyelte a próbát).
+ *   Helyette a rendszer-kapcsoló (`<input type="checkbox" switch>`) átbillentése ad rendszer-rezgést: minden koppintásnál új,
+ *   rejtett kapcsolót teszünk a <head>-be, rákattintunk, és rögtön eltávolítjuk (az ismert, iOS 18-on működő minta szerint).
+ * - Más eszközön (Android / Chrome): navigator.vibrate(10).
  * Kikapcsolható készülékenként (Beállítások → Általános); a beállítás a böngészőben marad (localStorage).
  */
 const KEY = 'arctavia.haptic';
-let label: HTMLLabelElement | null = null;
 
 export function hapticEnabled(): boolean {
   try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; }
@@ -16,28 +17,34 @@ export function setHapticEnabled(on: boolean) {
   try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* privát mód */ }
 }
 
-function iosSwitch(): HTMLLabelElement | null {
-  if (label?.isConnected) return label;
-  if (typeof document === 'undefined') return null;
-  const l = document.createElement('label');
-  l.setAttribute('aria-hidden', 'true');
-  l.setAttribute('data-haptic-ignore', '');
-  l.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
-  const i = document.createElement('input');
-  i.type = 'checkbox';
-  i.setAttribute('switch', '');
-  i.tabIndex = -1;
-  l.appendChild(i);
-  document.body.appendChild(l);
-  label = l;
-  return l;
+export function isIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
-/** Egy rövid rezgés – csak felhasználói művelet (koppintás, húzás) közben hívd. */
-export function haptic() {
-  if (typeof window === 'undefined' || !hapticEnabled()) return;
+function iosSwitchTick(): boolean {
+  const label = document.createElement('label');
+  label.setAttribute('aria-hidden', 'true');
+  label.setAttribute('data-haptic-ignore', '');
+  label.style.display = 'none';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('switch', '');
+  label.appendChild(input);
+  document.head.appendChild(label);
+  try { label.click(); } finally { label.remove(); }
+  return true;
+}
+
+export type HapticMethod = 'ki' | 'ios-kapcsolo' | 'vibrate' | 'nincs';
+
+/** Egy rövid rezgés – csak felhasználói művelet (koppintás, húzás) közben hívd. Visszaadja, melyik módot próbálta. */
+export function haptic(): HapticMethod {
+  if (typeof window === 'undefined') return 'nincs';
+  if (!hapticEnabled()) return 'ki';
   try {
-    if (typeof navigator.vibrate === 'function' && navigator.vibrate(10)) return;
+    if (isIOS()) return iosSwitchTick() ? 'ios-kapcsolo' : 'nincs';
+    if (typeof navigator.vibrate === 'function' && navigator.vibrate(10)) return 'vibrate';
   } catch { /* nem támogatott */ }
-  try { iosSwitch()?.click(); } catch { /* nem támogatott */ }
+  return 'nincs';
 }
