@@ -1245,6 +1245,25 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
 - Élesítés (Dani: „Igen, élesítheted”, 2026-12-21): PR #106; web + worker success, `/api/health` 200, `/teszteles`, `/ma` 307 (8 bájt), `GET /api/qa/suggestions`, `PUT /api/settings/qa-auto`, `POST /api/qa/…/files` belépés nélkül 401 (JSON nélkül 415 – a meglévő CSRF-védelem, a belépés előtt), `GET /api/ingest/qa-summaries` él, a pendingben `qaSummaries`. A levélfeldolgozó ütemezett feladat promptja kiegészítve (3t játéktesztek összefoglalója, qaFeedback a 2. lépésben és a jelentésben; a cron változatlan).
 
+## 89. 3. rész: USD alapdeviza, 30 000 USD határ ±10%, döntési javaslat 24 órával, teljes döntési kártya (V1.8 9., 10.) – munkaágon (2026-12-21)
+Dani (az állapotlista-szálon át): „uSD legyen az alapdeviza. Ez is ugy mukodjon 30k alatt automatikusan kezelje a jatekot …”, „az app megirja h o hogyan dontene es feldobja az adminnak h elfogadja vagy felulbiralja
+de ha nem valaszol ra 24h belul akkor az altala javasolt szerint megy”; itt: „Ott mindig én döntök” (szerződés / NDA / kizárólagosság / pénzügyi feltétel), „1.oke 2. a mostanit vegyuk alapul aztan ha valtoztatni kell szolok. +-10% ferjen bele 3.ok mehet”,
+és a kérdésekre: „Nem, a Kell mindig én”, „A mai hivatalos árfolyam”, „30 ezres határ körül”.
+1. **Árfolyam** (migráció 105 `fx_rates`, `src/lib/fx.ts`, `PUT /api/settings/fx` csak admin; Beállítások → Projektek → „USD-árfolyam”): kezdőérték az EKB 2026-12-21-i referencia-árfolyamaiból: EUR/HUF 365,40 ÷ EUR/USD 1,0707 = 341,272 Ft/USD.
+   Az app nem tölti le magától; admin írja át (forrással, dátummal), a régi értékek megmaradnak, naplózva. A belső számítás forintban marad; a döntési számok USD-ben, a döntésnél használt árfolyam (érték, dátum, forrás) a döntés pillanatképébe mentve.
+2. **Besorolás** (`src/lib/ps-proposal.ts`): az első teljes 12 hónap Arctaviára jutó reális (alap) profitja USD-ben – 33 000 felett „Prémium”, 27 000 – 33 000 (a sáv két vége is) „Határon”, alatta (pozitív) „Automatizált”, nem pozitív „Veszteséges”,
+   teljes pénzügyi számítás nélkül „Nincs adat”. A határ és a sáv a Beállításokban állítható (30 000 / 10). A Prémium / Automatizált profilt az app állítja be, kivéve ha kézzel választották (`ps_profile_manual`); utána újraszámol.
+3. **Döntési javaslat** (`publisher_proposals`, worker 5 percenként): csak ha a játéknak van beküldött emberi tesztje (a QA-kapu előtt nincs javaslat). Hiányzó adat → „További adat kell”; veszteséges vagy nem teljesülő küszöb (pont, Automation Score, kapacitás) → „Nem kell”;
+   különben „Kell”. Értesítés az adminoknak (app + push), Ma oldal „⚖️ Döntési javaslatok” (csak admin), a levél oldalán a döntési kártyán „Elfogadom” gomb; felülbírálni a meglévő gombokkal.
+   **24 óra után magától csak „Nem kell” vagy „További adat kell” mehet**, és csak ha nincs „te döntesz” ok: „Kell” (mindig ember), prémium, határon, nincs teljes pénzügyi számítás, szerződés / NDA / kizárólagosság / pénzügyi feltétel a levelezés utolsó 20 bejövő levelében
+   (ugyanaz a felismerés, mint az önálló küldésnél), korábbi emberi „Kell”. A végrehajtás előtt minden újra ellenőrizve; ha közben változott valami, a javaslat „elavult” (új javaslat, új 24 óra). A „Kell”-t a szerver magától akkor sem adja meg, ha kérnék.
+   A javaslat és a döntés **levelet nem küld** (a levelek a meglévő témák szabályai szerint mennek).
+4. **Teljes döntési kártya** (V1.8 9.): videó (bolti trailer), javaslat indokokkal, visszaszámlálás vagy „Miért te döntesz”, reális / legrosszabb / optimista 12 havi profit USD-ben, besorolás, becsült emberóra, bevételrészesedés (a számításból; ha nincs: 30% kiindulás a leírás szerint),
+   árfolyam, 3 fő ok mellette és 3 fő kockázat, tesztek (darab, medián, kritikus hiba, Claude-összefoglaló), versenytársak, következő lépés. Csak admin.
+5. **Mérés**: a javaslatok sorsa (elfogadva / felülbírálva / magától / nyitott) a Beállításokban; a döntésnél „magától (24 óra után, az app javaslata)” jelölés.
+**Eltérések a leírástól:** a 24 órás automatikus „Nem kell” / „További adat” Dani döntése (a leírás szerint a végső döntés ember); a ±10%-os sáv Dani kérése (a leírásban nincs).
+- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

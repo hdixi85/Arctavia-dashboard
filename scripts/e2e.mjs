@@ -3177,6 +3177,51 @@ try {
       && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'publisher_score_settings'`)));
     check('PS2: Beállítások – nincs vízszintes túlcsordulás', await noOverflow());
     await page.locator('[data-testid=ps-settings]').screenshot({ path: `${SHOTS}/116-publisher-beallitasok.png` });
+
+    // 33c. 3. rész (Dani 2026-12-21): USD alapdeviza, 30 000 USD ±10%, 24 órás javaslat (csak Nem kell / További adat), teljes döntési kártya
+    check('3. rész: a Beállításokban a 30 000 USD határ és a ±10% sáv', await page.inputValue('[data-testid=ps-set-premiumUsd]') === '30000' && await page.inputValue('[data-testid=ps-set-bandPct]') === '10'
+      && await page.isVisible('[data-testid=ps-proposal-stats]'));
+    await page.goto(BASE + '/beallitasok?f=projektek#arfolyam');
+    await page.waitForSelector('[data-testid=fx-settings]');
+    check('3. rész: árfolyam – kezdőérték a mai EKB-ból számolva (1 USD = 341,272 Ft, 2026-12-21)', /1 USD = 341,272 Ft/.test(await page.textContent('[data-testid=fx-current]')) && /2026-12-21/.test(await page.textContent('[data-testid=fx-settings]')));
+    check('3. rész: árfolyam forrás nélkül nem menthető', await page.isDisabled('[data-testid=fx-save]'));
+    await page.fill('[data-testid=fx-rate]', '350,5');
+    await page.fill('[data-testid=fx-source]', 'E2E kézi árfolyam');
+    await page.click('[data-testid=fx-save]');
+    await page.waitForSelector('[data-testid=fx-settings] .alert.ok');
+    await page.waitForFunction(() => /350,5 Ft/.test(document.querySelector('[data-testid=fx-current]')?.textContent ?? ''));
+    check('3. rész: új árfolyam mentve, naplózva, a régi megmarad', Number((await one(`SELECT rate FROM fx_rates ORDER BY created_at DESC, id DESC LIMIT 1`)).rate) === 350.5
+      && (await one(`SELECT count(*)::int AS n FROM fx_rates`)).n === 2 && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'fx_rate_set'`)));
+    check('3. rész: Beállítások árfolyam – nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=fx-settings]').screenshot({ path: `${SHOTS}/117-arfolyam.png` });
+    check('3. rész: árfolyam-mentés belépés nélkül 401', (await fetch(BASE + '/api/settings/fx', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"rate":300,"date":"2026-12-21","source":"x y z"}' })).status === 401);
+
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=ps-card-extras]');
+    check('3. rész: döntési kártya – USD-profit, besorolás, árfolyam, tesztek, versenytársak (pénzügyi számítás nélkül „Nincs adat”)', await page.isVisible('[data-testid=ps-card-money]')
+      && (await page.getAttribute('[data-testid=ps-tier]', 'data-tier')) === 'ismeretlen' && /350,5 Ft/.test(await page.textContent('[data-testid=ps-fx]'))
+      && await page.isVisible('[data-testid=ps-card-qa]') && await page.isVisible('[data-testid=ps-card-comp]'));
+    check('3. rész: emberi teszt nélkül nincs javaslat (a QA-kapu előtt az app nem javasol)', (await page.locator('[data-testid=ps-proposal]').count()) === 0);
+    // nyitott javaslat (kitalált tesztadat): „További adat kell”, 24 óra múlva magától
+    const prop = await one(`INSERT INTO publisher_proposals (thread_id, proposal, tier, fx, reasons, next_step, key, due_at)
+      VALUES ($1, 'tovabbi_adat', 'ismeretlen', '{"rate":350.5,"date":"2026-12-21","source":"E2E"}', '["E2E: hiányzik a pénzügyi számítás."]', 'E2E: kérjük a pénzügyi adatokat.', 'e2e', now() + interval '24 hours') RETURNING id`, [th.id]);
+    await page.goto(BASE + '/ma');
+    await page.waitForSelector('[data-testid=ma-proposals]');
+    check('3. rész: Ma oldal – nyitott döntési javaslat (csak admin), link a levelezésre', /További adat/.test(await page.textContent('[data-testid=ma-proposal]')) && !!(await page.$(`[data-testid=ma-proposal] a[href="/levelek/${th.id}"]`)));
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=ps-proposal]');
+    check('3. rész: döntési kártya – javaslat indokkal, 24 órás visszaszámlálás, következő lépés', (await page.getAttribute('[data-testid=ps-proposal]', 'data-proposal')) === 'tovabbi_adat'
+      && /magától így megy tovább/.test(await page.textContent('[data-testid=ps-proposal-auto]')) && /pénzügyi adatokat/.test(await page.textContent('[data-testid=ps-card-next]')));
+    check('3. rész: döntési kártya – nincs vízszintes túlcsordulás', await noOverflow());
+    await page.locator('[data-testid=ps-card-extras]').screenshot({ path: `${SHOTS}/118-dontesi-javaslat.png` });
+    const outP = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+    await page.click('[data-testid=ps-proposal-accept]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid=ps-proposal-accept]'));
+    const pr = await one(`SELECT p.status, d.decision, d.auto, d.proposal_id FROM publisher_proposals p LEFT JOIN publisher_decisions d ON d.id = p.decision_id WHERE p.id = $1`, [prop.id]);
+    check('3. rész: „Elfogadom” → döntés naplózva (nem magától), a javaslat „elfogadva”', pr?.status === 'elfogadva' && pr?.decision === 'tovabbi_adat' && pr?.auto === false && pr?.proposal_id === prop.id, JSON.stringify(pr));
+    check('3. rész: a döntés levelet nem küld', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);
+    await page.goto(BASE + '/ma');
+    check('3. rész: elfogadás után a Ma oldalon nincs nyitott javaslat', (await page.locator('[data-testid=ma-proposals]').count()) === 0);
   }
 
   // 28) Megjelenés utáni mérés (V1.8 7. és 15.): +7 / +30 / +90 / +365; eladás, kívánságlista, előrejelzés csak adminnak

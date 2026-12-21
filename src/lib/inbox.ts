@@ -601,6 +601,8 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
     ...(opts.admin ? ps : P.publicScore(ps)), thresholds: await P.getThresholds(), dimsMeta: P.DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })),
     autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: await P.gateFor(id, ps).then((g) => ({ status: g.status, items: g.items })),
     decisions: await P.decisionsFor(id), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
+    // döntési kártya – 3. rész (USD, 30k, javaslat + 24 óra, QA, versenytársak, videó): csak admin (pénzügyi adat)
+    card: opts.admin ? await (await import('./ps-proposal')).cardExtras(id) : null,
   } : null;
   return { card, messages, jobs, projects, meetings, evaluation, publisherScore, keys, decks };
 }
