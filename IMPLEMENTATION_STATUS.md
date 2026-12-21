@@ -1204,6 +1204,14 @@ Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja m
 - Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
 - Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
+## 87. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
+
+Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”. Az ok élesben innen nem látható (külső AI módban az „Utolsó AI-hiba” nem jelenik meg).
+- Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.
+- 400 a `fallbacks` miatt → egyszer újra nélküle (`fallbackOff`).
+- Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
+- Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).

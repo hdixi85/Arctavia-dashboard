@@ -12,6 +12,21 @@ type Rec = { lang: string; interimResults: boolean; continuous: boolean; maxAlte
   onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
 const PHASE: Record<Phase, string> = { kesz: 'Koppints a mikrofonra, és kérdezz.', hallgat: 'Hallgatlak…', gondolkodik: 'Utánanézek…', beszel: 'Válaszolok…' };
 
+/** A telepített magyar hangok közül a legjobb: prémium / továbbfejlesztett előre (iPhone: Beállítások → Kisegítő lehetőségek → Felolvasott tartalom → Hangok). */
+const voiceScore = (v: SpeechSynthesisVoice) => (/premium/i.test(v.voiceURI + v.name) ? 4 : 0) + (/enhanced|tov[aá]bbfejlesztett|neural|natural/i.test(v.voiceURI + v.name) ? 2 : 0) + (v.localService ? 0.5 : 0);
+function huVoices(): SpeechSynthesisVoice[] {
+  if (typeof speechSynthesis === 'undefined') return [];
+  return speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().replace('_', '-').startsWith('hu')).sort((a, b) => voiceScore(b) - voiceScore(a));
+}
+/** Mondatonként (a nagyon rövideket összevonva) – a hosszú szöveg egyben sok telefonon akadozik. */
+export function sentences(text: string): string[] {
+  const parts = text.replace(/\s+/g, ' ').split(/(?<=[.!?…:;])\s+/).map((x) => x.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const p of parts) { if (out.length && (out[out.length - 1].length < 25 || p.length < 12)) out[out.length - 1] += ' ' + p; else out.push(p); }
+  return out.length ? out : [text];
+}
+const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privát mód */ } } };
+
 function recognizer(): Rec | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec };
@@ -37,6 +52,11 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
   const [pending, setPending] = useState<{ id: string; readback: string } | null>(null);   // felolvasott javaslat – „igen”-re vár
   const [waiting, setWaiting] = useState<Waiting[]>(initial.waiting);
   const [mems, setMems] = useState<Memory[]>(initial.memories);
+  const [voices, setVoices] = useState<{ uri: string; name: string }[]>([]);
+  const [voiceUri, setVoiceUri] = useState('');   // '' = a legjobb elérhető magyar hang
+  const [rate, setRate] = useState(1);
+  const voiceRef = useRef(voiceUri); voiceRef.current = voiceUri;
+  const rateRef = useRef(rate); rateRef.current = rate;
   const rec = useRef<Rec | null>(null);
   const stopped = useRef(false);
   const loopRef = useRef(loop); loopRef.current = loop;
@@ -46,6 +66,16 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
   const freshRef = useRef(false);   // „Új beszélgetés” után a következő kérdés új beszélgetést kezd
 
   useEffect(() => { setCanListen(!!recognizer()); }, []);
+  // a hangok listája később töltődik be (voiceschanged); a választás és a tempó ezen a telefonon megmarad
+  useEffect(() => {
+    if (typeof speechSynthesis === 'undefined') return;
+    setVoiceUri(store.get('hang.voice') ?? '');
+    const r = Number(store.get('hang.rate')); if (r >= 0.7 && r <= 1.3) setRate(r);
+    const load = () => setVoices(huVoices().map((v) => ({ uri: v.voiceURI, name: v.name })));
+    load();
+    speechSynthesis.addEventListener?.('voiceschanged', load);
+    return () => speechSynthesis.removeEventListener?.('voiceschanged', load);
+  }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [turns, phase]);
   useEffect(() => () => { rec.current?.abort(); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }, []);
 
@@ -65,14 +95,21 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
   const say = useCallback((text: string, then?: () => void) => {
     if (!speakRef.current || typeof speechSynthesis === 'undefined') { then?.(); return; }
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'hu-HU';
-    const hu = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('hu'));
-    if (hu) u.voice = hu;
-    u.onend = () => then?.();
-    u.onerror = () => then?.();
+    const list = huVoices();
+    const voice = list.find((v) => v.voiceURI === voiceRef.current) ?? list[0];
+    const parts = sentences(text);
+    let done = false;
+    const finish = () => { if (!done) { done = true; then?.(); } };
+    parts.forEach((p, i) => {
+      const u = new SpeechSynthesisUtterance(p);
+      u.lang = 'hu-HU';
+      if (voice) u.voice = voice;
+      u.rate = rateRef.current;
+      if (i === parts.length - 1) u.onend = finish;
+      u.onerror = finish;
+      speechSynthesis.speak(u);
+    });
     setPhase('beszel');
-    speechSynthesis.speak(u);
   }, []);
 
   const ask = useCallback(async (text: string, fromVoice = false) => {
@@ -179,6 +216,19 @@ export function VoiceChat({ on, isAdmin, initial }: { on: boolean; isAdmin: bool
       </form>
       <label className="checkline small"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} data-testid="voice-loop" /><span>Folyamatos beszélgetés (a válasz után magától újra hallgat)</span></label>
       <label className="checkline small"><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} data-testid="voice-speak" /><span>Felolvasás</span></label>
+      {speak && (
+        <div className="row small" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="voice-tts">
+          <label>Hang: <select value={voiceUri} onChange={(e) => { setVoiceUri(e.target.value); store.set('hang.voice', e.target.value); }} data-testid="voice-voice" style={{ maxWidth: 220 }}>
+            <option value="">Legjobb elérhető{voices[0] ? ` (${voices[0].name})` : ''}</option>
+            {voices.map((v) => <option key={v.uri} value={v.uri}>{v.name}</option>)}
+          </select></label>
+          <label>Tempó: <select value={String(rate)} onChange={(e) => { setRate(Number(e.target.value)); store.set('hang.rate', e.target.value); }} data-testid="voice-rate">
+            <option value="0.9">lassabb</option><option value="1">normál</option><option value="1.1">gyorsabb</option>
+          </select></label>
+          <button type="button" className="btn ghost small" onClick={() => say('Szia! Így hangzom. Ha akadozom, válassz másik hangot, vagy tölts le továbbfejlesztett magyar hangot.')} data-testid="voice-test">▶ Próba</button>
+          {voices.length === 0 && <span className="tiny muted">Ezen az eszközön nem látok magyar hangot.</span>}
+          <div className="tiny muted" style={{ flexBasis: '100%' }}>Szebb hang iPhone-on: Beállítások → Kisegítő lehetőségek → Felolvasott tartalom → Hangok → Magyar – ha van „továbbfejlesztett” változat, töltsd le, utána itt válaszd ki.</div>
+        </div>)}
       <button className="btn ghost small" onClick={newConv} data-testid="voice-new">Új beszélgetés</button>
       {waiting.length > 0 && (
         <div className="card small stack" style={{ gap: 6 }} data-testid="voice-waiting">

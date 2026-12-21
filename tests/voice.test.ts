@@ -5,6 +5,7 @@ import { setAnthropicFetchForTests } from '@/lib/ai/anthropic';
 import { setStop } from '@/lib/stops';
 import { apiArea, apiDenied, pageArea } from '@/lib/permissions';
 import { recentTurns, setVoiceSettings, VOICE_MODEL, voiceStatus, voiceTurn, VoiceError, type VoiceUser } from '@/lib/voice/agent';
+import { sentences } from '@/app/(app)/hang/VoiceChat';
 import { TOOLS } from '@/lib/mcp/tools';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -146,7 +147,7 @@ describe('Hangasszisztens – beszélgetés', () => {
     expect(r.error).toBe('HTTP');
     expect(r.reply).toContain('Elfogyott az Anthropic-kredit');
     expect((await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'ai.paused_until'`))?.value).toBeTruthy();
-    expect((await q1<{ error: string }>(`SELECT error FROM voice_turns WHERE role = 'assistant'`))?.error).toContain('kredit');
+    expect((await q1<{ error: string }>(`SELECT error FROM voice_turns WHERE role = 'assistant'`))?.error).toContain('credit balance is too low');   // a technikai ok a naplóban
     expect((await q1<{ ok: boolean; purpose: string }>(`SELECT ok, purpose FROM ai_calls`))).toEqual({ ok: false, purpose: 'hang' });
     const n = sent.length;
     expect(await code(voiceTurn(dani, 'Mi van ma?'))).toBe('PAUSED');
@@ -193,5 +194,32 @@ describe('Hangasszisztens – hozzáférés', () => {
     expect(apiDenied({ role: 'csapattag' }, 'POST', '/api/voice')).toBeNull();
     expect(apiDenied({ role: 'csapattag' }, 'PUT', '/api/settings/voice')).not.toBeNull();
     expect(apiDenied({ role: 'admin' }, 'PUT', '/api/settings/voice')).toBeNull();
+  });
+});
+
+describe('Hangasszisztens – hibakeresés és felolvasás (Dani 2026-12-21: „egy szia után hibára futott”, „a hang akadozik”)', () => {
+  beforeEach(async () => { await setVoiceSettings({ on: true }, dani.id); });
+
+  it('az API hibaüzenete az adminnak látszik (Beállítások: utolsó hiba), a felhasználó kimondható mondatot hall', async () => {
+    fakeApi(() => reply(400, { error: { message: 'tools.3.input_schema: valami nem jó' } }));
+    const r = await voiceTurn(dani, 'Szia');
+    expect(r.reply).toContain('Most nem érem el a Claude-ot');
+    const s = await voiceStatus();
+    expect(s.lastError?.error).toContain('Anthropic API 400: tools.3.input_schema: valami nem jó');
+  });
+
+  it('ha az API nem fogadja el a fallbacks mezőt: egyszer újra nélküle, és a válasz megjön', async () => {
+    fakeApi(() => reply(400, { error: { message: 'fallbacks: Extra inputs are not permitted' } }), text('Szia, Dani!'));
+    const r = await voiceTurn(dani, 'Szia');
+    expect(r.reply).toBe('Szia, Dani!');
+    expect(sent[0].body.fallbacks).toBe('default');
+    expect(sent[1].body.fallbacks).toBeUndefined();
+    expect(sent[1].headers['anthropic-beta']).toBeUndefined();
+  });
+
+  it('felolvasás mondatonként; a nagyon rövid mondatok összevonva', () => {
+    expect(sentences('Szia! Ma három levél vár válaszra. Az első a Rustwood, a második a Hansan. Mehet?'))
+      .toEqual(['Szia! Ma három levél vár válaszra.', 'Az első a Rustwood, a második a Hansan. Mehet?']);
+    expect(sentences('Egy mondat')).toEqual(['Egy mondat']);
   });
 });

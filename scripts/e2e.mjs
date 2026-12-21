@@ -3372,6 +3372,7 @@ try {
     check('Ma: bekapcsolva megjelenik a 🎙️ gomb', await page.isVisible('[data-testid=ma-voice]'));
     await page.click('[data-testid=ma-voice]');
     await page.waitForSelector('[data-testid=voice-chat]');
+    check('Hang oldal: hangválasztó, tempó és próba gomb (felolvasás bekapcsolva)', await page.isVisible('[data-testid=voice-voice]') && await page.isVisible('[data-testid=voice-rate]') && await page.isVisible('[data-testid=voice-test]'));
     check('Hang oldal: mikrofon gomb, Állj, szövegmező, folyamatos mód alapból be', await page.isVisible('[data-testid=voice-mic]') && await page.isVisible('[data-testid=voice-stop]') && await page.isVisible('[data-testid=voice-input]') && await page.isChecked('[data-testid=voice-loop]'));
     await page.uncheck('[data-testid=voice-speak]');
     await page.fill('[data-testid=voice-input]', 'Mi van ma?');
