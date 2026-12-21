@@ -20,25 +20,37 @@ export type TopicRow = {
 
 /** „Folyamatban”: olyan szálak témánként, amelyekben már válaszoltunk, és az elmúlt 30 napban mozogtak. */
 export async function activeTopics(): Promise<TopicRow[]> {
+  // 2026-12-21 (gyorsítás): a témánkénti „legutolsó levél / résztvevők” eddig minden csoportban a teljes levéltáblát nézte
+  // (`thread_id = ANY(array_agg(...))` – index nélkül); most szálanként egyszer, indexből (thread_id, sent_at), utána témánként összesítve.
   return q<TopicRow>(`
     WITH th AS (
-      SELECT t.*, ${TOPIC_KEY_SQL} AS key FROM mail_threads t
+      SELECT t.*, ${TOPIC_KEY_SQL} AS key, lm.from_name AS lm_from, lm.direction AS lm_dir, lm.sent_at AS lm_at, lm.text AS lm_text,
+             EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND d.source = 'utankovetes') AS fu
+      FROM mail_threads t
+      LEFT JOIN LATERAL (SELECT m.from_name, m.direction, m.sent_at, left(regexp_replace(left(m.body_text, 4000), '\\s+', ' ', 'g'), 220) AS text
+        FROM mail_messages m WHERE m.thread_id = t.id ORDER BY m.sent_at DESC LIMIT 1) lm ON true
       WHERE t.category = 'normal' AND t.hidden_at IS NULL AND t.state IN ('valaszra_var', 'megvalaszolva', 'kesobbre') AND ${HAS_OUT}
-        AND t.last_message_at > now() - interval '${ACTIVE_DAYS} days')
-    SELECT th.key,
-      coalesce(max(p.name), (array_agg(coalesce(nullif(th.topic, ''), th.subject) ORDER BY th.last_message_at DESC))[1]) AS name,
-      max(th.project_id::text) AS project_id, max(p.name) AS project_name,
-      CASE WHEN bool_or(th.state = 'valaszra_var') THEN 'nalunk' ELSE 'naluk' END AS ball,
-      count(*)::int AS thread_count, max(th.last_message_at) AS last_at,
-      (SELECT array_agg(DISTINCT split_part(m.from_name, ' ', 1)) FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) AND m.from_name <> '') AS people,
-      (SELECT m.from_name FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) ORDER BY m.sent_at DESC LIMIT 1) AS latest_from,
-      (SELECT m.direction = 'out' FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) ORDER BY m.sent_at DESC LIMIT 1) AS latest_out,
-      (SELECT left(regexp_replace(m.body_text, '\\s+', ' ', 'g'), 220) FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) ORDER BY m.sent_at DESC LIMIT 1) AS latest_text,
-      EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = ANY(array_agg(th.id)) AND d.status = 'aktiv' AND d.source = 'utankovetes') AS followup,
-      (array_agg(th.priority ORDER BY CASE th.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END))[1] AS priority
-    FROM th LEFT JOIN projects p ON p.id = th.project_id AND p.deleted_at IS NULL
-    GROUP BY th.key
-    ORDER BY CASE WHEN bool_or(th.state = 'valaszra_var') THEN 0 ELSE 1 END, max(th.last_message_at) DESC`);
+        AND t.last_message_at > now() - interval '${ACTIVE_DAYS} days'),
+    ppl AS (
+      SELECT th.key, array_agg(DISTINCT split_part(m.from_name, ' ', 1)) AS people
+      FROM th JOIN mail_messages m ON m.thread_id = th.id WHERE m.from_name <> '' GROUP BY th.key),
+    g AS (
+      SELECT th.key,
+        coalesce(max(p.name), (array_agg(coalesce(nullif(th.topic, ''), th.subject) ORDER BY th.last_message_at DESC))[1]) AS name,
+        max(th.project_id::text) AS project_id, max(p.name) AS project_name,
+        CASE WHEN bool_or(th.state = 'valaszra_var') THEN 'nalunk' ELSE 'naluk' END AS ball,
+        count(*)::int AS thread_count, max(th.last_message_at) AS last_at,
+        (array_agg(th.lm_from ORDER BY th.lm_at DESC NULLS LAST))[1] AS latest_from,
+        (array_agg(th.lm_dir = 'out' ORDER BY th.lm_at DESC NULLS LAST))[1] AS latest_out,
+        (array_agg(th.lm_text ORDER BY th.lm_at DESC NULLS LAST))[1] AS latest_text,
+        bool_or(th.fu) AS followup,
+        (array_agg(th.priority ORDER BY CASE th.priority WHEN 'surgos' THEN 0 WHEN 'fontos' THEN 1 ELSE 2 END))[1] AS priority
+      FROM th LEFT JOIN projects p ON p.id = th.project_id AND p.deleted_at IS NULL
+      GROUP BY th.key)
+    SELECT g.key, g.name, g.project_id, g.project_name, g.ball, g.thread_count, g.last_at, ppl.people,
+      g.latest_from, g.latest_out, g.latest_text, g.followup, g.priority
+    FROM g LEFT JOIN ppl ON ppl.key = g.key
+    ORDER BY CASE WHEN g.ball = 'nalunk' THEN 0 ELSE 1 END, g.last_at DESC`);
 }
 
 /** Egy téma összes szála és összes levele időrendben. */
