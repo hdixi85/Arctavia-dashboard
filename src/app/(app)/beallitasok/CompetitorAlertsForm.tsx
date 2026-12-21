@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Toggle } from '@/components/Toggle';
 import { api } from '@/components/api';
 import type { AlertThresholds } from '@/lib/games/competitor-util';
 
@@ -21,7 +22,7 @@ export function CompetitorAlertsForm({ t }: { t: AlertThresholds }) {
   );
   return (
     <div className="stack" style={{ gap: 8 }} data-testid="competitor-alerts-form">
-      <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} data-testid="ca-enabled" /> Jelzések bekapcsolva</label>
+      <Toggle on={v.enabled} onChange={(n) => setV({ ...v, enabled: n })} testid="ca-enabled" label="Versenytárs-jelzések" note="A változás a „Mentés” gombbal lép életbe." />
       {num('pctPoints', 'Romlás / javulás: ennyi százalékpont eltérés az utolsó 30 nap és az összesített pozitív % között', 1)}
       {num('minReviews', 'Legalább ennyi új értékelés kell a jelzéshez (kis mintára nem szól)', 1)}
       {num('jumpFactor', 'Megugrás: az utolsó hét új értékelése az előző hetek átlagának hányszorosa', 0.5)}

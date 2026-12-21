@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { fmtShort } from '@/lib/time';
+import { Icon } from './Icon';
 
 type N = { id: string; title: string; body: string; url: string; created_at: string; read_at: string | null };
 export function Bell() {
@@ -14,7 +15,7 @@ export function Bell() {
   return (
     <>
       <button className="iconbtn" aria-label={`Értesítések${unread ? `, ${unread} olvasatlan` : ''}`} data-testid="bell" onClick={() => { setOpen(true); load(); }}>
-        🔔{unread > 0 && <span className="badge" style={{ color: 'var(--bad)', padding: '0 6px' }} data-testid="bell-count">{unread}</span>}
+        <Icon name="bell" />{unread > 0 && <span className="ibadge" data-testid="bell-count">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
         <div className="sheet-bg" onClick={() => setOpen(false)}>

@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { Toggle } from '@/components/Toggle';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { READER_TABS, ROLE_DESC, ROLE_LABEL, ROLES, AREA_LABEL, type Role } from '@/lib/permissions';
@@ -36,15 +37,13 @@ export function UsersAdmin({ users, invitations, me, mfaRequired = false }: { us
   };
   return (
     <div className="stack small" data-testid="users-admin">
-      <label className="checkline" data-testid="mfa-required-row">
-        <input type="checkbox" checked={req} disabled={busy} data-testid="mfa-required" onChange={async (e) => {
-          const on = e.target.checked;
+      <Toggle rowTestid="mfa-required-row" testid="mfa-required" busy={busy} on={req} label="Kétlépcsős belépés kötelező a csapatnak"
+        note={<>{users.filter((u) => u.active && u.mfa).length}/{users.filter((u) => u.active).length} aktív felhasználónál bekapcsolva</>}
+        onChange={async (on) => {
           if (on && !confirm('Kötelező lesz a kétlépcsős belépés mindenkinek. Aki még nem állította be, a következő oldalbetöltéskor a beállító oldalra kerül, és addig mást nem ér el. Folytatod?')) return;
           setReq(on);
           if (!(await call({ type: 'mfa_required', on }))) setReq(!on);   // hiba (pl. előbb a saját 2FA kell) → vissza
         }} />
-        <span style={{ flex: 1, minWidth: 0 }}><b>Kétlépcsős belépés kötelező a csapatnak</b> <span className="tiny muted">({users.filter((u) => u.active && u.mfa).length}/{users.filter((u) => u.active).length} aktív felhasználónál bekapcsolva)</span></span>
-      </label>
       {users.map((u) => (
         <div key={u.id} className="stack" data-testid="user-row" style={{ gap: 4, opacity: u.active ? 1 : 0.5 }}>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

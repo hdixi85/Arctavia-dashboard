@@ -1,0 +1,65 @@
+'use client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+
+import type { Area, Role } from '@/lib/permissions';
+import { ArctaviaLogo, Icon } from './Icon';
+import { groupsFor } from './nav';
+
+const OPEN_EVENT = 'arctavia:app-menu';
+
+/** A fejléc Arctavia-logója: koppintásra lenyílik az agent-csoportos menü (Dani 2026-12-20). */
+export function MenuButton({ withName = false }: { withName?: boolean }) {
+  return (
+    <button type="button" className={withName ? 'brand menubtn' : 'iconbtn menubtn'} aria-haspopup="dialog" aria-label="Menü – az app részei" data-testid="app-menu-button"
+      onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}>
+      <ArctaviaLogo />{withName && <span>ARCTAVIA</span>}<Icon name="down" size={16} stroke={2} className="menubtn-chev" />
+    </button>
+  );
+}
+
+/**
+ * A lenyíló menü: csoportonként (Ma · Levelezés · Projektek / Játékok · Marketing), a szerep szerint látható oldalakkal,
+ * alul a Beállítások. Navigáláskor, Esc-re és a háttérre koppintva bezárul.
+ */
+export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
+  const [open, setOpen] = useState(false);
+  const path = usePathname();
+  useEffect(() => {
+    const show = () => setOpen(true);
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener(OPEN_EVENT, show); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener(OPEN_EVENT, show); window.removeEventListener('keydown', esc); };
+  }, []);
+  useEffect(() => { setOpen(false); }, [path]);
+  if (!open) return null;
+  const groups = groupsFor(areas, role);
+  const isOn = (href: string) => path === href;
+  return (
+    <div className="sheet-bg appmenu-bg" onClick={() => setOpen(false)}>
+      <nav className="appmenu" role="dialog" aria-modal="true" aria-label="Menü" data-testid="app-menu" onClick={(e) => e.stopPropagation()}>
+        <div className="appmenu-head">
+          <span className="brand"><ArctaviaLogo /><span>ARCTAVIA</span></span>
+          <span className="spacer" />
+          <button type="button" className="iconbtn" aria-label="Bezárás" onClick={() => setOpen(false)}><Icon name="close" /></button>
+        </div>
+        {groups.map((g) => (
+          <section key={g.id} className="appmenu-group" data-testid={`app-menu-${g.id}`}>
+            <h2><Icon name={g.icon} size={19} />{g.label}</h2>
+            {g.items.map((it) => (
+              <Link key={it.href} href={it.href} aria-current={isOn(it.href) ? 'page' : undefined} onClick={() => setOpen(false)}>
+                <span>{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
+              </Link>
+            ))}
+          </section>
+        ))}
+        <section className="appmenu-group">
+          <Link href="/beallitasok" aria-current={isOn('/beallitasok') ? 'page' : undefined} onClick={() => setOpen(false)}>
+            <span><Icon name="settings" size={18} /> Beállítások</span><Icon name="next" size={15} stroke={2} />
+          </Link>
+        </section>
+      </nav>
+    </div>
+  );
+}

@@ -15,7 +15,7 @@ export default async function Page() {
   const data = { ...status, questions, toRate, answered, counts, degrading, today, help: { ...CAT_HELP, ...CAT_HELP_UI }, calibOpen: calibOpen.map((x) => x.category), waiting };
   return (
     <>
-      <TopBar title="Önálló válaszolás" back="/levelek" />
+      <TopBar title="Önálló válaszolás" back="/beallitasok?f=levelezes" />
       <AutonomyView data={JSON.parse(JSON.stringify(data))} admin={u.role === 'admin'} />
     </>
   );

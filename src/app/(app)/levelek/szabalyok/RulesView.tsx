@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { Status } from '@/components/Toggle';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { CATEGORIES, CAT_LABEL, type Category } from '@/lib/autonomy-categories';
@@ -66,7 +67,7 @@ export function RulesView({ rules, conflicts = [], admin, userId }: { rules: Rul
     </li>
   );
   const ruleRow = (r: Rule) => {
-    const [label, cls] = STATUS[r.status] ?? STATUS.inaktiv;
+    const [label] = STATUS[r.status] ?? STATUS.inaktiv;
     const waitsAdmin = r.kind === 'vallalati' && r.status === 'javaslat';
     return (
       <li key={r.id} id={`rule-${r.id}`} className="card stack" style={{ gap: 6 }} data-testid="rule">
@@ -77,7 +78,7 @@ export function RulesView({ rules, conflicts = [], admin, userId }: { rules: Rul
           <div className="row" style={{ gap: 6 }}><button className="tbtn sub" onClick={() => setEdit(null)}>Mégse</button><span className="spacer" />
             <button className="tbtn" disabled={busy} onClick={async () => { if (await call(`/api/rules/${r.id}`, 'PUT', { text: edit.text, scope: edit.scope, exceptions: edit.exceptions, expectVersion: edit.version }, 'Mentve (új verzió).')) setEdit(null); }} data-testid="rule-edit-save">Mentés</button></div>
         </> : <>
-          <div className="row" style={{ gap: 6 }}><span className={`badge ${cls}`}>{label}</span>{r.proposed_by === 'ai' && r.status === 'javaslat' && <span className="badge b-info">AI-javaslat</span>}
+          <div className="row" style={{ gap: 6 }}><Status kind={r.status === 'aktiv' ? 'fut' : r.status === 'javaslat' ? 'var' : 'ki'} testid="rule-status">{label}</Status>{r.proposed_by === 'ai' && r.status === 'javaslat' && <span className="badge b-info">AI-javaslat</span>}
             <span className="spacer" /><span className="tiny muted">v{r.version}</span></div>
           <div>{r.text}</div>
           {(r.scope || r.exceptions) && <div className="small muted">{r.scope ? `Mikor: ${r.scope}` : ''}{r.scope && r.exceptions ? ' · ' : ''}{r.exceptions ? `Kivéve: ${r.exceptions}` : ''}</div>}
