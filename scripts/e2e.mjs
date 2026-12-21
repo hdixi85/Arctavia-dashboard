@@ -173,6 +173,19 @@ try {
     && (await page.locator('[data-testid=running-row]:not([data-status])').count()) === 0 && (await page.locator('[data-testid^=set-tab-]').count()) === 4
     && (await page.locator('[data-testid=stop-email-switch][role=switch]').count()) === 1);
   check('a napló rögzíti a jóváhagyást', await page.isVisible('text=Küldés jóváhagyva'));
+  // UI 11. szakasz (Dani 2026-12-21): rezgő visszajelzés kapcsolója (készülékenként) + fő témánként más fejléckép
+  check('Beállítások: „Rezgés koppintáskor” kapcsoló (alapból BE, készülékenként)', await page.isChecked('[data-testid=haptic-toggle]'));
+  {
+    const heroOf = async (u) => { await page.goto(BASE + u); return page.evaluate(() => [document.documentElement.dataset.section, getComputedStyle(document.documentElement).getPropertyValue('--hero-img')]); };
+    const [sMa, iMa] = await heroOf('/ma'); const [sLev, iLev] = await heroOf('/levelek'); const [sJat, iJat] = await heroOf('/jatekok'); const [sKr, iKr] = await heroOf('/kreatorok');
+    check('fejléckép fő témánként: Ma = Kapu + Nap, Levelezés = Hegyek, Projektek / Játékok = Orbit, Marketing = Titán',
+      sMa === 'ma' && iMa.includes('/theme/kapu-nap/') && sLev === 'levelezes' && iLev.includes('/theme/hegyek/') && sJat === 'projektek' && iJat.includes('/theme/orbit/')
+      && sKr === 'marketing' && iKr.includes('/theme/titan/'), [sMa, iMa, sLev, iLev, sJat, iJat, sKr, iKr].join(' | '));
+    // ügyféloldali váltás után is (az alsó menüvel)
+    await page.click('.tabbar a[href="/levelek"]'); await page.waitForURL('**/levelek', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(300);
+    check('fejléckép: az alsó menüvel váltva is a téma képe', (await page.evaluate(() => document.documentElement.dataset.section)) === 'levelezes');
+    await page.goto(BASE + '/beallitasok');
+  }
   await page.goto(BASE + '/beallitasok?f=levelezes');   // UI 8. szakasz: a Beállítások fülekre bontva
   const appr = Number(await page.textContent('[data-testid=m-approvals]'));
   check('mérőszámok: jóváhagyások száma', appr >= 3, String(appr));

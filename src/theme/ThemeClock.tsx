@@ -1,6 +1,7 @@
 'use client';
+import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
-import { ACTIVE_THEME, isDarkPeriod, msToNextBoundary, periodOf, themeColors } from '@/theme';
+import { ACTIVE_THEME, isDarkPeriod, msToNextBoundary, periodOf, sectionOf, themeColors } from '@/theme';
 
 /**
  * Napszakváltás a készülék helyi ideje szerint: megnyitáskor (a fejben futó szkript), előtérbe visszatéréskor és a
@@ -8,6 +9,9 @@ import { ACTIVE_THEME, isDarkPeriod, msToNextBoundary, periodOf, themeColors } f
  * a szűrő, a görgetés és a félig megírt válasz megmarad.
  */
 export function ThemeClock() {
+  // fő téma (fejléckép): oldalváltáskor frissül; az első megjelenéskor a fejben futó szkript állítja be
+  const path = usePathname();
+  useEffect(() => { document.documentElement.setAttribute('data-section', sectionOf(path ?? '/')); }, [path]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const colors = themeColors(ACTIVE_THEME);

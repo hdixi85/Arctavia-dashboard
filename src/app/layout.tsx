@@ -3,6 +3,7 @@ import './globals.css';
 import { SwRegister } from '@/components/SwRegister';
 import { ACTIVE_THEME, themeCss, themeInitScript } from '@/theme';
 import { ThemeClock } from '@/theme/ThemeClock';
+import { Haptics } from '@/components/Haptics';
 
 // Betűtípus: Figtree (SIL Open Font License – public/fonts/figtree/OFL.txt), Dani 2026-12-21 („E – Figtree”); a @font-face a globals.css elején
 
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {children}
         <ThemeClock />
+        <Haptics />
         <SwRegister />
       </body>
     </html>

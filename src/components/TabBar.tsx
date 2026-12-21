@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Area, Role } from '@/lib/permissions';
 import { Icon } from './Icon';
 import { tabsFor } from './nav';
+import { haptic } from '@/lib/haptic';
 
 /**
  * Alsó menü (lebegő, lekerekített sáv az arculat szerint): csoportonként egy fül – Ma · Levelek · Projektek · Marketing
@@ -38,7 +39,7 @@ export function TabBar({ badges = {}, areas, role }: { badges?: Record<string, n
     const href = tabAt(e.currentTarget, e.clientX);
     if (!href || href === d.last) return;
     d.last = href;
-    if (href !== (pending ?? path)) { setPending(href); router.push(href); }
+    if (href !== (pending ?? path)) { haptic(); setPending(href); router.push(href); }
   };
   const onUp = () => { if (drag.current?.moved) suppress.current = true; drag.current = null; };
   return (

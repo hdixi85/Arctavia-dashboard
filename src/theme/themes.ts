@@ -17,7 +17,19 @@ export type ThemeVars = {
 /** heroSub: a fejléc kis felirata („PC & VR publishing”) – este a mintában narancsos. */
 export type PeriodStyle = { vars: ThemeVars; dark: boolean; heroSub?: string };
 /** hero: a fejléc háttérképe napszakonként (az eredeti képsávból kivágva, public/theme/<id>/<napszak>.webp) és a vízszintes igazítás. */
-export type Theme = { id: string; name: string; periods: Record<Period, PeriodStyle>; hero: { image: (p: Period) => string; x: string } };
+export type Theme = { id: string; name: string; periods: Record<Period, PeriodStyle>; hero: { image: (p: Period) => string; x: string };
+  /** fő témánként más fejléckép (napszakonként); ami nincs itt, az a `hero.image`-et kapja */
+  sections?: Partial<Record<Section, (p: Period) => string>> };
+
+/** Fő témák (az alsó menü csoportjai) – a fejléckép ezek szerint is válthat. */
+export const SECTIONS = ['ma', 'levelezes', 'projektek', 'marketing'] as const;
+export type Section = (typeof SECTIONS)[number];
+/** Útvonal-előtag → fő téma (a src/components/nav.ts csoportjai szerint); a többi oldal (pl. Beállítások) a Ma képét kapja. */
+export const SECTION_PREFIXES: [string, Section][] = [
+  ['/levelek', 'levelezes'],
+  ['/projektek', 'projektek'], ['/jatekok', 'projektek'], ['/asztalon', 'projektek'], ['/teszteles', 'projektek'],
+  ['/kreatorok', 'marketing'], ['/kampanyok', 'marketing'], ['/tartalmak', 'marketing'],
+];
 
 const morning: ThemeVars = { bg: '#fdfcfb', ink: '#221e25', sub: '#4c4648', quiet: '#726764', surface: '#f2efed', line: '#e7e2de', brand: '#a13d09', mark: '#ed7128', nav: '#ffffff', soft: '#ffe9dc', veil: '#f7f3f0', heroInk: '#241c25' };
 const noon: ThemeVars = { bg: '#fcfdff', ink: '#141e2c', sub: '#3a495a', quiet: '#566779', surface: '#edf2f7', line: '#dce4ec', brand: '#ad4108', mark: '#ed7128', nav: '#ffffff', soft: '#fee9dc', veil: '#e9f5ff', heroInk: '#0e223a' };
@@ -34,6 +46,12 @@ export const kapuNap: Theme = {
     este: { vars: evening, dark: true, heroSub: '#ffbc95' },
   },
   hero: { image: (p) => `/theme/kapu-nap/${p}.webp`, x: '64%' },
+  // Dani 2026-12-21: „a különböző fő témák háttere is változzon” → javasolt kiosztás: Ma = Kapu + Nap, Levelezés = Hegyek, Projektek / Játékok = Orbit, Marketing = Titán
+  sections: {
+    levelezes: (p) => `/theme/hegyek/${p}.webp`,
+    projektek: (p) => `/theme/orbit/${p}.webp`,
+    marketing: (p) => `/theme/titan/${p}.webp`,
+  },
 };
 
 export const THEMES: Record<string, Theme> = { [kapuNap.id]: kapuNap };
