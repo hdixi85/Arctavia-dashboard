@@ -1,6 +1,7 @@
 'use client';
 import { GOAL_LABEL, GOALS } from '@/lib/outreach-goals';
 import Link from 'next/link';
+import { Icon } from '@/components/Icon';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/components/api';
@@ -36,6 +37,7 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
     languages: f.languages.split(/[,;]/).map((x) => x.trim()).filter(Boolean), focus: f.focus.split(/[,;]/).map((x) => x.trim()).filter(Boolean),
     businessEmail: f.email || undefined, emailSource: f.emailSource || undefined,
   }), (d) => (d.existed ? 'Ez a csatorna már szerepel.' : 'Felvéve.') + (d.measured ? ' Mérés kész.' : '') + (d.note ? ` ${d.note}` : ''));
+  const activeFilters = [sp.sort, sp.g, sp.pl, sp.q, sp.c, sp.l, sp.mu, sp.fmin, sp.fmax, sp.med, sp.rel, sp.akt].filter(Boolean).length;
   return (
     <div className="stack" data-testid="creators">
       {msg && <div className="card small" role="status" data-testid="creators-msg">{msg}</div>}
@@ -50,6 +52,9 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
       <div className="chips2" role="group" aria-label="Profil">
         {(['vr', 'pc', 'mobil', 'egyeb'] as Profile[]).map((p) => <Link key={p} href={href({ prof: p })} className={`chip2 ${data.profile === p ? 'on' : ''}`} data-testid={`prof-${p}`}>{PROFILE_LABEL[p]}</Link>)}
       </div>
+      <details className="filters" open={activeFilters > 0} data-testid="c-filters">
+        <summary className="filters-sum"><Icon name="filter" size={18} /> Szűrők és keresés{activeFilters ? <span className="ibadge">{activeFilters}</span> : null}</summary>
+        <div className="stack filters-body" style={{ gap: 8 }}>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }} data-testid="c-sort">
           <option value="">Fit-pont szerint</option><option value="kovetok">Feliratkozók / követők szerint</option><option value="nezettseg">Átlagos nézettség szerint</option>
@@ -86,6 +91,8 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
           </div>
         </details>
       </form>
+        </div>
+      </details>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <b className="small" data-testid="c-count">{data.items.length} creator a szűrésben</b>
         {data.truncated && <span className="tiny b-warn">A keresés a legutóbb felvett 300 creatoron fut – szűkíts névvel / témával, hogy a többi is látsszon.</span>}
@@ -158,7 +165,7 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh }: 
         </details>
       ) : <div className="tiny muted">YouTube API-kulcs nélkül a csatornaadatok kézzel vagy CSV-ből vihetők fel. TikTok-hoz nincs kereskedelmi célra engedélyezett adat-API: kézi / CSV.</div>}
 
-      <div className="sec">Creator felvétele</div>
+      <div className="section-title">Creator felvétele</div>
       <form className="card stack" style={{ gap: 6 }} onSubmit={async (e) => { e.preventDefault(); if (await add(f.url)) setF({ url: '', name: '', followers: '', country: '', languages: '', focus: '', email: '', emailSource: '' }); }}>
         <input type="text" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="Csatorna linkje (YouTube, TikTok, Instagram, Twitch)" aria-label="Csatorna linkje" required data-testid="c-url" />
         <div className="grid2">
