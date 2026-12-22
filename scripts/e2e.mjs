@@ -559,6 +559,20 @@ try {
     && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE provider_thread_id = $1 AND unread AND direction = 'in'`, [rw.provider_thread_id])).n === 0);
   await page.goto(BASE + '/levelek');
   check('Új: az elolvasott, megválaszolatlan levelek külön, összecsukva', await page.isVisible('[data-testid=read-old]'));
+  {
+    // Dani 2026-12-22: a magas prioritású, válaszra váró levél legfelül, külön szakaszban – akkor is, ha már olvasott
+    const old = await one(`SELECT id, subject, priority FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND hidden_at IS NULL AND NOT unread LIMIT 1`);
+    await db.query(`UPDATE mail_threads SET priority = 'surgos' WHERE id = $1`, [old.id]);
+    await page.reload();
+    const n = (await one(`SELECT count(*)::int AS n FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND hidden_at IS NULL AND priority = 'surgos'`)).n;
+    check('Levelek: a „magas” szám = a külön szakasz kártyái (az olvasott is)', (await page.locator('[data-testid=high-group] [data-testid=mail-card]').count()) === n
+      && ((await page.textContent('[data-testid=high-link]')) ?? '').startsWith(`${n} magas`) && await page.isVisible(`[data-testid=high-group] a[href="/levelek/${old.id}"]`), String(n));
+    check('Levelek: magas prioritású csak a felső szakaszban, és az van legelöl', (await page.locator('[data-testid=mail-card][data-priority=surgos]').count()) === n
+      && (await page.locator('[data-testid=mail-card]').first().getAttribute('data-priority')) === 'surgos');
+    check('Levelek (magas szakasz): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/levelek-magas.png`, fullPage: true });
+    await db.query(`UPDATE mail_threads SET priority = $2 WHERE id = $1`, [old.id, old.priority]);
+  }
   const hkt = await one(`SELECT id FROM mail_threads WHERE subject LIKE 'Hollow Keep VR%' LIMIT 1`);
   await page.goto(BASE + '/levelek/' + hkt.id);
   await page.waitForSelector('[data-testid=thread-summary]');
