@@ -503,7 +503,7 @@ const HAS_OUT = `EXISTS (SELECT 1 FROM mail_messages mo2 WHERE mo2.thread_id = t
 export async function listCards(filter: CardFilter, limit = 200, opts: CardOpts = {}): Promise<Card[]> {
   const where = {
     // „Új”: a postafiókban olvasatlan, válaszra váró levelek; alattuk (külön, összecsukva) az elolvasott, de még megválaszolatlan új megkeresések
-    uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
+    uj: `t.state = 'valaszra_var' AND t.category = 'normal' AND (t.unread OR t.priority = 'surgos' OR NOT EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = t.id AND mo.direction = 'out'))`,
     dontes: `t.state = 'valaszra_var' AND t.category = 'normal'`,
     osszes: `t.category = 'normal' AND t.state <> 'nem_igenyel'`,
     // elrejtett: hírlevél, automatikus értesítés, és a kéretlen ajánlat, amit az AI „nem igényel választ”-nak sorolt
@@ -526,7 +526,7 @@ export async function listCards(filter: CardFilter, limit = 200, opts: CardOpts 
   if (opts.ki === 'ember') extra.push(`${HAS_OUT} AND NOT ${AI_SENT}`);
   // „Ma”: a mai (Europe/Budapest) napon érkezett vagy ment levél
   if (opts.ma) extra.push(`t.last_message_at >= (date_trunc('day', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest')`);
-  const order = opts.ido ? 't.last_message_at DESC NULLS LAST' : `${filter === 'uj' ? 't.unread DESC, ' : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST`;
+  const order = opts.ido ? 't.last_message_at DESC NULLS LAST' : `${filter === 'uj' ? `(t.priority = 'surgos') DESC, t.unread DESC, ` : ''}${PRIO_ORDER}, t.last_message_at DESC NULLS LAST`;
   return q<Card>(`${CARD_SQL_PUBLIC} WHERE (${where}) AND ${visible}${extra.map((x) => ` AND ${x}`).join('')} ORDER BY ${order} LIMIT $1`, params);
 }
 

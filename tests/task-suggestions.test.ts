@@ -140,4 +140,17 @@ describe('Feladat-javaslatok a levelekből', () => {
     expect(ok.results[0]).toMatchObject({ ok: true, added: 0 });
     expect((await pending(key)).taskSuggestions.checks.some((x) => x.providerThreadId === c.providerThreadId)).toBe(false);
   });
+
+  it('a lista annyit mutat, amennyit a Ma oldal számol (50 felett is); elöl a még válaszra váró levelezésekből jövők', async () => {
+    const ths = await q<{ id: string }>(`SELECT id FROM mail_threads WHERE hidden_at IS NULL ORDER BY id LIMIT 2`);
+    await q(`UPDATE mail_threads SET state = 'megvalaszolva' WHERE id = $1`, [ths[0].id]);
+    await q(`UPDATE mail_threads SET state = 'valaszra_var' WHERE id = $1`, [ths[1].id]);
+    await q(`INSERT INTO task_suggestions (thread_id, title, norm_title, reason, kind, priority) SELECT $1, 'kész ' || i, 'kész ' || i, '', 'feladat', 'magas' FROM generate_series(1, 60) i`, [ths[0].id]);
+    await q(`INSERT INTO task_suggestions (thread_id, title, norm_title, reason, kind, priority) SELECT $1, 'nyitott ' || i, 'nyitott ' || i, '', 'feladat', 'alacsony' FROM generate_series(1, 4) i`, [ths[1].id]);
+    const l = await listSuggestions();
+    expect(l.length).toBe(64);
+    expect(l.length).toBe(await suggestionCount());
+    expect(l.slice(0, 4).every((x) => x.open && x.thread_id === ths[1].id)).toBe(true);
+    expect(l.slice(4).some((x) => x.open)).toBe(false);
+  });
 });
