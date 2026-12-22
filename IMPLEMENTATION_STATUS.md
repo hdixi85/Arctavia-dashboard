@@ -1272,7 +1272,7 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
-## 92. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – munkaágon (2026-12-22)
+## 92. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – ÖSSZEVONVA (PR #115, 2026-12-22; élesítés ellenőrizve)
 Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → „nezzuk meg eloszor a premium hangot aztan ha nem jo megy a gpt” → „Mehet a terv”.
 - Hang oldal → „Hang forrása”: Telefon / Google (Chirp 3: HD) / ElevenLabs; hanglista a szolgáltatótól (csak magyar), tempó, „▶ Próba”; a választás a telefonon megmarad.
 - Szó szerinti felolvasás (csak TTS); darabolva (első mondat hamar szól, a következő darab közben töltődik); hibánál magától a telefon hangjára vált, kiírja, miért.
