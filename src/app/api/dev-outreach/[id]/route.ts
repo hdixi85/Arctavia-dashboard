@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { badId, body, route } from '@/lib/http';
-import { notInterestedDev, retryDevOutreach, sendDevOutreach, unqueueDevOutreach, updateDevOutreach } from '@/lib/dev-outreach';
+import { notInterestedDev, retryDevOutreach, sendDevOutreach, stopDevAuto, unqueueDevOutreach, updateDevOutreach } from '@/lib/dev-outreach';
 
 const Edit = z.object({ expectedVersion: z.number().int(), subject: z.string().max(140).optional(), body: z.string().max(5000).optional(), toEmail: z.string().trim().max(200).nullable().optional() });
 const Act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('send'), version: z.number().int() }),
   z.object({ action: z.literal('nem_erdekel') }),
   z.object({ action: z.literal('unqueue') }),
+  z.object({ action: z.literal('auto_stop') }),
   z.object({ action: z.literal('retry'), toEmail: z.string().trim().email().max(200) }),
 ]);
 const adminOnly = () => Response.json({ error: 'Fejlesztő-megkeresést egyelőre csak admin kezel.' }, { status: 403 });
@@ -30,6 +31,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
   const a = b.data;
   if (a.action === 'send') return Response.json({ ok: true, ...(await sendDevOutreach(id, a.version, u.id)) });
   if (a.action === 'nem_erdekel') { await notInterestedDev(id, u.id); return Response.json({ ok: true }); }
+  if (a.action === 'auto_stop') { await stopDevAuto(id, u.id); return Response.json({ ok: true }); }
   if (a.action === 'unqueue') { await unqueueDevOutreach(id, u.id); return Response.json({ ok: true }); }
   return Response.json({ ok: true, id: await retryDevOutreach(id, a.toEmail, u.id) });
 });

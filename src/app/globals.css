@@ -209,6 +209,9 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .fimg .fvid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; background: #000; }
 .fimg .fscore { z-index: 2; } .fscore .badge { background: rgba(0,0,0,.62); color: #fff; border-color: transparent; font-size: 14px; }
 .fplay { position: absolute; inset: 0; margin: auto; width: 56px; height: 56px; border-radius: 50%; border: 0; background: rgba(0,0,0,.62); color: #fff; font-size: 24px; z-index: 3; cursor: pointer; }
+/* kis videó a levélkártyákon (Ma, válaszra vár): a teljes 16:9 kép látszik */
+.tvid { aspect-ratio: 16 / 9; max-height: 220px; width: 100%; border-radius: 12px; overflow: hidden; background: color-mix(in srgb, currentColor 8%, transparent); }
+.tvid .fimg { height: 100%; }
 .ftrailer { position: relative; z-index: 2; background: rgba(0,0,0,.62); color: #fff; border-radius: 6px; padding: 2px 8px; text-decoration: none; }
 .fall { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; padding: 16px; text-align: center; text-decoration: none; color: inherit; flex-basis: 46%; min-height: 150px; }
 .clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

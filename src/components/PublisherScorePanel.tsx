@@ -3,12 +3,16 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
 import { expectedScore, shownScore } from '@/lib/ps-subs';
+import type { CardExtras } from '@/lib/ps-proposal';
+import { Media } from './FeaturedGames';
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
   thresholds: { prescreen: number; midpoint?: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
   gate: { status: GateStatus; items: GateItem[] }; canDecide: boolean; rightsOk: boolean; businessNa: string;
-  decisions: { id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null }[];
+  decisions: { id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null; auto?: boolean }[];
+  /** 3. rész (Dani 2026-12-21): USD, 30k ±10%, javaslat + 24 óra, QA, versenytársak, videó – csak admin */
+  card?: CardExtras | null;
 };
 
 const PRESCREEN: Record<PublisherScore['prescreen'], { t: string; cls: string; help: string }> = {
@@ -78,6 +82,50 @@ function DimRows({ meta, dims, canOverride, onOverride }: { meta: { key: string;
         })}
       </tbody>
     </table>
+  );
+}
+
+const usd = (x: number | null | undefined) => (x === null || x === undefined ? '–' : `${Math.round(x).toLocaleString('hu-HU')} USD`);
+const TIER: Record<CardExtras['tier'], string> = { premium: 'Prémium', hataron: 'Határon (te döntesz)', automatizalt: 'Automatizált', veszteseges: 'Veszteséges', ismeretlen: 'Nincs teljes pénzügyi számítás' };
+const hoursLeft = (iso: string) => Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 36e5));
+
+/** Döntési kártya – a leírás (V1.8 9.) elemei: videó, profit és legrosszabb eset USD-ben, emberóra, részesedés, 3 érv / 3 kockázat, QA, versenytársak, következő lépés, javaslat. */
+function DecisionExtras({ c, s, busy, onAccept }: { c: CardExtras; s: PublisherScoreView; busy: boolean; onAccept: (d: Decision) => void }) {
+  const p = c.open ?? (c.calc ? { proposal: c.calc.proposal, reasons: c.calc.reasons, next_step: c.calc.nextStep, autoAt: null as string | null } : null);
+  return (
+    <div className="stack" style={{ gap: 6 }} data-testid="ps-card-extras">
+      {c.video && <div style={{ maxWidth: 420 }}><Media g={{ name: c.gameName ?? 'Játék', image: c.video.poster, videos: [c.video], mainStore: c.video.store === 'sidequest' ? 'quest' : c.video.store, score: null }} /></div>}
+      {p && (
+        <div className="card tiny" data-testid="ps-proposal" data-proposal={p.proposal} style={{ overflowWrap: 'anywhere' }}>
+          <div><b>Javaslatom: {DEC_LABEL[p.proposal]}</b></div>
+          <ul style={{ margin: '2px 0 0 18px' }}>{p.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          {p.autoAt
+            ? <div data-testid="ps-proposal-auto" suppressHydrationWarning>⏱️ Ha addig nem döntesz, kb. {hoursLeft(p.autoAt)} óra múlva ({new Date(p.autoAt).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })}) magától így megy tovább. Felülbírálhatod.</div>
+            : c.holdLabels.length > 0 && <div data-testid="ps-proposal-hold"><b>Miért te döntesz:</b><ul style={{ margin: '2px 0 0 18px' }}>{c.holdLabels.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+          {c.open && <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary small" disabled={busy || (p.proposal === 'kell' && s.gate.status === 'QA')} data-testid="ps-proposal-accept" onClick={() => onAccept(p.proposal)}>Elfogadom: {DEC_LABEL[p.proposal]}</button>
+            <span className="muted">Felülbírálni lent, a gombokkal tudod.</span>
+          </div>}
+        </div>
+      )}
+      <div className="tiny" data-testid="ps-card-money" style={{ overflowWrap: 'anywhere' }}>
+        <div><b>Reális 12 havi Arctavia-profit:</b> {usd(c.profitUsd?.alap)} · <b>legrosszabb eset:</b> {usd(c.profitUsd?.pesszimista)} · optimista: {usd(c.profitUsd?.optimista)}</div>
+        <div><b>Besorolás:</b> <span data-testid="ps-tier" data-tier={c.tier}>{TIER[c.tier]}</span> <span className="muted">(határ {usd(c.premiumUsd)} ±{c.bandPct}% – az első teljes 12 hónap Arctaviára jutó profitja, nem a játék bevétele)</span></div>
+        <div><b>Becsült emberóra:</b> {c.hours === null ? <span className="muted">nincs megadva a pénzügyi számításban</span> : `${c.hours} óra (${(c.hours / 12).toFixed(1).replace('.', ',')} óra / hó)`}</div>
+        <div><b>Bevételrészesedés-javaslat:</b> {c.sharePct !== null ? `${c.sharePct}% (a pénzügyi számításból)` : <span>30% kiindulás <span className="muted">(a leírás szerint, tárgyalható – a számításban nincs megadva)</span></span>}</div>
+        <div className="muted" data-testid="ps-fx">Árfolyam: 1 USD = {c.fx.rate.toLocaleString('hu-HU', { maximumFractionDigits: 2 })} Ft ({c.fx.date}; {c.fx.source}){c.gameCurrency && c.gameCurrency !== 'HUF' ? ` · a játék bevétele a számításban: ${c.gameCurrency}` : ''}. Átírni: Beállítások → Projektek.</div>
+      </div>
+      {(s.pros.length > 0 || s.risks.length > 0) && (
+        <div className="tiny" data-testid="ps-card-top3">
+          {s.pros.length > 0 && <div><b>3 fő ok mellette:</b><ul style={{ margin: '2px 0 0 18px' }}>{s.pros.slice(0, 3).map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+          {s.risks.length > 0 && <div><b>3 fő kockázat:</b><ul style={{ margin: '2px 0 0 18px' }}>{s.risks.slice(0, 3).map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+        </div>
+      )}
+      <div className="tiny" data-testid="ps-card-qa" style={{ overflowWrap: 'anywhere' }}><b>Tesztek:</b> {c.qa?.reports ? `${c.qa.reports} beküldött teszt${c.qa.scoreMedian !== null ? `, medián ${Math.round(c.qa.scoreMedian)}/100` : ''}${c.qa.critical ? `, ${c.qa.critical} kritikus hiba` : ', kritikus hiba nincs'}` : <span className="muted">még nincs beküldött teszt</span>}
+        {c.qaSummary && <div className="muted">{c.qaSummary}</div>}</div>
+      <div className="tiny" data-testid="ps-card-comp"><b>Versenytársak:</b> {c.competitors.length ? c.competitors.join(', ') : <span className="muted">nincs felvéve (játék adatlapja → Versenytársak)</span>}</div>
+      {p && <div className="tiny" data-testid="ps-card-next"><b>Következő lépés:</b> {p.next_step}</div>}
+    </div>
   );
 }
 
@@ -191,6 +239,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         {s.canDecide && (
           <div className="card stack" style={{ gap: 6 }} data-testid="ps-card">
             <div className="tiny"><b>Döntési kártya</b> <span className="muted">(csak admin; levelet nem küld)</span></div>
+            {s.card && <DecisionExtras c={s.card} s={s} busy={busy} onAccept={(d) => act({ action: 'decide', decision: d, reason: 'Elfogadom az app javaslatát.' })} />}
             <div className="row tiny" style={{ gap: 10, flexWrap: 'wrap' }}>
               <span>Profil:</span>
               {(['premium', 'automatizalt'] as const).map((pr) => (
@@ -218,7 +267,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         {s.decisions.length > 0 && (
           <div className="tiny" data-testid="ps-decisions"><b>Döntések</b>
             <ul style={{ margin: '2px 0 0 18px' }}>
-              {s.decisions.map((d) => <li key={d.id} data-testid="ps-decision">{new Date(d.created_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })} – {d.by_name ?? '?'}: <b>{DEC_LABEL[d.decision]}</b>
+              {s.decisions.map((d) => <li key={d.id} data-testid="ps-decision">{new Date(d.created_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest' })} – {d.auto ? 'magától (24 óra után, az app javaslata)' : d.by_name ?? '?'}: <b>{DEC_LABEL[d.decision]}</b>
                 {d.against_gate && <span className="badge b-warn">kapu nélkül, felülbírálva</span>} <span className="muted">(kapu: {GATE[d.gate_status]?.t ?? d.gate_status}; pont {shownScore(d.snapshot.scoreMin, d.snapshot.scoreMax)}, bizalom {d.snapshot.trust})</span>{d.reason && <> – {d.reason}</>}</li>)}
             </ul>
           </div>

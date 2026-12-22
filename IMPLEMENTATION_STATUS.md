@@ -1204,7 +1204,7 @@ Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja m
 - Ismert korlát: ha a beszédfelismerés a kimondott összeget betűvel írja („ötezer”), a számjegyes levélszöveg (5000) nem megy át az ellenőrzésen – ilyenkor rákérdez; valódi iPhone-on Dani próbája mutatja meg.
 - Tesztek: `tests/voice-actions.test.ts` (14), `tests/voice.test.ts` (13); 16 szándékos hibából 15-öt elkap, 1 egyenértékű (nincs hatása). vitest 974/974, e2e 740/740 (a main beolvasztása után: vitest 984/984, e2e 755/755). Képernyőkép: `kepernyokepek-hang-1/3-jovahagyas.png`.
 
-## 87. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – munkaágon (2026-12-20)
+## 87. Fejlesztő-megkeresés utánkövetése: 5. és 12. nap (V1.8 5.) – összevonva, PR #106 (2026-12-21)
 Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 5. és 12. nap, maradjon a 25”.
 - **Menet (`src/lib/followup.ts`, `DEV_FOLLOWUP_DAYS`):** ha a levelezés egy általunk elküldött fejlesztő-megkeresésé, és a fejlesztő még nem válaszolt („Elküldve”), az emlékeztető-tervezet
   az első küldés utáni **5.** és **12. naptári napon** készül (a 3 munkanapos szabály helyett), legfeljebb kettő. A második akkor is csak a 12. napon, ha az elsőt később hagyták jóvá.
@@ -1218,7 +1218,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Utánkövetés 
 - „Legfeljebb kettő” a leírás (V1.8 5.) szerint – Dani ezt külön nem mondta.
 - Ellenőrzés: `tests/dev-outreach.test.ts` 4 új teszt (14); mutáció 4/4 (tiltó ok, besorolás-kivétel, 5 / 12 nap, kiszorítás).
 
-## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – munkaágon (2026-12-20)
+## 88. QA 2. rész: tesztelő kijelölése, kulcs privát gombbal, csatolmány, összefoglaló, visszajelzés a fejlesztőnek (V1.8 8., 9.) – összevonva, PR #106 (2026-12-21)
 Dani (az állapotlista-szálon át, szó szerint): „Egy adott slack channelben es az appban is megjelolne a tesztelot kikuldi neki a kulcsot/linket videoval kis leirassal a jatekrol es h hol all a fejlesztes
 es threadbe betesz olyan kerdeseket ami alapjan a tesztelo pontozza es szovegesen is ertekeli … visszajelez az ugyfelnek (h folytatjuk az egyuttmukodest es mi a next step vagy nem folytatjuk tovabb) ha a leirastol elter ird hogy hol”.
 Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Igen, alapból kikapcsolva”; indítás: „Kezdheted”.
@@ -1243,6 +1243,26 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
 - „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
 - Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
+- Élesítés (Dani: „Igen, élesítheted”, 2026-12-21): PR #106; web + worker success, `/api/health` 200, `/teszteles`, `/ma` 307 (8 bájt), `GET /api/qa/suggestions`, `PUT /api/settings/qa-auto`, `POST /api/qa/…/files` belépés nélkül 401 (JSON nélkül 415 – a meglévő CSRF-védelem, a belépés előtt), `GET /api/ingest/qa-summaries` él, a pendingben `qaSummaries`. A levélfeldolgozó ütemezett feladat promptja kiegészítve (3t játéktesztek összefoglalója, qaFeedback a 2. lépésben és a jelentésben; a cron változatlan).
+
+## 89. 3. rész: USD alapdeviza, 30 000 USD határ ±10%, döntési javaslat 24 órával, teljes döntési kártya (V1.8 9., 10.) – munkaágon (2026-12-21)
+Dani (az állapotlista-szálon át): „uSD legyen az alapdeviza. Ez is ugy mukodjon 30k alatt automatikusan kezelje a jatekot …”, „az app megirja h o hogyan dontene es feldobja az adminnak h elfogadja vagy felulbiralja
+de ha nem valaszol ra 24h belul akkor az altala javasolt szerint megy”; itt: „Ott mindig én döntök” (szerződés / NDA / kizárólagosság / pénzügyi feltétel), „1.oke 2. a mostanit vegyuk alapul aztan ha valtoztatni kell szolok. +-10% ferjen bele 3.ok mehet”,
+és a kérdésekre: „Nem, a Kell mindig én”, „A mai hivatalos árfolyam”, „30 ezres határ körül”.
+1. **Árfolyam** (migráció 105 `fx_rates`, `src/lib/fx.ts`, `PUT /api/settings/fx` csak admin; Beállítások → Projektek → „USD-árfolyam”): kezdőérték az EKB 2026-12-21-i referencia-árfolyamaiból: EUR/HUF 365,40 ÷ EUR/USD 1,0707 = 341,272 Ft/USD.
+   Az app nem tölti le magától; admin írja át (forrással, dátummal), a régi értékek megmaradnak, naplózva. A belső számítás forintban marad; a döntési számok USD-ben, a döntésnél használt árfolyam (érték, dátum, forrás) a döntés pillanatképébe mentve.
+2. **Besorolás** (`src/lib/ps-proposal.ts`): az első teljes 12 hónap Arctaviára jutó reális (alap) profitja USD-ben – 33 000 felett „Prémium”, 27 000 – 33 000 (a sáv két vége is) „Határon”, alatta (pozitív) „Automatizált”, nem pozitív „Veszteséges”,
+   teljes pénzügyi számítás nélkül „Nincs adat”. A határ és a sáv a Beállításokban állítható (30 000 / 10). A Prémium / Automatizált profilt az app állítja be, kivéve ha kézzel választották (`ps_profile_manual`); utána újraszámol.
+3. **Döntési javaslat** (`publisher_proposals`, worker 5 percenként): csak ha a játéknak van beküldött emberi tesztje (a QA-kapu előtt nincs javaslat). Hiányzó adat → „További adat kell”; veszteséges vagy nem teljesülő küszöb (pont, Automation Score, kapacitás) → „Nem kell”;
+   különben „Kell”. Értesítés az adminoknak (app + push), Ma oldal „⚖️ Döntési javaslatok” (csak admin), a levél oldalán a döntési kártyán „Elfogadom” gomb; felülbírálni a meglévő gombokkal.
+   **24 óra után magától csak „Nem kell” vagy „További adat kell” mehet**, és csak ha nincs „te döntesz” ok: „Kell” (mindig ember), prémium, határon, nincs teljes pénzügyi számítás, szerződés / NDA / kizárólagosság / pénzügyi feltétel a levelezés utolsó 20 bejövő levelében
+   (ugyanaz a felismerés, mint az önálló küldésnél), korábbi emberi „Kell”. A végrehajtás előtt minden újra ellenőrizve; ha közben változott valami, a javaslat „elavult” (új javaslat, új 24 óra). A „Kell”-t a szerver magától akkor sem adja meg, ha kérnék.
+   A javaslat és a döntés **levelet nem küld** (a levelek a meglévő témák szabályai szerint mennek).
+4. **Teljes döntési kártya** (V1.8 9.): videó (bolti trailer), javaslat indokokkal, visszaszámlálás vagy „Miért te döntesz”, reális / legrosszabb / optimista 12 havi profit USD-ben, besorolás, becsült emberóra, bevételrészesedés (a számításból; ha nincs: 30% kiindulás a leírás szerint),
+   árfolyam, 3 fő ok mellette és 3 fő kockázat, tesztek (darab, medián, kritikus hiba, Claude-összefoglaló), versenytársak, következő lépés. Csak admin.
+5. **Mérés**: a javaslatok sorsa (elfogadva / felülbírálva / magától / nyitott) a Beállításokban; a döntésnél „magától (24 óra után, az app javaslata)” jelölés.
+**Eltérések a leírástól:** a 24 órás automatikus „Nem kell” / „További adat” Dani döntése (a leírás szerint a végső döntés ember); a ±10%-os sáv Dani kérése (a leírásban nincs).
+- Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd); e2e 14 új pont. Teljes: vitest 1034/1034, e2e 795/795 (`TZ=Europe/Budapest`, a main PR #108–109-cel együtt); képernyőképek `kepernyokepek-26/`.
 
 ## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
 
@@ -1251,6 +1271,44 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - 400 a `fallbacks` miatt → egyszer újra nélküle (`fallbackOff`).
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
+
+## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
+
+Dani 2026-12-21 (az állapotlista-szálon át, szó szerint): „amit tudsz kulcsot kapcsold be oke de ezeknel 12ora legyen. ugy is kapok ertesitot”;
+a sorrendet itt hagyta jóvá 2026-12-22: „Igen mehet” (1. tesztkulcs + tesztelő-profil Slack-azonosítóval, 2. fejlesztő-megkeresés napi 10-es határral).
+**TUDATOS ELTÉRÉS** két biztonsági szabálytól: „a kiadást csak Admin hagyja jóvá” és „megkeresés soha nem automatikus”. A minta mindkettőnél:
+az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem dönt / nem nyúl hozzá, a javaslat szerint megy. Mindkettő alapból BE (Dani: „kapcsold be”), admin kikapcsolhatja.
+
+**Tesztkulcs (migráció 106, `src/lib/qa-key-auto.ts`):**
+- A worker a nyitott, még ki nem adott kulcsú tesztfeladathoz szabad kulcsot csatol a kulcstárból (a feladat eszközéhez illő platform; „egyéb” csak ha nincs pontos;
+  ismeretlen eszköznél csak ha minden kulcs egyféle), vagy a már csatoltat használja → javaslat 12 órás határidővel + értesítés (app + push). Kulcs / kulcsrészlet az értesítésben nincs.
+- Feltétel: aktív tesztelő, tesztelő-profillal és Slack-azonosítóval; lejárt kulcs soha; feladatonként egy javaslat; napi felső határ 10 (1–50, admin állítja).
+- 12 órán belül: „Kiadás most” (= a meglévő admin-jóváhagyás, csak Admin) vagy „Ne add ki” (Admin / Csapattag – a meg nem nézett kulcs vissza a kulcstárba, ehhez a feladathoz többé nem javasol).
+- Lejáratkor minden feltétel frissen újranézve (nyitott feladat, ugyanaz a kulcs, állapota, lejárat, tesztelő); bármi változott → „elavult”. A napi határ fölötti holnap megy.
+- A kiadás ugyanaz, mint az admin-jóváhagyás: a tesztelő értesítést kap, a Slack-főüzenet a beállított csatornába megy (@-jelöléssel), a teljes kulcsot csak ő látja (privát gomb).
+- A „Háttérfolyamatok” vészleállítás és a kikapcsoló megállítja; kikapcsoláskor a nyitott javaslatok elavulnak.
+- Felület: Tesztelés → „Tesztkulcs automatikus kiadása” (kapcsoló, napi határ, javaslatok visszaszámlálással, „Nem adom ki magától” lista okkal);
+  tesztelő-profil: Slack-tagazonosító mező (csak Admin – ugyanazt menti, mint a Beállítások → Slack), „Nincs Slack-azonosító” jelvény, a Slack állapota (nincs csatorna / próbaüzem / STOP / éles);
+  feladat oldala: „Ha nem állítod le, kiadom: …”; Ma: „🔑 Tesztkulcs magától (N)” (Admin / Csapattag).
+
+**Fejlesztő-megkeresés (migráció 107, `devOutreachAutoTick` a `src/lib/dev-outreach.ts`-ben):**
+- A Claude által írt, az app által ellenőrzött piszkozat – ha a cím igazolt forrásból van (felderítés / forrással ellenőrzött) – 12 óra múlva magától sorba áll.
+- Ha bárki hozzányúl (átírás, „Ne küldd magától”, „Nem érdekel”, kivétel a sorból), nem megy ki magától. Kézzel megadott címre csak „Elküldöm” gombbal.
+- Sorba állítás előtt frissen: igazolt cím, leiratkozás / kézbesíthetetlen / saját cím, levélszabályok (ár, ígéret, adatkérés, kitöltendő rész), „Érdekel” jelölés, nincs levelezés a játékkal.
+- Napi automatikus határ 10 (1–25), a közös napi 25-ös megkeresési limit, a szünet és Márk CC változatlan (a meglévő küldő küldi). A „Levélküldés” vészleállítás megállítja.
+- Felület: Fejlesztő-megkeresések oldal – kapcsoló + napi határ (csak admin), „⏱ Ha nem nyúlsz hozzá, magától elküldöm: …”, „Ne küldd magától”, „magától ment” jelölés.
+
+Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
+
+## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – munkaágon
+
+Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről.”
+- A Ma oldal levélkártyáin és a levelezéses csempék listáin (`/ma/lista/…`: válaszra vár, döntésre vár, új játék, lehetőség, projekt) kis videó a játékról, hang nélkül, magától indul, amikor látszik.
+- Ugyanaz a forrás és sorrend, mint a Játékok kártyáin (`threadMedia`): a fő platform bolti trailere → a másik bolté → a levélben linkelt YouTube / Vimeo → a játék-adatlap trailere (`src/lib/thread-media.ts`, `src/components/ThreadVideo.tsx`).
+- Csak játékról szóló levelezésnél (játék-adatlaphoz kötött vagy játékbeküldés), és csak ha van videó; különben a kártya változatlan. Kép és lejátszó csak a kártya közelébe görgetve töltődik.
+- Levelet nem küld, a boltokat külön nem kéri le (a már mentett adatokból dolgozik). Migráció nincs.
+
+Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90. résszel és a PR #113-mal együtt vitest 1056/1056, e2e 810/810 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-28/` (tesztvideóval).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

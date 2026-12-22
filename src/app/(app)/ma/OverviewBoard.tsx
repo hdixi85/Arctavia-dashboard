@@ -11,6 +11,7 @@ import { SendSheet } from '@/components/SendSheet';
 import { DecisionLines } from '@/components/DecisionCard';
 import { EvaluationPanel } from '@/components/EvaluationPanel';
 import { PsBadge } from '@/components/PsBadge';
+import { ThreadVideo } from '@/components/ThreadVideo';
 import { FeaturedGames } from '@/components/FeaturedGames';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
@@ -203,6 +204,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
         <span aria-hidden className="muted ov-chev"><Icon name="down" size={16} stroke={2} className={open ? 'flip' : undefined} /></span>
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
+      {c.media && <ThreadVideo m={c.media} />}
       <RecapLine c={c} />
       {/* Dani 2026-12-20: minden kártya egyforma – „Miért te?” (magától kimenőnél „Miért látod?”) + „AI javaslat” röviden; a részletek lenyitva */}
       <DecisionLines d={c.decision} summary={c.draft_summary} auto={c.auto ?? (c.ai_pending ? { why: 'Még nem kell döntened – a Claude még dolgozik rajta.' } : !c.draft_id ? { why: 'Még nincs kész válasz – írd meg, vagy jelöld: nincs válasz.' } : null)} />

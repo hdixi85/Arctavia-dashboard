@@ -11,6 +11,7 @@ import { aiPendingNote } from './ai-pending';
 import { autoReadMode, type AutoReadMode } from './auto-read';
 import { type Evaluation } from './evaluation';
 import { autoNotes, humanDecisions, type AutoNote, type DecisionInfo } from './decisions';
+import { mediaForThreads, type ThreadMedia } from './thread-media';
 import { weekCounts, type WeekCounts } from './week-tiles';
 
 /**
@@ -26,7 +27,9 @@ export type OverviewItem = Card & { last_in_body: string | null; last_in_attachm
   /** nem megy ki magától: miért te + a Claude javaslata (döntési kártya, Dani 2026-12-17) */
   decision?: DecisionInfo | null;
   /** magától kimegy / még a Claude dolgozik rajta – nem döntés, csak a kártya „Miért látod?” sora (Dani 2026-12-20) */
-  auto?: AutoNote | null };
+  auto?: AutoNote | null;
+  /** kis videó a játékról, ha van (Dani 2026-12-22) */
+  media?: ThreadMedia | null };
 export type Overview = { kpis: Kpis; /** második csemposor: utolsó 7 nap (Dani 2026-12-18) */ week?: WeekCounts; featured: FeaturedGame[]; featuredTotal: number; items: OverviewItem[]; negatives: NegativeItem[]; summary: { text: string; at: string } | null; stale: boolean; digestPending?: boolean; itemsTotal?: number;
   /** V1.8: technikai ok miatt AI-feldolgozásra váró levelek (nem döntés) és a rövid magyarázat */
   aiPending?: { n: number; note: string };
@@ -45,7 +48,9 @@ const OPPORTUNITY = `coalesce((SELECT ps.prescreen <> 'nem_ment_at' FROM publish
 /** Egy csempe mögötti lista sora (levelezés, projekt vagy döntés). */
 export type KpiRow = { type: 'level' | 'projekt' | 'dontes' | 'jatek' | 'creator' | 'tartalom'; id: string; href: string; title: string; sub: string; at: string | null; unread: boolean;
   /** a levelezés nem megy ki magától: miért te + a Claude javaslata (döntési kártya) */
-  decision?: DecisionInfo };
+  decision?: DecisionInfo;
+  /** kis videó a játékról, ha van (Dani 2026-12-22) */
+  media?: ThreadMedia | null };
 
 const T_ROW = `SELECT 'level' AS type, t.id::text AS id, '/levelek/' || t.id AS href, coalesce(nullif(t.topic, ''), t.subject) AS title,
     coalesce(nullif(m.from_name, ''), m.from_addr, '') || CASE WHEN coalesce(nullif(t.topic, ''), t.subject) <> t.subject THEN ' · ' || t.subject ELSE '' END AS sub,
@@ -95,7 +100,8 @@ export async function kpiList(kind: KpiKind): Promise<KpiRow[]> {
     out.push(...th.map((r) => ({ ...r, decision: human.get(r.id) })));
     out.sort((a, b) => (b.at ? new Date(b.at).getTime() : 0) - (a.at ? new Date(a.at).getTime() : 0));
   }
-  return out;
+  const media = await mediaForThreads(out.filter((r) => r.type === 'level').map((r) => r.id));
+  return out.map((r) => (r.type === 'level' && media.has(r.id) ? { ...r, media: media.get(r.id) } : r));
 }
 
 /** Olvasatlan levelezések az appban: mennyi van a csempén, és mi nincs rajta (hogy a Gmail számával összevethető legyen). */
@@ -156,9 +162,9 @@ export async function items(limit = 20): Promise<OverviewItem[]> {
   const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev
     FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id LEFT JOIN game_evaluations e ON e.thread_id = t.id WHERE t.id = ANY($1)`, [rows.map((r) => r.id)]);
   const byId = new Map(bodies.map((x) => [x.id, x]));
-  const [ps, human, auto] = await Promise.all([(await import('./publisher-score')).psBriefs(rows.map((r) => r.id)), humanDecisions(), autoNotes()]);
+  const [ps, human, auto, media] = await Promise.all([(await import('./publisher-score')).psBriefs(rows.map((r) => r.id)), humanDecisions(), autoNotes(), mediaForThreads(rows.map((r) => r.id))]);
   return rows.map((r) => ({ ...r, last_in_body: byId.get(r.id)?.body ?? null, last_in_attachments: byId.get(r.id)?.att ?? [], evaluation: byId.get(r.id)?.ev ?? null, ps: ps.get(r.id) ?? null,
-    decision: human.get(r.id) ?? null, auto: human.has(r.id) ? null : auto.get(r.id) ?? null }));
+    decision: human.get(r.id) ?? null, auto: human.has(r.id) ? null : auto.get(r.id) ?? null, media: media.get(r.id) ?? null }));
 }
 
 export async function negatives(limit = 10): Promise<NegativeItem[]> {

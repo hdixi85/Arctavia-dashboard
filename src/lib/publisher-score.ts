@@ -4,6 +4,7 @@ import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { basisKeyOf, evaluationContext } from './evaluation';
 import { computeFinance } from './finance';
+import { currentFx, hufToUsd } from './fx';
 import { latestGameFinance, withMarketing } from './games/finance';
 import type { StoreCheck } from './inbox';
 import { financeDefaults } from './projects';
@@ -88,8 +89,12 @@ export type PublisherScore = {
 export const ANCHOR_KEYS = ['reviewsSteam', 'reviewsQuest', 'netUsdSteam', 'netUsdQuest', 'f2pNet12mUsd', 'wishlist', 'profitHuf', 'profitPerHourHuf'] as const;
 export type AnchorKey = (typeof ANCHOR_KEYS)[number];
 /** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”; 2026-12-17: első szűrés 45 – „legyen 45 pont”, migráció 072): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu. */
-export type PsSettings = { prescreen: number; midpoint: number; final: number; trustMin: number; automationMin: number; capacityHoursMonth: number; anchors: Record<AnchorKey, number | null> };
-export const DEFAULT_SETTINGS: PsSettings = { prescreen: 45, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2,
+/**
+ * premiumUsd / bandPct (V1.8 1. és 9.; Dani 2026-12-21): prémium = legalább 30 000 USD Arctavia-profit az első teljes 12 hónapban (reális forgatókönyv);
+ * a küszöb ±bandPct%-os sávjában „határon” → nincs automatikus besorolás és 24 órás döntés, Dani dönt.
+ */
+export type PsSettings = { prescreen: number; midpoint: number; final: number; trustMin: number; automationMin: number; capacityHoursMonth: number; premiumUsd: number; bandPct: number; anchors: Record<AnchorKey, number | null> };
+export const DEFAULT_SETTINGS: PsSettings = { prescreen: 45, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2, premiumUsd: 30000, bandPct: 10,
   anchors: Object.fromEntries(ANCHOR_KEYS.map((k) => [k, null])) as Record<AnchorKey, number | null> };
 export const DEFAULT_THRESHOLDS = { prescreen: DEFAULT_SETTINGS.prescreen, midpoint: DEFAULT_SETTINGS.midpoint, final: DEFAULT_SETTINGS.final };
 export type Thresholds = typeof DEFAULT_THRESHOLDS;
@@ -110,6 +115,8 @@ export async function getPsSettings(): Promise<PsSettings> {
     trustMin: numOr(v.trustMin, DEFAULT_SETTINGS.trustMin)!,
     automationMin: numOr(v.automationMin, DEFAULT_SETTINGS.automationMin)!,
     capacityHoursMonth: numOr(v.capacityHoursMonth, DEFAULT_SETTINGS.capacityHoursMonth)!,
+    premiumUsd: numOr(v.premiumUsd, DEFAULT_SETTINGS.premiumUsd)!,
+    bandPct: numOr(v.bandPct, DEFAULT_SETTINGS.bandPct)!,
     anchors: Object.fromEntries(ANCHOR_KEYS.map((k) => [k, numOr(v.anchors?.[k], null)])) as Record<AnchorKey, number | null>,
   };
 }
@@ -120,6 +127,7 @@ export async function getThresholds(): Promise<Thresholds> {
 export const SettingsIn = z.object({
   prescreen: z.number().int().min(0).max(100), midpoint: z.number().int().min(0).max(100), final: z.number().int().min(0).max(100), trustMin: z.number().int().min(0).max(100),
   automationMin: z.number().int().min(0).max(100), capacityHoursMonth: z.number().min(0.5).max(200),
+  premiumUsd: z.number().int().min(1000).max(10_000_000).default(DEFAULT_SETTINGS.premiumUsd), bandPct: z.number().min(0).max(50).default(DEFAULT_SETTINGS.bandPct),
   anchors: z.object(Object.fromEntries(ANCHOR_KEYS.map((k) => [k, z.number().positive().max(1e12).nullable()])) as Record<AnchorKey, z.ZodNullable<z.ZodNumber>>),
 }).refine((s) => s.prescreen <= s.midpoint && s.midpoint <= s.final, { message: 'A küszöbök sorrendje: első szűrés ≤ félúti ellenőrzés ≤ végleges.' });
 export async function savePsSettings(s: z.infer<typeof SettingsIn>, userId: string) {
@@ -603,7 +611,9 @@ export async function financeFor(gameId: string | null) {
   const res = computeFinance(await withMarketing(gameId, f.inputs), defaults);   // a marketingköltés a mostani naplóból
   const s = res.scenarios;
   if (res.errors.length || !s.pesszimista || !s.alap || !s.optimista) return null;
-  return { pesszimista: s.pesszimista.marginHuf, alap: s.alap.marginHuf, optimista: s.optimista.marginHuf, plannedHours: f.inputs.plannedHours ?? null, at: f.created_at };
+  return { pesszimista: s.pesszimista.marginHuf, alap: s.alap.marginHuf, optimista: s.optimista.marginHuf, plannedHours: f.inputs.plannedHours ?? null, at: f.created_at,
+    // döntési kártya (V1.8 9.): bevételrészesedés a számításból (null = nincs megadva → a kártya a 30%-os kiindulást írja), a játék pénzneme és árfolyama
+    commissionPct: f.inputs.commissionPct ?? null, dealStructure: f.inputs.dealStructure, currency: f.inputs.currency, gameFxToHuf: f.inputs.fxRateToHuf ?? null, gameFxDate: f.inputs.fxDate ?? null };
 }
 
 async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: string[]; mail: string[] }, opts: { peerMode: 'normal' | 'cache'; overrides: Record<string, Dim['overridden'] & { rating: number }> }) {
@@ -821,7 +831,7 @@ export async function gateFor(threadId: string, s: PublisherScore) {
   const status: GateStatus = t?.stage === 'felfuggesztett' ? 'PAUSED' : bad('qa') ? 'QA'
     : items.filter((i) => !['score', 'automation'].includes(i.key)).some((i) => !i.ok) ? 'NEEDS_DATA'
     : bad('score') || bad('automation') ? 'KUSZOB_ALATT' : 'DONTESRE_KESZ';
-  return { status, items, missing: items.filter((i) => !i.ok).map((i) => i.label), settings: set };
+  return { status, items, missing: items.filter((i) => !i.ok).map((i) => i.label), settings: set, gameId: t?.game_id ?? null, fin };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -829,7 +839,10 @@ export async function gateFor(threadId: string, s: PublisherScore) {
 // ---------------------------------------------------------------------------------------------
 export const DECISION_LABEL = { kell: 'Kell (elvi jóváhagyás)', nem_kell: 'Nem kell', tovabbi_adat: 'További adat kell' } as const;
 export type Decision = keyof typeof DECISION_LABEL;
-export async function decide(threadId: string, decision: Decision, reason: string, userId: string) {
+export async function decide(threadId: string, decision: Decision, reason: string, userId: string | null, opts: { auto?: boolean; proposalId?: string } = {}) {
+  // „Kell” soha nem magától (Dani 2026-12-21: „Nem, a Kell mindig én”; V1.8 1.: nem szabad automatikusan pozitív üzleti döntést hozni)
+  if (opts.auto && decision === 'kell') throw new ConflictError('KELL_HUMAN', 'A „Kell” döntést mindig ember adja.');
+  if (!opts.auto && !userId) throw new ConflictError('NO_USER', 'Hiányzó felhasználó.');
   const s = await latestScore(threadId);
   if (!s) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
   const g = await gateFor(threadId, s);
@@ -838,15 +851,26 @@ export async function decide(threadId: string, decision: Decision, reason: strin
   if (decision === 'kell' && g.status === 'QA') throw new ConflictError('QA_GATE', 'Emberi QA nélkül (vagy kritikus hibával) nem adható elvi jóváhagyás – a QA-kapu nem kerülhető meg.');
   if (decision === 'kell' && g.status !== 'DONTESRE_KESZ' && r.length < 5) throw new ConflictError('REASON_REQUIRED', 'A kapu nem teljes – a „Kell” döntéshez írd le az indokot (felülbírálás).');
   const against = decision === 'kell' && g.status !== 'DONTESRE_KESZ';
-  const row = await q1<{ id: string }>(`INSERT INTO publisher_decisions (thread_id, score_id, decision, reason, gate_status, against_gate, snapshot, created_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [threadId, s.id, decision, r.slice(0, 1000), g.status, against,
-    JSON.stringify({ scoreMin: s.scoreMin, scoreMax: s.scoreMax, trust: s.trust, profile: s.profile, automationMin: s.automationMin, missing: g.missing }), userId]);
-  await audit({ userId, action: 'publisher_decision', entityType: 'thread', entityId: threadId, details: { decision, gate: g.status, against, reason: r.slice(0, 300) } });
+  // a döntés pillanatában érvényes USD-árfolyam és profit (V1.8 10.: a használt árfolyam és dátuma eltárolva)
+  const fx = await currentFx();
+  const fin = await financeFor(g.gameId);
+  const usd = fin ? { pesszimista: hufToUsd(fin.pesszimista, fx), alap: hufToUsd(fin.alap, fx), optimista: hufToUsd(fin.optimista, fx) } : null;
+  const open = (await q1<{ id: string; proposal: Decision }>(`SELECT id, proposal FROM publisher_proposals WHERE thread_id = $1 AND status = 'nyitott'`, [threadId])) ?? null;
+  const proposalId = opts.proposalId ?? open?.id ?? null;
+  const row = await q1<{ id: string }>(`INSERT INTO publisher_decisions (thread_id, score_id, decision, reason, gate_status, against_gate, snapshot, created_by, auto, proposal_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [threadId, s.id, decision, r.slice(0, 1000), g.status, against,
+    JSON.stringify({ scoreMin: s.scoreMin, scoreMax: s.scoreMax, trust: s.trust, profile: s.profile, automationMin: s.automationMin, missing: g.missing, fx, profitUsd: usd }),
+    opts.auto ? null : userId, !!opts.auto, proposalId]);
+  // a nyitott javaslat lezárul: elfogadva (ugyanaz) / felülbírálva (más) / magától (24 óra után)
+  if (open) await q(`UPDATE publisher_proposals SET status = $2, decision_id = $3, resolved_at = now(), resolved_by = $4 WHERE id = $1 AND status = 'nyitott'`,
+    [open.id, opts.auto ? 'magatol' : open.proposal === decision ? 'elfogadva' : 'felulbiralva', row!.id, opts.auto ? null : userId]);
+  await audit({ userId: opts.auto ? null : userId, action: opts.auto ? 'publisher_decision_auto' : 'publisher_decision', entityType: 'thread', entityId: threadId,
+    details: { decision, gate: g.status, against, reason: r.slice(0, 300), proposal: open?.proposal ?? null } });
   return { id: row!.id, gate: g.status, against };
 }
 export async function decisionsFor(threadId: string) {
-  return q<{ id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null }>(
-    `SELECT d.id, d.decision, d.reason, d.gate_status, d.against_gate, d.snapshot, d.created_at, u.name AS by_name FROM publisher_decisions d LEFT JOIN users u ON u.id = d.created_by
+  return q<{ id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null; auto: boolean }>(
+    `SELECT d.id, d.decision, d.reason, d.gate_status, d.against_gate, d.snapshot, d.created_at, u.name AS by_name, d.auto FROM publisher_decisions d LEFT JOIN users u ON u.id = d.created_by
       WHERE d.thread_id = $1 ORDER BY d.created_at DESC LIMIT 20`, [threadId]);
 }
 /** Mérés (V1.8 9.: a felterjesztett játékok elfogadási aránya; nem optimalizálunk pusztán erre). */
@@ -860,7 +884,8 @@ export async function decisionStats() {
 }
 
 export async function setProfile(threadId: string, profile: Profile, userId: string) {
-  await q(`UPDATE mail_threads SET ps_profile = $2 WHERE id = $1`, [threadId, profile]);
+  // kézi választás: az app a profitból adott besorolást ennél a levelezésnél többé nem írja át (migráció 105)
+  await q(`UPDATE mail_threads SET ps_profile = $2, ps_profile_manual = true WHERE id = $1`, [threadId, profile]);
   await audit({ userId, action: 'publisher_profile', entityType: 'thread', entityId: threadId, details: { profile } });
   return rescore(threadId, { source: 'ember', userId, reason: `Profil: ${profile === 'automatizalt' ? 'automatizált' : 'prémium'}.` });
 }
