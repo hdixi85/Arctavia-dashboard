@@ -86,7 +86,7 @@ function ItemForm({ f, set, assets, channels, languages, id }: { f: Form; set: (
       <div className="field"><label htmlFor={`a${id}`}>Mikor (budapesti idő)</label><input id={`a${id}`} type="datetime-local" value={f.at} onChange={(e) => set({ ...f, at: e.target.value })} data-testid="mk-f-at" /></div>
       {f.channel === 'reddit' && <div className="field"><label htmlFor={`p${id}`}>Közösség (r/név)</label><input id={`p${id}`} type="text" value={f.place} onChange={(e) => set({ ...f, place: e.target.value })} data-testid="mk-f-place" /></div>}
       {r.titleMax !== null && <div className="field"><label htmlFor={`t${id}`}>Cím (max. {r.titleMax})</label><input id={`t${id}`} type="text" value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} data-testid="mk-f-title" /></div>}
-      <div className="field"><label htmlFor={`b${id}`}>Szöveg</label><textarea id={`b${id}`} rows={6} value={f.body} onChange={(e) => set({ ...f, body: e.target.value })} data-testid="mk-f-body" /></div>
+      <div className="field"><label htmlFor={`b${id}`}>Szöveg</label><textarea id={`b${id}`} rows={6} style={{ minHeight: 166 }} value={f.body} onChange={(e) => set({ ...f, body: e.target.value })} data-testid="mk-f-body" /></div>
       <div className="field"><label htmlFor={`k${id}`}>Felhívás a végén</label><input id={`k${id}`} type="text" value={f.cta} onChange={(e) => set({ ...f, cta: e.target.value })} data-testid="mk-f-cta" /></div>
       <div className="field"><label htmlFor={`h${id}`}>Hashtagek (max. 5)</label><input id={`h${id}`} type="text" value={f.hashtags} onChange={(e) => set({ ...f, hashtags: e.target.value })} data-testid="mk-f-tags" /></div>
       <div className="field"><label htmlFor={`s${id}`}>Videó / kép</label><select id={`s${id}`} value={f.assetId} onChange={(e) => set({ ...f, assetId: e.target.value })} data-testid="mk-f-asset"><option value="">– nincs –</option>{assets.map((a) => <option key={a.id} value={a.id}>{a.title}{a.rights_ok ? '' : ' (jog nincs jóváhagyva)'}</option>)}</select></div>
@@ -95,7 +95,7 @@ function ItemForm({ f, set, assets, channels, languages, id }: { f: Form; set: (
 }
 
 const BADGE: Record<ItemView['status'], string> = { tervezet: 'b-warn', javitasra: 'b-info', kizarva: 'muted', jovahagyva: 'b-ok', kiteve: 'b-ok', elmaradt: 'b-bad' };
-function Item({ i, m, over, first }: { i: ItemView; m: GameMarketing; over: boolean; first: boolean }) {
+function Item({ i, m, over }: { i: ItemView; m: GameMarketing; over: boolean }) {
   const { busy, msg, setMsg, act } = useAct();
   const [mode, setMode] = useState<'' | 'edit' | 'fix' | 'post'>('');
   const [f, setF] = useState<Form>(() => formOf(i));
@@ -118,7 +118,7 @@ function Item({ i, m, over, first }: { i: ItemView; m: GameMarketing; over: bool
       {i.asset && !i.video && <a href={i.asset.url} target="_blank" rel="noopener noreferrer" className="small" data-testid="mk-item-asset">{i.asset.kind === 'video' ? '🎬' : '🖼️'} {i.asset.title} ↗</a>}
       {!i.asset && i.asset_brief && <div className="small" data-testid="mk-item-brief"><b>Ilyen anyag kellene:</b> {i.asset_brief}</div>}
       {mode !== 'edit' && (
-        <details className="box" open={first || due} data-testid="mk-item-text">
+        <details className="box" open={i.status === 'tervezet' || due} data-testid="mk-item-text">
           <summary className="small">A poszt szövege</summary>
           {i.title && <div className="small" style={{ marginTop: 4 }}><b>{i.title}</b></div>}
           <blockquote className="small" style={{ margin: '4px 0 0', padding: '6px 8px', borderLeft: '3px solid var(--line)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} data-testid="mk-item-copytext">{i.copy}</blockquote>
@@ -152,7 +152,7 @@ function Item({ i, m, over, first }: { i: ItemView; m: GameMarketing; over: bool
         </div>)}
       {live && mode === 'fix' && (
         <div className="stack" style={{ gap: 6 }}>
-          <div className="field"><label htmlFor={`x${i.id}`}>Mit javítson a Claude?</label><textarea id={`x${i.id}`} rows={2} value={note} onChange={(e) => setNote(e.target.value)} data-testid="mk-fix-note" /></div>
+          <div className="field"><label htmlFor={`x${i.id}`}>Mit javítson a Claude?</label><textarea id={`x${i.id}`} rows={2} style={{ minHeight: 70 }} value={note} onChange={(e) => setNote(e.target.value)} data-testid="mk-fix-note" /></div>
           <div className="row"><button className="btn primary small" disabled={busy || note.trim().length < 3} onClick={() => go({ action: 'fix', note }, 'A Claude a következő futásban átírja.')} data-testid="mk-fix-save">Kérem</button><button className="btn ghost small" onClick={() => setMode('')}>Mégse</button></div>
         </div>)}
       {live && mode === '' && (
@@ -202,11 +202,11 @@ function Package({ p, m, approver }: { p: PackageView; m: GameMarketing; approve
         {!p.over && approver && !delta && !no && <button className="btn ghost small" onClick={() => setNo(true)} data-testid="mk-reject">Nem jó ez a csomag</button>}
         {no && (
           <div className="stack" style={{ gap: 6 }}>
-            <div className="field"><label htmlFor={`r${p.id}`}>Mi a baj vele?</label><textarea id={`r${p.id}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="mk-reject-reason" /></div>
+            <div className="field"><label htmlFor={`r${p.id}`}>Mi a baj vele?</label><textarea id={`r${p.id}`} rows={2} style={{ minHeight: 70 }} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="mk-reject-reason" /></div>
             <div className="row"><button className="btn primary small" disabled={busy || reason.trim().length < 3} onClick={() => reject(true)} data-testid="mk-reject-again">Újat kérek</button><button className="btn small" disabled={busy || reason.trim().length < 3} onClick={() => reject(false)} data-testid="mk-reject-save">Erre a hétre nem kell</button><button className="btn ghost small" onClick={() => setNo(false)}>Mégse</button></div>
           </div>)}
       </div>
-      {p.items.map((i, n) => <Item key={`${i.id}-${i.version}-${i.status}`} i={i} m={m} over={p.over} first={n === 0} />)}
+      {p.items.map((i) => <Item key={`${i.id}-${i.version}-${i.status}`} i={i} m={m} over={p.over} />)}
       {!p.over && p.status !== 'claude_irja' && (adding
         ? <div className="card stack"><b>Új poszt</b><ItemForm f={f} set={setF} assets={m.assets} channels={m.profile.channels} languages={m.profile.languages} id={`n${p.id}`} />
           <div className="row"><button className="btn primary small" disabled={busy || !f.body.trim()} onClick={async () => { if (await act(`/api/marketing/packages/${p.id}`, 'PUT', payload(f), 'Hozzáadva – jóváhagyásra vár.')) { setAdding(false); setF(empty); } }} data-testid="mk-new-save">Hozzáadom</button><button className="btn ghost small" onClick={() => setAdding(false)}>Mégse</button></div></div>
@@ -228,12 +228,12 @@ export function MarketingPackages({ m, approver }: { m: GameMarketing; approver:
       {cur.map((p) => <Package key={p.id} p={p} m={m} approver={approver} />)}
       {m.profile.status === 'aktiv' && (!has(m.weeks.this) || !has(m.weeks.next)) && (
         <div className="card stack" style={{ gap: 8 }} data-testid="mk-ask">
-          <div className="small">A jövő heti csomagot a Claude csütörtöktől magától elkészíti. Kérheted hamarabb is:</div>
-          <div className="field"><label htmlFor="mk-note">Miről szóljon? (nem kötelező)</label><textarea id="mk-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} data-testid="mk-ask-note" /></div>
+          <div className="small">{has(m.weeks.next) ? 'Erre a hétre még nincs csomag. Ha szeretnéd, kérhetsz egyet:' : 'A jövő heti csomagot csütörtökön az app magától megkéri a Claude-tól. Kérheted hamarabb is:'}</div>
+          <div className="field"><label htmlFor="mk-note">Miről szóljon? (nem kötelező)</label><textarea id="mk-note" rows={2} style={{ minHeight: 70 }} value={note} onChange={(e) => setNote(e.target.value)} data-testid="mk-ask-note" /></div>
           <Note msg={msg} id="mk-ask-msg" />
           <div className="row">
             {!has(m.weeks.next) && <button className="btn small" disabled={busy} onClick={() => ask('next')} data-testid="mk-ask-next">Jövő heti csomag kérése</button>}
-            {!has(m.weeks.this) && <button className="btn ghost small" disabled={busy} onClick={() => ask('this')} data-testid="mk-ask-this">Erre a hétre is kérek</button>}
+            {!has(m.weeks.this) && <button className="btn ghost small" disabled={busy} onClick={() => ask('this')} data-testid="mk-ask-this">Erre a hétre kérek</button>}
           </div>
         </div>)}
       {old.length > 0 && <details className="box" data-testid="mk-old"><summary>Korábbi hetek ({old.length})</summary><div className="stack" style={{ marginTop: 8 }}>{old.map((p) => <Package key={p.id} p={p} m={m} approver={false} />)}</div></details>}
@@ -319,7 +319,7 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
   const save = () => act(url, 'PUT', { goal: f.goal, audience: f.audience, tone: f.tone, positioning: f.positioning, usp: f.usp, languages: f.languages.split(/[\s,;]+/).filter(Boolean), channels: f.channels, postsPerWeek: Number(f.postsPerWeek),
     embargoNote: f.embargoNote, ...(approver ? { avoidTerms: f.avoid.split('\n').map((x) => x.trim()).filter(Boolean), embargoUntil: f.embargo ? fromLocal(f.embargo) : null } : {}) }, 'Mentve.');
   const area = (k: 'audience' | 'tone' | 'positioning' | 'usp', label: string, hint: string) => (
-    <div className="field"><label htmlFor={`pf-${k}`}>{label}</label><textarea id={`pf-${k}`} rows={2} value={f[k]} placeholder={hint} onChange={(e) => setF({ ...f, [k]: e.target.value })} data-testid={`mk-p-${k}`} /></div>);
+    <div className="field"><label htmlFor={`pf-${k}`}>{label}</label><textarea id={`pf-${k}`} rows={2} style={{ minHeight: 70 }} value={f[k]} placeholder={hint} onChange={(e) => setF({ ...f, [k]: e.target.value })} data-testid={`mk-p-${k}`} /></div>);
   return (
     <div className="stack" data-testid="mk-profile">
       <div className="card stack" style={{ gap: 8 }}>
@@ -329,7 +329,7 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
         <Note msg={msg} id="mk-profile-msg" />
         {approver && (p.status === 'aktiv'
           ? <button className="btn small" disabled={busy} onClick={() => act(url, 'PUT', { status: 'szunetel' }, 'Szünetel – semmi nem készül és semmit nem kell kitenni.')} data-testid="mk-pause">Szüneteltetem</button>
-          : <button className="btn primary" disabled={busy || m.missing.length > 0} onClick={() => act(url, 'PUT', { status: 'aktiv' }, 'Aktív – csütörtöktől készül a jövő heti csomag.')} data-testid="mk-activate">Aktiválom</button>)}
+          : <button className="btn primary" disabled={busy || m.missing.length > 0} onClick={() => act(url, 'PUT', { status: 'aktiv' }, 'Aktív. A heti csomagot csütörtökönként kéri az app, vagy kérd most a „Heti csomag” nézetben.')} data-testid="mk-activate">Aktiválom</button>)}
       </div>
       <div className="card stack">
         <Toggle on={p.rights_ok} busy={busy} disabled={!admin} adminOnly onChange={(v) => act(url, 'PUT', { rightsOk: v }, v ? 'Rögzítve.' : 'Visszavonva – a profil szünetel.')} label="Jogunk van a játékot reklámozni" note={p.rights_ok && p.rights_by_name ? `Rögzítette: ${p.rights_by_name}` : 'Saját játéknál, vagy aláírt megállapodás után.'} testid="mk-rights" />
@@ -357,7 +357,7 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
         <div className="grid2"><div className="field"><label htmlFor="pf-l">Nyelvek (pl. en, de)</label><input id="pf-l" type="text" value={f.languages} onChange={(e) => setF({ ...f, languages: e.target.value })} /></div>
           <div className="field"><label htmlFor="pf-n">Poszt hetente (max.)</label><input id="pf-n" type="number" min={1} max={21} value={f.postsPerWeek} onChange={(e) => setF({ ...f, postsPerWeek: e.target.value })} data-testid="mk-p-posts" /></div></div>
         <div className="field"><label htmlFor="pf-e">Embargó vége (ha van)</label><input id="pf-e" type="datetime-local" value={f.embargo} disabled={!approver} onChange={(e) => setF({ ...f, embargo: e.target.value })} data-testid="mk-p-embargo" /></div>
-        <div className="field"><label htmlFor="pf-a">Tiltott szavak, témák (soronként egy)</label><textarea id="pf-a" rows={2} value={f.avoid} disabled={!approver} onChange={(e) => setF({ ...f, avoid: e.target.value })} data-testid="mk-p-avoid" /></div>
+        <div className="field"><label htmlFor="pf-a">Tiltott szavak, témák (soronként egy)</label><textarea id="pf-a" rows={2} style={{ minHeight: 70 }} value={f.avoid} disabled={!approver} onChange={(e) => setF({ ...f, avoid: e.target.value })} data-testid="mk-p-avoid" /></div>
         <Note msg={msg} id="mk-profile-msg2" />
         <button className="btn primary" disabled={busy} onClick={save} data-testid="mk-p-save">Mentés</button>
         {!p.ai_pending && <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'PUT', { askAi: true }, 'Kérve – a Claude csak az üres mezőket tölti ki.')} data-testid="mk-ask-ai">Javaslatot kérek a Claude-tól az üres mezőkhöz</button>}
