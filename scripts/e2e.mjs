@@ -175,10 +175,27 @@ try {
   check('a napló rögzíti a jóváhagyást', await page.isVisible('text=Küldés jóváhagyva'));
   // UI 11. szakasz (Dani 2026-12-21): rezgő visszajelzés kapcsolója (készülékenként) + fő témánként más fejléckép
   check('Beállítások: „Rezgés koppintáskor” kapcsoló (alapból BE, készülékenként)', await page.isChecked('[data-testid=haptic-toggle]'));
-  await page.click('[data-testid=haptic-test]');
+  {
+    // iPhone (iOS 26.5+) valódi rezgés: átlátszó kapcsoló-réteg a fő gombokon – itt kényszerített módban (a Chromium nem iOS)
+    await page.evaluate(() => localStorage.setItem('arctavia.hapticOverlay', 'force'));
+    await page.goto(BASE + '/ma'); await page.waitForTimeout(800);
+    const nOv = await page.locator('.tabbar a label[data-haptic-overlay]').count();
+    let dlg = 0; const onDlg = async (d) => { dlg++; await d.dismiss(); }; page.on('dialog', onDlg);
+    const nr = page.locator('[data-testid=ov-noreply]').first(); if (await nr.count()) { await nr.click(); await page.waitForTimeout(500); }
+    page.off('dialog', onDlg);
+    await page.click('.tabbar a[href="/levelek"] label[data-haptic-overlay]'); await page.waitForURL('**/levelek', { timeout: 10000 }).catch(() => null);
+    const tog = await page.evaluate(() => [...document.querySelectorAll('.tabbar a label[data-haptic-overlay] input[switch]')].some((i) => i.checked));
+    check('iPhone-rezgés kapcsoló-réteggel (kényszerítve): a réteg a gombokon, a koppintás egyszer fut, a lap vált, a kapcsoló átbillen',
+      nOv >= 4 && (await page.locator('[data-testid=ov-noreply]').count() === 0 || dlg === 1) && new URL(page.url()).pathname === '/levelek' && tog, `${nOv} ${dlg} ${page.url()} ${tog}`);
+    await page.evaluate(() => localStorage.removeItem('arctavia.hapticOverlay'));
+    await page.goto(BASE + '/beallitasok'); await page.waitForSelector('[data-testid=haptic-test]'); await page.waitForTimeout(600);
+  }
   check('látható koppintás-visszajelzés: a gombok benyomódnak (transform-átmenet)', ((await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=haptic-test]')).transitionProperty)) ?? '').includes('transform'));
+  await page.click('[data-testid=haptic-test]');
+  await page.waitForSelector('[data-testid=haptic-msg]', { timeout: 10000 }).catch(() => null);
   check('Rezgés kipróbálása: iPhone-on a rendszer-kapcsolós mód fut (a vibrate nem nyeli el), nem marad rejtett elem',
-    /iPhone-mód/.test((await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? '') && (await page.locator('label input[switch]').count()) === 0);
+    /iPhone-mód/.test((await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? '') && (await page.locator('label input[switch]').count()) === 0,
+    `${(await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? ''} | ${await page.locator('label input[switch]').count()}`);
   {
     const heroOf = async (u) => { await page.goto(BASE + u); return page.evaluate(() => [document.documentElement.dataset.section, getComputedStyle(document.documentElement).getPropertyValue('--hero-img')]); };
     const [sMa, iMa] = await heroOf('/ma'); const [sLev, iLev] = await heroOf('/levelek'); const [sJat, iJat] = await heroOf('/jatekok'); const [sKr, iKr] = await heroOf('/kreatorok');
