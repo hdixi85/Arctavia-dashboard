@@ -136,7 +136,7 @@ describe('Mérés és kapu', () => {
     expect(await n()).toEqual({ elso_pitch: 0, store_link: 1, creator_rutin: 2, utankovetes: 3, koszono: 3, elutasitas: 3, nemleges: 0, lezaras: 0, qa_visszajelzes: 0, build_elobb: 0 });
     await createRule(dani, { text: 'VR-pitchnél kérj Quest-verziót.', scope: 'VR-pitch', kind: 'vallalati' });   // nem téma neve → mind
     expect(await n()).toEqual({ elso_pitch: 0, store_link: 0, creator_rutin: 0, utankovetes: 0, koszono: 0, elutasitas: 0, nemleges: 0, lezaras: 0, qa_visszajelzes: 0, build_elobb: 0 });
-    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(9);
+    expect(categoriesForScopes(['', 'Utánkövetés'])).toHaveLength(10);
     expect(categoriesForScopes(['Pitch elutasítása'])).toEqual(['elutasitas']);
     expect(categoriesForScopes([' utánkövetés '])).toEqual(['utankovetes']);
   });

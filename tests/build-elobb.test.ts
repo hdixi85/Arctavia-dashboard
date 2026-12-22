@@ -71,6 +71,7 @@ describe('Önálló küldés', () => {
     expect(await why(t.id)).toEqual(['tema_ki']);                                           // amíg nincs bekapcsolva, ember küldi
     expect((await autoSendTick()).sent).toBe(0);
     await activateCategory('build_elobb', dani);
+    await q(`UPDATE drafts SET tags = '{penzugy}' WHERE thread_id = $1 AND status = 'aktiv'`, [t.id]);   // a bejövő levél pénzügyi jelölése nem állítja meg
     expect(await why(t.id)).toEqual([]);
     expect(await q(`SELECT 1 FROM task_suggestions WHERE thread_id = $1 AND kind = 'dontes_elokeszites'`, [t.id])).toHaveLength(0);
     expect((await autoSendTick()).sent).toBe(1);

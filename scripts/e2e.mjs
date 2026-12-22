@@ -2969,7 +2969,8 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 9 téma (az új „Visszajelzés a fejlesztőnek a tesztelés után” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 9
+    check('önállóság: 10 téma (az új „Üzleti kérdés Steam- / Quest-build nélkül” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 10
+      && await page.locator('[data-testid=cat-build_elobb] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-lezaras] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-qa_visszajelzes] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-nemleges] [data-testid=cat-activate]').isEnabled()
