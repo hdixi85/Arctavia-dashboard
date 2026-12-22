@@ -607,5 +607,16 @@ button:not(:disabled):active, a.cta:active, a.pbtn:active, a.btn:active, a.chip2
   .tabbar a:active, .toptabs a:active, .appmenu a:active, a.card:active, a.dlink:active, label.toggle:active { transform: none; }
 }
 
+/* Levelek (Dani 2026-12-22: „nem látom, melyik a magas prioritás, nem elég jól tagolt”): minden levél külön kártya, a magas prioritású jelölve és legfelül */
+.pitchlist { gap: 12px; }
+.pitch { padding: 14px 14px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.pitchlist > .pitch:first-child { border-top: 1px solid var(--line); }
+.pitchlist > .pitch.prio-surgos { border-color: var(--brand); }
+.pitch .ptag { background: var(--bg); }
+.pitch.prio-surgos { box-shadow: inset 5px 0 0 var(--brand); padding-left: 18px; }
+.pitch .ptag.surgos { background: var(--cta); color: var(--cta-ink); }
+.mailgroup-h { display: flex; align-items: center; gap: 7px; margin: 14px 2px 0; font-size: 16px; font-weight: 700; color: var(--ink); }
+.mailgroup-h.high { color: var(--brand); scroll-margin-top: 80px; }
+
 /* Kikapcsolt rezgés: az átlátszó kapcsoló-rétegek (haptic-overlay.ts) ne fogják el a koppintást */
 html[data-haptic-off] [data-haptic-overlay] { display: none !important; }

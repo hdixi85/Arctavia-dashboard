@@ -113,12 +113,15 @@ export async function ingestTaskChecks(input: z.infer<typeof TaskCheckIngest>, k
 }
 
 export type Suggestion = { id: string; thread_id: string; thread_title: string; title: string; reason: string; kind: string; priority: string; owner_id: string | null; owner_name: string | null;
-  due_on: string | null; due_quote: string | null; created_at: string };
-export async function listSuggestions(limit = 50): Promise<Suggestion[]> {
+  due_on: string | null; due_quote: string | null; created_at: string;
+  /** A levelezés, amiből a javaslat jött, még válaszra vár-e (Dani 2026-12-22: „mi az, ami még nincs megválaszolva”). */
+  open: boolean };
+/** Annyit ad vissza, amennyit a Ma oldal számol (a felső korlát csak védelem). */
+export async function listSuggestions(limit = 300): Promise<Suggestion[]> {
   return q<Suggestion>(`SELECT s.id, s.thread_id, coalesce(nullif(t.topic, ''), t.subject) AS thread_title, s.title, s.reason, s.kind, s.priority, s.owner_id, u.name AS owner_name,
-      to_char(s.due_on, 'YYYY-MM-DD') AS due_on, s.due_quote, s.created_at
+      to_char(s.due_on, 'YYYY-MM-DD') AS due_on, s.due_quote, s.created_at, (t.state = 'valaszra_var' OR t.state = 'kesobbre') AS open
     FROM task_suggestions s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN users u ON u.id = s.owner_id
-    WHERE s.status = 'javaslat' AND t.hidden_at IS NULL ORDER BY (s.priority = 'magas') DESC, s.created_at DESC LIMIT $1`, [limit]);
+    WHERE s.status = 'javaslat' AND t.hidden_at IS NULL ORDER BY (t.state IN ('valaszra_var', 'kesobbre')) DESC, (s.priority = 'magas') DESC, s.created_at DESC LIMIT $1`, [limit]);
 }
 export async function suggestionCount(): Promise<number> {
   return (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM task_suggestions s JOIN mail_threads t ON t.id = s.thread_id WHERE s.status = 'javaslat' AND t.hidden_at IS NULL`))?.n ?? 0;
