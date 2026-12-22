@@ -1298,7 +1298,7 @@ az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem 
 - Napi automatikus határ 10 (1–25), a közös napi 25-ös megkeresési limit, a szünet és Márk CC változatlan (a meglévő küldő küldi). A „Levélküldés” vészleállítás megállítja.
 - Felület: Fejlesztő-megkeresések oldal – kapcsoló + napi határ (csak admin), „⏱ Ha nem nyúlsz hozzá, magától elküldöm: …”, „Ne küldd magától”, „magától ment” jelölés.
 
-Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
+Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
