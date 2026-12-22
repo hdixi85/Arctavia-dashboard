@@ -4,7 +4,9 @@ import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
 import { expectedScore, shownScore } from '@/lib/ps-subs';
 import type { CardExtras } from '@/lib/ps-proposal';
+import { similarView } from '@/lib/similar-view';
 import { Media } from './FeaturedGames';
+import { SimilarGames } from './SimilarGames';
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
@@ -124,6 +126,7 @@ function DecisionExtras({ c, s, busy, onAccept }: { c: CardExtras; s: PublisherS
       <div className="tiny" data-testid="ps-card-qa" style={{ overflowWrap: 'anywhere' }}><b>Tesztek:</b> {c.qa?.reports ? `${c.qa.reports} beküldött teszt${c.qa.scoreMedian !== null ? `, medián ${Math.round(c.qa.scoreMedian)}/100` : ''}${c.qa.critical ? `, ${c.qa.critical} kritikus hiba` : ', kritikus hiba nincs'}` : <span className="muted">még nincs beküldött teszt</span>}
         {c.qaSummary && <div className="muted">{c.qaSummary}</div>}</div>
       <div className="tiny" data-testid="ps-card-comp"><b>Versenytársak:</b> {c.competitors.length ? c.competitors.join(', ') : <span className="muted">nincs felvéve (játék adatlapja → Versenytársak)</span>}</div>
+      <div className="tiny" data-testid="ps-card-similar"><b>Hasonló játékok:</b> {s.facts?.peers?.used?.length ? <>{s.facts.peers.used.map((x) => x.name).join(', ')} <span className="muted">(számok fent, a táblázatban)</span></> : <span className="muted">még nincs</span>}</div>
       {p && <div className="tiny" data-testid="ps-card-next"><b>Következő lépés:</b> {p.next_step}</div>}
     </div>
   );
@@ -140,6 +143,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
   const [msg, setMsg] = useState('');
   const f = s.facts ?? {};
   const own = f.own;
+  const similar = similarView(f, s.canDecide);
 
   async function act(data: Record<string, unknown>, done?: () => void) {
     setBusy(true); setMsg('');
@@ -193,15 +197,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
           </div>
         )}
 
-        {f.peers && (f.peers.used.length > 0 || f.peers.skipped.length > 0) && (
-          <div className="tiny" data-testid="ps-peers">
-            <b>Összehasonlító játékok</b> <span className="muted">(a számok a hivatalos boltból: Steam értékelés-API, Quest: vrdb.app)</span>
-            <ul style={{ margin: '2px 0 0 18px' }}>
-              {f.peers.used.map((x) => <li key={`${x.store}-${x.id}`}>{x.name} – {x.store === 'steam' ? 'Steam' : 'Quest'}: {big(x.reviews)} értékelés{x.positivePct !== null ? `, ${fmt(x.positivePct)}% pozitív` : ''}{x.ageYears !== null ? `, ${fmt(x.ageYears)} éve jelent meg` : ''}</li>)}
-              {f.peers.skipped.map((x, i) => <li key={`s${i}`} className="muted">{x.name} – kihagyva: {x.why}</li>)}
-            </ul>
-          </div>
-        )}
+        {similar && <SimilarGames v={similar} target={{ threadId }} canEdit />}
         {(f.piac?.why || f.megterules?.why || f.wishlist?.why) && (
           <div className="tiny muted" data-testid="ps-why">
             {f.piac && !f.piac.derived && f.piac.why && <div>Piac adatból: {f.piac.why}</div>}

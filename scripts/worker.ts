@@ -32,6 +32,7 @@ import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
 import { autoAssignTick, scanQaSuggestions } from '../src/lib/qa-auto';
 import { executeDueKeys, proposeKeys } from '../src/lib/qa-key-auto';
+import { importKeysFromMail } from '../src/lib/qa-key-import';
 import { closeQaFeedback, prepareQaFeedback } from '../src/lib/qa-feedback';
 import { purgeOldSocial, socialSyncDue, syncYoutubeComments } from '../src/lib/social';
 import { processOutbox } from '../src/lib/slack/outbox';
@@ -174,6 +175,11 @@ async function tick() {
     const n = await requestWeeklyDue(2);
     if (n) console.log(new Date().toISOString(), 'versenytárs-értékelésminta:', n);
   } catch (e) { jobError('versenytárs-értékelésminta hiba', e); }
+  try {
+    // QA: a fejlesztő levelében érkezett tesztkulcs a kulcstárba (migráció 109; Dani 2026-12-22: „1. Ok”) – a javaslat előtt, hogy az már tudjon róla
+    const k = await importKeysFromMail();
+    if (k.added || k.skipped || k.undone) console.log(new Date().toISOString(), 'kulcs levélből:', JSON.stringify(k));
+  } catch (e) { jobError('kulcs levélből hiba', e); }
   try {
     // Játékteszt – QA 2. rész: „Tesztelésre javasolt” (build-link / kulcs / build-melléklet érkezett levélben), utána – ha az admin bekapcsolta – automatikus kiosztás
     const n = await scanQaSuggestions();

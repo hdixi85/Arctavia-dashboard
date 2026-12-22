@@ -110,7 +110,7 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
             <div className="stack" style={{ gap: 4 }}>
               {keys.map((x) => (
                 <div key={x.id} className="row small" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="qa-key-row">
-                  <span style={{ flex: 1, minWidth: 160 }}><b>{x.game_name}</b> <span className="tiny muted">{PLATFORMS.find((p) => p[0] === x.platform)?.[1]}{x.build ? ` · ${x.build}` : ''} · <code data-testid="qa-key-hint">{x.hint}</code>{x.expires_on ? ` · lejár: ${day(x.expires_on)}` : ''}{x.tester_name ? ` · ${x.tester_name}` : ''}</span></span>
+                  <span style={{ flex: 1, minWidth: 160 }}><b>{x.game_name}</b> <span className="tiny muted">{PLATFORMS.find((p) => p[0] === x.platform)?.[1]}{x.build ? ` · ${x.build}` : ''} · <code data-testid="qa-key-hint">{x.hint}</code>{x.expires_on ? ` · lejár: ${day(x.expires_on)}` : ''}{x.tester_name ? ` · ${x.tester_name}` : ''}{x.source === 'level' ? ' · levélből' : ''}</span></span>
                   <span className={`badge ${x.expired ? 'b-bad' : x.status === 'szabad' ? 'b-ok' : ''}`}>{x.expired && x.status === 'szabad' ? 'Lejárt' : KEY_STATUS[x.status]}</span>
                   {x.status !== 'visszavonva' && <button className="btn ghost small" disabled={busy} onClick={() => revoke(x.id)} data-testid="qa-key-revoke">Visszavonás</button>}
                 </div>

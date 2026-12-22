@@ -10,23 +10,33 @@ const STEAM_FMT = /^[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}(?:-[A-Z0-9]{5}-[A-Z0-9]{
 const KEYWORD = /\b(keys?|kulcs\w*|codes?|kód\w*|redeem\w*|beváltó\w*)\b/i;
 
 export function detectKeys(text: string, opts: { quoted?: boolean } = {}): GameKey[] {
+  return detectKeysWithContext(text, opts).map(({ code, platform }) => ({ code, platform }));
+}
+
+/** Ugyanez a kulcs szűk szövegkörnyezetével (két sor előtte, a sora, egy sor utána) – a kulcstárba emeléshez (qa-key-import.ts). */
+export function detectKeysWithContext(text: string, opts: { quoted?: boolean } = {}): (GameKey & { context: string })[] {
   const lines = text.split(/\r?\n/);
-  const out: GameKey[] = [];
+  const out: (GameKey & { context: string })[] = [];
   const seen = new Set<string>();
   const whole = text.toLowerCase();
+  // kulcslista: a csak kulcsot tartalmazó sor az előző (elfogadott) kulcssor folytatása – a „Keys:” szó már messzebb van (2026-12-22: ezek nem lettek kitakarva)
+  let prev: { line: number; ctx: string } | null = null;
   lines.forEach((line, i) => {
     if (!opts.quoted && /^\s*>/.test(line)) return;                                   // idézett (korábbi) sor – a saját válaszainkat ne vegyük újra
     for (const m of line.matchAll(CODE)) {
       const code = m[0];
       if (!/[A-Z]/.test(code) || !/\d/.test(code) || seen.has(code)) continue;
-      const ctx = lines.slice(Math.max(0, i - 2), i + 1).join(' ');
+      const own = lines.slice(Math.max(0, i - 2), i + 1).join(' ');
+      const listed = prev && i - prev.line <= 2 && !/[\p{L}\p{N}]{2,}/u.test(line.replace(CODE, ' ')) ? prev.ctx : null;
+      const ctx = listed ? `${listed} ${own}` : own;
       const ok = KEYWORD.test(ctx) || (STEAM_FMT.test(code) && whole.includes('steam'));
       if (!ok) continue;
       seen.add(code);
+      prev = { line: i, ctx: listed ?? own };
       // platform: előbb ugyanabból a sorból, ha ott nem egyértelmű, a megelőző két sorból
       const plat = (s: string): GameKey['platform'] | null => { const st = /steam/i.test(s), qu = /\b(quest|oculus|meta)\b/i.test(s); return st && !qu ? 'Steam' : qu && !st ? 'Quest' : null; };
-      out.push({ code, platform: plat(line) ?? plat(ctx) ?? (STEAM_FMT.test(code) && whole.includes('steam') && !/\b(quest|oculus|meta)\b/i.test(ctx) ? 'Steam' : 'ismeretlen') });
-      if (out.length >= 20) return;
+      out.push({ code, context: lines.slice(Math.max(0, i - 2), i + 2).join('\n'), platform: plat(line) ?? plat(ctx) ?? (STEAM_FMT.test(code) && whole.includes('steam') && !/\b(quest|oculus|meta)\b/i.test(ctx) ? 'Steam' : 'ismeretlen') });
+      if (out.length >= 500) return;   // 2026-12-22: 20 volt – egy sorban sok kulcsnál a 20. utániak nem lettek kitakarva
     }
   });
   return out;

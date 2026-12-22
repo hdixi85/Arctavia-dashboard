@@ -130,6 +130,13 @@ export async function proposeKeys(limit = 20): Promise<{ proposed: number }> {
   return { proposed };
 }
 
+/** Levélből átvett kulcs (migráció 109): a levelezés még mindig ehhez a játékhoz tartozik, és nincs elrejtve (pl. spam). Kézi kulcsnál mindig igaz. */
+async function sourceStillFits(keyId: string): Promise<boolean> {
+  const r = await q1<{ ok: boolean }>(`SELECT (m.id IS NULL OR (t.game_id IS NOT DISTINCT FROM k.game_id AND t.hidden_at IS NULL AND NOT t.internal)) AS ok
+    FROM game_keys k LEFT JOIN mail_messages m ON m.id = k.source_message_id LEFT JOIN mail_threads t ON t.id = m.thread_id WHERE k.id = $1`, [keyId]);
+  return r?.ok === true;
+}
+
 /** A lejárt javaslatok végrehajtása – minden feltétel frissen; ami közben megváltozott, „elavult”. */
 export async function executeDueKeys(limit = 20): Promise<{ released: number; stale: number; capped: number }> {
   const s = await autoKeySettings();
@@ -152,6 +159,7 @@ export async function executeDueKeys(limit = 20): Promise<{ released: number; st
       : !p.key_id || assignment.key_id !== p.key_id ? 'közben másik kulcsot csatoltak, vagy leválasztották'
       : c.key_status !== 'kiosztva' ? 'a kulcs állapota megváltozott'
       : c.key_expired ? 'a kulcs lejárt'
+      : !(await sourceStillFits(p.key_id)) ? 'a kulcs levele közben másik játékhoz került, leválasztották vagy elrejtették'
       : holdReason(c);
     if (why) {
       await q(`UPDATE qa_key_proposals SET status = 'elavult', note = $2, decided_at = now() WHERE id = $1 AND status = 'nyitott'`, [p.id, why]);

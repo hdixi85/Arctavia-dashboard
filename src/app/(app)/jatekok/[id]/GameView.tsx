@@ -10,6 +10,8 @@ import type { gameDetail } from '@/lib/games';
 import type { CompetitorView } from '@/lib/games/competitors';
 import type { SuggestView } from '@/lib/games/competitor-suggest';
 import { Competitors } from './Competitors';
+import { SimilarGames } from '@/components/SimilarGames';
+import type { SimilarView } from '@/lib/similar-view';
 import { PlayerVoice } from './PlayerVoice';
 import type { VoiceView } from '@/lib/games/review-analysis';
 import { OwnSales } from './OwnSales';
@@ -28,7 +30,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest }: { d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -71,6 +73,8 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
         {d.ps ? <span className="small">Előszűrés: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
           : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
       </div>
+
+      {similar && <div className="card" style={{ marginTop: 8 }} data-testid="game-similar"><SimilarGames v={similar} target={{ gameId: g.id }} canEdit /></div>}
 
       {qa && <QaSummary gameId={g.id} qa={qa} />}
 
