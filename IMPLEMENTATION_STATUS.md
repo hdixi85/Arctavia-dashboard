@@ -1349,11 +1349,11 @@ Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye b
 
 ## 94. Publisher Score 5. szabályverzió: 3 hasonló játék + becsült eladás az értékelésszámból (4. rész) – munkaágon (2026-12-22)
 
-Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (TUDATOS ELTÉRÉS a leírás 7. fejezetének 5–15 játékától); 2026-12-22: „a becsult eladast a review szambol lehet leszurni … steamen kb 75-100 … a metan … kb 50-75”.
+Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (TUDATOS ELTÉRÉS a leírás 7. fejezetének 5–15 játékától); 2026-12-22: „a becsult eladast a review szambol lehet leszurni … steamen kb 75-100 … a metan … kb 50-75”, majd: „a Steam legyen 30–60”.
 - A Claude 5–8 jelöltet ad hasonlósági sorrendben, indokkal; az app a hivatalos boltból ellenőriz (VR-játékhoz csak VR, fizetős / F2P, ~6 évnél nem régebbi, van értékelés, egy bolt), és az első 3-at tartja meg (`pickPeers`, `ps-data.ts`). Ha mindhárom sikerjáték, a harmadik helyére gyengébb kerül. Kevesebb valódi találatnál nem tölti fel.
 - Táblázat a levél oldalán (Publisher Score) és a játék adatlapján (Admin / Csapattag): értékelésszám, pozitív arány, ár, kor, bolt, miért hasonló, piaci esély / fő kockázat (szám nélkül), bolti link; a döntési kártyán a nevek.
 - „Nem hasonló” (Admin / Csapattag; `ps_peer_exclusions`, migráció 110, `POST /api/similar-games`): a tartalék lép be, a pont újraszámolódik; ha 3 alá csökken, a Claude egyszer újat keres. Visszavonható.
-- Becsült eladás (csak admin): értékelésszám × Steam 75–100 / Meta 50–75 (Beállítások → Projektek, átírható), sávval, „becslés, nem valódi eladási adat” felirattal. Ha van saját mért arányunk, azt használja (leírás 7.). F2P-nél nincs. Saját mérce nélkül a becslésből nem lesz pont.
+- Becsült eladás (csak admin): értékelésszám × Steam 30–60 / Meta 50–75 (Beállítások → Projektek, átírható), sávval, „becslés, nem valódi eladási adat” felirattal. Ha van saját mért arányunk, azt használja (leírás 7.). F2P-nél nincs. Saját mérce nélkül a becslésből nem lesz pont.
 - Trend 3 játékból csak 3–7 pont lehet, gyengébb bizonyítékként. A meglévő pontokat az app azonnal újraszámolja, a Claude az új szabály szerint a következő futásokban.
 - Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
 - Ellenőrzés: vitest 1087/1087 (a teljes futás után két tesztfájl külön újrafuttatva), e2e 827/827, mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.

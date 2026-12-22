@@ -49,7 +49,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
       ))}
       <div className="lbl">Becsült eladás: hány eladott darab jut 1 értékelésre</div>
-      <div className="small muted">A te számaid (2026-12-22): Steam 75–100, Meta Quest 50–75. Feltételezés, nem mért adat – amint van elég saját eladási adatunk, az app a saját arányunkat használja helyette. F2P-játéknál nem számol eladást.</div>
+      <div className="small muted">A te számaid (2026-12-22): Steam 30–60, Meta Quest 50–75. Feltételezés, nem mért adat – amint van elég saját eladási adatunk, az app a saját arányunkat használja helyette. F2P-játéknál nem számol eladást.</div>
       {SPR.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>

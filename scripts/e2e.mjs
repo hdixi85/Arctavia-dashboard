@@ -3291,7 +3291,7 @@ try {
     await page.locator('[data-testid=ps-settings]').screenshot({ path: `${SHOTS}/116-publisher-beallitasok.png` });
 
     // 33d. 4. rész (Dani 2026-12-22): 3 hasonló játék + becsült eladás az értékelésszámból; „Nem hasonló”
-    check('Becsült eladás: a Beállításokban Dani számai (Steam 75–100, Meta 50–75)', (await Promise.all(['sprSteamMin', 'sprSteamMax', 'sprQuestMin', 'sprQuestMax'].map((k) => page.inputValue(`[data-testid=ps-set-${k}]`)))).join() === '75,100,50,75');
+    check('Becsült eladás: a Beállításokban Dani számai (Steam 30–60, Meta 50–75)', (await Promise.all(['sprSteamMin', 'sprSteamMax', 'sprQuestMin', 'sprQuestMax'].map((k) => page.inputValue(`[data-testid=ps-set-${k}]`)))).join() === '30,60,50,75');
     const pr4 = [['901001', 'Hollow Tactics', 820, 86, 14.99, '2025-05-01'], ['901002', 'Grid Raiders', 2400, 78, 19.99, '2023-10-01'], ['901003', 'Iron Turns', 310, 71, 12.99, '2024-11-01'], ['901004', 'Hex Company', 150, 69, 9.99, '2025-02-01']];
     for (const [id, name, reviews, pct, usd, rel] of pr4) await one(`INSERT INTO ps_store_cache (store, ext_id, data, note) VALUES ('steam', $1, $2, '')`, [id, JSON.stringify({ store: 'steam', id, name, fetchedAt: new Date().toISOString(), ageYears: null, reviews, positivePct: pct, listUsd: usd, free: false, releaseOn: rel, developers: ['Minta'], vr: false })]);
     await one(`UPDATE publisher_scores SET ai_input = ai_input || $2::jsonb WHERE id = (SELECT id FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1)`, [th.id, JSON.stringify({
@@ -3303,7 +3303,7 @@ try {
     await page.waitForSelector('[data-testid=similar-table]');
     const names = async () => (await page.locator('[data-testid=similar-name]').allTextContents()).join();
     check('3 hasonló játék: pontosan 3 (a negyedik tartalék)', await names() === 'Hollow Tactics,Grid Raiders,Iron Turns', await names());
-    check('Becsült eladás: 820 értékelés × 75–100 = 61 500–82 000 db, becslésként jelölve', /61\s?500–82\s?000 db/.test(await page.textContent('[data-testid=similar-sales]')) && /nem valódi eladási adat/.test(await page.textContent('[data-testid=similar-sales-note]')));
+    check('Becsült eladás: 820 értékelés × 30–60 = 24 600–49 200 db, becslésként jelölve', /24\s?600–49\s?200 db/.test(await page.textContent('[data-testid=similar-sales]')) && /nem valódi eladási adat/.test(await page.textContent('[data-testid=similar-sales-note]')));
     check('3 hasonló játék: piaci esély és kockázat; nincs vízszintes túlcsordulás', /Piaci esély/.test(await page.textContent('[data-testid=similar-market]')) && await noOverflow());
     await page.evaluate(() => { for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') e.style.visibility = 'hidden'; } });
     await page.locator('[data-testid=ps-peers]').screenshot({ path: `${SHOTS}/122-hasonlo-jatekok.png` });

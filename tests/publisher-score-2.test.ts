@@ -168,18 +168,18 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     expect(two.facts.piac!.derived).toBe(false);
   });
 
-  it('becsült eladás (Dani 2026-12-22): Steam 75–100, Meta 50–75 darab / értékelés, ha nincs saját arány; a saját arány előbbre való; F2P-nél nincs', () => {
+  it('becsült eladás (Dani 2026-12-22): Steam 30–60, Meta 50–75 darab / értékelés, ha nincs saját arány; a saját arány előbbre való; F2P-nél nincs', () => {
     const none: Calibration = { steam: emptyCal(), quest: emptyCal() };
     const anchors = { ...ctx().anchors, reviewsSteam: null, netUsdSteam: null };
     const peers = [peer('1', 1000), peer('2', 2000), peer('3', 4000)];
     const s = derive(levelDims(null), ctx({ peers, cal: none, anchors })).facts;
-    expect(s.own!.salesRatio).toEqual({ min: 75, max: 100, from: 'feltetelezes' });
-    expect(s.own!.peerSales).toEqual([{ id: '1', low: 75000, high: 100000 }, { id: '2', low: 150000, high: 200000 }, { id: '3', low: 300000, high: 400000 }]);
-    expect(s.own!.estimate!.units).toEqual({ pesszimista: 1500 * 75, alap: 2000 * 87.5, optimista: 3000 * 100 });
+    expect(s.own!.salesRatio).toEqual({ min: 30, max: 60, from: 'feltetelezes' });
+    expect(s.own!.peerSales).toEqual([{ id: '1', low: 30000, high: 60000 }, { id: '2', low: 60000, high: 120000 }, { id: '3', low: 120000, high: 240000 }]);
+    expect(s.own!.estimate!.units).toEqual({ pesszimista: 1500 * 30, alap: 2000 * 45, optimista: 3000 * 60 });
     expect(s.megterules).toMatchObject({ stage: null, why: expect.stringContaining('nincs saját mérce') });     // pont nem lesz belőle mérce nélkül
     const qp = peers.map((p) => ({ ...p, store: 'quest' as const }));
     expect(derive(levelDims(null), ctx({ peers: qp, cal: none, anchors })).facts.own!.peerSales![0]).toEqual({ id: '1', low: 50000, high: 75000 });
-    expect(derive(levelDims(null), ctx({ peers, cal: none, anchors, salesPerReview: { steam: { min: 30, max: 60 }, quest: { min: 50, max: 75 } } })).facts.own!.peerSales![0]).toEqual({ id: '1', low: 30000, high: 60000 });
+    expect(derive(levelDims(null), ctx({ peers, cal: none, anchors, salesPerReview: { steam: { min: 75, max: 100 }, quest: { min: 50, max: 75 } } })).facts.own!.peerSales![0]).toEqual({ id: '1', low: 75000, high: 100000 });
     expect(derive(levelDims(null), ctx({ peers })).facts.own!.salesRatio).toEqual({ min: 20, max: 40, from: 'sajat' });
     const f2p = derive(levelDims(null), ctx({ model: 'f2p', peers: peers.map((p) => ({ ...p, free: true })) })).facts;
     expect(f2p.peers!.used).toHaveLength(3);

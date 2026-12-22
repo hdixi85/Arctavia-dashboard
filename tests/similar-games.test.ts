@@ -63,9 +63,9 @@ describe('3 hasonló játék', () => {
     expect(s.facts.peers!.used.map((x) => [x.name, x.reviews])).toEqual([['Alpha', 1000], ['Beta', 2000], ['Gamma', 3000]]);
     expect(JSON.stringify([s.facts.peers, s.facts.market])).not.toMatch(/500 pálya|10000/);
     expect(s.facts.market!.risk).toBe('Telített zsáner.');
-    expect(similarView(s.facts, true)!.sales).toMatchObject({ min: 75, max: 100, from: 'feltetelezes', perGame: [{ id: '101', low: 75000, high: 100000 }, {}, {}] });
+    expect(similarView(s.facts, true)!.sales).toMatchObject({ min: 30, max: 60, from: 'feltetelezes', perGame: [{ id: '101', low: 30000, high: 60000 }, {}, {}] });
     expect(similarView(s.facts, false)!.sales).toBeNull();
-    expect(JSON.stringify(publicScore(s))).not.toMatch(/peerSales|salesRatio|75000/);
+    expect(JSON.stringify(publicScore(s))).not.toMatch(/peerSales|salesRatio|30000/);
     expect((await similarForGame(game, true))!.games).toHaveLength(3);
     expect((await similarForGame(game, false))!.sales).toBeNull();
     expect(await inQueue()).toBe(false);
@@ -121,10 +121,10 @@ describe('3 hasonló játék', () => {
   it('beállítás: a szorzó átírható (alsó ≤ felső), a régi mentett beállítás mellett Dani számai érvényesek', async () => {
     await score(['101', '102', '103']);
     const s = await getPsSettings();
-    expect([s.sprSteamMin, s.sprSteamMax, s.sprQuestMin, s.sprQuestMax]).toEqual([75, 100, 50, 75]);
+    expect([s.sprSteamMin, s.sprSteamMax, s.sprQuestMin, s.sprQuestMax]).toEqual([30, 60, 50, 75]);
     expect(SettingsIn.safeParse({ ...s, sprSteamMin: 120 }).success).toBe(false);
-    await savePsSettings(SettingsIn.parse({ ...s, sprSteamMin: 30, sprSteamMax: 60 }), admin.id);
+    await savePsSettings(SettingsIn.parse({ ...s, sprSteamMin: 75, sprSteamMax: 100 }), admin.id);
     expect((await rescore(thread, { source: 'app', reason: 'x' })).changed).toBe(true);
-    expect((await latestScore(thread))!.facts.own!.peerSales![0]).toEqual({ id: '101', low: 30000, high: 60000 });
+    expect((await latestScore(thread))!.facts.own!.peerSales![0]).toEqual({ id: '101', low: 75000, high: 100000 });
   });
 });
