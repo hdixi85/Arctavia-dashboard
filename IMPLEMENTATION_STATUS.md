@@ -1388,3 +1388,4 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
 - A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
 - Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
+- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1156/1156, mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.

@@ -266,6 +266,11 @@ describe('adatbázis', () => {
     expect((await err(itemAction(a.id, { action: 'edit', version: a.version, fields: post() }, team, NOW)))?.code).toBe('CHANGED');
     expect((await err(itemAction(a.id, { action: 'posted', url: 'https://www.youtube.com/watch?v=zzzzzzzzzzz', publishedAt: null }, admin, NOW)))?.code).toBe('NOT_APPROVED');
     expect((await items(id))[1]).toMatchObject({ id: b.id, status: 'jovahagyva', approval_id: b.approval_id });
+    expect(await q1(`SELECT approval_id, approved_version FROM marketing_items WHERE id = $1`, [a.id])).toEqual({ approval_id: null, approved_version: null });
+    // ha a tartalom bármi más úton változna meg, a jóváhagyott verzió eltérése akkor is megállítja
+    await q(`UPDATE marketing_items SET version = version + 1 WHERE id = $1`, [b.id]);
+    expect((await err(itemAction(b.id, { action: 'posted', url: 'https://www.reddit.com/r/oculus/comments/1abcde/x/', publishedAt: null }, admin, NOW)))?.code).toBe('NOT_APPROVED');
+    await q(`UPDATE marketing_items SET version = version - 1 WHERE id = $1`, [b.id]);
     expect(await approve(id)).toMatchObject({ approved: 1 });
     expect(await n(`SELECT count(*) AS n FROM marketing_approvals`)).toBe(2);
     // hozzáadott saját poszt is külön jóváhagyás; a heti keret a jóváhagyottakkal együtt számít
