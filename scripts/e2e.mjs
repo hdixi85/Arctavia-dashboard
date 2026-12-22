@@ -1606,6 +1606,7 @@ try {
     check('creator-összevonás: a TikTok-csatorna átkerült, a másik rejtve, napló', st.ch === 2 && st.gone === true && (await page.locator('[data-testid=creator-channel]').count()) === 2
       && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'creator_merged' AND entity_id = $1`, [keepId])), JSON.stringify(st));
     await page.goto(BASE + '/kreatorok/' + dropId);
+    await page.waitForURL('**/kreatorok/' + keepId, { timeout: 15000 }).catch(() => null);   // a betöltési váz után a böngésző irányít át
     check('creator-összevonás: a régi link a megtartott adatlapra visz', page.url().endsWith('/kreatorok/' + keepId), page.url());
     await page.setViewportSize({ width: 360, height: 800 });
     check('creator-összevonás: 360 px-en nincs vízszintes görgetés', await noOverflow());
