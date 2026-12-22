@@ -160,7 +160,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
       )}
       {!closedView && (
         <section aria-labelledby="dontes-h" className="mailstatus">
-          <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>Döntésre vár</h2>
+          <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>Válaszra vár</h2>
           <div className="small" style={{ lineHeight: 1.6 }}>
             <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra</Link>
             {(counts.magas ?? 0) > 0 && <> · <span className="ball-n">{counts.magas} magas</span></>}
