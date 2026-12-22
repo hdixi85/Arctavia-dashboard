@@ -1,5 +1,5 @@
 import { q } from './db';
-import { threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
+import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
 import { psBriefsForGames } from './publisher-score';
 import { shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
@@ -125,8 +125,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     // a játék saját bolti adata (felderített játék: Steam / vrdb.app) a levelezések után – kép és trailer akkor is, ha nincs levelezés
     const media = [...ordered.map((t) => threadMedia(t.store_check, t.links)), ...(g.store_check ? [threadMedia(g.store_check, [])] : [])];
     const e = ex.get(g.id);
-    const own: FeaturedVideo | null = e?.trailer && (e.trailer.hls || e.trailer.mp4 || e.trailer.webm)
-      ? { kind: 'store', store: e.trailer.store, hls: e.trailer.hls, mp4: e.trailer.mp4, webm: e.trailer.webm, poster: e.trailer.poster, page: e.trailer.page } : null;
+    const own = storeTrailer(e?.trailer);
     const linkVids = (e?.trailer_links ?? []).map((u) => videoFromUrl(u)).filter((v): v is FeaturedVideo => !!v);
     const seen = new Set<string>();
     const videos = [...media.flatMap((m) => m.videos), ...(own ? [own] : []), ...linkVids]
@@ -134,7 +133,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const first = videos[0];
     const image = media.find((m) => m.image)?.image ?? g.header_image ?? (first?.kind === 'store' ? first.poster : null) ?? null;
     const decision = dec.get(g.id) ?? null;
-    const main = media.find((m) => m.main)?.main ?? (own ? (own.store === 'steam' ? 'steam' as const : 'quest' as const) : null);
+    const main = media.find((m) => m.main)?.main ?? (own ? (e!.trailer!.store === 'steam' ? 'steam' as const : 'quest' as const) : null);
     const latest = ts[0];
     const scoutBase = scoutCard(g, ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? [], leads.get(g.id) ?? [], dimsOf.get(g.id) ?? {}, projSettings);
     const out = devOut.get(g.id);

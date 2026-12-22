@@ -10,6 +10,7 @@ import { QaFiles } from './QaFiles';
 import { QaSummaryCard } from '@/components/QaSummaryCard';
 import { latestQaFeedback, latestQaSummary } from '@/lib/qa-feedback';
 import { canSendMail } from '@/lib/permissions';
+import { keyProposalFor } from '@/lib/qa-key-auto';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,9 +24,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // a tesztek Claude-összefoglalója és a fejlesztői visszajelzés állapota – csak Admin / Csapattag
   const [qs, qf] = isQaManager(u) ? await Promise.all([latestQaSummary(v.gameId), latestQaFeedback(v.gameId)]) : [null, null];
   const freeKeys = isQaManager(u) ? (await listKeys(u, v.gameId)).filter((k) => k.status === 'szabad' && !k.expired) : [];
+  const kp = isQaManager(u) ? await keyProposalFor(id) : null;
   return (
     <>
       <TopBar title={v.gameName} back="/teszteles" />
+      {kp && <div className="card small" style={{ marginBottom: 8 }} data-testid="qa-key-proposal-note">🔑 Ha nem állítod le, a kulcsot magától kiadom a tesztelőnek: {new Date(kp.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. <a href="/teszteles#kulcskiadas">Leállítás / kiadás most</a></div>}
       <AssignmentDetail v={JSON.parse(JSON.stringify(v))} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
         freeKeys={freeKeys.map((k) => ({ id: k.id, label: `${k.hint} · ${k.platform}${k.build ? ` · ${k.build}` : ''}${k.expires_on ? ` · lejár: ${k.expires_on}` : ''}` }))} />
       <div style={{ marginTop: 12 }}>
