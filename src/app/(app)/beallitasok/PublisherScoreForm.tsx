@@ -8,6 +8,7 @@ import type { AnchorKey, PsSettings } from '@/lib/publisher-score';
 const TH = [
   ['prescreen', 'Első szűrés küszöbe (0–100)'], ['midpoint', 'Félúti ellenőrzés küszöbe – emberi teszt után (0–100)'], ['final', 'Végső kapu küszöbe (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
   ['automationMin', 'Automation Score küszöb (0–100)'], ['capacityHoursMonth', 'Automatizált játék: max. emberóra / hó'],
+  ['premiumUsd', 'Prémium-határ: az Arctaviára jutó profit az első 12 hónapban (USD)'], ['bandPct', 'Sáv a határ körül (±%) – ebben mindig te döntesz'],
 ] as const;
 const AN: [AnchorKey, string, string][] = [
   ['reviewsSteam', 'Piac / közönség mérce – Steam-értékelésszám', 'saját játékaink mediánja'],
@@ -22,8 +23,9 @@ const AN: [AnchorKey, string, string][] = [
 const toNum = (x: string) => { const t = x.replace(/\s/g, '').replace(',', '.'); return t === '' ? null : Number(t); };
 const big = (n: number | null) => (n === null ? 'nincs' : Math.round(n).toLocaleString('hu-HU'));
 
-export function PublisherScoreForm({ s, suggested, ownGames, stats }: { s: PsSettings; suggested: Record<AnchorKey, number | null>; ownGames: { steam: number; quest: number; ratiosSteam: number; ratiosQuest: number };
-  stats: { total: number; ready: number; ready_kell: number; kell: number; nem_kell: number; tovabbi: number; against: number } }) {
+export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }: { s: PsSettings; suggested: Record<AnchorKey, number | null>; ownGames: { steam: number; quest: number; ratiosSteam: number; ratiosQuest: number };
+  stats: { total: number; ready: number; ready_kell: number; kell: number; nem_kell: number; tovabbi: number; against: number };
+  proposals?: { elfogadva: number; felulbiralva: number; magatol: number; nyitott: number } }) {
   const router = useRouter();
   const [t, setT] = useState<Record<string, string>>(Object.fromEntries(TH.map(([k]) => [k, String(s[k])])));
   const [a, setA] = useState<Record<string, string>>(Object.fromEntries(AN.map(([k]) => [k, s.anchors[k] === null ? '' : String(s.anchors[k])])));
@@ -39,7 +41,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats }: { s: PsSet
   };
   return (
     <div className="stack" data-testid="ps-settings">
-      <div className="small muted">Lépcsők (a te döntésed, 2026-12-16): első szűrés 40, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. A pilot eredményei alapján érdemes állítani.</div>
+      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
@@ -54,6 +56,8 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats }: { s: PsSet
       {msg && <div className={`alert ${msg.t === 'ok' ? 'ok' : 'bad'} small`}>{msg.m}</div>}
       <div className="small" data-testid="ps-stats"><b>Döntések eddig</b> (levelezésenként a legutolsó): {stats.total} – Kell {stats.kell}, Nem kell {stats.nem_kell}, További adat {stats.tovabbi}.
         {' '}Döntésre kész kártyák elfogadási aránya: {stats.ready ? `${Math.round((stats.ready_kell / stats.ready) * 100)}% (${stats.ready_kell} / ${stats.ready})` : 'még nincs'}. Kapu nélkül, felülbírálással: {stats.against}.</div>
+      {proposals && <div className="small" data-testid="ps-proposal-stats"><b>Az app döntési javaslatai:</b> elfogadtad {proposals.elfogadva}, felülbíráltad {proposals.felulbiralva}, magától (24 óra után) {proposals.magatol}, most nyitott {proposals.nyitott}.
+        <span className="muted"> 24 óra után magától csak „Nem kell” / „További adat” mehet, és csak a határ ±sávja alatt; „Kell”, prémium, határon, szerződés / NDA / pénz → mindig te döntesz.</span></div>}
     </div>
   );
 }

@@ -17,6 +17,9 @@ import { MarketingCapForm } from './MarketingCapForm';
 import { portfolioCap } from '@/lib/marketing-budget';
 import { CompetitorAlertsForm } from './CompetitorAlertsForm';
 import { PublisherScoreForm } from './PublisherScoreForm';
+import { FxForm } from './FxForm';
+import { currentFx, fxHistory } from '@/lib/fx';
+import { proposalStats } from '@/lib/ps-proposal';
 import { decisionStats, getPsSettings, suggestedAnchors } from '@/lib/publisher-score';
 import { ownCalibration } from '@/lib/ps-data';
 import { getThresholds } from '@/lib/games/competitor-alerts';
@@ -251,8 +254,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           const cal = await ownCalibration();
           return <>
             <div className="section-title" id="publisher-score">Publisher Score – küszöbök és mércék</div>
-            <div className="card"><PublisherScoreForm s={await getPsSettings()} suggested={suggestedAnchors(cal)} stats={await decisionStats()}
+            <div className="card"><PublisherScoreForm s={await getPsSettings()} suggested={suggestedAnchors(cal)} stats={await decisionStats()} proposals={await proposalStats()}
               ownGames={{ steam: cal.steam.games.length, quest: cal.quest.games.length, ratiosSteam: cal.steam.ratios.length, ratiosQuest: cal.quest.ratios.length }} /></div>
+            <div className="section-title" id="arfolyam">USD-árfolyam (a döntések alapdevizája)</div>
+            <div className="card"><FxForm fx={await currentFx()} history={JSON.parse(JSON.stringify(await fxHistory(10)))} /></div>
           </>;
         })()}
 

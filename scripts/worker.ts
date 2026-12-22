@@ -26,6 +26,7 @@ import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
+import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
@@ -150,6 +151,13 @@ async function tick() {
     const n = await rescoreDue(10);
     if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
   } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
+  try {
+    // Végső kapu – 3. rész (Dani 2026-12-21): döntési javaslat (USD, 30 000 USD ±10%), értesítés; 24 óra után magától csak „Nem kell” / „További adat”,
+    // és csak ha nincs „te döntesz” ok (Kell, prémium, határon, ismeretlen profit, szerződés / NDA / pénz). Levelet nem küld.
+    const p = await refreshProposals(30);
+    const x = await executeDueProposals(10);
+    if (p.created || p.closed || p.profiled || x.done || x.dropped) console.log(new Date().toISOString(), 'döntési javaslat:', JSON.stringify({ ...p, ...x }));
+  } catch (e) { jobError('döntési javaslat hiba', e); }
   try {
     // Kiemelt játékok a Ma oldalon: a régebben mentett bolti adatokból hiányzó trailer pótlása (legfeljebb 4 / 5 perc)
     const n = await fillMissingTrailers(4);

@@ -11,6 +11,7 @@ import { recentEveningReports } from '@/lib/evening-report';
 import { EveningReportCard } from '@/components/EveningReportCard';
 import { ownFinance } from '@/lib/own-finance';
 import { OwnFinanceCard } from '@/components/OwnFinanceCard';
+import { openProposals, PROPOSAL_LABEL } from '@/lib/ps-proposal';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
 import { socialCounts } from '@/lib/social';
@@ -41,6 +42,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const voice = staff ? await voiceEnabled().catch(() => false) : false;
   // elakadt / ismétlődően hibázó háttérfeladat (4. csomag, Dani 2026-12-20) – Admin / Csapattag (a Beállításokban is ők látják)
   const health = staff ? await jobHealth().catch(() => null) : null;
+  // végső kapu – 3. rész (Dani 2026-12-21): nyitott döntési javaslatok (pénzügyi adat → csak admin)
+  const proposals = u.role === 'admin' ? await openProposals(10).catch(() => []) : [];
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
@@ -55,6 +58,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         {health.issues.slice(0, 3).map((i) => <div key={i.name} data-testid="ma-job-issue">{issueText(i)}</div>)}
         {health.issues.length > 3 && <div>+ {health.issues.length - 3} további</div>}
         <div className="tiny">Részletek: Beállítások → Háttérfolyamatok állapota ›</div></a>}
+      {proposals.length > 0 && <div className="card" data-testid="ma-proposals">
+        <div className="small"><b>⚖️ Döntési javaslatok ({proposals.length})</b> <span className="tiny muted">– a végső kapunál: az app javasol; 24 óra után magától csak „Nem kell” / „További adat” megy, a többit te döntöd el</span></div>
+        <ul className="tiny" style={{ margin: '4px 0 0 18px' }}>
+          {proposals.map((p) => <li key={p.id} data-testid="ma-proposal"><a href={`/levelek/${p.thread_id}`}>{p.title}</a>: <b>{PROPOSAL_LABEL[p.proposal]}</b>
+            {p.due_at ? <span suppressHydrationWarning> – magától: {new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> : <span className="muted"> – te döntesz</span>}</li>)}
+        </ul></div>}
       <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />
