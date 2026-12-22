@@ -1264,13 +1264,23 @@ de ha nem valaszol ra 24h belul akkor az altala javasolt szerint megy”; itt: �
 **Eltérések a leírástól:** a 24 órás automatikus „Nem kell” / „További adat” Dani döntése (a leírás szerint a végső döntés ember); a ±10%-os sáv Dani kérése (a leírásban nincs).
 - Ellenőrzés: `tests/decision-usd.test.ts` 14; mutáció 13/14 (a 14. egyenértékű: az adatbázis-lekérdezés is véd); e2e 14 új pont. Teljes: vitest 1034/1034, e2e 795/795 (`TZ=Europe/Budapest`, a main PR #108–109-cel együtt); képernyőképek `kepernyokepek-26/`.
 
-## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
+## 89. Hangasszisztens – javítások Dani első próbája után – ÖSSZEVONVA (PR #108, 2026-12-21; élesítés ellenőrizve)
 
 Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”. Az ok élesben innen nem látható (külső AI módban az „Utolsó AI-hiba” nem jelenik meg).
 - Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.
 - 400 a `fallbacks` miatt → egyszer újra nélküle (`fallbackOff`).
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
+
+## 92. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – munkaágon (2026-12-22)
+Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → „nezzuk meg eloszor a premium hangot aztan ha nem jo megy a gpt” → „Mehet a terv”.
+- Hang oldal → „Hang forrása”: Telefon / Google (Chirp 3: HD) / ElevenLabs; hanglista a szolgáltatótól (csak magyar), tempó, „▶ Próba”; a választás a telefonon megmarad.
+- Szó szerinti felolvasás (csak TTS); darabolva (első mondat hamar szól, a következő darab közben töltődik); hibánál magától a telefon hangjára vált, kiírja, miért.
+- `src/lib/voice/tts.ts`, `POST/GET /api/voice/tts` (Admin + Csapattag, ha a hangasszisztens BE); Google: európai végpont, API-kulcs (`GOOGLE_TTS_API_KEY`) vagy szolgáltatásfiók (`GOOGLE_TTS_CREDENTIALS`, aláírt JWT → token);
+  ElevenLabs: `ELEVENLABS_API_KEY`, modell a Beállításokban (v4 Turbo / Flash v2.5). Kulcs csak a Renderben; a hibaszövegből kitakarva.
+- Költés: `voice_tts_usage` (migráció 108), listaár (Google 30 USD / millió karakter, ElevenLabs 0,04 USD / 1000 karakter, 2026-12-21) a hangasszisztens havi keretébe; vészleállítás és keret megállít; a hiba az „Utolsó hiba” mezőbe.
+- Leírás + Dani lépései: `docs/HANGASSZISZTENS.md` „Prémium felolvasó hang”. Tesztek: `tests/voice-tts.test.ts` (9), e2e 33. szakasz. Képernyőképek: `kepernyokepek-hang-2/`.
+- Nyitott: a Google API-kulcs elfogadását a hivatalos leírás nem említi → a próba dönti el (ha 401 / 403: szolgáltatásfiók JSON). Valódi kulccsal még nincs kipróbálva.
 
 ## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
 

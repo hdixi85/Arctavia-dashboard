@@ -69,3 +69,32 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
   hangválasztó + tempó (lassabb / normál / gyorsabb) + „▶ Próba” a Hang oldalon; a választás a telefonon megmarad.
   Szebb hang iPhone-on: Beállítások → Kisegítő lehetőségek → Felolvasott tartalom → Hangok → Magyar → ha van „továbbfejlesztett” változat, letöltés.
 - Nyitott (Dani dönt): felhős, természetes hang (fizetős; a válasz szövege a szolgáltatóhoz kerül) – előtte hivatalos árak.
+
+## Prémium felolvasó hang (2026-12-22)
+Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → „nezzuk meg eloszor a premium hangot aztan ha nem jo megy a gpt” → „Mehet a terv”.
+- A Hang oldalon **„Hang forrása”**: Telefon hangja / Google (prémium) / ElevenLabs (prémium). A választás és a hang a telefonon megmarad.
+- A szöveget **szó szerint** olvassa fel (csak felolvasó szolgáltatás, nem beszélgető modell) – a jóváhagyásnál ez kötelező.
+- Darabonként: az első mondat hamar megszólal, a következő darab már töltődik, amíg az előző szól. Bármilyen hibánál **magától a telefon hangjára vált**
+  (a Hang oldalon kiírja, miért), a technikai ok a Beállítások „Utolsó hiba” mezőjében látszik.
+- A díj a hangasszisztens **havi keretébe** számít (`voice_tts_usage`, migráció 108). Listaár (2026-12-21):
+  Google Chirp 3: HD 30 USD / 1 millió karakter, havi 1 millió ingyenes (a becslés ezt nem vonja le) – cloud.google.com/text-to-speech/pricing;
+  ElevenLabs 0,04 USD / 1000 karakter (v4 Turbo, Flash v2.5) – elevenlabs.io/pricing/api.
+- Kulcs csak a Renderben (web szolgáltatás → Environment), soha nem a chatbe / repóba; a hibaszövegből a kulcs kitakarva.
+- Google: európai végpont (`eu-texttospeech.googleapis.com`), a leírás szerint a szöveget nem naplózza. ElevenLabs: alapból tanulhat a szövegből → a kapcsolót ki kell kapcsolni.
+
+### Daninak – Google-hang beállítása
+1. console.cloud.google.com → új projekt (pl. „arctavia-hang”) → számlázás (bankkártya) bekapcsolása.
+2. „APIs & Services” → „Enable APIs” → **Cloud Text-to-Speech API** → Enable.
+3. „Credentials” → „Create credentials” → **API key** → a kulcsot korlátozd a Cloud Text-to-Speech API-ra.
+4. Render → web szolgáltatás → Environment → `GOOGLE_TTS_API_KEY` = a kulcs → Save (újraindul).
+5. Ha a próba „Utolsó hiba”-ja 401 / 403 (a Google hivatalos leírása az API-kulcsot ennél a szolgáltatásnál nem említi, ezért ez a próbán derül ki):
+   „IAM” → „Service accounts” → új fiók → „Keys” → „Add key” → JSON → a fájl teljes tartalma a `GOOGLE_TTS_CREDENTIALS` változóba (az API-kulcs helyett).
+
+### Daninak – ElevenLabs-hang beállítása
+1. elevenlabs.io → regisztráció → Starter csomag (6 USD / hó).
+2. Beállítások → „Terms and privacy” → „Data use” → **„Improve the models for everyone” KI** (különben tanulhat a leveleink szövegéből).
+3. „API Keys” → új kulcs (elég a Text to Speech és a Voices olvasás joga).
+4. Render → web szolgáltatás → Environment → `ELEVENLABS_API_KEY` = a kulcs → Save.
+5. Beállítások → Hangasszisztens → ElevenLabs-modell: v4 Turbo (kifejezőbb) vagy Flash v2.5 (leggyorsabb).
+
+Kipróbálás: Hang oldal → Hang forrása → Google / ElevenLabs → Hang → „▶ Próba”. Ha nem tetszik egyik sem: következő lépés az OpenAI élő hangja (Dani döntése szerint).
