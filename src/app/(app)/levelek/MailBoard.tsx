@@ -3,8 +3,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import { BatchSheet } from '@/components/BatchSheet';
-import { SendSheet } from '@/components/SendSheet';
 import type { Card } from '@/lib/inbox';
 import { Icon } from '@/components/Icon';
 import { reviewStrength, STRENGTH_SHORT } from '@/lib/review-strength';
@@ -52,25 +50,10 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
-  const [sendFor, setSendFor] = useState<string | null>(null);
-  const [batch, setBatch] = useState(false);
-  // az „OK mindegyik” nem küld udvarias elutasítást kéretlen ajánlatokra – azokat egyenként döntjük el
-  // a kockázatos és a kézi tervezet külön jóváhagyást kér – az „OK mindegyik” darabszáma csak a kötegben küldhetőket mutatja
-  const withDraft = cards.filter((c) => c.draft_id && c.state === 'valaszra_var' && !c.no_reply_suggested && !(c.draft_risk_flags ?? []).length && c.draft_source !== 'kezi');
-  const [closed, setClosed] = useState<{ id: string; from: string; subject: string; project: string | null } | null>(null);
+  // Dani 2026-12-22 („két-három helyen ne lehessen ugyanazt csinálni”): itt csak keresni, szűrni és megnyitni lehet.
+  // Küldés és lezárás: a Ma oldalon vagy a levél oldalán; több válasz egyszerre: csak a Ma oldalon („Minden OK”).
+  const answerable = cards.some((c) => c.draft_id && c.state === 'valaszra_var' && !c.hidden_at);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const noReply = async (c: Card) => {
-    setBusyId(c.id);
-    const r = await api<{ error?: string; closedProject?: string | null }>(`/api/threads/${c.id}/action`, 'POST', { type: 'nem_igenyel' });
-    setBusyId(null);
-    if (r.ok) { setClosed({ id: c.id, from: (c.from_addr ?? '').toLowerCase(), subject: c.subject, project: r.data?.closedProject ?? null }); router.refresh(); }
-  };
-  const alwaysFrom = async (pattern: string) => {
-    const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato' });
-    setClosed(null);
-    if (!r.ok) alert(r.data?.error ?? 'Nem sikerült.');
-    router.refresh();
-  };
 
   // „Új”: felül az olvasatlanok (mint a postafiókban), alatta összecsukva az elolvasott, még megválaszolatlan megkeresések
   // Dani 2026-12-22: a magas prioritású, válaszra váró levél mindig legfelül, külön szakaszban – akkor is, ha már olvasott
@@ -91,7 +74,6 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     const f = cardFacts(c);
     const pts = keyPoints(c);
     const busy = busyId === c.id;
-    const replyable = c.state === 'valaszra_var' && !c.hidden_at;
     const del = async () => { if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
       setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'torles' }); setBusyId(null); router.refresh(); };
     return (
@@ -127,15 +109,11 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         ) : (
           <div className="p-actions">
             {f.dl && <a className="cta" href={f.dl.url} target="_blank" rel="noopener noreferrer" data-testid="try-build" title={`Letölthető build: ${f.dl.url}`}>Kipróbálás<span className="sr"> – Letölthető build</span><Icon name="external" size={17} stroke={2} /></a>}
-            {replyable && c.no_reply_suggested && <button className="pbtn accent" disabled={busy} onClick={() => noReply(c)} data-testid="no-reply"><Icon name="check" size={17} stroke={2} />Nincs válasz</button>}
-            {replyable && c.draft_id && <button className={`pbtn${!f.dl && !c.no_reply_suggested ? ' accent' : ''}`} onClick={() => setSendFor(c.draft_id!)} data-testid="ok-send"><Icon name="reply" size={17} stroke={2} />{c.no_reply_suggested ? 'Udvarias elutasítás' : 'OK és küldés'}</button>}
-            {!(replyable && c.draft_id) && <Link className="pbtn" href={`/levelek/${c.id}`}><Icon name="mail" size={17} />Levél</Link>}
+            <Link className={`pbtn${f.dl ? '' : ' accent'}`} href={`/levelek/${c.id}`} data-testid="card-open"><Icon name="mail" size={17} stroke={2} />{c.state === 'valaszra_var' && c.draft_id ? 'Levél és válasz' : 'Levél'}</Link>
             <span className="spacer" />
             <details className="moremenu">
               <summary className="iconbtn" aria-label={`További műveletek: ${c.subject}`}><Icon name="more" size={22} /></summary>
               <div className="popmenu right">
-                <Link href={`/levelek/${c.id}`}>Levél megnyitása</Link>
-                {replyable && !c.no_reply_suggested && <button disabled={busy} onClick={() => noReply(c)} data-testid="no-reply">Nincs válasz – lezárás</button>}
                 {f.steamUrl && <a href={f.steamUrl} target="_blank" rel="noopener noreferrer">Bolti oldal</a>}
                 <button className="danger" disabled={busy} aria-label={`Törlés az appból: ${c.subject}`} data-testid="list-delete" onClick={del}>Törlés az appból</button>
               </div>
@@ -208,9 +186,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         </nav>
       )}
 
-      {withDraft.length > 1 && (
-        <button className="pbtn batchbtn" onClick={() => setBatch(true)} data-testid="ok-all"><Icon name="batch" size={18} />OK mindegyik ({withDraft.length} küldhető)</button>
-      )}
+      {answerable && !closedView && <Link href="/ma" className="lnk small" data-testid="approve-on-ma">Válaszok jóváhagyása a Ma oldalon ›</Link>}
 
       {high.length > 0 && (
         <section id="magas" className="stack mailgroup" style={{ gap: 8 }} data-testid="high-group">
@@ -234,27 +210,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         </details>
       )}
 
-      {closed && (
-        <div className="sheet-bg" onClick={() => setClosed(null)}>
-          <div className="sheet" role="dialog" aria-label="Nincs válasz" onClick={(e) => e.stopPropagation()}>
-            <h2>Lezárva – nem válaszolunk</h2>
-            <p className="small" style={{ margin: 0 }}>„{closed.subject}” átkerült a Lezártba. Ha ez a feladó újra ír ebbe a szálba, nem kerül vissza a Döntésre vár közé (csak ha Magas prioritású).</p>
-            {closed.project && <p className="small" style={{ margin: 0 }} data-testid="project-closed">A kapcsolt projekt is lezárult (Elvetett / Lezárt), mert nincs más nyitott levélszála. A projektnél az <b>Újranyitás</b> gombbal visszaállítható.</p>}
-            {closed.from && <>
-              <p className="small muted" style={{ margin: 0 }}>Szeretnéd, hogy ettől a feladótól minden levél automatikusan Tájékoztató legyen (nem kerül a teendők közé, és nem megy AI-hoz)?</p>
-              <div className="row">
-                <button className="btn" onClick={() => alwaysFrom(closed.from)} data-testid="always-address">Mindig ettől a címtől</button>
-                {!/@(gmail|googlemail|outlook|hotmail|yahoo|icloud|freemail|citromail)\./.test(closed.from) &&
-                  <button className="btn" onClick={() => alwaysFrom('@' + closed.from.split('@')[1])}>Mindig ettől a cégtől (@{closed.from.split('@')[1]})</button>}
-              </div>
-            </>}
-            <button className="btn ghost" onClick={() => setClosed(null)}>Csak ezt a levelet</button>
-          </div>
-        </div>
-      )}
       {more && <Link href={more} scroll={false} className="btn ghost" style={{ alignSelf: 'center' }} data-testid="load-more">Továbbiak betöltése</Link>}
-      {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
-      {batch && <BatchSheet draftIds={withDraft.map((c) => c.draft_id!)} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
     </div>
   );
 }
