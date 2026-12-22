@@ -226,9 +226,17 @@ export async function attachKey(assignmentId: string, keyId: string | null, by: 
   });
 }
 
-/** Admin gombbal jóváhagyja a kulcs kiadását (ez indítja a Slack-főüzenetet is, ha a Slack be van kötve). */
+/** Admin gombbal jóváhagyja a kulcs kiadását (ez indítja a Slack-főüzenetet is, ha a Slack be van kötve). A nyitott 12 órás javaslat „elfogadva” lesz. */
 export async function approveKeyRelease(assignmentId: string, by: Actor) {
   needAdmin(by);
+  return releaseKey(assignmentId, by.id);
+}
+
+/**
+ * A kulcs kiadása. byId = null: automatikus kiadás a 12 órás javaslat lejártakor (src/lib/qa-key-auto.ts – a feltételeket ott a hívó
+ * ellenőrzi, frissen). A nyitott javaslat lezárul: emberi kiadásnál „elfogadva”, automatikusnál „magatol”.
+ */
+export async function releaseKey(assignmentId: string, byId: string | null, opts: { proposalId?: string } = {}) {
   const out = await tx(async (c) => {
     const a = (await c.query<AssignmentRow>(`SELECT * FROM qa_assignments WHERE id = $1 FOR UPDATE`, [assignmentId])).rows[0];
     if (!a) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
@@ -237,8 +245,13 @@ export async function approveKeyRelease(assignmentId: string, by: Actor) {
     if (a.key_approved_at) return null;   // már jóváhagyva – ismételt kattintás nem csinál semmit
     const k = (await c.query(`UPDATE game_keys SET status = 'kiadva' WHERE id = $1 AND status = 'kiosztva' RETURNING id`, [a.key_id])).rows[0];
     if (!k) throw new ConflictError('KEY_STATE', 'A kulcs állapota közben megváltozott.');
-    await c.query(`UPDATE qa_assignments SET key_approved_at = now(), key_approved_by = $2, updated_at = now() WHERE id = $1`, [assignmentId, by.id]);
-    await audit({ userId: by.id, action: 'qa_key_approved', entityType: 'qa_assignment', entityId: assignmentId }, c);
+    await c.query(`UPDATE qa_assignments SET key_approved_at = now(), key_approved_by = $2, updated_at = now() WHERE id = $1`, [assignmentId, byId]);
+    const closed = (await c.query<{ id: string }>(`UPDATE qa_key_proposals SET status = $2, decided_by = $3, decided_at = now()
+      WHERE assignment_id = $1 AND status = 'nyitott' AND ($4::uuid IS NULL OR id = $4) RETURNING id`,
+      [assignmentId, byId ? 'elfogadva' : 'magatol', byId, opts.proposalId ?? null])).rows;
+    if (!byId && !closed.length) throw new ConflictError('NO_PROPOSAL', 'Nincs nyitott javaslat – automatikusan nem adható ki.');
+    await audit({ userId: byId, action: byId ? 'qa_key_approved' : 'qa_key_auto_released', entityType: 'qa_assignment', entityId: assignmentId,
+      details: byId ? (closed.length ? { proposalId: closed[0].id } : {}) : { auto: true, proposalId: closed[0].id } }, c);
     return a;
   });
   let slack = false;
@@ -246,7 +259,7 @@ export async function approveKeyRelease(assignmentId: string, by: Actor) {
     const g = await q1<{ name: string }>(`SELECT name FROM games WHERE id = $1`, [out.game_id]);
     await notifyUsers([out.tester_id], 'A tesztkulcsod elérhető', `${g?.name ?? 'Játék'} – nyisd meg a feladatot az appban.`, `/teszteles/${assignmentId}`);
     // 8.1 (Dani döntése): a kulcskiadás jóváhagyása indítja a Slack-főüzenetet – feladatonként pontosan egyet (a nyers kulcs nem megy ki)
-    slack = await enqueue('qa_main', assignmentId, `qa_main:${assignmentId}`, by.id);
+    slack = await enqueue('qa_main', assignmentId, `qa_main:${assignmentId}`, byId);
   }
   return { approved: !!out, slack };
 }
