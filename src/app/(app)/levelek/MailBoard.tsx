@@ -73,8 +73,12 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
   };
 
   // „Új”: felül az olvasatlanok (mint a postafiókban), alatta összecsukva az elolvasott, még megválaszolatlan megkeresések
-  const readOld = filter === 'uj' ? cards.filter((c) => !c.unread) : [];
-  const main = filter === 'uj' ? cards.filter((c) => c.unread) : cards;
+  // Dani 2026-12-22: a magas prioritású, válaszra váró levél mindig legfelül, külön szakaszban – akkor is, ha már olvasott
+  const isHigh = (c: Card) => (filter === 'uj' || filter === 'dontes') && c.priority === 'surgos' && c.state === 'valaszra_var' && c.category === 'normal' && !c.hidden_at;
+  const high = cards.filter(isHigh);
+  const rest = cards.filter((c) => !isHigh(c));
+  const readOld = filter === 'uj' ? rest.filter((c) => !c.unread) : [];
+  const main = filter === 'uj' ? rest.filter((c) => c.unread) : rest;
   const groups: [string, Card[]][] = [];
   for (const c of main) {
     const k = dayLabel(c.last_inbound_at ?? c.last_message_at);
@@ -91,7 +95,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
     const del = async () => { if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
       setBusyId(c.id); await api(`/api/threads/${c.id}/action`, 'POST', { type: 'torles' }); setBusyId(null); router.refresh(); };
     return (
-      <li key={c.id} className={`pitch${c.unread ? ' unread' : ''}`} data-testid="mail-card">
+      <li key={c.id} className={`pitch prio-${c.priority}${c.unread ? ' unread' : ''}`} data-testid="mail-card" data-priority={c.priority}>
         <div className="p-head">
           {c.unread && <span className="unread-dot" aria-label="olvasatlan" />}
           {f.hasGame ? <span className="p-title">{f.title}</span>
@@ -162,8 +166,8 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         <section aria-labelledby="dontes-h" className="mailstatus">
           <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>Válaszra vár</h2>
           <div className="small" style={{ lineHeight: 1.6 }}>
-            <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra</Link>
-            {(counts.magas ?? 0) > 0 && <> · <span className="ball-n">{counts.magas} magas</span></>}
+            <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra{(counts.ai_pending ?? 0) > 0 ? ` + ${counts.ai_pending} a Claude-nál` : ''}</Link>
+            {(counts.magas ?? 0) > 0 && <> · ebből <Link href={high.length ? '#magas' : '/levelek?f=dontes#magas'} className="ball-n" style={{ textDecoration: 'none' }} data-testid="high-link">{counts.magas} magas prioritású</Link></>}
             {' · '}<Link href="/levelek?f=kesobbre" style={{ textDecoration: 'none', color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }}><span data-testid="kpi-lejart">{counts.lejart ?? 0}</span> lejárt „Későbbre”</Link>
             {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok?f=levelezes#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
           </div>
@@ -208,10 +212,16 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
         <button className="pbtn batchbtn" onClick={() => setBatch(true)} data-testid="ok-all"><Icon name="batch" size={18} />OK mindegyik ({withDraft.length} küldhető)</button>
       )}
 
-      {main.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs olvasatlan levél.' : 'Nincs levél ebben a nézetben.'}</p>}
+      {high.length > 0 && (
+        <section id="magas" className="stack mailgroup" style={{ gap: 8 }} data-testid="high-group">
+          <h2 className="mailgroup-h high"><Icon name="flag" size={17} />Magas prioritás ({high.length})</h2>
+          <ul className="pitchlist">{high.map((c) => cardItem(c))}</ul>
+        </section>
+      )}
+      {main.length === 0 && high.length === 0 && <p className="empty">{filter === 'uj' ? 'Nincs olvasatlan levél.' : 'Nincs levél ebben a nézetben.'}</p>}
       {groups.map(([label, list]) => (
-        <div key={label} className="stack" style={{ gap: 6 }}>
-          <div className="sec">{label}</div>
+        <div key={label} className="stack mailgroup" style={{ gap: 8 }}>
+          <h2 className="mailgroup-h">{label} ({list.length})</h2>
           <ul className="pitchlist" data-testid="mail-list">
             {list.map((c) => cardItem(c))}
           </ul>
