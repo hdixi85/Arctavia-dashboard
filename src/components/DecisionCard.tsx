@@ -3,6 +3,8 @@ import Link from 'next/link';
 import type { DecisionInfo } from '@/lib/decisions';
 import type { ThreadMedia } from '@/lib/thread-media';
 import { ThreadVideo } from './ThreadVideo';
+import { StatusLine } from './StatusLine';
+import type { ThreadStatus } from '@/lib/thread-status';
 
 /**
  * „Miért te?” + „AI javaslat” – a kártya két sora (Dani 2026-12-17; 2026-12-20: minden levélkártya ugyanígy néz ki, az AI javaslat röviden azt is mondja,
@@ -26,7 +28,7 @@ export function DecisionLines({ d, summary, auto }: { d?: Pick<DecisionInfo, 'wh
  * A csempe mögötti lista sora, ha a levelezés nálad van: Ki és miről · Miért te? · AI javaslat · megnyitás.
  * Küldés / lezárás itt nincs (Dani 2026-12-22: „két-három helyen ne lehessen ugyanazt csinálni”) – az a Ma oldalon és a levél oldalán van.
  */
-export function DecisionCard({ d, title, sub, at, unread, href, media }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null }) {
+export function DecisionCard({ d, title, sub, at, unread, href, media, status }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null; status?: ThreadStatus }) {
   return (
     <article className="card small stack" style={{ gap: 6 }} data-testid="kpi-row" data-decision="1">
       <Link href={href} className="dlink stack" style={{ gap: 2 }}>
@@ -38,6 +40,7 @@ export function DecisionCard({ d, title, sub, at, unread, href, media }: { d: De
         {sub && <div className="tiny muted ellipsis">{sub}</div>}
       </Link>
       {media && <ThreadVideo m={media} />}
+      {status && <StatusLine s={status} />}
       <DecisionLines d={d} />
       <div className="row"><Link className="tbtn sub" href={href} data-testid="decision-open">Levél és válasz</Link></div>
     </article>

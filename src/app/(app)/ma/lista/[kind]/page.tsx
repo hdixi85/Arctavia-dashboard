@@ -6,6 +6,7 @@ import { kpiList } from '@/lib/overview';
 import { weekList } from '@/lib/week-tiles';
 import { fmtShort } from '@/lib/time';
 import { DecisionCard } from '@/components/DecisionCard';
+import { StatusLine } from '@/components/StatusLine';
 import { ThreadVideo } from '@/components/ThreadVideo';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,8 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
         {rows.map((r) => {
           const key = `${r.type}-${r.id}`;
           const media = 'media' in r ? r.media ?? null : null;
-          if (r.decision) return <DecisionCard key={key} d={r.decision} title={r.title} sub={r.sub} at={r.at ? fmtShort(r.at) : null} unread={r.unread} href={r.href} media={media} />;
+          const status = 'status' in r ? r.status : undefined;
+          if (r.decision) return <DecisionCard key={key} d={r.decision} title={r.title} sub={r.sub} at={r.at ? fmtShort(r.at) : null} unread={r.unread} href={r.href} media={media} status={status} />;
           const body = (
             <>
               <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
@@ -35,6 +37,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
                 {r.at && <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(r.at)}</span>}
               </div>
               {r.sub && <div className="tiny muted">{r.type === 'dontes' ? `Döntés: ${r.sub}` : r.sub}</div>}
+              {status && <StatusLine s={status} />}
             </>
           );
           // videóval a kártya nem lehet egyetlen link (a lejátszó gombjai a levélre vinnének)
