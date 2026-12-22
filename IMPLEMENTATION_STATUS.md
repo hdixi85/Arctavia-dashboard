@@ -1308,7 +1308,7 @@ Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről
 - Csak játékról szóló levelezésnél (játék-adatlaphoz kötött vagy játékbeküldés), és csak ha van videó; különben a kártya változatlan. Kép és lejátszó csak a kártya közelébe görgetve töltődik.
 - Levelet nem küld, a boltokat külön nem kéri le (a már mentett adatokból dolgozik). Migráció nincs.
 
-Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); képernyőképek `kepernyokepek-28/` (tesztvideóval).
+Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90. résszel és a PR #113-mal együtt vitest 1056/1056, e2e 810/810 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-28/` (tesztvideóval).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
