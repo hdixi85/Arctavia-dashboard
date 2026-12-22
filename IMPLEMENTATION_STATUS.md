@@ -1369,7 +1369,7 @@ Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolva
 - Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. Az ütemezett Claude a pending `rules` listájából kapja az utasítást (a 96. résszel élesedik; a feladat promptja nem változik).
 - Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1104/1104, e2e 842/842 (a main PR #122–123-mal), mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
 
-## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – munkaágon, még nem élesítve (2026-12-22)
+## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – élesben, PR #125 (2026-12-22)
 
 Dani 2026-12-22: „itt menjen automatikusan a levelezes mert addig nem targyalunk ilyenekrol ameg nincs steam vagy meta build video stb… ezeket kulturaltan meg is irhatjuk”; „Nem szeretnek windows buildet kiprobalni”.
 TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bejövő levélben → ember dönt), csak ebben az új témában.
@@ -1380,3 +1380,11 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A pendingben `steamOrQuestBuild`; Windows-buildnél a Claude nem ígérhet kipróbálást. Csak Windows-buildből nem lesz „Tesztelésre javasolt” (`windowsOnlyBuild`). Az elutasítás és a lezárás szabálya nem változott: kipróbálatlan buildnél továbbra is ember dönt.
 - A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
 - Ellenőrzés: `tests/build-elobb.test.ts` 31, vitest 1135/1135 (egy elavult témaszámláló javítva, az a fájl újrafuttatva), e2e 842/842, mutáció 4/4 (egy először átcsúszott, teszt pótolva); képernyőkép `kepernyokepek-32/`. Valódi levéllel csak élesítés után próbálható.
+
+## 97. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – munkaágon, még nem élesítve (2026-12-22)
+- Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.
+- **Az app semmit nem publikál** (Dani 2026-12-22: „ott még emberi jóváhagyásokkal” → „Csak a marketingre”): a csomagot az admin vagy a felelős marketinges hagyja jóvá, a posztot ember teszi ki, és a linkkel jelzi. A korábban megbeszélt automatikus kitétel nincs megépítve.
+- Játékonként profil (célközönség, hangnem, csatornák, elfogadott állítások, embargó, jog, felelős), naptár, anyagok. A COVR profilját a worker egyszer, a hivatalos Steam-oldalról hozza létre, vázlatként; admin aktiválja.
+- A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
+- A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
+- Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.

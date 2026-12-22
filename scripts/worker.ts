@@ -7,6 +7,7 @@ import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
+import { marketingTick, pilotTick } from '../src/lib/marketing-plan';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { importState, importStep, startImport } from '../src/lib/history-import';
@@ -262,6 +263,12 @@ async function reminders() {
     const cm = await creatorMonthlyTick();
     if (cm.sent) console.log(new Date().toISOString(), 'havi creator-összefoglaló:', cm.headline);
   } catch (e) { jobError('havi creator-összefoglaló hiba', e); }
+  try {
+    // marketing (V1.8 12.; Dani 2026-12-22): heti csomag kérése, „Ki kell tenni” értesítés – semmit nem publikál
+    if (await pilotTick()) console.log(new Date().toISOString(), 'marketing: a pilot-játék profilja létrejött');
+    const mk = await marketingTick();
+    if (mk.requested || mk.due || mk.missed || mk.reminded) console.log(new Date().toISOString(), 'marketing:', JSON.stringify(mk));
+  } catch (e) { jobError('marketing hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
   } catch (e) { jobError('csapat-összefoglaló hiba', e); }

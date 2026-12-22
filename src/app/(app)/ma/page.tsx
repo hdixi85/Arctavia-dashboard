@@ -15,6 +15,7 @@ import { openProposals, PROPOSAL_LABEL } from '@/lib/ps-proposal';
 import { openKeyProposals } from '@/lib/qa-key-auto';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
+import { marketingTodo } from '@/lib/marketing-plan';
 import { socialCounts } from '@/lib/social';
 import { voiceEnabled } from '@/lib/voice/agent';
 import { issueText, jobHealth } from '@/lib/worker-jobs';
@@ -39,6 +40,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   // Social Inbox (14.3): nyitott kommentek / üzenetek – Admin / Csapattag
   const social = staff ? await socialCounts().catch(() => null) : null;
   const socialOpen = social ? social.uj + social.valaszra_var : 0;
+  // heti marketingcsomag (V1.8 12.): jóváhagyásra váró vagy most kiteendő poszt – Admin / Csapattag
+  const mk = staff ? await marketingTodo().catch(() => null) : null;
   // hangasszisztens (Dani 2026-12-20): Admin / Csapattag, ha az admin bekapcsolta
   const voice = staff ? await voiceEnabled().catch(() => false) : false;
   // elakadt / ismétlődően hibázó háttérfeladat (4. csomag, Dani 2026-12-20) – Admin / Csapattag (a Beállításokban is ők látják)
@@ -53,6 +56,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <TopBar title={`Ma · ${day}`}>
         {voice && <a href="/hang" className="btn ghost small" data-testid="ma-voice" aria-label="Hangasszisztens" title="Hangasszisztens: kérdezz szóban">🎙️</a>}
         {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
+        {mk && mk.waiting + mk.due > 0 && <a href="/marketing" className="btn ghost small" data-testid="ma-marketing" title="Heti marketingcsomag: jóváhagyásra váró és most kiteendő posztok">📣 {mk.waiting + mk.due}{mk.due ? <span className="b-bad"> ({mk.due} kiteendő)</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>
       {health && (health.workerDown || health.issues.length > 0) && <a href="/beallitasok#hatter" className="alert bad" role="alert" data-testid="ma-job-alert" style={{ display: 'block', textDecoration: 'none' }}>

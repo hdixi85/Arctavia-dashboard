@@ -48,7 +48,7 @@ export function homeOf(u: Who): string {
 /** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
 export function pageArea(pathname: string): Area | null {
   const seg = pathname.split('/')[1] ?? '';
-  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', feladatok: 'projektek', hang: 'levelek' };
+  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', marketing: 'levelek', feladatok: 'projektek', hang: 'levelek' };
   return map[seg] ?? null;
 }
 
@@ -59,7 +59,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', voice: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
     'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi

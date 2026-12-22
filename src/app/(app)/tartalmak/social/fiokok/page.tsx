@@ -21,7 +21,7 @@ export default async function Page() {
   ]);
   return (
     <>
-      <TopBar title="Social Inbox – fiókok" back="/tartalmak/social" tabs={marketingTabs('social', hasArea(u, 'kreatorok'))} />
+      <TopBar title="Social Inbox – fiókok" back="/tartalmak/social" tabs={marketingTabs('social', hasArea(u, 'kreatorok'), canSendMail(u))} />
       <div className="stack" data-testid="social-accounts">
         <div className="row" style={{ gap: 6 }}><Link href="/tartalmak/social" className="chip2">← Social Inbox</Link></div>
         <SocialAccounts accounts={JSON.parse(JSON.stringify(accounts.map((a) => ({ ...a, caps: accountCaps(a) }))))} admin={isAdmin(u)} games={games}

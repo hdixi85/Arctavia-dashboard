@@ -28,7 +28,7 @@ export type Section = (typeof SECTIONS)[number];
 export const SECTION_PREFIXES: [string, Section][] = [
   ['/levelek', 'levelezes'],
   ['/projektek', 'projektek'], ['/jatekok', 'projektek'], ['/asztalon', 'projektek'], ['/teszteles', 'projektek'],
-  ['/kreatorok', 'marketing'], ['/kampanyok', 'marketing'], ['/tartalmak', 'marketing'],
+  ['/kreatorok', 'marketing'], ['/kampanyok', 'marketing'], ['/tartalmak', 'marketing'], ['/marketing', 'marketing'],
 ];
 
 const morning: ThemeVars = { bg: '#fdfcfb', ink: '#221e25', sub: '#4c4648', quiet: '#726764', surface: '#f2efed', line: '#e7e2de', brand: '#a13d09', mark: '#ed7128', nav: '#ffffff', soft: '#ffe9dc', veil: '#f7f3f0', heroInk: '#241c25' };
