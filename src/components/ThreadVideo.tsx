@@ -17,3 +17,8 @@ export function ThreadVideo({ m }: { m: ThreadMedia }) {
   }, [near]);
   return <div ref={ref} className="tvid" data-testid="thread-video">{near && <Media g={{ ...m, score: null }} />}</div>;
 }
+
+/** Játékról szóló levél, amelyhez nincs videó (Dani 2026-12-22: „ahol nincs videó, ott írja ki”). */
+export function NoVideo() {
+  return <div className="tiny muted" data-testid="no-video">🎬 Nincs videó a projekthez</div>;
+}

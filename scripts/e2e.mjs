@@ -755,6 +755,9 @@ try {
         && !!box && box.height > 120 && box.height <= 221 && await card.isVisible(), JSON.stringify({ early, box }));
       const vids = await page.locator(`[data-testid=${row}] [data-testid=thread-video]`).count(), all = await page.locator(`[data-testid=${row}]`).count();
       check(`${path}: videó nélküli levélnél nincs üres doboz; nincs vízszintes túlcsordulás`, vids > 0 && vids < all && await noOverflow(), `${vids} / ${all}`);
+      const nov = await page.locator(`[data-testid=${row}] [data-testid=no-video]`).allTextContents();
+      check(`${path}: játékos levélnél, ha nincs videó, ki van írva; videós kártyán nincs ott`, nov.length > 0 && nov.every((x) => x.includes('Nincs videó a projekthez'))
+        && (await page.locator(`[data-testid=${row}]:has([data-testid=thread-video]) [data-testid=no-video]`).count()) === 0, String(nov.length));
       await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
     }
     await db.query(`UPDATE mail_threads SET state = $2, category = $3, is_pitch = $4, last_message_at = $5 WHERE id = $1`, [evThread.id, tvState.state, tvState.category, tvState.is_pitch, tvState.last_message_at]);
