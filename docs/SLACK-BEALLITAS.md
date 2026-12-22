@@ -42,3 +42,18 @@ A Slack-dokumentáció szerint a leírófájlban megadott eseménycímet kézzel
 
 Próbaüzemben elkészült (ki nem ment) főüzenetet élesítés után a feladat oldalán vagy a Slack-oldal listájában az
 **Újraküldés** gombbal küldheted ki.
+
+## 6. Hogyan válaszol a tesztelő (2026-12-22)
+1. A kiosztás után a threadben 17 sorszámozott kérdés jön: 1–7 pont (1–10, egész szám), 8–12 szöveg, 13–17 a tesztről.
+2. A tesztelő a threadben válaszol, a sorszámmal, új sorokban – több üzenetben is:
+   ```
+   1. 8
+   2. 7
+   8. Jó a mozgás és a hangok.
+   14. 40 perc
+   ```
+   Egy sorban is jó: `1: 8, 2: 7`. Szerkesztett üzenetnél az új szöveg számít, törölt üzenetből nem marad adat.
+3. Az app beírja a válaszokat az értékelő űrlapba, és visszaírja a threadbe, mi hiányzik. Pontot nem talál ki.
+4. A sorszám nélkül írt szöveget a következő levélfeldolgozáskor a Claude nézi át; csak szó szerinti idézettel tölthet ki mezőt.
+5. Ha minden megvan, a tesztelő értesítést kap: az appban ellenőrzi, javítja, és **ő küldi be**. Addig nem végleges.
+6. A teljes kulcs továbbra sem kerül a csatornába: a tesztelő a „Kulcs / build lekérése” gombbal kéri le, csak ő látja.

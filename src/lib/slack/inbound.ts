@@ -7,7 +7,7 @@ import { loadDraft, reportProblems, revealKey, saveDraft, submitReport, type Rep
 import { budapestDay } from '../time';
 import { slackApi, slackRespond } from './client';
 import { accessReply, draftFromState, formModal, previewModal, type FormDraft } from './messages';
-import { enqueueThread } from './outbox';
+import { announceThread, mergedDraft } from '../qa-thread';
 import { getSlackSettings, type SlackSettings } from './settings';
 
 /**
@@ -52,10 +52,11 @@ export async function processEvent(env: Envelope, s: SlackSettings): Promise<str
   if (e.bot_id || e.subtype === 'bot_message' || (s.botUserId && e.user === s.botUserId)) return 'kihagyva: bot üzenete (nincs bot-loop)';
   if (e.subtype === 'message_changed') {
     const ts = e.message?.ts;
-    const n = ts ? await q1<{ id: string; text: string }>(`SELECT n.id, n.text FROM qa_thread_notes n JOIN qa_assignments a ON a.id = n.assignment_id WHERE a.slack_channel = $1 AND n.ts = $2`, [e.channel, ts]) : null;
+    const n = ts ? await q1<{ id: string; text: string; assignment_id: string; is_tester: boolean }>(`SELECT n.id, n.text, n.assignment_id, n.is_tester FROM qa_thread_notes n JOIN qa_assignments a ON a.id = n.assignment_id WHERE a.slack_channel = $1 AND n.ts = $2`, [e.channel, ts]) : null;
     if (!n) return 'kihagyva: nem rögzített üzenet módosult';
     await q(`UPDATE qa_thread_notes SET text = $2, edited_at = now() WHERE id = $1`, [n.id, String(e.message?.text ?? '').slice(0, 4000)]);
     await audit({ action: 'slack_note_edited', entityType: 'qa_thread_note', entityId: n.id, details: { previous: n.text.slice(0, 4000) } });
+    if (n.is_tester && String(e.message?.text ?? '') !== n.text) await announceThread(n.assignment_id);
     return 'megjegyzés módosult (az előző szöveg a naplóban)';
   }
   if (e.subtype === 'message_deleted') {
@@ -74,8 +75,8 @@ export async function processEvent(env: Envelope, s: SlackSettings): Promise<str
   await q(`INSERT INTO qa_thread_notes (assignment_id, slack_user, user_id, is_tester, text, ts) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id, ts) DO NOTHING`,
     [a.id, e.user, u?.id ?? null, isTester, String(e.text ?? '').slice(0, 4000), e.ts]);
   if (isTester && (a.status === 'assigned' || a.status === 'in_progress')) {
-    // a szabad szövegből pontot NEM találunk ki: visszakérdezünk, és az űrlapra irányítunk (naponta legfeljebb egyszer)
-    await enqueueThread('qa_note_ack', a.id, `qa_note_ack:${a.id}:${budapestDay(new Date())}`);
+    // a sorszámozott válaszok bekerülnek az űrlapba (piszkozat); pontot NEM találunk ki – ami hiányzik, arra visszakérdezünk
+    await announceThread(a.id);
   }
   return isTester ? 'tesztelői megjegyzés rögzítve' : 'kiegészítő vélemény rögzítve (nem a kijelölt tesztelőé)';
 }
@@ -138,8 +139,8 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
     if (s.channelId && p.channel?.id && p.channel.id !== s.channelId) return null;
     const ok = await allowedTester(p, act.value ?? '', s);
     if ('error' in ok) { if (p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: false, text: ok.error }); return null; }
-    const draft = (await loadDraft(ok.a.id))?.data as FormDraft | undefined;
-    const r = await slackApi('views.open', { trigger_id: p.trigger_id, view: formModal({ assignmentId: ok.a.id, gameName: ok.a.game_name, build: ok.a.build, platform: ok.a.platform, today: budapestDay(new Date()) }, draft ?? {}) });
+    const draft = (await mergedDraft(ok.a.id)).data as FormDraft;   // mentett piszkozat + a threadbe írt válaszok
+    const r = await slackApi('views.open', { trigger_id: p.trigger_id, view: formModal({ assignmentId: ok.a.id, gameName: ok.a.game_name, build: ok.a.build, platform: ok.a.platform, today: budapestDay(new Date()) }, draft) });
     if (!r.ok && p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: false, text: 'Az űrlap most nem nyílt meg – töltsd ki az appban („Tesztfeladat megnyitása”).' });
     return null;
   }

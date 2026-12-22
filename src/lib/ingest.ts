@@ -26,6 +26,7 @@ import { autoSpamFreeCopy, setSpamSuggestion, SpamSuggestion, spamFolderOpen } f
 import { moneyOffer } from './draft-tags';
 import { buildUntested } from './build-detect';
 import { qaFeedbackForThreads, qaSummariesOpen } from './qa-feedback';
+import { qaThreadsOpen } from './qa-thread';
 import { threadMedia } from './featured';
 import { scoutPending } from './scout-vr';
 import { leadPending, WEB_MAX_SEARCHES } from './project-leads';
@@ -157,6 +158,8 @@ export async function pendingForChat() {
     sentKinds: { open: await (await import('./sent-kinds')).sentKindsOpen(), fetch: '/api/ingest/sent-kinds', submit: '/api/ingest/sent-kinds' },
     // QA 2. rész (2026-12-20): a játéktesztek összefoglalója (az idézeteket az app ellenőrzi; a tesztelők pontjai nem változnak)
     qaSummaries: { open: await qaSummariesOpen(), fetch: '/api/ingest/qa-summaries', submit: '/api/ingest/qa-summaries' },
+    // a tesztelő Slackben, sorszám nélkül írt válaszai → értékelés-piszkozat (csak szó szerinti idézettel; beküldeni csak a tesztelő tudja)
+    qaThreads: { open: await qaThreadsOpen(), fetch: '/api/ingest/qa-threads', submit: '/api/ingest/qa-threads' },
     competitorSuggestions: { open: (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM competitor_suggest_requests WHERE done_at IS NULL`))!.n, fetch: '/api/ingest/competitor-suggestions', submit: '/api/ingest/competitor-suggestions' },
     recapsNeeded: recaps,
     negativesToCheck: negs,
