@@ -31,6 +31,7 @@ import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
 import { runQaReminders } from '../src/lib/qa';
 import { autoAssignTick, scanQaSuggestions } from '../src/lib/qa-auto';
+import { executeDueKeys, proposeKeys } from '../src/lib/qa-key-auto';
 import { closeQaFeedback, prepareQaFeedback } from '../src/lib/qa-feedback';
 import { purgeOldSocial, socialSyncDue, syncYoutubeComments } from '../src/lib/social';
 import { processOutbox } from '../src/lib/slack/outbox';
@@ -48,7 +49,7 @@ import { voiceSendTick } from '../src/lib/voice/actions';
 import { recoverStuckJobs } from '../src/lib/send';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
-import { detectDevOutreachEvents, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
+import { detectDevOutreachEvents, devOutreachAutoTick, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
 import { runCrossrefStep, runDiscoveryStep } from '../src/lib/influencers/discovery';
@@ -180,6 +181,12 @@ async function tick() {
     if (n || a.assigned || a.escalated) console.log(new Date().toISOString(), 'QA-javaslat / automatikus kiosztás:', JSON.stringify({ suggested: n, ...a }));
   } catch (e) { jobError('QA-javaslat hiba', e); }
   try {
+    // QA: automatikus tesztkulcs-kiadás 12 órás javaslattal (migráció 106; Dani: „ezeknel 12ora legyen”) – javaslat + értesítés, lejáratkor friss ellenőrzés után kiadás
+    const p = await proposeKeys();
+    const x = await executeDueKeys();
+    if (p.proposed || x.released || x.stale || x.capped) console.log(new Date().toISOString(), 'kulcskiadás:', JSON.stringify({ ...p, ...x }));
+  } catch (e) { jobError('kulcskiadás hiba', e); }
+  try {
     // QA 2. rész: lezárult tesztkör → visszajelzés a fejlesztőnek (a chat írja; magától csak a bekapcsolt témában, tiltó ok nélkül), a kiment visszajelzés lezárása
     const c = await closeQaFeedback();
     const f = await prepareQaFeedback();
@@ -282,6 +289,9 @@ async function outreach() {
     // proaktív fejlesztő-megkeresés (2026-12-20): ugyanebben a sorban, a creator-küldés UTÁN – a közös napi limit és a két küldés közti szünet így nem csúszik el
     const ds = await recoverStuckDevOutreach();
     if (ds.moved || ds.reconciled) console.log(new Date().toISOString(), 'fejlesztő-megkeresés: megszakadt küldés', ds);
+    // 12 órás automatikus küldés (migráció 107): a lejárt, érintetlen piszkozat sorba áll – a küldés ugyanaz, mint az „Elküldöm” után
+    const da = await devOutreachAutoTick();
+    if (da.queued || da.skipped || da.capped) console.log(new Date().toISOString(), 'fejlesztő-megkeresés magától:', JSON.stringify(da));
     const dr = await devOutreachSendTick();
     if (dr === 'kuldve' || dr === 'hiba') console.log(new Date().toISOString(), 'fejlesztő-megkeresés:', dr);
     const ev = await detectDevOutreachEvents();

@@ -105,8 +105,8 @@ describe('folyamat: kérés → Claude → piszkozat → Elküldöm → küldés
     const l = (await listDevOutreach()).find((x) => x.id === id)!;
     expect(l.cc).toEqual(['mark.ablonczy@arctavia.games']);
     // értesítés az adminnak
-    expect(await q1(`SELECT 1 FROM notifications WHERE title = 'Fejlesztő-megkeresés jóváhagyásra vár' AND user_id = $1`, [userId])).toBeTruthy();
-    // magától semmi nem megy ki
+    expect(await q1(`SELECT 1 FROM notifications WHERE title = 'Fejlesztő-megkeresés 12 óra múlva magától' AND user_id = $1`, [userId])).toBeTruthy();
+    // a 12 óra előtt magától semmi nem megy ki
     expect(await devOutreachSendTick()).toBe('nincs');
     expect(await sentMails()).toHaveLength(0);
     // régi verzióval nem küldhető

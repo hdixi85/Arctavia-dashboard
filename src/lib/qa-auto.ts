@@ -127,8 +127,8 @@ export async function setAutoAssign(enabled: boolean, u: Who & { id: string }) {
 }
 
 /** A tesztelők (Tesztelő, Admin, Csapattag) a profilokkal és a nyitott feladatok számával. */
-export async function testerCandidates(): Promise<(TesterCand & { role: string; has_profile: boolean })[]> {
-  return q(`SELECT u.id, u.name, u.role, (p.user_id IS NOT NULL) AS has_profile, coalesce(p.devices, '{}') AS devices, coalesce(p.vr_experience, 'halado') AS vr_experience,
+export async function testerCandidates(): Promise<(TesterCand & { role: string; has_profile: boolean; slack_user_id: string | null })[]> {
+  return q(`SELECT u.id, u.name, u.role, u.slack_user_id, (p.user_id IS NOT NULL) AS has_profile, coalesce(p.devices, '{}') AS devices, coalesce(p.vr_experience, 'halado') AS vr_experience,
       coalesce(p.genres, '{}') AS genres, coalesce(p.available, false) AS available, coalesce(p.max_open, 2)::int AS max_open,
       (SELECT count(*) FROM qa_assignments a WHERE a.tester_id = u.id AND a.status IN ('assigned', 'in_progress'))::int AS open
     FROM users u LEFT JOIN qa_tester_profiles p ON p.user_id = u.id
@@ -270,7 +270,7 @@ export async function autoAssignTick(limit = 10): Promise<{ assigned: number; es
       const r = await assignFromSuggestion(s, p.tester.id, p.device, null, p.reasons);
       assigned++;
       if (s.access === 'kulcs') {
-        await notifyManagers('Kulcs érkezett – tedd a kulcstárba', `${s.game_name}: a feladat kiosztva ${p.tester.name} részére; a kulcsot tedd a kulcstárba, és hagyd jóvá a kiadását.`, `/teszteles/${r.id}`);
+        await notifyManagers('Kulcs érkezett – tedd a kulcstárba', `${s.game_name}: a feladat kiosztva ${p.tester.name} részére; a kulcsot tedd a kulcstárba – ha az automatikus kulcskiadás be van kapcsolva, 12 óra múlva magától kiadom (addig leállíthatod), különben hagyd jóvá a kiadását.`, `/teszteles/${r.id}`);
       }
     } catch (e) {
       // pl. közben kézzel kiosztották – a javaslat nyitva marad, a következő körben újra nézzük

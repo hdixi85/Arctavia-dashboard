@@ -10,7 +10,7 @@ import { Toggle } from '@/components/Toggle';
  */
 type Suggestion = { id: string; game_id: string; game_name: string; access: 'link' | 'kulcs' | 'melleklet'; build_url: string; auto_note: string; escalated: boolean;
   proposal: { testerId: string; testerName: string; device: string; reasons: string[] } | null; why: string | null };
-type Tester = { id: string; name: string; role: string; has_profile: boolean; devices: string[]; vr_experience: 'kezdo' | 'halado' | 'profi'; genres: string[]; available: boolean; max_open: number; open: number };
+type Tester = { id: string; name: string; role: string; has_profile: boolean; devices: string[]; vr_experience: 'kezdo' | 'halado' | 'profi'; genres: string[]; available: boolean; max_open: number; open: number; slack_user_id: string | null };
 
 const ACCESS: Record<Suggestion['access'], string> = { link: 'Build-link a levélben', kulcs: 'Kulcs a levélben', melleklet: 'Build-melléklet a levélben' };
 const EXP: Record<Tester['vr_experience'], string> = { kezdo: 'Kezdő', halado: 'Haladó', profi: 'Profi' };
@@ -60,17 +60,23 @@ export function QaSuggestions({ items, testers }: { items: Suggestion[]; testers
   );
 }
 
-export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester[]; devices: [string, string][]; admin: boolean; autoOn: boolean }) {
+export function QaTesters({ testers, devices, admin, autoOn, slackNote, slackUsed }: { testers: Tester[]; devices: [string, string][]; admin: boolean; autoOn: boolean; slackNote: string; slackUsed: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [auto, setAuto] = useState(autoOn);
-  const [edit, setEdit] = useState<Record<string, { devices: string[]; vrExperience: Tester['vr_experience']; genres: string; available: boolean; maxOpen: number }>>({});
-  const draft = (t: Tester) => edit[t.id] ?? { devices: t.devices, vrExperience: t.vr_experience, genres: t.genres.join(', '), available: t.has_profile ? t.available : true, maxOpen: t.max_open };
+  const [edit, setEdit] = useState<Record<string, { devices: string[]; vrExperience: Tester['vr_experience']; genres: string; available: boolean; maxOpen: number; slack: string }>>({});
+  const draft = (t: Tester) => edit[t.id] ?? { devices: t.devices, vrExperience: t.vr_experience, genres: t.genres.join(', '), available: t.has_profile ? t.available : true, maxOpen: t.max_open, slack: t.slack_user_id ?? '' };
   const set = (t: Tester, p: Partial<ReturnType<typeof draft>>) => setEdit({ ...edit, [t.id]: { ...draft(t), ...p } });
   const save = async (t: Tester) => {
     const d = draft(t);
     setBusy(true);
+    // a Slack-azonosítót csak Admin rendelheti hozzá (Beállítások → Slack ugyanezt menti); előbb ezt, hogy hibánál a profil se menjen félig
+    const slack = d.slack.trim();
+    if (admin && slack !== (t.slack_user_id ?? '')) {
+      const m = await api<{ error?: string }>('/api/settings/slack', 'POST', { action: 'map', userId: t.id, slackUserId: slack || null });
+      if (!m.ok) { setBusy(false); setMsg(`${t.name}: ${m.data?.error ?? 'a Slack-azonosító mentése nem sikerült.'}`); return; }
+    }
     const r = await api<{ error?: string }>('/api/qa/testers', 'PUT', { userId: t.id, devices: d.devices, vrExperience: d.vrExperience,
       genres: d.genres.split(',').map((x) => x.trim()).filter(Boolean), available: d.available, maxOpen: d.maxOpen });
     setBusy(false);
@@ -78,7 +84,7 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
     if (r.ok) router.refresh();
   };
   const toggleAuto = async (on: boolean) => {
-    if (on && !confirm('Bekapcsolod az automatikus kiosztást? Ha build-link vagy kulcs érkezik levélben, az app magától kioszt egy tesztelőt (a profilok alapján). A kulcs kiadását továbbra is Adminnak kell jóváhagynia.')) return;
+    if (on && !confirm('Bekapcsolod az automatikus kiosztást? Ha build-link vagy kulcs érkezik levélben, az app magától kioszt egy tesztelőt (a profilok alapján). A kulcsot – ha az automatikus kulcskiadás be van kapcsolva – 12 óra múlva adja ki, ha addig nem állítod le.')) return;
     setBusy(true);
     const r = await api<{ error?: string; enabled?: boolean }>('/api/settings/qa-auto', 'PUT', { enabled: on });
     setBusy(false);
@@ -92,6 +98,7 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
         <Toggle on={auto} disabled={!admin} busy={busy} onChange={toggleAuto} label="Automatikus kiosztás" testid="qa-auto-toggle" />
         <div className="tiny muted">Bekapcsolva: ha build-link vagy kulcs érkezik levélben, az app kiválaszt egy tesztelőt – eszköz, VR-tapasztalat, kedvelt műfaj, ráér-e, hány nyitott feladata van –, és kiosztja. Felülbírálhatod (visszavonás + új kiosztás). Ha nincs szabad tesztelő, szól. Melléklet esetén nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
       </div>
+      <div className="tiny muted" data-testid="qa-slack-note">Slack: {slackNote}</div>
       {msg && <div className="card small" role="status" data-testid="qa-testers-msg">{msg}</div>}
       {testers.map((t) => {
         const d = draft(t);
@@ -101,6 +108,7 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
               <b style={{ flex: '1 1 150px', minWidth: 0, overflowWrap: 'anywhere' }}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</b>
               {!t.has_profile ? <span className="badge">Nincs profil – magától nem kap feladatot</span>
                 : <span className={`badge ${t.available ? 'b-ok' : ''}`}>{t.available ? 'Ráér' : 'Nem ér rá'}</span>}
+              {slackUsed && !t.slack_user_id && <span className="badge b-warn" data-testid="qa-no-slack">Nincs Slack-azonosító</span>}
               <span className="tiny muted">nyitott: {t.open} / {t.max_open}</span>
             </summary>
             <div className="stack" style={{ gap: 6, marginTop: 8 }}>
@@ -118,6 +126,9 @@ export function QaTesters({ testers, devices, admin, autoOn }: { testers: Tester
               </div>
               <label className="field"><span className="lbl">Kedvelt műfajok (vesszővel)</span>
                 <input type="text" value={d.genres} placeholder="pl. akció, shooter, puzzle" onChange={(e) => set(t, { genres: e.target.value })} data-testid="qa-genres" /></label>
+              <label className="field"><span className="lbl">Slack-tagazonosító (a csatornában @-tal jelölöm meg; kulcs magától csak ezzel megy ki)</span>
+                <input type="text" value={d.slack} disabled={!admin} placeholder="pl. U0123ABCD" onChange={(e) => set(t, { slack: e.target.value.toUpperCase() })} data-testid="qa-slack-id" />
+                <span className="tiny muted">Slackben: a tesztelő profilja → ⋮ → „Tagazonosító másolása”.{admin ? '' : ' Csak Admin állíthatja.'}</span></label>
               <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={d.available} onChange={(e) => set(t, { available: e.target.checked })} data-testid="qa-available" /> Ráér új tesztre</label>
               <button className="btn small" disabled={busy} onClick={() => save(t)} data-testid="qa-tester-save">Mentés</button>
             </div>
@@ -141,6 +152,78 @@ export function MyAvailability({ userId, available, hasProfile }: { userId: stri
     <div className="card small stack" style={{ gap: 4 }} data-testid="qa-my-avail">
       <Toggle on={v} onChange={change} label="Ráérek új tesztre" testid="qa-my-avail-toggle" />
       <div className="tiny muted">{hasProfile ? 'Ha nem érsz rá, az app nem oszt ki neked automatikusan új tesztet.' : 'A többi adatodat (eszköz, tapasztalat) az Admin vagy a Csapattag állítja be.'}{msg ? ` ${msg}` : ''}</div>
+    </div>
+  );
+}
+
+type KeyProposal = { id: string; assignment_id: string; game_name: string; tester_name: string; key_hint: string | null; platform: string | null; due_at: string };
+type Hold = { assignmentId: string; gameName: string; testerName: string; why: string };
+const leftText = (due: string) => {
+  const ms = new Date(due).getTime() - Date.now();
+  if (ms <= 0) return 'lejárt – a következő körben kiadom (ha minden feltétel még áll)';
+  const h = Math.floor(ms / 3_600_000), m = Math.floor((ms % 3_600_000) / 60_000);
+  return `még ${h} ó ${m} p`;
+};
+
+/** Automatikus tesztkulcs-kiadás 12 órás javaslattal (migráció 106): kapcsoló + napi határ (csak Admin), nyitott javaslatok, várakozók oka. */
+export function QaKeyRelease({ proposals, holds, admin, enabled, dailyMax }: { proposals: KeyProposal[]; holds: Hold[]; admin: boolean; enabled: boolean; dailyMax: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [on, setOn] = useState(enabled);
+  const [max, setMax] = useState(dailyMax);
+  const put = async (p: { enabled?: boolean; dailyMax?: number }) => {
+    setBusy(true);
+    const r = await api<{ error?: string; enabled?: boolean; dailyMax?: number }>('/api/settings/qa-auto-key', 'PUT', p);
+    setBusy(false);
+    if (r.ok) { setOn(!!r.data?.enabled); setMax(r.data?.dailyMax ?? max); }
+    setMsg(r.ok ? 'Mentve.' : r.data?.error ?? 'Nem sikerült.');
+    if (r.ok) router.refresh();
+  };
+  const toggle = async (v: boolean) => {
+    if (!v && proposals.length && !confirm(`Kikapcsolod? A ${proposals.length} nyitott javaslat nem megy ki magától (a kulcs csatolva marad, kézzel kiadhatod).`)) return;
+    await put({ enabled: v });
+  };
+  const act = async (p: KeyProposal, action: 'release' | 'stop') => {
+    if (action === 'stop' && !confirm(`Nem adod ki a kulcsot (${p.game_name} → ${p.tester_name})? A kulcs visszakerül a kulcstárba, és ehhez a feladathoz többé nem javaslom.`)) return;
+    setBusy(true);
+    const r = await api<{ error?: string }>('/api/qa/key-proposals', 'POST', { action, assignmentId: p.assignment_id });
+    setBusy(false);
+    setMsg(r.ok ? (action === 'release' ? `${p.game_name}: kulcs kiadva ${p.tester_name} részére.` : `${p.game_name}: leállítva, a kulcs visszakerült a kulcstárba.`) : r.data?.error ?? 'Nem sikerült.');
+    router.refresh();
+  };
+  return (
+    <div className="stack" style={{ gap: 6 }} id="kulcskiadas" data-testid="qa-key-release">
+      <div className="section-title">Tesztkulcs automatikus kiadása{proposals.length ? ` (${proposals.length})` : ''}</div>
+      <div className="card small stack" style={{ gap: 6 }}>
+        <Toggle on={on} disabled={!admin} busy={busy} onChange={toggle} label="Kulcskiadás 12 óra után magától" testid="qa-auto-key-toggle" />
+        <div className="tiny muted">Bekapcsolva: a nyitott tesztfeladathoz szabad kulcsot csatolok a kulcstárból, és értesítelek. Ha 12 órán belül nem nyomod meg a „Kiadás most” vagy a „Ne add ki” gombot, a kulcsot kiadom a tesztelőnek (a teljes kulcsot csak ő látja; Slackben a privát gombbal kéri le). Csak profillal és Slack-azonosítóval rendelkező tesztelőnek; lejárt kulcsot soha. A „Háttérfolyamatok” vészleállítás ezt is megállítja.{admin ? '' : ' Beállítani csak Admin tudja.'}</div>
+        <label className="row small" style={{ gap: 6 }}>Naponta legfeljebb
+          <input type="number" min={1} max={50} value={max} disabled={!admin || busy} style={{ width: 70 }} onChange={(e) => setMax(Math.max(1, Math.min(50, Number(e.target.value) || 1)))} data-testid="qa-auto-key-max" />
+          kulcs megy ki magától
+          {admin && max !== dailyMax && <button className="btn small" disabled={busy} onClick={() => put({ dailyMax: max })} data-testid="qa-auto-key-max-save">Mentés</button>}</label>
+      </div>
+      {msg && <div className="card small" role="status" data-testid="qa-key-msg">{msg}</div>}
+      {proposals.map((p) => (
+        <div key={p.id} className="card small stack" style={{ gap: 6 }} data-testid="qa-key-proposal">
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <b style={{ flex: 1 }}>{p.game_name} → {p.tester_name}</b>
+            <span className="badge b-warn" data-testid="qa-key-left" suppressHydrationWarning>{leftText(p.due_at)}</span>
+          </div>
+          <div className="tiny muted">Kulcs: {p.key_hint ?? '–'}{p.platform ? ` · ${p.platform}` : ''}. Ha nem döntesz, magától kiadom.</div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {admin && <button className="btn primary small" disabled={busy} onClick={() => act(p, 'release')} data-testid="qa-key-release-now">Kiadás most</button>}
+            <button className="btn ghost small" disabled={busy} onClick={() => act(p, 'stop')} data-testid="qa-key-stop">Ne add ki</button>
+            <a className="btn ghost small" href={`/teszteles/${p.assignment_id}`}>Feladat</a>
+          </div>
+        </div>
+      ))}
+      {holds.length > 0 && (
+        <div className="card small stack" style={{ gap: 4 }} data-testid="qa-key-holds">
+          <b className="small">Nem adom ki magától ({holds.length})</b>
+          {holds.map((h) => <div key={h.assignmentId} className="tiny" data-testid="qa-key-hold"><a href={`/teszteles/${h.assignmentId}`}>{h.gameName} → {h.testerName}</a>: {h.why}</div>)}
+        </div>
+      )}
     </div>
   );
 }

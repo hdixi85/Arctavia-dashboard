@@ -4,10 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { DevOutreach } from '@/lib/dev-outreach';
+import { Toggle } from '@/components/Toggle';
 
 /**
  * Fejlesztő-megkeresések (Dani 2026-12-20: „Egyelore csak admin”): a Claude által írt első levél átírása, „Elküldöm” (sorba áll, a worker küldi), „Nem érdekel”
- * (lekerül, nem tiltólista); visszapattant címnél új cím; kézbesíthetetlen címek levétele. Magától semmi nem megy ki.
+ * (lekerül, nem tiltólista); visszapattant címnél új cím; kézbesíthetetlen címek levétele. 12 órás automatikus küldés (migráció 107): ha senki nem nyúl hozzá.
  */
 const LABEL: Record<string, [string, string]> = {
   chatre_var: ['A Claude írja', 'b-info'], piszkozat: ['Jóváhagyásra vár', 'b-warn'], nincs_cim: ['Nincs cím – add meg', 'b-warn'], sorban: ['Sorban – küldésre vár', 'b-info'],
@@ -39,6 +40,7 @@ function Row({ d }: { d: DevOutreach }) {
   const save = () => call(() => api(`/api/dev-outreach/${d.id}`, 'PUT', { expectedVersion: d.version, subject, body, toEmail: to.trim() || null }), 'Mentve – nézd át, és utána küldheted.');
   const send = () => { if (confirm(`Elküldöd a levelet ide: ${d.to_email}${d.cc.length ? ` (CC: ${d.cc.join(', ')})` : ''}?`)) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'send', version: d.version }), 'Sorba állítva – a worker pár percen belül elküldi (napi keret szerint).'); };
   const notInterested = () => { if (confirm('Nem érdekel? A megkeresés lekerül, és a játék a Projektkeresőben „Nem érdekel” lesz (bármikor visszaállítható).')) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'nem_erdekel' }), 'Levéve a listáról.'); };
+  const autoStop = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'auto_stop' }), 'Nem megy ki magától – csak az „Elküldöm” gombbal.');
   const unqueue = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'unqueue' }), 'Kivéve a sorból – újra jóváhagyásra vár.');
   const retry = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'retry', toEmail: retryTo.trim() }), 'Új piszkozat készült erre a címre – küldeni az „Elküldöm” gombbal kell.');
   const [label, cls] = LABEL[d.status] ?? [d.status, 'b-muted'];
@@ -48,7 +50,9 @@ function Row({ d }: { d: DevOutreach }) {
         <b data-testid="devout-game">{d.game_name}</b>{d.developer ? <span className="muted tiny">· {d.developer}</span> : null}
         <span className={`badge ${cls}`} data-testid="devout-status">{label}</span>
         {d.sent_at ? <span className="tiny muted">elküldve: {fmt(d.sent_at)}</span> : null}
+        {d.auto_queued_at ? <span className="tiny muted" data-testid="devout-auto-sent">· magától ment (12 óra után)</span> : null}
       </div>
+      {d.status === 'piszkozat' && d.auto_send_at && <div className="tiny" data-testid="devout-auto" suppressHydrationWarning>⏱ Ha nem nyúlsz hozzá, magától elküldöm: <b>{fmt(d.auto_send_at)}</b> (átírás, „Ne küldd magától” vagy „Nem érdekel” megállítja).</div>}
       {d.status === 'chatre_var' && <div className="tiny muted">A Claude a következő futásakor megírja (kb. 2 órán belül, munkanapon 8–18 között; ha az indító be van állítva, hamarabb).</div>}
       {editable && <>
         <label className="tiny"><b>Címzett</b>
@@ -78,6 +82,7 @@ function Row({ d }: { d: DevOutreach }) {
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {editable && dirty && <button type="button" className="btn small" disabled={busy} onClick={save} data-testid="devout-save">Mentés</button>}
         {editable && <button type="button" className="btn small" disabled={busy || dirty || !d.to_email} onClick={send} title={dirty ? 'Előbb mentsd a változást.' : !d.to_email ? 'Előbb adj meg címet.' : ''} data-testid="devout-send">Elküldöm</button>}
+        {d.status === 'piszkozat' && d.auto_send_at && <button type="button" className="btn small ghost" disabled={busy} onClick={autoStop} data-testid="devout-auto-stop">Ne küldd magától</button>}
         {d.status === 'sorban' && <button type="button" className="btn small ghost" disabled={busy} onClick={unqueue} data-testid="devout-unqueue">Kivétel a sorból</button>}
         {['chatre_var', 'piszkozat', 'nincs_cim', 'sikertelen', 'sorban', 'visszapattant'].includes(d.status) && (
           <button type="button" className="btn small ghost" disabled={busy} onClick={notInterested} data-testid="devout-no">Nem érdekel</button>
@@ -88,7 +93,32 @@ function Row({ d }: { d: DevOutreach }) {
   );
 }
 
-export function DevOutreachBoard({ items, undeliverable, waiting, writing }: { items: DevOutreach[]; undeliverable: { email: string; last_at: string; hits: number; source: string; note: string }[]; waiting: number; writing: number }) {
+function AutoSettings({ enabled, dailyMax }: { enabled: boolean; dailyMax: number }) {
+  const router = useRouter();
+  const [on, setOn] = useState(enabled);
+  const [max, setMax] = useState(dailyMax);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const put = async (p: { enabled?: boolean; dailyMax?: number }) => {
+    setBusy(true);
+    const r = await api<{ error?: string; enabled?: boolean; dailyMax?: number }>('/api/settings/dev-outreach-auto', 'PUT', p);
+    setBusy(false);
+    if (r.ok) { setOn(!!r.data?.enabled); setMax(r.data?.dailyMax ?? max); router.refresh(); }
+    setMsg(r.ok ? 'Mentve.' : r.data?.error ?? 'Nem sikerült.');
+  };
+  return (
+    <div className="card small stack" style={{ gap: 6 }} data-testid="devout-auto-settings">
+      <Toggle on={on} busy={busy} onChange={(v) => { if (v || confirm('Kikapcsolod? A várakozó levelek csak az „Elküldöm” gombbal mennek ki.')) put({ enabled: v }); }} label="Elküldés 12 óra után magától" testid="devout-auto-toggle" />
+      <div className="tiny muted">Bekapcsolva: a Claude által írt és az app által ellenőrzött levél – ha a cím igazolt forrásból van – 12 óra múlva magától sorba áll, ha addig nem nyúlsz hozzá. Kézzel megadott címre csak az „Elküldöm” gombbal megy. A „Levélküldés” vészleállítás megállítja.</div>
+      <label className="row small" style={{ gap: 6 }}>Naponta legfeljebb
+        <input type="number" min={1} max={25} value={max} disabled={busy} style={{ width: 70 }} onChange={(e) => setMax(Math.max(1, Math.min(25, Number(e.target.value) || 1)))} data-testid="devout-auto-max" />
+        megy magától{max !== dailyMax && <button type="button" className="btn small" disabled={busy} onClick={() => put({ dailyMax: max })} data-testid="devout-auto-max-save">Mentés</button>}</label>
+      {msg && <div className="tiny" role="status" data-testid="devout-auto-msg">{msg}</div>}
+    </div>
+  );
+}
+
+export function DevOutreachBoard({ items, undeliverable, waiting, writing, auto }: { items: DevOutreach[]; undeliverable: { email: string; last_at: string; hits: number; source: string; note: string }[]; waiting: number; writing: number; auto: { enabled: boolean; dailyMax: number } }) {
   const router = useRouter();
   const [msg, setMsg] = useState('');
   const todo = items.filter((d) => ['piszkozat', 'nincs_cim', 'sikertelen', 'ellenorizendo'].includes(d.status));
@@ -102,6 +132,7 @@ export function DevOutreachBoard({ items, undeliverable, waiting, writing }: { i
   };
   return (
     <div className="stack" style={{ gap: 10 }} data-testid="devout-board">
+      <AutoSettings enabled={auto.enabled} dailyMax={auto.dailyMax} />
       <h3 style={{ margin: 0 }}>Jóváhagyásra vár ({waiting})</h3>
       {todo.length ? todo.map((d) => <Row key={`${d.id}-${d.version}`} d={d} />) : <div className="card small tiny muted" data-testid="devout-empty">Nincs jóváhagyásra váró levél.{writing ? ` A Claude most ${writing} levelet ír.` : ''}</div>}
       {doing.length > 0 && <><h3 style={{ margin: 0 }}>Folyamatban ({doing.length})</h3>{doing.map((d) => <Row key={`${d.id}-${d.version}`} d={d} />)}</>}
