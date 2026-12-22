@@ -1810,6 +1810,8 @@ try {
     await page.locator('[data-testid=ov-ok-all]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=batch-item]', { timeout: 15000 }).catch(() => null);
     check('„Minden OK”: egy megerősítő lista a címzettekkel', (await page.locator('[data-testid=batch-item]').count()) > 0);
+    // csak a saját levelét küldi, hogy a későbbi próbáknak maradjon tervezet
+    for (const b of await page.locator('[data-testid=batch-item] input[type=checkbox]:not([aria-label*="Luminids"])').all()) if (await b.isEnabled()) await b.uncheck();
     await page.locator('[data-testid=batch-send]').dispatchEvent('click');
     await page.waitForSelector('text=levél elküldve', { timeout: 30000 }).catch(() => null);
     check('egy gombbal kiment, és a Luminids-levél megválaszolt lett', !!(await one(`SELECT 1 AS x FROM mail_threads WHERE subject LIKE 'Pitch: Luminids%' AND state = 'megvalaszolva'`)) && !!(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Luminids%'`)));
