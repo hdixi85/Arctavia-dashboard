@@ -7,6 +7,8 @@ import type { DecisionInfo } from '@/lib/decisions';
 import type { ThreadMedia } from '@/lib/thread-media';
 import { api } from './api';
 import { ThreadVideo } from './ThreadVideo';
+import { StatusLine } from './StatusLine';
+import type { ThreadStatus } from '@/lib/thread-status';
 
 /**
  * „Miért te?” + „AI javaslat” – a kártya két sora (Dani 2026-12-17; 2026-12-20: minden levélkártya ugyanígy néz ki, az AI javaslat röviden azt is mondja,
@@ -49,7 +51,7 @@ export function DecisionButtons({ d, threadId, onSend }: { d: DecisionInfo; thre
 }
 
 /** A csempe mögötti lista sora, ha a levelezés nálad van: Ki és miről · Miért te? · Javaslatom · Elküldöm / Átírom. */
-export function DecisionCard({ d, title, sub, at, unread, href, media }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null }) {
+export function DecisionCard({ d, title, sub, at, unread, href, media, status }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null; status?: ThreadStatus }) {
   return (
     <article className="card small stack" style={{ gap: 6 }} data-testid="kpi-row" data-decision="1">
       <Link href={href} className="dlink stack" style={{ gap: 2 }}>
@@ -61,6 +63,7 @@ export function DecisionCard({ d, title, sub, at, unread, href, media }: { d: De
         {sub && <div className="tiny muted ellipsis">{sub}</div>}
       </Link>
       {media && <ThreadVideo m={media} />}
+      {status && <StatusLine s={status} />}
       <DecisionLines d={d} />
       <DecisionButtons d={d} threadId={d.threadId} />
     </article>
