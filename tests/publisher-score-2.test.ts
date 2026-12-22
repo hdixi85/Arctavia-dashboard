@@ -7,10 +7,10 @@ import { getThread } from '@/lib/inbox';
 import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
 import {
   claimOk, decide, derive, DIMS, gateFor, ingestScores, latestScore, numbersIn, overrideDim, publicScore, rescore, rescoreDue, savePsSettings, scoresForChat,
-  psBriefForProject, psBriefs, psBriefsForGames, RUBRIC_VERSION, suggestedAnchors, TRIM_PEERS_FROM,
+  psBriefForProject, psBriefs, psBriefsForGames, RUBRIC_VERSION, suggestedAnchors,
   DEFAULT_SETTINGS, CHAT_DIM_KEYS, type ChatDimKey, type DeriveCtx, type Dim, type DimKey,
 } from '@/lib/publisher-score';
-import { f2pRevenue12, finishCal, loadRating, ownCalibration, ownWishlistAtRelease, premiumEstimate, quantile, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
+import { f2pRevenue12, finishCal, loadRating, ownCalibration, ownWishlistAtRelease, premiumEstimate, pickPeers, quantile, ratioRating, type Calibration, type PeerData, type StoreCalibration } from '@/lib/ps-data';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -143,21 +143,47 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
     expect(JSON.stringify(r.dims.piac)).not.toContain('1500');
   });
 
-  it('hasonló játékok (Dani 2026-12-16): legalább 4-nél a legtöbb értékelésű kimarad (sikerjáték nem torzít felfelé); 3-nál nem', () => {
-    expect(TRIM_PEERS_FROM).toBe(4);
+  it('hasonló játékok (5. verzió): az első 3 leghasonlóbb számít, a többi tartalék; ha mind siker, a harmadik helyére gyengébb kerül', () => {
     const four = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000), peer('4', 64000)] }));
     expect(four.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '3']);
-    expect(four.facts.peers!.skipped).toEqual([{ name: 'P4', why: expect.stringMatching(/legtöbb értékelésű/) }]);
+    expect(four.facts.peers!.skipped).toMatchObject([{ name: 'P4', store: 'steam', id: '4', why: expect.stringMatching(/tartalék/) }]);
     expect(four.facts.piac!.peerMedianReviews).toBe(2000);
-    expect(sub(four, 'hasonlok_ertekeles').rating).toBe(ratioRating(2000, 1500));
-    const three = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('4', 64000)] }));
-    expect(three.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '4']);
-    expect(three.facts.piac!.peerMedianReviews).toBe(2000);
-    // a megtérülés-becslés is a megmaradt játékokból számol
-    expect(four.facts.own!.estimate!.units.optimista).toBe(derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000)] })).facts.own!.estimate!.units.optimista);
-    // más boltbeli (kisebbségi) játék nem számít bele a négybe
-    const mixed = derive(levelDims(5), ctx({ peers: [peer('1', 1000), peer('2', 2000), peer('3', 4000), peer('q', 99999, { store: 'quest' })] }));
-    expect(mixed.facts.peers!.skipped).toEqual([]);
+    const hits = derive(levelDims(5), ctx({ peers: [peer('1', 50000), peer('2', 60000), peer('3', 70000), peer('4', 900), peer('5', 500), peer('6', 400)] }));
+    expect(hits.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '4']);                       // nem a leggyengébb, hanem a sorban következő (leghasonlóbb) gyengébb
+    expect(hits.facts.peers).toMatchObject({ swapped: true });
+    // más boltbeli (kisebbségi) játék nem fér össze a többivel
+    const mixed = derive(levelDims(5), ctx({ peers: [peer('q', 99999, { store: 'quest' }), peer('1', 1000), peer('2', 2000), peer('3', 4000)] }));
+    expect(mixed.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '3']);
+    expect(mixed.facts.peers!.skipped).toMatchObject([{ id: 'q', why: expect.stringMatching(/másik bolt/) }]);
+  });
+
+  it('kiválasztás: „Nem hasonló” és VR-játéknál a nem VR kiesik; ismétlődő jelölt egyszer számít; 3-nál kevesebbnél nem töltünk fel', () => {
+    const ps = [peer('1', 1000, { vr: true }), peer('2', 2000, { vr: false }), peer('1', 1000, { vr: true }), peer('3', 3000), peer('4', 4000, { vr: true })];
+    const r = pickPeers(ps, 'premium', { vrGame: true, excluded: new Set(['steam:4']) });
+    expect(r.picked.map((p) => p.id)).toEqual(['1', '3']);                                         // vr ismeretlen (régi gyorsítótár) → nem dobjuk ki
+    expect(r.skipped).toMatchObject([{ id: '2', why: 'nem VR-játék' }, { id: '4', excluded: true }]);
+    expect(pickPeers(ps, 'premium').picked.map((p) => p.id)).toEqual(['1', '2', '3']);
+    const two = derive(levelDims(null), ctx({ peers: [peer('1', 1000), peer('2', 2000)] }));
+    expect(two.facts.peers!.used).toHaveLength(2);
+    expect(two.facts.piac!.derived).toBe(false);
+  });
+
+  it('becsült eladás (Dani 2026-12-22): Steam 30–60, Meta 50–75 darab / értékelés, ha nincs saját arány; a saját arány előbbre való; F2P-nél nincs', () => {
+    const none: Calibration = { steam: emptyCal(), quest: emptyCal() };
+    const anchors = { ...ctx().anchors, reviewsSteam: null, netUsdSteam: null };
+    const peers = [peer('1', 1000), peer('2', 2000), peer('3', 4000)];
+    const s = derive(levelDims(null), ctx({ peers, cal: none, anchors })).facts;
+    expect(s.own!.salesRatio).toEqual({ min: 30, max: 60, from: 'feltetelezes' });
+    expect(s.own!.peerSales).toEqual([{ id: '1', low: 30000, high: 60000 }, { id: '2', low: 60000, high: 120000 }, { id: '3', low: 120000, high: 240000 }]);
+    expect(s.own!.estimate!.units).toEqual({ pesszimista: 1500 * 30, alap: 2000 * 45, optimista: 3000 * 60 });
+    expect(s.megterules).toMatchObject({ stage: null, why: expect.stringContaining('nincs saját mérce') });     // pont nem lesz belőle mérce nélkül
+    const qp = peers.map((p) => ({ ...p, store: 'quest' as const }));
+    expect(derive(levelDims(null), ctx({ peers: qp, cal: none, anchors })).facts.own!.peerSales![0]).toEqual({ id: '1', low: 50000, high: 75000 });
+    expect(derive(levelDims(null), ctx({ peers, cal: none, anchors, salesPerReview: { steam: { min: 75, max: 100 }, quest: { min: 50, max: 75 } } })).facts.own!.peerSales![0]).toEqual({ id: '1', low: 75000, high: 100000 });
+    expect(derive(levelDims(null), ctx({ peers })).facts.own!.salesRatio).toEqual({ min: 20, max: 40, from: 'sajat' });
+    const f2p = derive(levelDims(null), ctx({ model: 'f2p', peers: peers.map((p) => ({ ...p, free: true })) })).facts;
+    expect(f2p.peers!.used).toHaveLength(3);
+    expect(f2p.own!.peerSales).toBeUndefined();
   });
 
   it('wishlist-mérce: üresen a saját Steam-adatból (a megjelenéskori kívánságlista-állomány mediánja); a fejlesztő száma ehhez mérve, legfeljebb 7', () => {

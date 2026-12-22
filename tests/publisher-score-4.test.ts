@@ -129,19 +129,18 @@ describe('levezetés részpontokra', () => {
     expect(derive(levelDims(null), ctx()).dims.platform.rating).toBeNull();
   });
 
-  it('piac: pozitív arány a hasonló játékokból (legalább 3, a Quest nem ad arányt); trend: friss (½–2 év) vs régebbi évi értékelésszám, óvatosan (első 2 évre vetítve)', () => {
-    const peers = [peer('1', 1000, 1, 96), peer('2', 2000, 1.5, 85), peer('3', 4000, 3, 72), peer('4', 9000, 5, 60)];
-    // a legtöbb értékelésű (4) kimarad → 1, 2, 3: pozitív arány mediánja 85 → 7
-    const r = derive(levelDims(null), ctx({ peers }));
-    expect(sub(r, 'hasonlok_arany')).toMatchObject({ rating: 7, source: 'adat' });
-    expect(sub(r, 'trend').rating).toBeNull();                                          // 2 friss, de csak 1 régebbi
-    expect(sub(r, 'trend').note).toMatch(/2 \/ 1/);
-    const five = [peer('1', 1000, 1), peer('2', 3000, 1.5), peer('3', 4000, 3), peer('4', 6000, 4), peer('5', 99999, 2)];
-    // a 99999-es kimarad; friss: 1000 / 1 = 1000, 3000 / 1,5 = 2000 → medián 1500; régebbi: 4000 / 2, 6000 / 2 → medián 2500
-    expect(sub(derive(levelDims(null), ctx({ peers: five })), 'trend')).toMatchObject({ rating: ratioRating(1500, 2500), source: 'adat' });
-    // fél évnél fiatalabb nem számít (a megjelenési csúcs torzítana)
-    expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 1000, 0.2), peer('2', 3000, 1.5), peer('3', 4000, 3), peer('4', 5000, 4), peer('5', 99999, 2)] })), 'trend').rating).toBeNull();
-    expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 1000, 0.6), peer('2', 3000, 1.5), peer('3', 4000, 3), peer('4', 5000, 4), peer('5', 99999, 2)] })), 'trend').rating).not.toBeNull();
+  it('piac: pozitív arány a 3 hasonló játékból (a Quest nem ad arányt); trend: friss (½–2 év) vs régebbi, 3 játéknál csak 3–7 pont között', () => {
+    const r = derive(levelDims(null), ctx({ peers: [peer('1', 1000, 1, 96), peer('2', 2000, 1.5, 85), peer('3', 4000, 3, 72)] }));
+    expect(sub(r, 'hasonlok_arany')).toMatchObject({ rating: 7, source: 'adat' });                // medián 85%
+    // friss: 1000/1 = 1000, 2000/1,5 = 1333 → medián 1167; régebbi: 4000/2 = 2000 → 3 alá esne, de legalább 3
+    expect(sub(r, 'trend')).toMatchObject({ rating: Math.max(3, ratioRating((1000 + 2000 / 1.5) / 2, 2000)!), source: 'adat', weak: true });
+    expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 90000, 1), peer('2', 2000, 3), peer('3', 4000, 3)] })), 'trend').rating).toBe(7);   // 10 helyett legfeljebb 7
+    expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 10, 1), peer('2', 20000, 3), peer('3', 40000, 3)] })), 'trend').rating).toBe(3);      // 0 helyett legalább 3
+    // csak friss, vagy a friss fél évnél fiatalabb (megjelenési csúcs) → nincs trend
+    expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 1000, 1), peer('2', 2000, 1.5), peer('3', 4000, 1)] })), 'trend').rating).toBeNull();
+    const young = sub(derive(levelDims(null), ctx({ peers: [peer('1', 1000, 0.2), peer('2', 2000, 3), peer('3', 4000, 3)] })), 'trend');
+    expect(young.rating).toBeNull();
+    expect(young.note).toMatch(/0 \/ 2/);
     expect(sub(derive(levelDims(null), ctx({ peers: [peer('1', 1000, 1, null), peer('2', 3000, 1.5, null), peer('3', 4000, 3, 90)] })), 'hasonlok_arany').rating).toBeNull();
   });
 

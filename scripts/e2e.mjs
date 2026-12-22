@@ -2340,6 +2340,15 @@ try {
       await page.waitForSelector('[data-testid=qa-key-msg]:has-text("leállítva")', { timeout: 10000 }).catch(() => null);
       const kpAfter = await one(`SELECT p.status, a.auto_key_blocked FROM qa_key_proposals p JOIN qa_assignments a ON a.id = p.assignment_id WHERE p.assignment_id = $1`, [sRow.assignment_id]);
       check('„Ne add ki” → leállítva, ehhez a feladathoz többé nem javasol', kpAfter?.status === 'leallitva' && kpAfter?.auto_key_blocked === true, JSON.stringify(kpAfter));
+      // a levélben kapott kulcs magától a kulcstárba (migráció 109; Dani 2026-12-22: „1. Ok”) – kapcsoló
+      check('Tesztelés: „A levélben kapott kulcs magától a kulcstárba” alapból BE', await page.isChecked('[data-testid=qa-key-import-toggle]'));
+      await page.locator('[data-testid=qa-key-import]').screenshot({ path: `${SHOTS}/121-kulcs-levelbol.png` }).catch(() => null);
+      await page.locator('[data-testid=qa-key-import-toggle]').click();
+      await page.waitForSelector('[data-testid=qa-key-import-msg]:has-text("Mentve")', { timeout: 10000 }).catch(() => null);
+      const kiOff = (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.key_import'`))?.e;
+      const kiT = await p4.evaluate(async () => (await fetch('/api/settings/qa-key-import', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status);
+      const kiN = await fetch(BASE + '/api/settings/qa-key-import');
+      check('kulcs a levelekből: Admin kikapcsolja; Tesztelő nem állíthatja (403), belépés nélkül 401', kiOff === 'false' && kiT === 403 && kiN.status === 401, `${kiOff}/${kiT}/${kiN.status}`);
       const kNo = await fetch(BASE + '/api/qa/key-proposals');
       check('kulcs-javaslatok API belépés nélkül: 401', kNo.status === 401, String(kNo.status));
 
@@ -3291,7 +3300,7 @@ try {
     check('Publisher Score: levél nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
 
     // 33b. Publisher Score 2 (V1.8 9.): végső kapu, döntési kártya (csak admin), felülbírálás indokkal, küszöbök és mércék a Beállításokban
-    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 4 && g.automationDimensions?.length === 6
+    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 5 && g.automationDimensions?.length === 6
       && g.howTo?.some((x) => /peers/.test(x)) && g.howTo?.some((x) => /legfeljebb 7/.test(x)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-gate]');
@@ -3336,6 +3345,35 @@ try {
       && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'publisher_score_settings'`)));
     check('PS2: Beállítások – nincs vízszintes túlcsordulás', await noOverflow());
     await page.locator('[data-testid=ps-settings]').screenshot({ path: `${SHOTS}/116-publisher-beallitasok.png` });
+
+    // 33d. 4. rész (Dani 2026-12-22): 3 hasonló játék + becsült eladás az értékelésszámból; „Nem hasonló”
+    check('Becsült eladás: a Beállításokban Dani számai (Steam 30–60, Meta 50–75)', (await Promise.all(['sprSteamMin', 'sprSteamMax', 'sprQuestMin', 'sprQuestMax'].map((k) => page.inputValue(`[data-testid=ps-set-${k}]`)))).join() === '30,60,50,75');
+    const pr4 = [['901001', 'Hollow Tactics', 820, 86, 14.99, '2025-05-01'], ['901002', 'Grid Raiders', 2400, 78, 19.99, '2023-10-01'], ['901003', 'Iron Turns', 310, 71, 12.99, '2024-11-01'], ['901004', 'Hex Company', 150, 69, 9.99, '2025-02-01']];
+    for (const [id, name, reviews, pct, usd, rel] of pr4) await one(`INSERT INTO ps_store_cache (store, ext_id, data, note) VALUES ('steam', $1, $2, '')`, [id, JSON.stringify({ store: 'steam', id, name, fetchedAt: new Date().toISOString(), ageYears: null, reviews, positivePct: pct, listUsd: usd, free: false, releaseOn: rel, developers: ['Minta'], vr: false })]);
+    await one(`UPDATE publisher_scores SET ai_input = ai_input || $2::jsonb WHERE id = (SELECT id FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1)`, [th.id, JSON.stringify({
+      peers: pr4.map(([id, name]) => ({ store: 'steam', id, name, why: 'Körökre osztott taktikai harc kis csapattal, hasonló árszinten.' })), market: { chance: 'A zsánernek van állandó közönsége a Steamen.', risk: 'A gyengébb játékok kevés értékelést kaptak, könnyű elveszni a kínálatban.' } })]);
+    const sim = (d) => page.evaluate(async (b) => (await fetch('/api/similar-games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).status, d);
+    check('Hasonló játék API: belépés nélkül 401, hibás kérés 400', (await fetch(BASE + '/api/similar-games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401 && await sim({ threadId: th.id }) === 400);
+    await sim({ threadId: th.id, store: 'steam', id: '999999', name: 'x', exclude: false });     // újraszámolás a fenti jelöltekkel
+    await page.goto(BASE + `/levelek/${th.id}`);
+    await page.waitForSelector('[data-testid=similar-table]');
+    const names = async () => (await page.locator('[data-testid=similar-name]').allTextContents()).join();
+    check('3 hasonló játék: pontosan 3 (a negyedik tartalék)', await names() === 'Hollow Tactics,Grid Raiders,Iron Turns', await names());
+    check('Becsült eladás: 820 értékelés × 30–60 = 24 600–49 200 db, becslésként jelölve', /24\s?600–49\s?200 db/.test(await page.textContent('[data-testid=similar-sales]')) && /nem valódi eladási adat/.test(await page.textContent('[data-testid=similar-sales-note]')));
+    check('3 hasonló játék: piaci esély és kockázat; nincs vízszintes túlcsordulás', /Piaci esély/.test(await page.textContent('[data-testid=similar-market]')) && await noOverflow());
+    await page.evaluate(() => { for (const e of document.querySelectorAll('body *')) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') e.style.visibility = 'hidden'; } });
+    await page.locator('[data-testid=ps-peers]').screenshot({ path: `${SHOTS}/122-hasonlo-jatekok.png` });
+    await page.locator('[data-testid=similar-drop]').nth(1).click();
+    await page.waitForSelector('[data-testid=similar-excluded]');
+    check('„Nem hasonló”: a tartalék lép a helyére, visszavonható', await names() === 'Hollow Tactics,Iron Turns,Hex Company' && await page.locator('[data-testid=similar-restore]').count() === 1, await names());
+    await page.locator('[data-testid=similar-drop]').nth(0).click();
+    await page.waitForSelector('[data-testid=similar-few]');
+    check('„Nem hasonló” kétszer: csak 2 marad, nem tölti fel, a Claude újat keres', /Csak 2/.test(await page.textContent('[data-testid=similar-few]')) && /Claude/.test(await page.textContent('[data-testid=similar-few]'))
+      && (await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json()).threads?.some((x) => x.threadId === th.id && x.excludedPeers?.length === 2));
+    const wm = await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`);
+    check('Hasonló játékok: levél nem ment ki', wm.n === out0);
+    await page.goto(BASE + '/beallitasok?f=projektek#publisher-score');
+    await page.waitForSelector('[data-testid=ps-settings]');
 
     // 33c. 3. rész (Dani 2026-12-21): USD alapdeviza, 30 000 USD ±10%, 24 órás javaslat (csak Nem kell / További adat), teljes döntési kártya
     check('3. rész: a Beállításokban a 30 000 USD határ és a ±10% sáv', await page.inputValue('[data-testid=ps-set-premiumUsd]') === '30000' && await page.inputValue('[data-testid=ps-set-bandPct]') === '10'
