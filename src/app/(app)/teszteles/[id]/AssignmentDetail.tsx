@@ -63,9 +63,13 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
     setMsg(r.ok ? 'Újra sorba téve.' : r.data?.error ?? 'Nem sikerült.'); if (r.ok) router.refresh();
   };
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const tq = (v.thread?.quotes ?? {}) as Record<string, string>;
+  const fromSlack = (k: string) => (tq[k] ? <span className="tiny muted" style={{ display: 'block', overflowWrap: 'anywhere' }} data-testid={`qa-q-${k}`}>Slack: „{tq[k].length > 120 ? tq[k].slice(0, 119) + '…' : tq[k]}”</span> : null);
+  const given = dims.filter((d) => f[d.key]);
+  const liveScore = given.length === dims.length ? Math.round((dims.reduce((a, d) => a + Number(f[d.key]), 0) / dims.length) * 10) : null;   // ugyanaz a képlet, mint a qaScore
   const area = (k: string, label: string, hint = '') => (
     <label className="field"><span className="lbl">{label}{hint && <span className="tiny muted"> – {hint}</span>}</span>
-      <textarea style={{ minHeight: 70 }} value={String(f[k] ?? '')} onChange={set(k)} data-testid={`qa-f-${k}`} /></label>
+      <textarea style={{ minHeight: 70 }} value={String(f[k] ?? '')} onChange={set(k)} data-testid={`qa-f-${k}`} />{tq[k] && <span className="tiny muted">Slackből beolvasva</span>}</label>
   );
   const r = v.report;
   return (
@@ -109,15 +113,17 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
           <div className="section-title">Értékelés</div>
           <div className="card stack" style={{ gap: 8 }} data-testid="qa-form">
             {v.status === 'assigned' && <button className="btn small" disabled={busy} onClick={() => post({ action: 'start' }, 'Jelölve: elkezdted.')} data-testid="qa-start">Elkezdtem a tesztet</button>}
+            {v.thread && Object.keys(tq).length > 0 && <div className="alert info small" data-testid="qa-thread-filled">A Slackben írt válaszaidat beírtuk. Ellenőrizd, javítsd, ha kell, és küldd be – addig nem végleges.{v.thread.missing.length > 0 && <> Még hiányzik: <b>{v.thread.missing.join(', ')}</b>.</>}</div>}
             <div className="tiny muted">Mind a 7 pont kötelező, egész szám 1-től 10-ig (1 = nagyon gyenge, 5 = átlagos, 10 = kivételes).</div>
             {dims.map((d) => (
               <label key={d.key} className="row small" style={{ gap: 8 }}>
-                <span style={{ flex: 1 }}>{d.label}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{d.label}{fromSlack(d.key)}</span>
                 <select style={{ width: 90 }} value={String(f[d.key] ?? '')} onChange={set(d.key)} data-testid={`qa-f-${d.key}`} aria-label={d.label}>
                   <option value="">–</option>{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
             ))}
+            <div className="small" data-testid="qa-live-score">{liveScore !== null ? <>QA-pont most: <b>{liveScore}/100</b> <span className="tiny muted">(a 7 pont átlaga × 10)</span></> : <span className="muted">QA-pont: még {dims.length - given.length} pont hiányzik.</span>}</div>
             {area('strengths', 'Erősségek')}
             {area('weaknesses', 'Gyengeségek')}
             {area('bugs', 'Hibák', 'lépésről lépésre, hogyan lehet előidézni')}
@@ -133,7 +139,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             </div>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => setF({ ...f, confirmed: e.target.checked })} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
-            {v.draft && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
+            {v.draftSaved && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
             <button className="btn" disabled={busy} onClick={saveDraft} data-testid="qa-draft-save">Piszkozat mentése</button>
             <button className="btn primary" disabled={busy || !f.confirmed} onClick={submit} data-testid="qa-submit">Értékelés beküldése</button>
           </div>
@@ -169,7 +175,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
                 <div>{n.text}</div>
               </div>
             ))}
-            <div className="tiny muted">A threadbe írt szöveg nem helyettesíti az értékelő űrlapot; a pontokat csak a tesztelő adhatja meg.</div>
+            {v.manager && !v.mine && v.thread && open && <div data-testid="qa-thread-progress">Beolvasva az űrlapba: <b>{v.thread.dims}/7 pont</b>. {v.thread.complete ? 'Minden megvan, a tesztelő ellenőrzésére és beküldésére vár.' : `Hiányzik: ${v.thread.missing.join(', ')}.`}</div>}
+            <div className="tiny muted">A sorszámozott válaszokat beírjuk az űrlapba. Végleges értékelés csak akkor lesz, ha a tesztelő ellenőrizte és beküldte.</div>
           </div>
         </>
       )}

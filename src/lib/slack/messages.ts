@@ -1,4 +1,5 @@
 import { DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
+import { QUESTIONS } from '../qa-thread-parse';
 
 /**
  * Slack-üzenetek és -űrlapok (Block Kit) – tiszta függvények.
@@ -73,11 +74,15 @@ export function accessReply(d: { gameName: string; key: string | null; platform:
 }
 
 export function threadIntro(d: { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string }) {
-  const crit = DIMENSIONS.map((x, i) => `${i + 1}. ${x.label}`).join('\n');
+  const line = (from: number, to: number) => QUESTIONS.slice(from, to).map((x, i) => `*${from + i + 1}.* ${x.label} – ${x.ask}`).join('\n');
   return {
-    text: 'Kérlek, próbáld ki a játékot, és töltsd ki a hét értékelési szempontot (1–10).',
+    text: 'Kérlek, próbáld ki a játékot, és válaszolj itt a threadben a kérdésekre a sorszámukkal.',
     blocks: [
-      { type: 'section', text: { type: 'mrkdwn', text: `${mention(d.testerSlack, d.testerName)} Kérlek, próbáld ki a játékot, ide a threadbe írhatod a tapasztalataidat, és töltsd ki a hét értékelési szempontot (mindegyik 1–10 egész pont):\n${crit}\nKell még: erősségek, gyengeségek, hibák (lépésről lépésre), javaslatok, összbenyomás, eszköz, játékidő, build, teszt dátuma és annak megerősítése, hogy ténylegesen játszottál.` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `${mention(d.testerSlack, d.testerName)} Kérlek, próbáld ki a játékot, és *válaszolj ide, a threadbe*. Minden válasz elé írd oda a kérdés sorszámát, új sorba – például:\n>1. 8\n>2. 7\n>8. Jó a mozgás és a hangok.\nTöbb üzenetben is írhatod.` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Pontozd 1-től 10-ig, egész számmal* (1 = nagyon gyenge, 5 = átlagos, 10 = kivételes):\n${line(0, 7)}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Írd le röviden:*\n${line(7, 12)}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*A tesztről:*\n${line(12, 17)}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: 'A válaszaidat beírom az értékelő űrlapba. A végén te ellenőrzöd, javítasz, ha kell, és te küldöd be. Ha egyszerűbb, az űrlapot egyben is kitöltheted:' } },
       { type: 'actions', elements: [
         { type: 'button', style: 'primary', action_id: 'qa_open_form', value: d.assignmentId, text: { type: 'plain_text', text: 'Értékelés kitöltése' } },
         { type: 'button', action_id: 'qa_open_app', text: { type: 'plain_text', text: 'Tesztfeladat megnyitása' }, url: `${d.appUrl}/teszteles/${d.assignmentId}` },
@@ -105,9 +110,18 @@ export function reminderMessage(d: { testerSlack: string | null; testerName: str
   return { text: t, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: t } }] };
 }
 
-export function noteAck(d: { testerSlack: string | null; testerName: string }) {
-  const t = `${mention(d.testerSlack, d.testerName)} Köszönjük, a megjegyzésedet rögzítettük a feladathoz. A hét pontot és a kötelező adatokat az „Értékelés kitöltése” gombbal add meg – a pontokat helyetted nem töltjük ki.`;
-  return { text: t, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: t } }] };
+export type AckData = { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string; dims: number; score: number | null; missing: { no: number; label: string }[]; complete: boolean; rest: boolean };
+/** Visszajelzés a thread-válaszra: mi van meg, mi hiányzik; ha minden megvan, ellenőrzés és beküldés. A pontokat csak a tesztelő szövegéből vesszük. */
+export function noteAck(d: AckData) {
+  const who = mention(d.testerSlack, d.testerName);
+  const got = d.score !== null ? `Mind a 7 pont megvan, a QA-pont most ${d.score}/100.` : `Eddig ${d.dims}/7 pont van meg.`;
+  const t = d.complete
+    ? `${who} Köszönjük, minden válasz megvan. ${got} Nyisd meg az appban, ellenőrizd, javítsd, ha kell, és küldd be – addig nem végleges.`
+    : `${who} Köszönjük, rögzítettem. ${got}\nMég hiányzik: ${d.missing.map((m) => `*${m.no}.* ${m.label}`).join(', ')}.\nVálaszolj ide a sorszámmal. A pontokat helyetted nem töltöm ki.${d.rest ? ' A sorszám nélkül írt részt később olvasom be, és szólok, ha találtam benne választ.' : ''}`;
+  return { text: t, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: t } }, { type: 'actions', elements: [
+    { type: 'button', ...(d.complete ? { style: 'primary' } : {}), action_id: 'qa_open_app', text: { type: 'plain_text', text: d.complete ? 'Ellenőrzés és beküldés az appban' : 'Megnyitás az appban' }, url: `${d.appUrl}/teszteles/${d.assignmentId}` },
+    { type: 'button', action_id: 'qa_open_form', value: d.assignmentId, text: { type: 'plain_text', text: 'Űrlap megnyitása itt' } },
+  ] }] };
 }
 
 export function testMessage() {
@@ -134,7 +148,7 @@ export function formModal(a: { assignmentId: string; gameName: string; build: st
   }
   for (const [k, label, req] of TEXTS) {
     blocks.push({ type: 'input', block_id: k, optional: !req, label: { type: 'plain_text', text: label },
-      element: { type: 'plain_text_input', action_id: 'v', multiline: true, max_length: 3000, ...(draft[k] ? { initial_value: draft[k] } : {}) } });
+      element: { type: 'plain_text_input', action_id: 'v', multiline: true, max_length: 3000, ...(draft[k] ? { initial_value: String(draft[k]).slice(0, 3000) } : {}) } });
   }
   blocks.push(
     { type: 'input', block_id: 'device', label: { type: 'plain_text', text: 'Eszköz (headset / platform)' }, element: { type: 'plain_text_input', action_id: 'v', max_length: 120, initial_value: draft.device ?? a.platform ?? '' } },

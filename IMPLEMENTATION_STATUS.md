@@ -1357,3 +1357,14 @@ Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek
 - Trend 3 játékból csak 3–7 pont lehet, gyengébb bizonyítékként. A meglévő pontokat az app azonnal újraszámolja, a Claude az új szabály szerint a következő futásokban.
 - Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
 - Ellenőrzés: vitest 1088/1088, e2e 833/833 (a main beolvasztása után), mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.
+
+## 95. A tesztelő Slack-válaszai → értékelő űrlap (V1.8 8.1/4) – munkaágon, még nem élesítve (2026-12-22)
+
+Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolvassa es felteszi az appba (ujraertekeli) a qa-s bemegy az appba es ellenorzi a szamolasokat ertekeket stb es valtoztat rajta ha kell. Utana megy tovabb az automatizmus.”
+- Eddig a thread-válasz csak megjegyzés volt. Most a threadben 17 sorszámozott kérdés (`src/lib/qa-thread-parse.ts`), a sorszámozott válaszokat az app azonnal az űrlapba írja (`src/lib/qa-thread.ts`), idézettel.
+- Pont csak egész 1–10; „7,5”, „8–9”, „3 perc után” nem pont. A hibaleírás 1. 2. 3. lépései nem lesznek válaszok. Csak a kijelölt tesztelő üzenete számít; szerkesztés / törlés követve.
+- Visszajelzés a threadbe: mi van meg (x/7), mi hiányzik; ha minden megvan, app-értesítés és „Ellenőrzés és beküldés az appban” gomb.
+- Kézzel mentett piszkozat és Slack-válasz közül mezőnként a frissebb számít. A „ténylegesen játszottam” soha nincs előre bejelölve; **beküldeni csak a tesztelő tud**, utána a meglévő automatizmus fut (Publisher Score, összefoglaló, fejlesztői visszajelzés).
+- Az űrlapon mezőnként a Slack-idézet, és élő „QA-pont most”. A menedzser beküldés előtt csak azt látja, hol tart (nem a pontokat).
+- Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. **Élesítés után** az ütemezett feladat promptjába be kell írni.
+- Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1103/1103, e2e 838/838, mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.

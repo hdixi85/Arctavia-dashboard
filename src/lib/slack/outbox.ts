@@ -1,5 +1,7 @@
 import { audit } from '../audit';
 import { q, q1, tx } from '../db';
+import { threadState } from '../qa-thread';
+import { labelOf, QUESTIONS } from '../qa-thread-parse';
 import { budapestDay } from '../time';
 import { slackApi, slackConfigured, type SlackResult } from './client';
 import { confirmation, mainMessage, noteAck, reminderMessage, testMessage, threadIntro, type MainData } from './messages';
@@ -62,7 +64,13 @@ async function build(kind: OutboxKind, a: ARow | null, s: SlackSettings): Promis
     case 'qa_main': case 'qa_status': return mainMessage(mainData(a, s));
     case 'qa_thread_intro': return threadIntro({ assignmentId: a.id, testerSlack: a.tester_slack, testerName: a.tester_name, appUrl: s.appUrl || FALLBACK_URL() });
     case 'qa_reminder': return reminderMessage({ testerSlack: a.tester_slack, testerName: a.tester_name, dueOn: a.due_on, overdue: a.due_on < budapestDay(new Date()) });
-    case 'qa_note_ack': return noteAck({ testerSlack: a.tester_slack, testerName: a.tester_name });
+    case 'qa_note_ack': {
+      if (a.status !== 'assigned' && a.status !== 'in_progress') return null;   // közben beküldte / lezárult – nincs mit kérni
+      const st = await threadState(a.id);
+      if (!st.hasNotes) return null;
+      return noteAck({ assignmentId: a.id, testerSlack: a.tester_slack, testerName: a.tester_name, appUrl: s.appUrl || FALLBACK_URL(), dims: st.dims, score: st.score, complete: st.complete, rest: st.rest && !st.complete && st.extractKey !== st.noteKey,
+        missing: st.missing.map((k) => ({ no: QUESTIONS.findIndex((x) => x.key === k) + 1, label: labelOf(k) })) });
+    }
     case 'qa_confirmation': {
       const r = await q1<Record<string, number> & { critical: boolean }>(`SELECT s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, critical FROM qa_reports WHERE assignment_id = $1`, [a.id]);
       return r ? confirmation(r as never) : null;
