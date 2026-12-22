@@ -165,6 +165,31 @@ const leftText = (due: string) => {
   return `még ${h} ó ${m} p`;
 };
 
+/** A fejlesztő levelében érkezett kulcs magától a kulcstárba (migráció 109) – kapcsoló, csak Admin. */
+export function QaKeyImport({ admin, enabled }: { admin: boolean; enabled: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [on, setOn] = useState(enabled);
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    const r = await api<{ error?: string; enabled?: boolean }>('/api/settings/qa-key-import', 'PUT', { enabled: v });
+    setBusy(false);
+    if (r.ok) { setOn(!!r.data?.enabled); router.refresh(); }
+    setMsg(r.ok ? 'Mentve.' : r.data?.error ?? 'Nem sikerült.');
+  };
+  return (
+    <div className="stack" style={{ gap: 6 }} id="kulcs-levelbol" data-testid="qa-key-import">
+      <div className="section-title">Kulcs a levelekből</div>
+      <div className="card small stack" style={{ gap: 6 }}>
+        <Toggle on={on} disabled={!admin} busy={busy} onChange={toggle} label="A levélben kapott kulcs magától a kulcstárba" testid="qa-key-import-toggle" />
+        <div className="tiny muted">Bekapcsolva: ha a fejlesztő Steam- vagy Quest-kulcsot küld egy játékhoz kötött levélben, titkosítva a kulcstárba teszem, és szólok. Csak a bekapcsolás után érkező leveleket nézem. Nem teszem be, ha a levél szerint a kulcs nem működik, vagy másik játék neve áll mellette – ilyenkor külön szólok. Mellékletben lévő kulcsot nem olvasok ki.{admin ? '' : ' Beállítani csak Admin tudja.'}</div>
+        {msg && <div className="tiny" role="status" data-testid="qa-key-import-msg">{msg}</div>}
+      </div>
+    </div>
+  );
+}
+
 /** Automatikus tesztkulcs-kiadás 12 órás javaslattal (migráció 106): kapcsoló + napi határ (csak Admin), nyitott javaslatok, várakozók oka. */
 export function QaKeyRelease({ proposals, holds, admin, enabled, dailyMax }: { proposals: KeyProposal[]; holds: Hold[]; admin: boolean; enabled: boolean; dailyMax: number }) {
   const router = useRouter();

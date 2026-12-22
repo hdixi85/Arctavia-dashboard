@@ -4,6 +4,7 @@ import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
 import { insertAssignment, notifyManagers } from './qa';
+import { importedCount } from './qa-key-import';
 import { enqueue } from './slack/outbox';
 import { isStopped } from './stops';
 
@@ -12,7 +13,8 @@ import { isStopped } from './stops';
  *  - „Tesztelésre javasolt”: ha a fejlesztő levelében build-link (megbízható tárhelyről), kulcs vagy build-melléklet érkezett, és a játékhoz
  *    nincs nyitott tesztfeladat, a játéknál megjelenik a javaslat; egy kattintással kiosztható (Admin / Csapattag).
  *    Csak ígéret (még nincs hozzáférés) → nincs javaslat: előbb a hozzáférést kell bekérni (V1.8 8.1/1 – „ne legyen tesztelhetőként jelölve”).
- *    A nyers kulcs nem kerül a javaslatba (csak annyi, hogy kulcs érkezett); a kulcstárba ember teszi, a kiadást Admin hagyja jóvá.
+ *    A nyers kulcs nem kerül a javaslatba (csak annyi, hogy kulcs érkezett); a kulcstárba az app teszi (qa-key-import.ts, 2026-12-22) vagy ember,
+ *    a kiadást Admin hagyja jóvá, vagy a 12 órás javaslat viszi (qa-key-auto.ts).
  *    Levélmellékletet az app nem futtat és nem továbbít (V1.8 8.).
  *  - Automatikus kiosztás (V1.8 8.: platformeszköz, VR-tapasztalat, zsáner, elérhetőség, leterheltség): alapból KI, csak admin kapcsolja be.
  *    Csak link vagy kulcs esetén oszt ki magától; felülbírálható (visszavonás + új kiosztás); ha nincs szabad tesztelő, szól az embereknek.
@@ -169,22 +171,24 @@ export async function scanQaSuggestions(limit = 150): Promise<number> {
         AND NOT EXISTS (SELECT 1 FROM qa_suggestions s WHERE s.game_id = t.game_id AND (s.status = 'nyitott' OR s.decided_at > m.sent_at OR s.created_at > m.sent_at))
         AND NOT EXISTS (SELECT 1 FROM qa_assignments a WHERE a.game_id = t.game_id AND (a.status IN ('assigned', 'in_progress') OR a.created_at > m.sent_at))
       ORDER BY m.sent_at DESC LIMIT $1`, [limit]);
-  const created: string[] = [];
+  let created = 0;
+  const tell: string[] = [];   // akiről a kulcs átvétele még nem szólt
   const seen = new Set<string>();
   for (const r of rows) {
     if (seen.has(r.game_id)) continue;
-    const acc = accessFrom(r.body, r.names ?? []);
+    const imported = await importedCount(r.message_id);
+    const acc = accessFrom(r.body, r.names ?? []) ?? (imported ? { access: 'kulcs' as const, buildUrl: '', alsoKey: true } : null);
     if (!acc) continue;
     seen.add(r.game_id);
     const ins = await q(`INSERT INTO qa_suggestions (game_id, thread_id, message_id, access, build_url, auto_note) VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT DO NOTHING RETURNING id`, [r.game_id, r.thread_id, r.message_id, acc.access, acc.buildUrl,
-      acc.access === 'link' && acc.alsoKey ? 'Kulcs is érkezett a levélben – tedd a kulcstárba.' : acc.access === 'kulcs' ? 'Tedd a kulcsot a kulcstárba, és hagyd jóvá a kiadását.' : acc.access === 'melleklet' ? 'A mellékletet az app nem futtatja: tedd elérhetővé a tesztelőnek (pl. megosztott mappa), és add meg a linket.' : '']);
-    if (ins.length) created.push(r.game_name);
+      imported ? `A levélben érkezett ${imported === 1 ? 'kulcs' : `${imported} kulcs`} már a kulcstárban van.` : acc.access === 'link' && acc.alsoKey ? 'Kulcs is érkezett a levélben – tedd a kulcstárba.' : acc.access === 'kulcs' ? 'Tedd a kulcsot a kulcstárba, és hagyd jóvá a kiadását.' : acc.access === 'melleklet' ? 'A mellékletet az app nem futtatja: tedd elérhetővé a tesztelőnek (pl. megosztott mappa), és add meg a linket.' : '']);
+    if (ins.length) { created++; if (!imported) tell.push(r.game_name); }
   }
-  if (created.length) {
-    await notifyManagers('Tesztelésre javasolt', created.length === 1 ? `${created[0]} – build / kulcs érkezett levélben.` : `${created.length} játékhoz érkezett build / kulcs (${created.slice(0, 3).join(', ')}${created.length > 3 ? ', …' : ''}).`, '/teszteles#javasolt');
+  if (tell.length) {
+    await notifyManagers('Tesztelésre javasolt', tell.length === 1 ? `${tell[0]} – build / kulcs érkezett levélben.` : `${tell.length} játékhoz érkezett build / kulcs (${tell.slice(0, 3).join(', ')}${tell.length > 3 ? ', …' : ''}).`, '/teszteles#javasolt');
   }
-  return created.length;
+  return created;
 }
 
 export type QaSuggestion = { id: string; game_id: string; game_name: string; access: Access; build_url: string; auto_note: string; escalated: boolean; created_at: Date;
@@ -269,7 +273,8 @@ export async function autoAssignTick(limit = 10): Promise<{ assigned: number; es
     try {
       const r = await assignFromSuggestion(s, p.tester.id, p.device, null, p.reasons);
       assigned++;
-      if (s.access === 'kulcs') {
+      // ha a kulcs már a kulcstárban van (levélből átvéve vagy kézzel), nincs teendő: a 12 órás javaslat külön szól
+      if (s.access === 'kulcs' && !(await q1(`SELECT 1 AS x FROM game_keys WHERE game_id = $1 AND status = 'szabad' LIMIT 1`, [s.game_id]))) {
         await notifyManagers('Kulcs érkezett – tedd a kulcstárba', `${s.game_name}: a feladat kiosztva ${p.tester.name} részére; a kulcsot tedd a kulcstárba – ha az automatikus kulcskiadás be van kapcsolva, 12 óra múlva magától kiadom (addig leállíthatod), különben hagyd jóvá a kiadását.`, `/teszteles/${r.id}`);
       }
     } catch (e) {

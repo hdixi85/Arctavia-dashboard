@@ -1333,3 +1333,14 @@ Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).
+
+## 93. Levélben kapott tesztkulcs magától a kulcstárba – munkaágon (2026-12-22)
+
+Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye be a kulcstárba?” – Dani 2026-12-22: „1. Ok”.
+- `src/lib/qa-key-import.ts`, migráció 109 (`game_keys.source`, `source_message_id`, `qa_key_scans`, `qa.key_import`), worker percenként a „Tesztelésre javasolt” előtt; `PUT /api/settings/qa-key-import` (csak admin); Tesztelés → „Kulcs a levelekből” (alapból BE).
+- Csak az élesítés / bekapcsolás után érkező, játékhoz kötött, nem rejtett, nem belső levelezés bejövő levele; idézett sor nem számít; melléklet nem.
+- Nem veszi át, de szól: a levél szerint nem működő / lejárt / felhasznált kulcs; másik ismert játék neve a kulcs mellett. Csendben kihagyja: amit mi küldtünk ki, ami már a kulcstárban van (visszavont is), creator-megkeresésre jött válasz.
+- A levelezés másik játékhoz kerül → a szabad kulcs is; leválasztva / elrejtve → kikerül. A 12 órás kiadás a lejáratkor ezt is ellenőrzi.
+- A kulcs titkosítva tárolódik; értesítésben, naplóban, a Claude-nak nincs. A kiadás szabályai nem változtak (admin vagy 12 órás, leállítható javaslat).
+- Javítva közben: `maskKeys` a hosszú kulcslisták távolabbi sorait és az egy sorban lévő 20. utáni kulcsokat nem takarta ki.
+- Ellenőrzés: vitest 1076/1076, e2e 816/816 (a main PR #115-tel együtt); képernyőkép `kepernyokepek-29/`.

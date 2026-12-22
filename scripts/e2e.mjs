@@ -2261,6 +2261,15 @@ try {
       await page.waitForSelector('[data-testid=qa-key-msg]:has-text("leállítva")', { timeout: 10000 }).catch(() => null);
       const kpAfter = await one(`SELECT p.status, a.auto_key_blocked FROM qa_key_proposals p JOIN qa_assignments a ON a.id = p.assignment_id WHERE p.assignment_id = $1`, [sRow.assignment_id]);
       check('„Ne add ki” → leállítva, ehhez a feladathoz többé nem javasol', kpAfter?.status === 'leallitva' && kpAfter?.auto_key_blocked === true, JSON.stringify(kpAfter));
+      // a levélben kapott kulcs magától a kulcstárba (migráció 109; Dani 2026-12-22: „1. Ok”) – kapcsoló
+      check('Tesztelés: „A levélben kapott kulcs magától a kulcstárba” alapból BE', await page.isChecked('[data-testid=qa-key-import-toggle]'));
+      await page.locator('[data-testid=qa-key-import]').screenshot({ path: `${SHOTS}/121-kulcs-levelbol.png` }).catch(() => null);
+      await page.locator('[data-testid=qa-key-import-toggle]').click();
+      await page.waitForSelector('[data-testid=qa-key-import-msg]:has-text("Mentve")', { timeout: 10000 }).catch(() => null);
+      const kiOff = (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.key_import'`))?.e;
+      const kiT = await p4.evaluate(async () => (await fetch('/api/settings/qa-key-import', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status);
+      const kiN = await fetch(BASE + '/api/settings/qa-key-import');
+      check('kulcs a levelekből: Admin kikapcsolja; Tesztelő nem állíthatja (403), belépés nélkül 401', kiOff === 'false' && kiT === 403 && kiN.status === 401, `${kiOff}/${kiT}/${kiN.status}`);
       const kNo = await fetch(BASE + '/api/qa/key-proposals');
       check('kulcs-javaslatok API belépés nélkül: 401', kNo.status === 401, String(kNo.status));
 
