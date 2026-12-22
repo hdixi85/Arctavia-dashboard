@@ -89,3 +89,13 @@ const LEGAL = new RegExp(`${B}(contracts?|agreements?|NDAs?|non[- ]?disclosure|e
 export function legalTerms(...texts: string[]): boolean {
   return texts.some((t) => LEGAL.test(t ?? ''));
 }
+
+/**
+ * Dani 2026-12-22 („build_elobb” téma): a partner konkrét aláírandó iratot kér vagy küld (NDA, term sheet, szándéknyilatkozat, „sign the agreement”,
+ * csatolt szerződés). A puszta „acquisition”, „rights”, „agreement” szó nem ilyen.
+ */
+const SIGN = new RegExp(`${B}(NDAs?|non[- ]?disclosure|confidentiality agreements?|term[- ]sheets?|letters? of intent|LOI|docusign|titoktartás\\p{L}*|szándéknyilatkozat\\p{L}*|aláír\\p{L}*|(counter)?sign(ed|ing|ature)?(?! ?(in|up|of|on)${E}))${E}`
+  + `|${B}(attach(ed|ing)?|enclosed|draft|send(ing)? (you )?(the|a|our))${E}[^.\\n]{0,40}${B}(contracts?|agreements?)${E}|${B}(contracts?|agreements?)${E}[^.\\n]{0,40}${B}(attached|enclosed)${E}`, 'iu');
+export function asksToSign(text: string): boolean {
+  return SIGN.test(text);
+}

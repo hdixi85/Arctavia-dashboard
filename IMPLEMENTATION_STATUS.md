@@ -1358,7 +1358,7 @@ Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek
 - Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
 - Ellenőrzés: vitest 1088/1088, e2e 833/833 (a main beolvasztása után), mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.
 
-## 95. A tesztelő Slack-válaszai → értékelő űrlap (V1.8 8.1/4) – munkaágon, még nem élesítve (2026-12-22)
+## 95. A tesztelő Slack-válaszai → értékelő űrlap (V1.8 8.1/4) – élesben, PR #124 (2026-12-22)
 
 Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolvassa es felteszi az appba (ujraertekeli) a qa-s bemegy az appba es ellenorzi a szamolasokat ertekeket stb es valtoztat rajta ha kell. Utana megy tovabb az automatizmus.”
 - Eddig a thread-válasz csak megjegyzés volt. Most a threadben 17 sorszámozott kérdés (`src/lib/qa-thread-parse.ts`), a sorszámozott válaszokat az app azonnal az űrlapba írja (`src/lib/qa-thread.ts`), idézettel.
@@ -1366,5 +1366,17 @@ Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolva
 - Visszajelzés a threadbe: mi van meg (x/7), mi hiányzik; ha minden megvan, app-értesítés és „Ellenőrzés és beküldés az appban” gomb.
 - Kézzel mentett piszkozat és Slack-válasz közül mezőnként a frissebb számít. A „ténylegesen játszottam” soha nincs előre bejelölve; **beküldeni csak a tesztelő tud**, utána a meglévő automatizmus fut (Publisher Score, összefoglaló, fejlesztői visszajelzés).
 - Az űrlapon mezőnként a Slack-idézet, és élő „QA-pont most”. A menedzser beküldés előtt csak azt látja, hol tart (nem a pontokat).
-- Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. **Élesítés után** az ütemezett feladat promptjába be kell írni.
-- Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1103/1103, e2e 838/838, mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
+- Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. Az ütemezett Claude a pending `rules` listájából kapja az utasítást (a 96. résszel élesedik; a feladat promptja nem változik).
+- Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1104/1104, e2e 842/842 (a main PR #122–123-mal), mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
+
+## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – munkaágon, még nem élesítve (2026-12-22)
+
+Dani 2026-12-22: „itt menjen automatikusan a levelezes mert addig nem targyalunk ilyenekrol ameg nincs steam vagy meta build video stb… ezeket kulturaltan meg is irhatjuk”; „Nem szeretnek windows buildet kiprobalni”.
+TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bejövő levélben → ember dönt), csak ebben az új témában.
+- Gyökérok: a felvásárlásos leveleknek nem volt témája („nincs_tema”), az első pitcheknél pedig a bejövő levél jogi szava állította meg a küldést („jogi”).
+- Új önálló téma: `build_elobb` „Üzleti kérdés Steam- / Quest-build nélkül” (migráció 112). A válasz: köszönet; amíg nem próbáltuk ki Steam- vagy Quest-buildből, üzleti kérdésről nem tudunk beszélni; Windows-build sajnos nem elég. Összeg, ígéret, feltétel, és a partner pénzére / komolyságára utalás nélkül.
+- Az app a küldés előtt ellenőrzi (`build_elobb_feltetel`, `jogi`, `penzugy`): nincs átadott Steam- / Quest-build, kulcs vagy APK; nincs beküldött teszt; nincs „Kell” döntés; legfeljebb 2 ilyen levél levelezésenként; a bejövő levél nem kér aláírást / NDA-t / term sheetet; a mi szövegünkben nincs jogi vagy pénzügyi szó, és kér Steam- / Quest-buildet. Különben ember dönt.
+- Élesítéskor csak akkor indul bekapcsolva, ha a „Köszönő / átnézzük” témát egy aktív admin már élesben bekapcsolta; Levelek → Önállóság oldalon kikapcsolható. Utána nincs emlékeztető és nincs döntési feladat.
+- A pendingben `steamOrQuestBuild`; Windows-buildnél a Claude nem ígérhet kipróbálást. Csak Windows-buildből nem lesz „Tesztelésre javasolt” (`windowsOnlyBuild`). Az elutasítás és a lezárás szabálya nem változott: kipróbálatlan buildnél továbbra is ember dönt.
+- A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
+- Ellenőrzés: `tests/build-elobb.test.ts` 31, vitest 1135/1135 (egy elavult témaszámláló javítva, az a fájl újrafuttatva), e2e 842/842, mutáció 4/4 (egy először átcsúszott, teszt pótolva); képernyőkép `kepernyokepek-32/`. Valódi levéllel csak élesítés után próbálható.

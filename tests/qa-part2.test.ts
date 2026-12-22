@@ -211,6 +211,11 @@ describe('Tesztelésre javasolt – felismerés', () => {
     expect(accessFrom(LINK_MAIL, [])).toMatchObject({ access: 'link', buildUrl: 'https://studio.itch.io/neon-drift-beta' });
     expect(accessFrom('Here is a Steam key for the demo: ABCDE-FGHIJ-KLMNO', [])).toMatchObject({ access: 'kulcs', buildUrl: '' });
     expect(accessFrom('Attached is the Quest build.', ['NeonDrift_0.9.apk'])).toMatchObject({ access: 'melleklet' });
+    // Dani 2026-12-22: Windows-buildet nem próbálunk ki → nincs tesztjavaslat; mellette Steam-kulcs vagy APK esetén igen
+    expect(accessFrom('Here is our Windows build: https://drive.google.com/file/d/abc/view', [])).toBeNull();
+    expect(accessFrom('The playable build is attached.', ['Game.exe'])).toBeNull();
+    expect(accessFrom('Windows build: https://drive.google.com/file/d/abc/view or a Steam key: ABCDE-FGHIJ-KLMN1', [])).toMatchObject({ alsoKey: true });
+    expect(accessFrom('Windows and Quest: the playable build is attached.', ['Game.apk'])).toMatchObject({ access: 'melleklet' });
     expect(accessFrom('Check our Steam page: https://store.steampowered.com/app/1/X/', [])).toBeNull();   // build-említés nélküli bolti link nem hozzáférés
   });
 
