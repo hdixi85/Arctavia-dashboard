@@ -84,6 +84,17 @@ describe('levélkártya videója', () => {
     expect((await mediaForThreads([])).size).toBe(0);
   });
 
+  it('játékról szóló levélnél, ha nincs videó, a kártya ezt jelzi; más levélnél nem', async () => {
+    const row = async (id: string) => (await kpiList('valaszra')).find((r) => r.id === id)!;
+    expect((await row(pitch)).noVideo).toBe(true);
+    expect((await row(other)).noVideo).toBeUndefined();
+    const it0 = await items(50);
+    expect([it0.find((x) => x.id === pitch)!.noVideo, it0.find((x) => x.id === other)!.noVideo]).toEqual([true, false]);
+    await q(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [pitch, JSON.stringify([YT])]);
+    expect((await row(pitch)).noVideo).toBeUndefined();
+    expect((await items(50)).find((x) => x.id === pitch)!.noVideo).toBe(false);
+  });
+
   it('ha a levélben nincs, a játék adatlapjának trailere jön – ugyanaz, mint a Játékok kártyáján; törölt adatlapé nem', async () => {
     const g = await createGame({ name: 'Videós Játék', origin: 'kezi', platforms: ['PC'], vr: false });
     await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [other, g]);

@@ -6,6 +6,13 @@ import type { StoreCheck } from './inbox';
 /** A levélkártya kis videója (Ma oldal és a „válaszra vár” / „döntésre vár” lista). */
 export type ThreadMedia = Pick<FeaturedGame, 'name' | 'image' | 'videos' | 'mainStore'>;
 
+/** Játékról szóló levelezések (van játék-adatlapja vagy pitch) – ahol ezeknél nincs videó, a kártya kiírja (Dani 2026-12-22). */
+export async function gameThreads(threadIds: string[]): Promise<Set<string>> {
+  if (!threadIds.length) return new Set();
+  return new Set((await q<{ id: string }>(`SELECT t.id FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL
+    WHERE t.id = ANY($1::uuid[]) AND (g.id IS NOT NULL OR t.is_pitch)`, [threadIds])).map((r) => r.id));
+}
+
 type Row = { id: string; name: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; g_store: StoreCheck | null; header_image: string | null;
   trailer: GameTrailer | null; trailer_links: string[] | null };
 
