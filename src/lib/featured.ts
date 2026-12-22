@@ -56,6 +56,10 @@ export function mainStoreOf(links: { label: string; url: string }[], hasSteam: b
   return vr ? 'quest' : 'steam';
 }
 
+/** A játék-adatlapon mentett bolti trailer videóként (null, ha nincs lejátszható forrása). */
+export const storeTrailer = (t: import('./game-cards').GameTrailer | null | undefined): FeaturedVideo | null => (t && (t.hls || t.mp4 || t.webm)
+  ? { kind: 'store', store: t.store, hls: t.hls, mp4: t.mp4, webm: t.webm, poster: t.poster, page: t.page } : null);
+
 /** Egy videó azonosítója (ismétlés kiszűréséhez). */
 export const videoKey = (v: FeaturedVideo) => (v.kind === 'store' ? `${v.store}:${v.hls ?? v.mp4 ?? v.webm}` : `${v.kind}:${v.id}`);
 

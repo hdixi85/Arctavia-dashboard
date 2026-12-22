@@ -672,6 +672,25 @@ try {
     await page.reload();
     await page.waitForSelector('[data-testid=featured-media]', { timeout: 10000 }).catch(() => null);
     check('Ma: kiemelt videó – Steam-trailer elöl, ha a Steam a fő platform', (await fm.getAttribute('data-video')) === 'steam' && (await fm.getAttribute('data-main')) === 'steam');
+    // Dani 2026-12-22: „a válaszra várnál is kellene egy kis videó a projektről” – a levélkártyán és a csempe listáján
+    const tvState = await one(`SELECT state, category, is_pitch, last_message_at FROM mail_threads WHERE id = $1`, [evThread.id]);
+    await db.query(`UPDATE mail_threads SET state = 'valaszra_var', category = 'normal', is_pitch = true, last_message_at = now() WHERE id = $1`, [evThread.id]);
+    for (const [path, row, shot] of [['/ma', 'ov-item', '121-ma-level-video'], ['/ma/lista/valaszra', 'kpi-row', '122-valaszra-var-video']]) {
+      await page.goto(BASE + path);
+      const card = page.locator(`[data-testid=${row}]:has([data-testid=thread-video])`).first();
+      await card.waitFor({ timeout: 10000 }).catch(() => null);
+      const early = await card.locator('[data-testid=featured-media]').count();
+      await card.scrollIntoViewIfNeeded().catch(() => null);
+      await card.locator('[data-testid=featured-media]').waitFor({ timeout: 10000 }).catch(() => null);
+      const box = await card.locator('[data-testid=thread-video]').boundingBox().catch(() => null);
+      check(`${path}: a levélkártyán kis videó a játékról (a fő platformé)`, (await card.locator('[data-testid=featured-media]').getAttribute('data-video').catch(() => null)) === 'steam'
+        && !!box && box.height > 120 && box.height <= 221 && await card.isVisible(), JSON.stringify({ early, box }));
+      const vids = await page.locator(`[data-testid=${row}] [data-testid=thread-video]`).count(), all = await page.locator(`[data-testid=${row}]`).count();
+      check(`${path}: videó nélküli levélnél nincs üres doboz; nincs vízszintes túlcsordulás`, vids > 0 && vids < all && await noOverflow(), `${vids} / ${all}`);
+      await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
+    }
+    await db.query(`UPDATE mail_threads SET state = $2, category = $3, is_pitch = $4, last_message_at = $5 WHERE id = $1`, [evThread.id, tvState.state, tvState.category, tvState.is_pitch, tvState.last_message_at]);
+    await page.goto(BASE + '/ma');
     await db.query(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [evThread.id, sc0.store_check === null ? null : JSON.stringify(sc0.store_check), JSON.stringify(sc0.links ?? [])]);
     await page.reload();
     await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);

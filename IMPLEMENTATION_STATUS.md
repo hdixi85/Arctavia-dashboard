@@ -1300,6 +1300,16 @@ az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem 
 
 Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
 
+## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – munkaágon
+
+Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről.”
+- A Ma oldal levélkártyáin és a levelezéses csempék listáin (`/ma/lista/…`: válaszra vár, döntésre vár, új játék, lehetőség, projekt) kis videó a játékról, hang nélkül, magától indul, amikor látszik.
+- Ugyanaz a forrás és sorrend, mint a Játékok kártyáin (`threadMedia`): a fő platform bolti trailere → a másik bolté → a levélben linkelt YouTube / Vimeo → a játék-adatlap trailere (`src/lib/thread-media.ts`, `src/components/ThreadVideo.tsx`).
+- Csak játékról szóló levelezésnél (játék-adatlaphoz kötött vagy játékbeküldés), és csak ha van videó; különben a kártya változatlan. Kép és lejátszó csak a kártya közelébe görgetve töltődik.
+- Levelet nem küld, a boltokat külön nem kéri le (a már mentett adatokból dolgozik). Migráció nincs.
+
+Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); képernyőképek `kepernyokepek-28/` (tesztvideóval).
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
