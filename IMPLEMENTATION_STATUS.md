@@ -1252,6 +1252,16 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
+## 90. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – munkaágon (2026-12-22)
+Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → „nezzuk meg eloszor a premium hangot aztan ha nem jo megy a gpt” → „Mehet a terv”.
+- Hang oldal → „Hang forrása”: Telefon / Google (Chirp 3: HD) / ElevenLabs; hanglista a szolgáltatótól (csak magyar), tempó, „▶ Próba”; a választás a telefonon megmarad.
+- Szó szerinti felolvasás (csak TTS); darabolva (első mondat hamar szól, a következő darab közben töltődik); hibánál magától a telefon hangjára vált, kiírja, miért.
+- `src/lib/voice/tts.ts`, `POST/GET /api/voice/tts` (Admin + Csapattag, ha a hangasszisztens BE); Google: európai végpont, API-kulcs (`GOOGLE_TTS_API_KEY`) vagy szolgáltatásfiók (`GOOGLE_TTS_CREDENTIALS`, aláírt JWT → token);
+  ElevenLabs: `ELEVENLABS_API_KEY`, modell a Beállításokban (v4 Turbo / Flash v2.5). Kulcs csak a Renderben; a hibaszövegből kitakarva.
+- Költés: `voice_tts_usage` (migráció 106), listaár (Google 30 USD / millió karakter, ElevenLabs 0,04 USD / 1000 karakter, 2026-12-21) a hangasszisztens havi keretébe; vészleállítás és keret megállít; a hiba az „Utolsó hiba” mezőbe.
+- Leírás + Dani lépései: `docs/HANGASSZISZTENS.md` „Prémium felolvasó hang”. Tesztek: `tests/voice-tts.test.ts` (9), e2e 33. szakasz. Képernyőképek: `kepernyokepek-hang-2/`.
+- Nyitott: a Google API-kulcs elfogadását a hivatalos leírás nem említi → a próba dönti el (ha 401 / 403: szolgáltatásfiók JSON). Valódi kulccsal még nincs kipróbálva.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
