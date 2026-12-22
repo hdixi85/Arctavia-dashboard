@@ -48,22 +48,43 @@ export async function voiceCap(): Promise<number> {
   const v = await setting<number>('voice.monthly_cap_usd');
   return typeof v === 'number' && v > 0 ? v : DEFAULT_VOICE_CAP;
 }
-/** E havi becsült költés a hangasszisztensre (listaár; budapesti hónap). */
+/** Prémium felolvasó hang díja, USD / 1 millió karakter (listaár, 2026-12-21: cloud.google.com/text-to-speech/pricing – Chirp 3: HD;
+ *  elevenlabs.io/pricing/api – v4 Turbo / Flash). A Google havi 1 millió ingyenes karakterét a becslés nem vonja le. */
+export const TTS_USD_PER_MCHAR: Record<'google' | 'elevenlabs', number> = { google: 30, elevenlabs: 40 };
+export const ELEVEN_MODELS = ['eleven_v4_turbo', 'eleven_flash_v2_5'] as const;
+export type ElevenModel = (typeof ELEVEN_MODELS)[number];
+export function ttsAvailable(): Record<'google' | 'elevenlabs', boolean> {
+  return { google: !!(process.env.GOOGLE_TTS_CREDENTIALS || process.env.GOOGLE_TTS_API_KEY), elevenlabs: !!process.env.ELEVENLABS_API_KEY };
+}
+export async function elevenModel(): Promise<ElevenModel> {
+  const v = await setting<string>('voice.eleven_model');
+  return (ELEVEN_MODELS as readonly unknown[]).includes(v) ? (v as ElevenModel) : 'eleven_v4_turbo';
+}
+/** E havi becsült költés a hangasszisztensre (Claude + prémium hang; listaár; budapesti hónap). */
 export async function voiceSpent(): Promise<number> {
+  const month = `date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest'`;
   const rows = await q<{ model: string; i: string; o: string }>(`SELECT model, coalesce(sum(input_tokens),0) AS i, coalesce(sum(output_tokens),0) AS o FROM ai_calls
-    WHERE purpose = $1 AND at >= date_trunc('month', now() AT TIME ZONE 'Europe/Budapest') AT TIME ZONE 'Europe/Budapest' GROUP BY model`, [VOICE_PURPOSE]);
-  return rows.reduce((s, r) => { const p = PRICE_PER_MTOK[r.model] ?? PRICE_PER_MTOK[VOICE_MODEL]; return s + (Number(r.i) * p.in + Number(r.o) * p.out) / 1e6; }, 0);
+    WHERE purpose = $1 AND at >= ${month} GROUP BY model`, [VOICE_PURPOSE]);
+  const tts = await q<{ provider: 'google' | 'elevenlabs'; c: string }>(`SELECT provider, coalesce(sum(chars),0) AS c FROM voice_tts_usage WHERE ok AND at >= ${month} GROUP BY provider`).catch(() => []);
+  return rows.reduce((s, r) => { const p = PRICE_PER_MTOK[r.model] ?? PRICE_PER_MTOK[VOICE_MODEL]; return s + (Number(r.i) * p.in + Number(r.o) * p.out) / 1e6; }, 0)
+    + tts.reduce((s, r) => s + (Number(r.c) * (TTS_USD_PER_MCHAR[r.provider] ?? 40)) / 1e6, 0);
 }
 /** Az utolsó hiba pontos (technikai) szövege – az admin a Beállításokban látja, hogy a hibát meg lehessen keresni (7 napon belül). */
 export async function voiceLastError(): Promise<{ at: string; error: string } | null> {
   return q1<{ at: string; error: string }>(`SELECT at, error FROM (
       SELECT at, error FROM ai_calls WHERE purpose = $1 AND NOT ok AND error IS NOT NULL AND at > now() - interval '7 days'
-      UNION ALL SELECT t.at, t.error FROM voice_turns t WHERE t.error IS NOT NULL AND t.at > now() - interval '7 days') x ORDER BY at DESC LIMIT 1`, [VOICE_PURPOSE]);
+      UNION ALL SELECT t.at, t.error FROM voice_turns t WHERE t.error IS NOT NULL AND t.at > now() - interval '7 days'
+      UNION ALL SELECT u.at, 'Prémium hang (' || u.provider || '): ' || u.error FROM voice_tts_usage u WHERE NOT u.ok AND u.error IS NOT NULL AND u.at > now() - interval '7 days') x ORDER BY at DESC LIMIT 1`, [VOICE_PURPOSE]);
 }
 export async function voiceStatus() {
-  return { on: await voiceEnabled(), cap: await voiceCap(), spent: await voiceSpent(), hasKey: !!process.env.ANTHROPIC_API_KEY, lastError: await voiceLastError() };
+  return { on: await voiceEnabled(), cap: await voiceCap(), spent: await voiceSpent(), hasKey: !!process.env.ANTHROPIC_API_KEY, lastError: await voiceLastError(),
+    tts: ttsAvailable(), elevenModel: await elevenModel() };
 }
-export async function setVoiceSettings(s: { on?: boolean; cap?: number }, userId: string) {
+export async function setVoiceSettings(s: { on?: boolean; cap?: number; elevenModel?: ElevenModel }, userId: string) {
+  if (s.elevenModel && (ELEVEN_MODELS as readonly string[]).includes(s.elevenModel)) {
+    await setSetting('voice.eleven_model', s.elevenModel, userId);
+    await audit({ userId, action: 'voice_eleven_model', entityType: 'setting', entityId: null, details: { model: s.elevenModel } });
+  }
   if (typeof s.on === 'boolean') {
     await setSetting('voice.enabled', s.on, userId);
     await audit({ userId, action: s.on ? 'voice_enabled' : 'voice_disabled', entityType: 'setting', entityId: null });
@@ -75,7 +96,7 @@ export async function setVoiceSettings(s: { on?: boolean; cap?: number }, userId
 }
 
 /** Jogosult-e, be van-e kapcsolva (a jóváhagyó „igen”-hez ennyi elég – az nem hív AI-t). */
-async function voiceAccess(u: VoiceUser): Promise<void> {
+export async function voiceAccess(u: VoiceUser): Promise<void> {
   if (u.role !== 'admin' && u.role !== 'csapattag') throw new VoiceError('ROLE', 'A hangasszisztenst csak Admin és Csapattag használhatja.');
   if (!(await voiceEnabled())) throw new VoiceError('OFF', 'A hangasszisztens ki van kapcsolva (Beállítások → Hangasszisztens, csak admin).');
 }

@@ -1,6 +1,6 @@
 import { TopBar } from '@/components/TopBar';
 import { requireArea } from '@/lib/auth';
-import { recentTurns, voiceEnabled } from '@/lib/voice/agent';
+import { recentTurns, ttsAvailable, voiceEnabled } from '@/lib/voice/agent';
 import { VoiceChat } from './VoiceChat';
 import { memories, waitingSends } from '@/lib/voice/actions';
 
@@ -13,7 +13,7 @@ export default async function Page() {
   return (
     <>
       <TopBar title="Hangasszisztens" back="/ma" />
-      <VoiceChat on={on} isAdmin={u.role === 'admin'} initial={JSON.parse(JSON.stringify({ ...recent, waiting, memories: mems }))} />
+      <VoiceChat on={on} isAdmin={u.role === 'admin'} initial={JSON.parse(JSON.stringify({ ...recent, waiting, memories: mems }))} tts={ttsAvailable()} />
     </>
   );
 }
