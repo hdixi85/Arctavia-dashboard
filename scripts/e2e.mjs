@@ -2215,6 +2215,35 @@ try {
       const tAuto = await p4.evaluate(async () => (await fetch('/api/settings/qa-auto', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status);
       check('Tesztelő: az automatikus kiosztást nem kapcsolhatja be', tAuto === 403, String(tAuto));
 
+      // automatikus kulcskiadás 12 órával (migráció 106; Dani 2026-12-22: „Igen mehet”): Slack-azonosító a profilban, javaslat, „Ne add ki”, Ma-sáv
+      check('Tesztelés: Slack-állapot a tesztelőknél + „Tesztkulcs automatikus kiadása” (alapból BE, napi 10)', await page.isVisible('[data-testid=qa-slack-note]')
+        && await page.isVisible('[data-testid=qa-key-release]') && await page.isChecked('[data-testid=qa-auto-key-toggle]')
+        && (await page.inputValue('[data-testid=qa-auto-key-max]')) === '10');
+      { const tr = page.locator('[data-testid=qa-tester]', { hasText: 'Teo' }).first();
+        if (!(await tr.locator('[data-testid=qa-slack-id]').isVisible())) await tr.locator('summary').click();
+        await tr.locator('[data-testid=qa-slack-id]').fill('u0e2eteo1');
+        await tr.locator('[data-testid=qa-tester-save]').dispatchEvent('click');
+        let sid = null;
+        for (let i = 0; i < 20 && !sid; i++) { await page.waitForTimeout(300); sid = (await one(`SELECT slack_user_id FROM users WHERE id = $1`, [teoId]))?.slack_user_id; }
+        check('tesztelő-profil: Slack-azonosító mentve (nagybetűsítve), admin állítja', sid === 'U0E2ETEO1', String(sid)); }
+      await one(`INSERT INTO qa_key_proposals (assignment_id, due_at) VALUES ($1, now() + interval '12 hours') RETURNING id`, [sRow.assignment_id]);
+      await page.goto(BASE + '/ma');
+      check('Ma: „🔑 Tesztkulcs magától (1)” sáv', /Tesztkulcs magától \(1\)/.test((await page.textContent('[data-testid=ma-key-proposals]').catch(() => '')) ?? ''));
+      await page.goto(BASE + '/teszteles#kulcskiadas');
+      await page.waitForSelector('[data-testid=qa-key-proposal]', { timeout: 10000 }).catch(() => null);
+      check('Tesztelés: a javaslat visszaszámlálással, „Kiadás most” / „Ne add ki”', /még 1[12] ó/.test((await page.textContent('[data-testid=qa-key-left]').catch(() => '')) ?? '')
+        && await page.isVisible('[data-testid=qa-key-release-now]') && await page.isVisible('[data-testid=qa-key-stop]'));
+      await page.locator('[data-testid=qa-key-release]').screenshot({ path: `${SHOTS}/119-kulcskiadas-12-ora.png` }).catch(() => null);
+      const tKp = await p4.evaluate(async (id) => (await fetch('/api/qa/key-proposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'stop', assignmentId: id }) })).status, sRow.assignment_id);
+      const tKs = await p4.evaluate(async () => (await fetch('/api/settings/qa-auto-key', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) })).status);
+      check('Tesztelő: a javaslatot nem állíthatja le, a beállítást nem változtathatja', tKp === 403 && tKs === 403, `${tKp}/${tKs}`);
+      await page.locator('[data-testid=qa-key-stop]').click();
+      await page.waitForSelector('[data-testid=qa-key-msg]:has-text("leállítva")', { timeout: 10000 }).catch(() => null);
+      const kpAfter = await one(`SELECT p.status, a.auto_key_blocked FROM qa_key_proposals p JOIN qa_assignments a ON a.id = p.assignment_id WHERE p.assignment_id = $1`, [sRow.assignment_id]);
+      check('„Ne add ki” → leállítva, ehhez a feladathoz többé nem javasol', kpAfter?.status === 'leallitva' && kpAfter?.auto_key_blocked === true, JSON.stringify(kpAfter));
+      const kNo = await fetch(BASE + '/api/qa/key-proposals');
+      check('kulcs-javaslatok API belépés nélkül: 401', kNo.status === 401, String(kNo.status));
+
       // tesztelő: „Ráérek új tesztre” + csatolmány a saját nyitott feladatához
       await p4.goto(BASE + '/teszteles');
       await p4.waitForSelector('[data-testid=qa-my-avail]', { timeout: 10000 }).catch(() => null);
@@ -3532,6 +3561,14 @@ try {
     check('Megkeresések oldal: címzett + forrás, tárgy, szöveg, Márk CC, Elküldöm / Nem érdekel', ((await row.locator('[data-testid=devout-to]').inputValue().catch(() => '')) === 'biz@e2eforge.example')
       && /felderítés/i.test((await row.locator('[data-testid=devout-source]').textContent().catch(() => '')) ?? '') && /mark\.ablonczy/.test((await row.textContent()) ?? '')
       && await row.locator('[data-testid=devout-send]').isEnabled() && await row.locator('[data-testid=devout-no]').isVisible());
+    { const at = (await one(`SELECT auto_send_at FROM dev_outreach WHERE id = $1`, [req.id]))?.auto_send_at; const h = at ? (new Date(at).getTime() - Date.now()) / 3600000 : 0;
+      check('12 órás automatikus küldés: a piszkozaton „magától elküldöm” időpont (igazolt cím), beállítás BE / napi 10', h > 11.8 && h <= 12 && await row.locator('[data-testid=devout-auto]').isVisible()
+        && await page.isChecked('[data-testid=devout-auto-toggle]') && (await page.inputValue('[data-testid=devout-auto-max]')) === '10', String(h)); }
+    await page.locator('[data-testid=devout-auto-settings]').screenshot({ path: `${SHOTS}/120-megkereses-12-ora.png` }).catch(() => null);
+    await row.locator('[data-testid=devout-auto-stop]').click();
+    await page.waitForSelector('[data-testid=devout-row]:has-text("E2E Dev Outreach") [data-testid=devout-auto]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('„Ne küldd magától” → nincs időpont, csak „Elküldöm” gombbal megy', (await one(`SELECT auto_send_at, status FROM dev_outreach WHERE id = $1`, [req.id]))?.auto_send_at === null
+      && !(await page.isVisible('[data-testid=devout-row]:has-text("E2E Dev Outreach") [data-testid=devout-auto]')));
     check('Megkeresések: nincs vízszintes túlcsordulás (360 px)', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
     await page.screenshot({ path: `${SHOTS}/p36b-fejleszto-megkeresesek.png`, fullPage: true }).catch(() => null);
     await row.locator('[data-testid=devout-send]').click();

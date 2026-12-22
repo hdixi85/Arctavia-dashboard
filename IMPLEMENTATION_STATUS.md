@@ -1272,6 +1272,34 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
+## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
+
+Dani 2026-12-21 (az állapotlista-szálon át, szó szerint): „amit tudsz kulcsot kapcsold be oke de ezeknel 12ora legyen. ugy is kapok ertesitot”;
+a sorrendet itt hagyta jóvá 2026-12-22: „Igen mehet” (1. tesztkulcs + tesztelő-profil Slack-azonosítóval, 2. fejlesztő-megkeresés napi 10-es határral).
+**TUDATOS ELTÉRÉS** két biztonsági szabálytól: „a kiadást csak Admin hagyja jóvá” és „megkeresés soha nem automatikus”. A minta mindkettőnél:
+az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem dönt / nem nyúl hozzá, a javaslat szerint megy. Mindkettő alapból BE (Dani: „kapcsold be”), admin kikapcsolhatja.
+
+**Tesztkulcs (migráció 106, `src/lib/qa-key-auto.ts`):**
+- A worker a nyitott, még ki nem adott kulcsú tesztfeladathoz szabad kulcsot csatol a kulcstárból (a feladat eszközéhez illő platform; „egyéb” csak ha nincs pontos;
+  ismeretlen eszköznél csak ha minden kulcs egyféle), vagy a már csatoltat használja → javaslat 12 órás határidővel + értesítés (app + push). Kulcs / kulcsrészlet az értesítésben nincs.
+- Feltétel: aktív tesztelő, tesztelő-profillal és Slack-azonosítóval; lejárt kulcs soha; feladatonként egy javaslat; napi felső határ 10 (1–50, admin állítja).
+- 12 órán belül: „Kiadás most” (= a meglévő admin-jóváhagyás, csak Admin) vagy „Ne add ki” (Admin / Csapattag – a meg nem nézett kulcs vissza a kulcstárba, ehhez a feladathoz többé nem javasol).
+- Lejáratkor minden feltétel frissen újranézve (nyitott feladat, ugyanaz a kulcs, állapota, lejárat, tesztelő); bármi változott → „elavult”. A napi határ fölötti holnap megy.
+- A kiadás ugyanaz, mint az admin-jóváhagyás: a tesztelő értesítést kap, a Slack-főüzenet a beállított csatornába megy (@-jelöléssel), a teljes kulcsot csak ő látja (privát gomb).
+- A „Háttérfolyamatok” vészleállítás és a kikapcsoló megállítja; kikapcsoláskor a nyitott javaslatok elavulnak.
+- Felület: Tesztelés → „Tesztkulcs automatikus kiadása” (kapcsoló, napi határ, javaslatok visszaszámlálással, „Nem adom ki magától” lista okkal);
+  tesztelő-profil: Slack-tagazonosító mező (csak Admin – ugyanazt menti, mint a Beállítások → Slack), „Nincs Slack-azonosító” jelvény, a Slack állapota (nincs csatorna / próbaüzem / STOP / éles);
+  feladat oldala: „Ha nem állítod le, kiadom: …”; Ma: „🔑 Tesztkulcs magától (N)” (Admin / Csapattag).
+
+**Fejlesztő-megkeresés (migráció 107, `devOutreachAutoTick` a `src/lib/dev-outreach.ts`-ben):**
+- A Claude által írt, az app által ellenőrzött piszkozat – ha a cím igazolt forrásból van (felderítés / forrással ellenőrzött) – 12 óra múlva magától sorba áll.
+- Ha bárki hozzányúl (átírás, „Ne küldd magától”, „Nem érdekel”, kivétel a sorból), nem megy ki magától. Kézzel megadott címre csak „Elküldöm” gombbal.
+- Sorba állítás előtt frissen: igazolt cím, leiratkozás / kézbesíthetetlen / saját cím, levélszabályok (ár, ígéret, adatkérés, kitöltendő rész), „Érdekel” jelölés, nincs levelezés a játékkal.
+- Napi automatikus határ 10 (1–25), a közös napi 25-ös megkeresési limit, a szünet és Márk CC változatlan (a meglévő küldő küldi). A „Levélküldés” vészleállítás megállítja.
+- Felület: Fejlesztő-megkeresések oldal – kapcsoló + napi határ (csak admin), „⏱ Ha nem nyúlsz hozzá, magától elküldöm: …”, „Ne küldd magától”, „magától ment” jelölés.
+
+Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
+
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**
 1. **Automatikus olvasottság ↔ 5., 5.1., 22.1.:** a leírás szerint a levél csak sikeres küldés után vagy kézzel lesz olvasott, a döntésre váró olvasatlan marad. A 23. pont (Dani 2026-12-12-i döntése: „Mindent, ha feldolgozta”) ettől eltér. **Megoldás (2026-12-12 este):** a kapcsoló alapból KI; bekapcsolni Dani tudatos döntése (Beállítások → Gmail-kapcsolat).
