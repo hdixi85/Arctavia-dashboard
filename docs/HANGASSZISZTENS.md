@@ -76,7 +76,7 @@ Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → �
 - A szöveget **szó szerint** olvassa fel (csak felolvasó szolgáltatás, nem beszélgető modell) – a jóváhagyásnál ez kötelező.
 - Darabonként: az első mondat hamar megszólal, a következő darab már töltődik, amíg az előző szól. Bármilyen hibánál **magától a telefon hangjára vált**
   (a Hang oldalon kiírja, miért), a technikai ok a Beállítások „Utolsó hiba” mezőjében látszik.
-- A díj a hangasszisztens **havi keretébe** számít (`voice_tts_usage`, migráció 106). Listaár (2026-12-21):
+- A díj a hangasszisztens **havi keretébe** számít (`voice_tts_usage`, migráció 108). Listaár (2026-12-21):
   Google Chirp 3: HD 30 USD / 1 millió karakter, havi 1 millió ingyenes (a becslés ezt nem vonja le) – cloud.google.com/text-to-speech/pricing;
   ElevenLabs 0,04 USD / 1000 karakter (v4 Turbo, Flash v2.5) – elevenlabs.io/pricing/api.
 - Kulcs csak a Renderben (web szolgáltatás → Environment), soha nem a chatbe / repóba; a hibaszövegből a kulcs kitakarva.

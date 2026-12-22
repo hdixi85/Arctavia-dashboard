@@ -1272,15 +1272,53 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
-## 90. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – munkaágon (2026-12-22)
+## 92. Hangasszisztens – prémium felolvasó hang (Google / ElevenLabs) – munkaágon (2026-12-22)
 Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → „nezzuk meg eloszor a premium hangot aztan ha nem jo megy a gpt” → „Mehet a terv”.
 - Hang oldal → „Hang forrása”: Telefon / Google (Chirp 3: HD) / ElevenLabs; hanglista a szolgáltatótól (csak magyar), tempó, „▶ Próba”; a választás a telefonon megmarad.
 - Szó szerinti felolvasás (csak TTS); darabolva (első mondat hamar szól, a következő darab közben töltődik); hibánál magától a telefon hangjára vált, kiírja, miért.
 - `src/lib/voice/tts.ts`, `POST/GET /api/voice/tts` (Admin + Csapattag, ha a hangasszisztens BE); Google: európai végpont, API-kulcs (`GOOGLE_TTS_API_KEY`) vagy szolgáltatásfiók (`GOOGLE_TTS_CREDENTIALS`, aláírt JWT → token);
   ElevenLabs: `ELEVENLABS_API_KEY`, modell a Beállításokban (v4 Turbo / Flash v2.5). Kulcs csak a Renderben; a hibaszövegből kitakarva.
-- Költés: `voice_tts_usage` (migráció 106), listaár (Google 30 USD / millió karakter, ElevenLabs 0,04 USD / 1000 karakter, 2026-12-21) a hangasszisztens havi keretébe; vészleállítás és keret megállít; a hiba az „Utolsó hiba” mezőbe.
+- Költés: `voice_tts_usage` (migráció 108), listaár (Google 30 USD / millió karakter, ElevenLabs 0,04 USD / 1000 karakter, 2026-12-21) a hangasszisztens havi keretébe; vészleállítás és keret megállít; a hiba az „Utolsó hiba” mezőbe.
 - Leírás + Dani lépései: `docs/HANGASSZISZTENS.md` „Prémium felolvasó hang”. Tesztek: `tests/voice-tts.test.ts` (9), e2e 33. szakasz. Képernyőképek: `kepernyokepek-hang-2/`.
 - Nyitott: a Google API-kulcs elfogadását a hivatalos leírás nem említi → a próba dönti el (ha 401 / 403: szolgáltatásfiók JSON). Valódi kulccsal még nincs kipróbálva.
+
+## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
+
+Dani 2026-12-21 (az állapotlista-szálon át, szó szerint): „amit tudsz kulcsot kapcsold be oke de ezeknel 12ora legyen. ugy is kapok ertesitot”;
+a sorrendet itt hagyta jóvá 2026-12-22: „Igen mehet” (1. tesztkulcs + tesztelő-profil Slack-azonosítóval, 2. fejlesztő-megkeresés napi 10-es határral).
+**TUDATOS ELTÉRÉS** két biztonsági szabálytól: „a kiadást csak Admin hagyja jóvá” és „megkeresés soha nem automatikus”. A minta mindkettőnél:
+az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem dönt / nem nyúl hozzá, a javaslat szerint megy. Mindkettő alapból BE (Dani: „kapcsold be”), admin kikapcsolhatja.
+
+**Tesztkulcs (migráció 106, `src/lib/qa-key-auto.ts`):**
+- A worker a nyitott, még ki nem adott kulcsú tesztfeladathoz szabad kulcsot csatol a kulcstárból (a feladat eszközéhez illő platform; „egyéb” csak ha nincs pontos;
+  ismeretlen eszköznél csak ha minden kulcs egyféle), vagy a már csatoltat használja → javaslat 12 órás határidővel + értesítés (app + push). Kulcs / kulcsrészlet az értesítésben nincs.
+- Feltétel: aktív tesztelő, tesztelő-profillal és Slack-azonosítóval; lejárt kulcs soha; feladatonként egy javaslat; napi felső határ 10 (1–50, admin állítja).
+- 12 órán belül: „Kiadás most” (= a meglévő admin-jóváhagyás, csak Admin) vagy „Ne add ki” (Admin / Csapattag – a meg nem nézett kulcs vissza a kulcstárba, ehhez a feladathoz többé nem javasol).
+- Lejáratkor minden feltétel frissen újranézve (nyitott feladat, ugyanaz a kulcs, állapota, lejárat, tesztelő); bármi változott → „elavult”. A napi határ fölötti holnap megy.
+- A kiadás ugyanaz, mint az admin-jóváhagyás: a tesztelő értesítést kap, a Slack-főüzenet a beállított csatornába megy (@-jelöléssel), a teljes kulcsot csak ő látja (privát gomb).
+- A „Háttérfolyamatok” vészleállítás és a kikapcsoló megállítja; kikapcsoláskor a nyitott javaslatok elavulnak.
+- Felület: Tesztelés → „Tesztkulcs automatikus kiadása” (kapcsoló, napi határ, javaslatok visszaszámlálással, „Nem adom ki magától” lista okkal);
+  tesztelő-profil: Slack-tagazonosító mező (csak Admin – ugyanazt menti, mint a Beállítások → Slack), „Nincs Slack-azonosító” jelvény, a Slack állapota (nincs csatorna / próbaüzem / STOP / éles);
+  feladat oldala: „Ha nem állítod le, kiadom: …”; Ma: „🔑 Tesztkulcs magától (N)” (Admin / Csapattag).
+
+**Fejlesztő-megkeresés (migráció 107, `devOutreachAutoTick` a `src/lib/dev-outreach.ts`-ben):**
+- A Claude által írt, az app által ellenőrzött piszkozat – ha a cím igazolt forrásból van (felderítés / forrással ellenőrzött) – 12 óra múlva magától sorba áll.
+- Ha bárki hozzányúl (átírás, „Ne küldd magától”, „Nem érdekel”, kivétel a sorból), nem megy ki magától. Kézzel megadott címre csak „Elküldöm” gombbal.
+- Sorba állítás előtt frissen: igazolt cím, leiratkozás / kézbesíthetetlen / saját cím, levélszabályok (ár, ígéret, adatkérés, kitöltendő rész), „Érdekel” jelölés, nincs levelezés a játékkal.
+- Napi automatikus határ 10 (1–25), a közös napi 25-ös megkeresési limit, a szünet és Márk CC változatlan (a meglévő küldő küldi). A „Levélküldés” vészleállítás megállítja.
+- Felület: Fejlesztő-megkeresések oldal – kapcsoló + napi határ (csak admin), „⏱ Ha nem nyúlsz hozzá, magától elküldöm: …”, „Ne küldd magától”, „magától ment” jelölés.
+
+Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
+
+## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – munkaágon
+
+Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről.”
+- A Ma oldal levélkártyáin és a levelezéses csempék listáin (`/ma/lista/…`: válaszra vár, döntésre vár, új játék, lehetőség, projekt) kis videó a játékról, hang nélkül, magától indul, amikor látszik.
+- Ugyanaz a forrás és sorrend, mint a Játékok kártyáin (`threadMedia`): a fő platform bolti trailere → a másik bolté → a levélben linkelt YouTube / Vimeo → a játék-adatlap trailere (`src/lib/thread-media.ts`, `src/components/ThreadVideo.tsx`).
+- Csak játékról szóló levelezésnél (játék-adatlaphoz kötött vagy játékbeküldés), és csak ha van videó; különben a kártya változatlan. Kép és lejátszó csak a kártya közelébe görgetve töltődik.
+- Levelet nem küld, a boltokat külön nem kéri le (a már mentett adatokból dolgozik). Migráció nincs.
+
+Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90. résszel és a PR #113-mal együtt vitest 1056/1056, e2e 810/810 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-28/` (tesztvideóval).
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

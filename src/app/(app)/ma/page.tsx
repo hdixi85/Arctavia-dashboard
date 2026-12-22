@@ -12,6 +12,7 @@ import { EveningReportCard } from '@/components/EveningReportCard';
 import { ownFinance } from '@/lib/own-finance';
 import { OwnFinanceCard } from '@/components/OwnFinanceCard';
 import { openProposals, PROPOSAL_LABEL } from '@/lib/ps-proposal';
+import { openKeyProposals } from '@/lib/qa-key-auto';
 import { recentWeeklyReports } from '@/lib/weekly-report';
 import { WeeklyReportCard } from '@/components/WeeklyReportCard';
 import { socialCounts } from '@/lib/social';
@@ -44,6 +45,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const health = staff ? await jobHealth().catch(() => null) : null;
   // végső kapu – 3. rész (Dani 2026-12-21): nyitott döntési javaslatok (pénzügyi adat → csak admin)
   const proposals = u.role === 'admin' ? await openProposals(10).catch(() => []) : [];
+  // tesztkulcs 12 óra után magától (migráció 106) – Admin / Csapattag (a kulcstárat ők kezelik; a kulcsból semmi nem látszik)
+  const keyProps = staff ? await openKeyProposals().catch(() => []) : [];
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
@@ -64,6 +67,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
           {proposals.map((p) => <li key={p.id} data-testid="ma-proposal"><a href={`/levelek/${p.thread_id}`}>{p.title}</a>: <b>{PROPOSAL_LABEL[p.proposal]}</b>
             {p.due_at ? <span suppressHydrationWarning> – magától: {new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> : <span className="muted"> – te döntesz</span>}</li>)}
         </ul></div>}
+      {keyProps.length > 0 && <a href="/teszteles#kulcskiadas" className="card dlink small" data-testid="ma-key-proposals" style={{ display: 'block' }}>
+        <b>🔑 Tesztkulcs magától ({keyProps.length})</b> <span className="tiny muted">– 12 óra után kiadom a tesztelőnek, ha nem állítod le</span>
+        <div className="tiny" suppressHydrationWarning>{keyProps.slice(0, 3).map((p) => `${p.game_name} → ${p.tester_name} (${new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })})`).join(' · ')}{keyProps.length > 3 ? ` · +${keyProps.length - 3}` : ''}</div></a>}
       <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />

@@ -1,4 +1,4 @@
--- 106: hangasszisztens prémium (felhős) felolvasó hangja – Google (Chirp 3: HD) / ElevenLabs (Dani 2026-12-21: „Mehet a terv”).
+-- 108: hangasszisztens prémium (felhős) felolvasó hangja – Google (Chirp 3: HD) / ElevenLabs (Dani 2026-12-21: „Mehet a terv”).
 -- Karakter-alapú díj, ezért külön napló (az ai_calls tokenes; ide nem keverjük). A költés a hangasszisztens havi keretébe számít.
 CREATE TABLE voice_tts_usage (
   id        bigserial PRIMARY KEY,
