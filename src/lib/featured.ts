@@ -9,7 +9,7 @@ import type { StoreCheck } from './inbox';
  * és ha van videó (Steam-trailer vagy YouTube / Vimeo link a levélből), az hang nélkül magától indul.
  */
 export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
-  | { kind: 'youtube' | 'vimeo'; src: string; id: string };
+  | { kind: 'youtube' | 'vimeo'; src: string; id: string; /** YouTube lejátszási lista: az id a lista azonosítója */ list?: true };
 export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
   image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
@@ -31,6 +31,10 @@ export function videoFromUrl(url: string): FeaturedVideo | null {
   else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = u.searchParams.get('v') ?? (/^\/(shorts|embed|live)\/([^/?#]+)/.exec(u.pathname)?.[2] ?? null);
   if (id && /^[A-Za-z0-9_-]{11}$/.test(id))
     return { kind: 'youtube', id, src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${id}&controls=1&rel=0` };
+  // lejátszási lista (Dani 2026-12-22, Arcade Heroes: a fejlesztő listát küldött, és nem látszott videó)
+  const list = host === 'youtube.com' || host === 'youtube-nocookie.com' ? u.searchParams.get('list') : null;
+  if (list && /^\/(playlist|embed\/videoseries)\/?$/.test(u.pathname) && /^(PL|UU|OL)[A-Za-z0-9_-]{8,60}$/.test(list))
+    return { kind: 'youtube', id: list, list: true, src: `https://www.youtube-nocookie.com/embed/videoseries?list=${list}&autoplay=1&mute=1&playsinline=1&loop=1&controls=1&rel=0` };
   if (host === 'vimeo.com' || host === 'player.vimeo.com') {
     const v = /\/(?:video\/)?(\d{6,12})(?:$|[/?#])/.exec(u.pathname)?.[1];
     if (v) return { kind: 'vimeo', id: v, src: `https://player.vimeo.com/video/${v}?autoplay=1&muted=1&loop=1&playsinline=1` };

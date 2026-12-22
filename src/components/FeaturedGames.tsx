@@ -48,7 +48,7 @@ function playable(v: FeaturedVideo): Src | null {
 /** A videó lejátszó oldala: link, ha a beágyazott lejátszás nem megy. */
 function watchUrl(v: FeaturedVideo): { href: string; label: string } {
   if (v.kind === 'store') return { href: v.page, label: v.store === 'quest' ? 'a Meta Quest oldalon' : v.store === 'sidequest' ? 'a SideQuest-adatlapon' : 'a Steamen' };
-  if (v.kind === 'youtube') return { href: `https://www.youtube.com/watch?v=${v.id}`, label: 'a YouTube-on' };
+  if (v.kind === 'youtube') return { href: v.list ? `https://www.youtube.com/playlist?list=${v.id}` : `https://www.youtube.com/watch?v=${v.id}`, label: 'a YouTube-on' };
   return { href: `https://vimeo.com/${v.id}`, label: 'a Vimeón' };
 }
 
@@ -151,7 +151,7 @@ export function Media({ g }: { g: MediaGame }) {
     setPick(null);
   }, [g.videos, failed]);
   const failPick = () => { if (pick) setFailed((f) => (f.includes(vidKey(pick.v)) ? f : [...f, vidKey(pick.v)])); };
-  const yt = g.videos.find((v): v is Extract<FeaturedVideo, { kind: 'youtube' | 'vimeo' }> => v.kind === 'youtube');
+  const yt = g.videos.find((v): v is Extract<FeaturedVideo, { kind: 'youtube' | 'vimeo' }> => v.kind === 'youtube' && !v.list);
   const img = g.image ?? (yt ? `https://i.ytimg.com/vi/${yt.id}/hqdefault.jpg` : null);
   const bg = img ? { backgroundImage: `url("${img.replace(/"/g, '')}")` } : undefined;
   const first = g.videos[0];

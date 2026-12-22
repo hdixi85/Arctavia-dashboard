@@ -5,6 +5,8 @@ import { gameCards } from '@/lib/game-cards';
 import { createGame, listGames } from '@/lib/games';
 import { items, kpiList } from '@/lib/overview';
 import { mediaForThreads } from '@/lib/thread-media';
+import { videoFromUrl } from '@/lib/featured';
+import { firstSentence, statusForThreads } from '@/lib/thread-status';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -24,6 +26,42 @@ beforeEach(async () => {
   await q(`UPDATE mail_threads SET store_check = NULL, links = '[]', game_id = NULL, is_pitch = (id = $1)`, [pitch]);
 });
 afterAll(closePool);
+
+describe('YouTube lejátszási lista (Dani 2026-12-22)', () => {
+  it('a levélben linkelt lista is videó; a sima videó marad videó, más YouTube-oldal nem', () => {
+    const v = videoFromUrl('https://youtube.com/playlist?list=PLabcdefghi1&si=x');
+    expect(v).toMatchObject({ kind: 'youtube', list: true, id: 'PLabcdefghi1' });
+    expect((v as { src: string }).src).toContain('/embed/videoseries?list=PLabcdefghi1&');
+    expect(videoFromUrl('https://www.youtube.com/watch?v=abcdefghijk&list=PLabcdefghi1')).not.toHaveProperty('list');
+    expect(videoFromUrl('https://www.youtube.com/playlist?list=<x>')).toBeNull();
+    expect(videoFromUrl('https://www.youtube.com/@valaki')).toBeNull();
+  });
+});
+
+describe('állás egy mondatban (Dani 2026-12-22)', () => {
+  it('első mondat: rövidítés és sorszám nem mondatvég; a túl hosszú szóhatáron vágva', () => {
+    expect(firstSentence('Finanszírozást kérnek, pl. Unity-fejlesztésre. A demó kész.')).toBe('Finanszírozást kérnek, pl. Unity-fejlesztésre.');
+    expect(firstSentence('A megjelenés december 3. Budapesten lesz. Más.')).toBe('A megjelenés december 3. Budapesten lesz.');
+    expect(firstSentence('Egy mondat pont nélkül')).toBe('Egy mondat pont nélkül');
+    expect(firstSentence('szó '.repeat(100)).length).toBeLessThanOrEqual(241);
+  });
+  it('a legutóbbi levélről írt összefoglaló az első; régi összefoglaló jelölve; nélküle csak tény', async () => {
+    const t = (await q<{ last_message_id: string }>(`SELECT last_message_id FROM mail_threads WHERE id = $1`, [pitch]))[0];
+    await q(`DELETE FROM briefing_items`); await q(`UPDATE mail_threads SET recap = NULL`);
+    const get = async () => (await statusForThreads([pitch])).get(pitch)!;
+    const dir = (await q<{ direction: string }>(`SELECT direction FROM mail_messages WHERE id = $1`, [t.last_message_id]))[0].direction;
+    const n = (await q<{ i: number; o: number }>(`SELECT count(*) FILTER (WHERE direction = 'in')::int AS i, count(*) FILTER (WHERE direction = 'out')::int AS o FROM mail_messages WHERE thread_id = $1`, [pitch]))[0];
+    const s0 = await get();
+    expect(s0.text).toBe(dir === 'out' ? 'Mi írtunk utoljára, a válaszukra várunk.' : n.o ? 'Korábban már írtunk nekik, most ők válaszoltak.' : 'Új levél, még nem írtunk nekik.');
+    expect(s0.facts.startsWith(`${n.i + n.o} levél · ${dir === 'out' ? 'mi írtunk' : 'ők írtak'} utoljára`)).toBe(true);
+    await q(`UPDATE mail_threads SET recap = $2 WHERE id = $1`, [pitch, JSON.stringify({ text: 'Régi összefoglaló a levelezésről. Második.', messageId: 'regi' })]);
+    expect(await get()).toMatchObject({ text: 'Régi összefoglaló a levelezésről.', stale: true });
+    await q(`INSERT INTO briefing_items (thread_id, last_message_id, data, source) VALUES ($1, $2, $3, 'chat')`, [pitch, t.last_message_id, JSON.stringify({ summary: 'Finanszírozást kérnek a játékhoz. Demó van.' })]);
+    expect(await get()).toMatchObject({ text: 'Finanszírozást kérnek a játékhoz.', stale: false });
+    expect((await kpiList('valaszra')).find((r) => r.id === pitch)!.status!.text).toBe('Finanszírozást kérnek a játékhoz.');
+    expect((await statusForThreads([])).size).toBe(0);
+  });
+});
 
 describe('levélkártya videója', () => {
   it('bolti trailer elöl, utána a levélben linkelt videó; a listán és a Ma kártyáján is ott van', async () => {
