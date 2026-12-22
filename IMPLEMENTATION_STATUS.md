@@ -1282,7 +1282,7 @@ Dani 2026-12-21: „Nekem egy chat gpt szintu hang asszisztens kellene” → �
 - Leírás + Dani lépései: `docs/HANGASSZISZTENS.md` „Prémium felolvasó hang”. Tesztek: `tests/voice-tts.test.ts` (9), e2e 33. szakasz. Képernyőképek: `kepernyokepek-hang-2/`.
 - Nyitott: a Google API-kulcs elfogadását a hivatalos leírás nem említi → a próba dönti el (ha 401 / 403: szolgáltatásfiók JSON). Valódi kulccsal még nincs kipróbálva.
 
-## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
+## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – élesben (PR #114) (2026-12-22)
 
 Dani 2026-12-21 (az állapotlista-szálon át, szó szerint): „amit tudsz kulcsot kapcsold be oke de ezeknel 12ora legyen. ugy is kapok ertesitot”;
 a sorrendet itt hagyta jóvá 2026-12-22: „Igen mehet” (1. tesztkulcs + tesztelő-profil Slack-azonosítóval, 2. fejlesztő-megkeresés napi 10-es határral).
@@ -1310,7 +1310,7 @@ az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem 
 
 Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
 
-## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – munkaágon
+## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – élesben (PR #114)
 
 Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről.”
 - A Ma oldal levélkártyáin és a levelezéses csempék listáin (`/ma/lista/…`: válaszra vár, döntésre vár, új játék, lehetőség, projekt) kis videó a játékról, hang nélkül, magától indul, amikor látszik.
@@ -1333,3 +1333,27 @@ Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90
 ## Ismert korlátok és megjegyzések
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).
+
+## 93. Levélben kapott tesztkulcs magától a kulcstárba – munkaágon (2026-12-22)
+
+Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye be a kulcstárba?” – Dani 2026-12-22: „1. Ok”.
+- `src/lib/qa-key-import.ts`, migráció 109 (`game_keys.source`, `source_message_id`, `qa_key_scans`, `qa.key_import`), worker percenként a „Tesztelésre javasolt” előtt; `PUT /api/settings/qa-key-import` (csak admin); Tesztelés → „Kulcs a levelekből” (alapból BE).
+- **Régi levelek is** (Dani 2026-12-22: „A regieket is kuldje ki es tegye be”): az élesítéskor egyszer minden eddigi levelet átnéz; a 3 napnál régebbi levél kulcsánál kiírja, hogy lehet, hogy már beváltották; a „Tesztelésre javasolt” sorba a 30 napnál régebbi levél is bekerül, ha a kulcsa most lett meg. Ki- és visszakapcsolás után csak az újak.
+- Javítva: „amit mi küldtünk ki” – a fejlesztőnek írt válaszunkban idézett kulcs és a kollégának továbbított levél nem számít annak (különben a régi kulcsok nagy része kimaradt volna); csak ha a kulcs már a bejövő levél előtt nálunk volt, vagy külső harmadiknak ment.
+- Játékhoz kötött, nem rejtett, nem belső levelezés bejövő levele; idézett sor nem számít; melléklet nem.
+- Nem veszi át, de szól: a levél szerint nem működő / lejárt / felhasznált kulcs; másik ismert játék neve a kulcs mellett. Csendben kihagyja: amit mi küldtünk ki, ami már a kulcstárban van (visszavont is), creator-megkeresésre jött válasz.
+- A levelezés másik játékhoz kerül → a szabad kulcs is; leválasztva / elrejtve → kikerül. A 12 órás kiadás a lejáratkor ezt is ellenőrzi.
+- A kulcs titkosítva tárolódik; értesítésben, naplóban, a Claude-nak nincs. A kiadás szabályai nem változtak (admin vagy 12 órás, leállítható javaslat).
+- Javítva közben: `maskKeys` a hosszú kulcslisták távolabbi sorait és az egy sorban lévő 20. utáni kulcsokat nem takarta ki.
+- Ellenőrzés: vitest 1077/1077, e2e 818/818 (a main PR #115–116-tal együtt); képernyőkép `kepernyokepek-29/`.
+
+## 94. Publisher Score 5. szabályverzió: 3 hasonló játék + becsült eladás az értékelésszámból (4. rész) – munkaágon (2026-12-22)
+
+Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (TUDATOS ELTÉRÉS a leírás 7. fejezetének 5–15 játékától); 2026-12-22: „a becsult eladast a review szambol lehet leszurni … steamen kb 75-100 … a metan … kb 50-75”, majd: „a Steam legyen 30–60”.
+- A Claude 5–8 jelöltet ad hasonlósági sorrendben, indokkal; az app a hivatalos boltból ellenőriz (VR-játékhoz csak VR, fizetős / F2P, ~6 évnél nem régebbi, van értékelés, egy bolt), és az első 3-at tartja meg (`pickPeers`, `ps-data.ts`). Ha mindhárom sikerjáték, a harmadik helyére gyengébb kerül. Kevesebb valódi találatnál nem tölti fel.
+- Táblázat a levél oldalán (Publisher Score) és a játék adatlapján (Admin / Csapattag): értékelésszám, pozitív arány, ár, kor, bolt, miért hasonló, piaci esély / fő kockázat (szám nélkül), bolti link; a döntési kártyán a nevek.
+- „Nem hasonló” (Admin / Csapattag; `ps_peer_exclusions`, migráció 110, `POST /api/similar-games`): a tartalék lép be, a pont újraszámolódik; ha 3 alá csökken, a Claude egyszer újat keres. Visszavonható.
+- Becsült eladás (csak admin): értékelésszám × Steam 30–60 / Meta 50–75 (Beállítások → Projektek, átírható), sávval, „becslés, nem valódi eladási adat” felirattal. Ha van saját mért arányunk, azt használja (leírás 7.). F2P-nél nincs. Saját mérce nélkül a becslésből nem lesz pont.
+- Trend 3 játékból csak 3–7 pont lehet, gyengébb bizonyítékként. A meglévő pontokat az app azonnal újraszámolja, a Claude az új szabály szerint a következő futásokban.
+- Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
+- Ellenőrzés: vitest 1087/1087 (a teljes futás után két tesztfájl külön újrafuttatva), e2e 827/827, mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.

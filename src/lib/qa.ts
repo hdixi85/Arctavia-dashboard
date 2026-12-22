@@ -65,6 +65,8 @@ export function normalizeKeys(text: string): string[] {
 }
 const keyHash = (key: string) => createHmac('sha256', `${process.env.SESSION_SECRET ?? ''}:qa-key-hash`).update(key).digest('hex');
 const KEY_PURPOSE = 'qa-key';
+/** Egy kulcs titkosítva + az utolsó 4 karakter + HMAC (ismétlődés-szűréshez) – kézi feltöltés és levélből átvétel közösen. */
+export const sealKey = (key: string) => ({ box: encrypt(key, KEY_PURPOSE), hint: key.slice(-4), hash: keyHash(key) });
 const today = () => budapestDay(new Date());
 
 // ---------------------------------------------------------------------------------------------
@@ -186,9 +188,10 @@ export async function addKeys(input: { gameId: string; platform: KeyPlatform; bu
   if (input.expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(input.expiresOn)) throw new ConflictError('BAD_DATE', 'Hibás lejárati dátum.');
   let added = 0;
   for (const k of keys) {
+    const e = sealKey(k);
     const r = await q(`INSERT INTO game_keys (game_id, platform, build, key_box, key_hint, key_hash, expires_on, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT (game_id, key_hash) DO NOTHING RETURNING id`,
-      [game.id, input.platform, (input.build ?? '').slice(0, 120), encrypt(k, KEY_PURPOSE), k.slice(-4), keyHash(k), input.expiresOn || null, by.id]);
+      [game.id, input.platform, (input.build ?? '').slice(0, 120), e.box, e.hint, e.hash, input.expiresOn || null, by.id]);
     added += r.length;
   }
   // napló: csak darabszám, kulcs (és részlet) nélkül
@@ -197,11 +200,11 @@ export async function addKeys(input: { gameId: string; platform: KeyPlatform; bu
 }
 
 export type KeyListItem = { id: string; game_id: string; game_name: string; platform: KeyPlatform; build: string; hint: string; expires_on: string | null; expired: boolean;
-  status: keyof typeof KEY_STATUS; assignment_id: string | null; tester_name: string | null; revealed_count: number; created_at: Date };
+  status: keyof typeof KEY_STATUS; assignment_id: string | null; tester_name: string | null; revealed_count: number; source: 'kezi' | 'level'; created_at: Date };
 export async function listKeys(u: Who, gameId?: string | null): Promise<KeyListItem[]> {
   needKeyManager(u);
   return q<KeyListItem>(`SELECT k.id, k.game_id, g.name AS game_name, k.platform, k.build, '••••' || k.key_hint AS hint, k.expires_on,
-      (k.expires_on IS NOT NULL AND k.expires_on < $2::date) AS expired, k.status, k.assignment_id, t.name AS tester_name, k.revealed_count, k.created_at
+      (k.expires_on IS NOT NULL AND k.expires_on < $2::date) AS expired, k.status, k.assignment_id, t.name AS tester_name, k.revealed_count, k.source, k.created_at
     FROM game_keys k JOIN games g ON g.id = k.game_id LEFT JOIN qa_assignments a ON a.id = k.assignment_id LEFT JOIN users t ON t.id = a.tester_id
     WHERE ($1::uuid IS NULL OR k.game_id = $1) ORDER BY g.name, k.status = 'szabad' DESC, k.created_at`, [gameId ?? null, today()]);
 }

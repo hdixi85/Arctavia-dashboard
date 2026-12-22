@@ -8,8 +8,9 @@ import { listKeys, listTesters, myAssignments, qaInbox, QA_STATUS } from '@/lib/
 import { fmtDate } from '@/lib/time';
 import { autoAssignEnabled, DEVICES, openSuggestions, testerCandidates } from '@/lib/qa-auto';
 import { QaBoard } from './QaBoard';
-import { MyAvailability, QaKeyRelease, QaSuggestions, QaTesters } from './QaAuto';
+import { MyAvailability, QaKeyImport, QaKeyRelease, QaSuggestions, QaTesters } from './QaAuto';
 import { autoKeyHolds, autoKeySettings, openKeyProposals } from '@/lib/qa-key-auto';
+import { keyImportSettings } from '@/lib/qa-key-import';
 import { getSlackSettings } from '@/lib/slack/settings';
 
 export const dynamic = 'force-dynamic';
@@ -39,11 +40,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     );
   }
   const gameId = sp.game && /^[0-9a-f-]{36}$/i.test(sp.game) ? sp.game : null;
-  const [inbox, testers, games, keys, suggestions, profiles, autoOn, keyProposals, keyHolds, autoKey, slack] = await Promise.all([
+  const [inbox, testers, games, keys, suggestions, profiles, autoOn, keyProposals, keyHolds, autoKey, slack, keyImport] = await Promise.all([
     qaInbox(u), listTesters(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE merged_into IS NULL AND deleted_at IS NULL ORDER BY lower(name) LIMIT 1000`),
     isQaManager(u) ? listKeys(u) : Promise.resolve([]),
-    openSuggestions(u), testerCandidates(), autoAssignEnabled(), openKeyProposals(), autoKeyHolds(), autoKeySettings(), getSlackSettings(),
+    openSuggestions(u), testerCandidates(), autoAssignEnabled(), openKeyProposals(), autoKeyHolds(), autoKeySettings(), getSlackSettings(), keyImportSettings(),
   ]);
   const slackNote = !slack.channelId ? 'nincs beállítva csatorna (Beállítások → Slack) – a tesztelő csak az appban kap értesítést.'
     : slack.paused ? 'STOP – most semmi nem megy ki a csatornába.'
@@ -56,6 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />
       <QaBoard inbox={JSON.parse(JSON.stringify(inbox))} testers={testers} games={games} keys={JSON.parse(JSON.stringify(keys))} admin={isAdmin(u)}
         preset={{ gameId, retestOf: sp.retest && /^[0-9a-f-]{36}$/i.test(sp.retest) ? sp.retest : null, testerId: sp.tester && /^[0-9a-f-]{36}$/i.test(sp.tester) ? sp.tester : null }} />
+      <QaKeyImport admin={isAdmin(u)} enabled={keyImport.enabled} />
       <QaKeyRelease proposals={JSON.parse(JSON.stringify(keyProposals))} holds={keyHolds} admin={isAdmin(u)} enabled={autoKey.enabled} dailyMax={autoKey.dailyMax} />
       <QaTesters testers={profiles} devices={DEVICES.map(([k, l]) => [k, l] as [string, string])} admin={isAdmin(u)} autoOn={autoOn} slackNote={slackNote} slackUsed={!!slack.channelId} />
       </div>
