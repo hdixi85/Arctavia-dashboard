@@ -13,8 +13,7 @@ import { hapticEnabled, isIOS } from './haptic';
 /** Az első körben bekötött gombok: Ma / Levelek kártya (Elküldöm, Átírom, Nincs válasz), levélnézet, döntési kártya, alsó menü. */
 export const HAPTIC_TARGETS = [
   '[data-testid=ov-ok]', '[data-testid=ov-rewrite]', '[data-testid=ov-noreply]',
-  '[data-testid=decision-send]', '[data-testid=decision-edit]', '[data-testid=decision-noreply]',
-  '[data-testid=ok-send]', '[data-testid=quick-send]', '[data-testid=quick-edit]',
+  '[data-testid=quick-send]', '[data-testid=quick-edit]',
   '.tabbar a',
 ].join(', ');
 

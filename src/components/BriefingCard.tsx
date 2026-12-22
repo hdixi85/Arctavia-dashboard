@@ -1,17 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
 import type { BriefItem } from '@/lib/briefing';
-import { BatchSheet } from './BatchSheet';
 
 const PRIO = { nagyon_magas: ['Nagyon magas', 'var(--ok)'], magas: ['Magas', 'var(--ok)'], kozepes: ['Közepes', 'var(--warn)'], alacsony: ['Alacsony', 'var(--bad)'] } as const;
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Link' };
 
 /** „Van új?” – projektenként: prioritás, lényeg, javasolt teendő; új játéknál kulcsszámok (idézettel ellenőrizve), figyelmeztetés, linkek; egy gombbal kiküldés. */
 export function BriefingCard({ b }: { b: { id: string; created_at: string; headline: string; items: BriefItem[] } }) {
-  const router = useRouter();
-  const [send, setSend] = useState(false);
   const toSend = b.items.filter((x) => x.needsReply && x.draftId && !x.stale && x.waitingFor !== 'Elküldve');
   const when = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(b.created_at));
   return (
@@ -43,9 +38,8 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
             <pre className="digest-pre">{x.reply}</pre><Link className="lnk tiny" href={`/levelek/${x.threadId}`}>Szerkesztés a levélnél ›</Link></div>)}
         </details>
       )}
-      {toSend.length > 0 && <button className="btn primary" onClick={() => setSend(true)} data-testid="briefing-send-all">OK – mindet elküldöm ({toSend.length})</button>}
+      {toSend.length > 0 && <div className="small" data-testid="briefing-ready"><b>{toSend.length} kész válasz</b> – jóváhagyás fent, a „Rád vár” résznél.</div>}
       <div className="tiny muted">Pénzügyi kötelezettséget a válaszok nem vállalnak; a számok csak a levelekből / deckből, idézettel ellenőrizve. Márk alapból másolatot kap.</div>
-      {send && <BatchSheet draftIds={toSend.map((x) => x.draftId!)} onClose={() => setSend(false)} onDone={() => router.refresh()} />}
     </section>
   );
 }

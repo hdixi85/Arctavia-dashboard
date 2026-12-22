@@ -116,12 +116,18 @@ try {
   // kockázatos (szerződéses) tervezet: külön jóváhagyás kell, ezért az „OK mindegyik” nem is számolja bele
   await db.query(`UPDATE drafts SET risk_flags = '{szerzodes}', risk_note = 'Szerződéses kérdés.' WHERE status = 'aktiv' AND thread_id IN (SELECT id FROM mail_threads WHERE subject ILIKE '%Lantern Drift%')`);
   await page.goto(BASE + '/levelek?f=dontes');
-  const okAll = await page.textContent('[data-testid=ok-all]');
-  await page.click('[data-testid=ok-all]');
+  await page.waitForSelector('[data-testid=mail-card]');
+  // Dani 2026-12-22: „két-három helyen ne lehessen ugyanazt csinálni” – a Levelek listájában nincs küldés és lezárás, csak megnyitás
+  check('Levelek: nincs küldés / lezárás / „OK mindegyik” a listában, csak megnyitás és link a Ma oldalra',
+    (await page.locator('[data-testid=ok-all], [data-testid=ok-send], [data-testid=no-reply]').count()) === 0
+      && (await page.locator('[data-testid=card-open]').count()) === (await page.locator('[data-testid=mail-card]').count()) && await page.isVisible('[data-testid=approve-on-ma][href="/ma"]'));
+  await page.goto(BASE + '/ma');
+  const okAll = await page.textContent('[data-testid=ov-ok-all]');
+  await page.click('[data-testid=ov-ok-all]');
   await page.waitForSelector('[data-testid=batch-item]');
   check('a köteg mutatja a darabszámot', /levél<\/b> kijelölve|levél kijelölve/.test(await page.innerHTML('[data-testid=batch-count]')));
   const nBatch = await page.locator('[data-testid=batch-item]').count();
-  check('az „OK mindegyik” pontosan a küldhetők számát mutatja', okAll.includes(`(${nBatch} küldhető)`), `${okAll} / ${nBatch}`);
+  check('az „OK mindegyik” pontosan a küldhetők számát mutatja', okAll.includes(`Minden OK – ${nBatch} kész`), `${okAll} / ${nBatch}`);
   check('a kockázatos levél kimarad a kötegből', !(await page.isVisible('[data-testid=batch-item]:has-text("Lantern Drift")')));
   check('AI-feldolgozásra váró levél nincs a kötegben', !(await page.isVisible('[data-testid=batch-item]:has-text("Agreement draft")')));
   {
@@ -157,7 +163,8 @@ try {
   await db.query(`INSERT INTO app_settings (key, value) VALUES ('mail_bcc_address', '""') ON CONFLICT (key) DO UPDATE SET value = '""'`);
   await page.goto(BASE + '/levelek?f=dontes');
   check('hiányzó Márk-címnél jól látható beállítási jelzés', await page.isVisible('text=A küldés blokkolva'));
-  await page.click('[data-testid=ok-send] >> nth=0');
+  await page.goto(BASE + '/ma');
+  await page.click('[data-testid=ov-ok] >> nth=0');
   await page.waitForSelector('text=Beállítási hiba');
   check('…és a küldés gomb tiltott', await page.isDisabled('[data-testid=confirm-send]'));
   await shot('07-hianyzo-bcc');
@@ -404,12 +411,12 @@ try {
   await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, attachments, headers, sent_at)
     VALUES ('e2e-q', 't-e2e-q', 'in', 'lee@survey.example', 'Lee', '{info@arctavia.games}', '{}', 'Quick question about your studio', 'Do you have 5 minutes for a short chat about your publishing process?', '[]', '{"Message-ID":"<e2e-q@demo.example>"}', now())`);
   await page.click('button:has-text("Frissítés")');
-  await page.waitForSelector('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]', { state: 'attached', timeout: 10000 }).catch(() => null);
-  // UI 3. szakasz: ha a Claude nem javasolta a „Nincs válasz”-t, a gomb a kártya „···” menüjében van
-  if (!(await page.isVisible('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]'))) await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") .moremenu > summary');
-  await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=no-reply]');
-  await page.waitForSelector('text=Lezárva – nem válaszolunk');
-  await page.click('[data-testid=always-address]');
+  await page.click('[data-testid=mail-card]:has-text("Quick question about your studio") [data-testid=card-open]', { timeout: 10000 });
+  await page.waitForSelector('[data-testid=bar-no-reply]');
+  await page.click('[data-testid=bar-no-reply]');
+  await page.waitForSelector('[data-testid=bar-no-reply]', { state: 'detached', timeout: 10000 });
+  await page.evaluate(() => document.querySelectorAll('[data-testid=thread-manage], [data-testid=thread-manage] details').forEach((d) => { d.open = true; }));
+  await page.click('[data-testid=rule-address]');
   await page.waitForTimeout(800);
   const nr = await one(`SELECT (SELECT state FROM mail_threads WHERE subject = 'Quick question about your studio') AS st, (SELECT count(*)::int FROM sender_rules WHERE pattern = 'lee@survey.example') AS n`);
   check('„Nincs válasz” gomb lezár, és feladói szabály is kérhető', nr.st !== 'valaszra_var' && nr.n === 1, JSON.stringify(nr));
@@ -1760,11 +1767,12 @@ try {
     check('Ma: „Frissítés most” után az új levél a táblázat elején (Van új? nélkül is)', first.includes('Starfall'), first.slice(0, 80));
   }
   await page.screenshot({ path: `${SHOTS}/p20-van-uj.png`, fullPage: true });
-  const sendCount = await page.locator('[data-testid=briefing-send-all]').count();
+  check('„Van új?” összefoglaló: nincs benne második „mindet elküldöm” gomb', (await page.locator('[data-testid=briefing-send-all]').count()) === 0);
+  const sendCount = await page.locator('[data-testid=ov-ok-all]').count();
   if (sendCount) {
-    await page.locator('[data-testid=briefing-send-all]').dispatchEvent('click');
+    await page.locator('[data-testid=ov-ok-all]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=batch-item]', { timeout: 15000 }).catch(() => null);
-    check('„OK – mindet elküldöm”: egy megerősítő lista a címzettekkel', (await page.locator('[data-testid=batch-item]').count()) > 0);
+    check('„Minden OK”: egy megerősítő lista a címzettekkel', (await page.locator('[data-testid=batch-item]').count()) > 0);
     await page.locator('[data-testid=batch-send]').dispatchEvent('click');
     await page.waitForSelector('text=levél elküldve', { timeout: 30000 }).catch(() => null);
     check('egy gombbal kiment, és a Luminids-levél megválaszolt lett', !!(await one(`SELECT 1 AS x FROM mail_threads WHERE subject LIKE 'Pitch: Luminids%' AND state = 'megvalaszolva'`)) && !!(await one(`SELECT 1 AS x FROM demo_mailbox WHERE direction = 'out' AND subject ILIKE '%Luminids%'`)));
@@ -2591,25 +2599,25 @@ try {
       const props = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-proposal]').allTextContents();
       check('Döntésre vár: a nem magától kimenő levelek is benne vannak, mindegyiken „Miért te?” és „AI javaslat”', nCards > 0 && whys.length === nCards && props.length === nCards
         && whys.every((w) => w.startsWith('Miért te?') && w.length > 12) && props.every((x) => x.startsWith('AI javaslat:')), `${nCards} · ${whys[0] ?? ''} · ${props[0] ?? ''}`);
-      check('Döntésre vár: Elküldöm és Átírom gomb minden levélkártyán', (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-send]').count()) === nCards
-        && (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-edit]').count()) === nCards);
+      check('Döntésre vár: a listából a levél nyílik meg, itt nincs küldés / lezárás gomb', (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-open]').count()) === nCards
+        && (await page.locator('[data-testid=kpi-list] button:has-text("Elküldöm"), [data-testid=kpi-list] button:has-text("Nincs válasz")').count()) === 0);
       check('Döntésre vár: nincs vízszintes túlcsordulás', await noOverflow());
       await page.screenshot({ path: `${SHOTS}/120-dontesre-var.png`, fullPage: true });
       if (nCards) {
-        await cards.first().locator('[data-testid=decision-send]').click();
-        await page.waitForSelector('[role=dialog][aria-label="Küldés jóváhagyása"] [data-testid=pv-to]', { timeout: 10000 }).catch(() => null);
-        const dlg = (await page.textContent('[role=dialog][aria-label="Küldés jóváhagyása"]').catch(() => '')) ?? '';
-        check('Döntésre vár: „Elküldöm” → megerősítő ablak a teljes szöveggel (nem küld azonnal)', dlg.includes('Címzett') && dlg.includes('Elküldendő szöveg'), dlg.slice(0, 120));
-        await page.screenshot({ path: `${SHOTS}/121-dontes-elkuldom.png` });
-        await page.locator('[role=dialog][aria-label="Küldés jóváhagyása"] button:has-text("Bezár")').click();
-        const href = await cards.first().locator('[data-testid=decision-edit]').getAttribute('href');
-        check('Döntésre vár: „Átírom” a levél oldalára visz', /^\/levelek\/[0-9a-f-]{36}$/.test(href ?? ''), href ?? '');
+        const href = await cards.first().locator('[data-testid=decision-open]').getAttribute('href');
+        check('Döntésre vár: „Levél és válasz” a levél oldalára visz', /^\/levelek\/[0-9a-f-]{36}$/.test(href ?? ''), href ?? '');
       }
       await page.goto(BASE + '/ma/lista/valaszra');
       await page.waitForSelector('[data-testid=kpi-list][data-kind=valaszra]');
       check('Válaszra vár lista: a nálad lévő levélen is ott a döntési kártya', (await page.locator('[data-testid=kpi-row][data-decision="1"]').count()) > 0);
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=ov-item]');
+      await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-ok]').first().click();
+      await page.waitForSelector('[role=dialog][aria-label="Küldés jóváhagyása"] [data-testid=pv-to]', { timeout: 10000 }).catch(() => null);
+      const dlg = (await page.textContent('[role=dialog][aria-label="Küldés jóváhagyása"]').catch(() => '')) ?? '';
+      check('Ma: „Elküldöm” → megerősítő ablak a teljes szöveggel (nem küld azonnal)', dlg.includes('Címzett') && dlg.includes('Elküldendő szöveg'), dlg.slice(0, 120));
+      await page.screenshot({ path: `${SHOTS}/121-dontes-elkuldom.png` });
+      await page.locator('[role=dialog][aria-label="Küldés jóváhagyása"] button:has-text("Bezár")').click();
       const lines = await page.locator('[data-testid=ov-item] [data-testid=decision-lines]').count();
       check('Ma: a nálad lévő levélkártya egyszerű (Miért te? + AI javaslat, Elküldöm / Átírom)', lines > 0
         && (await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-rewrite]').count()) === lines

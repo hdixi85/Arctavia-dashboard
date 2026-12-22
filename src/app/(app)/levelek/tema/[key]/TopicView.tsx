@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import { SendSheet } from '@/components/SendSheet';
 import { fmtDateTime } from '@/lib/time';
 
 type Data = {
@@ -18,7 +17,6 @@ const fresh = (t: string) => t.split(/\n(?:On .{5,120}wrote:|-{2,}\s*Original Me
 
 export function TopicView({ data }: { data: Data }) {
   const router = useRouter();
-  const [sendFor, setSendFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const waiting = data.threads.filter((t) => t.state === 'valaszra_var');
@@ -28,7 +26,6 @@ export function TopicView({ data }: { data: Data }) {
     setBusy(false);
     if (r.ok && r.data.id) router.push(`/${kind === 'asztalon' ? 'asztalon' : 'projektek'}/${r.data.id}`); else alert(r.data?.error ?? 'Nem sikerült.');
   };
-  const noReply = async (id: string) => { setBusy(true); await api(`/api/threads/${id}/action`, 'POST', { type: 'nem_igenyel' }); setBusy(false); router.refresh(); };
 
   return (
     <div className="stack">
@@ -76,13 +73,10 @@ export function TopicView({ data }: { data: Data }) {
           {t.no_reply_suggested && <div className="small muted" style={{ fontStyle: 'italic' }}>Kéretlen ajánlat – általában nem válaszolunk rá.</div>}
           {t.draft_summary && <div className="gist">{t.draft_summary}</div>}
           <div className="row" style={{ gap: 8 }}>
-            {t.draft_id && <button className="tbtn" onClick={() => setSendFor(t.draft_id)}>OK és küldés</button>}
-            <Link className="tbtn sub" href={`/levelek/${t.id}`}>Szerkesztés</Link>
-            <button className="tbtn sub" disabled={busy} onClick={() => noReply(t.id)}>Nincs válasz</button>
+            <Link className="tbtn" href={`/levelek/${t.id}`} data-testid="topic-open">{t.draft_id ? 'Levél és válasz' : 'Levél'}</Link>
           </div>
         </section>
       ))}
-      {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
     </div>
   );
 }
