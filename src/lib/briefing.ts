@@ -17,7 +17,7 @@ import { companyRuleLines, RULES_HEADER } from './reply-rules';
  * „Van új?” (csak gombnyomásra): az olvasatlan, válaszra váró levélszálakat az erősebb modell a játék TELJES előzményével
  * (minden szál, deck, Márk belső jegyzetei, adatlap) értékeli: prioritás, lényeg, javasolt teendő, kulcsszámok idézettel,
  * figyelmeztetések; és megírja a választ, ami a szál tervezete lesz (kézzel szerkesztett tervezetet nem ír felül).
- * Ugyanarra a levélre nem fut újra (költség). Kiküldés az „OK – mindet elküldöm” gombbal, egy megerősítéssel.
+ * Ugyanarra a levélre nem fut újra (költség). Kiküldés a Ma oldal „Minden OK” gombjával, egy megerősítéssel.
  */
 export const MAX_ITEMS = 12;
 export type BriefItem = BriefingItemAI & { threadId: string; lastMessageId: string; subject: string; gameId: string | null; gameName: string | null; draftId: string | null;
