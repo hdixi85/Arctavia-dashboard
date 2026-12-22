@@ -25,6 +25,19 @@ const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU',
 // HAPTIC_FORCE=1: a teljes próba az iPhone-os kapcsoló-réteggel fut (minden gomb a rétegen át kapja a koppintást)
 if (process.env.HAPTIC_FORCE) await ctx.addInitScript(() => { try { localStorage.setItem('arctavia.hapticOverlay', 'force'); } catch {} });
 const page = await ctx.newPage();
+if (process.env.HAPTIC_FORCE) {
+  // a BE / KI kapcsolónál az ujj a sort (a réteget) éri, nem magát a jelölőnégyzetet – a próba is oda koppint
+  const L = Object.getPrototypeOf(page.locator('body')); const click = L.click;
+  const target = async (l) => (await l.evaluate((e) => e.matches('label.toggle input')).catch(() => false)) ? l.locator('xpath=ancestor::label[1]') : l;
+  L.click = async function (o) { return click.call(await target(this), o); };
+  for (const [name, want] of [['check', true], ['uncheck', false]]) {
+    const orig = L[name];
+    L[name] = async function (o) { const t = await target(this); if (t === this) return orig.call(this, o); if ((await this.isChecked()) !== want) await click.call(t, o); };
+  }
+  page.click = (sel, o) => page.locator(sel).first().click(o);
+  page.check = (sel, o) => page.locator(sel).first().check(o);
+  page.uncheck = (sel, o) => page.locator(sel).first().uncheck(o);
+}
 // a betöltési váz (loading.tsx) után a tartalom streamelve érkezik: minden oldalváltás után megvárjuk, hogy a váz eltűnjön
 const rawGoto = page.goto.bind(page);
 page.goto = async (u, o) => { const r = await rawGoto(u, o); await page.waitForFunction(() => !document.querySelector(".skeleton"), null, { timeout: 15000 }).catch(() => {}); return r; };
