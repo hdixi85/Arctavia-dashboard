@@ -104,17 +104,17 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
           </div>
         </details>
       ) : !s.researched ? <div className="tiny muted">A stúdiónak a chat a pontozáskor néz utána.</div> : null}
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
-        <span className="tiny" data-testid="scout-decision"><b>Döntés:</b> {s.decision ? <span className={`badge ${s.decision === 'erdekel' ? 'b-ok' : 'b-muted'}`}>{DEC[s.decision]}</span> : <span className="muted">még nincs</span>}{s.decidedAt ? <span className="muted"> ({s.decidedAt})</span> : null}</span>
-        {canDecide && <>
-          <button type="button" className={`btn small ${s.decision === 'erdekel' ? '' : 'ghost'}`} disabled={busy || s.decision === 'erdekel'} onClick={() => decide('erdekel')} aria-pressed={s.decision === 'erdekel'} data-testid="scout-yes">Érdekel</button>
-          <button type="button" className={`btn small ${s.decision === 'nem_erdekel' ? '' : 'ghost'}`} disabled={busy || s.decision === 'nem_erdekel'} onClick={() => decide('nem_erdekel')} aria-pressed={s.decision === 'nem_erdekel'} data-testid="scout-no">Nem érdekel</button>
-          {s.decision && <button type="button" className="btn ghost small" disabled={busy} onClick={() => decide(null)} data-testid="scout-reset">Visszavonás</button>}
-        </>}
-        {canOutreach && s.decision === 'erdekel' && !s.outreach && (
-          <button type="button" className="btn small" disabled={busy} onClick={requestOutreach} data-testid="dev-outreach-request">✉ Megkeresés</button>
-        )}
-      </div>
+      <div className="tiny" data-testid="scout-decision"><b>Döntés:</b> {s.decision ? <span className={`badge ${s.decision === 'erdekel' ? 'b-ok' : 'b-muted'}`}>{DEC[s.decision]}</span> : <span className="muted">még nincs</span>}{s.decidedAt ? <span className="muted"> ({s.decidedAt})</span> : null}</div>
+      {(canDecide || (canOutreach && s.decision === 'erdekel' && !s.outreach)) && (
+        <div className="p-actions" style={{ flexWrap: 'wrap', rowGap: 0 }}>
+          {canDecide && s.decision !== 'erdekel' && <button type="button" className="cta" disabled={busy} onClick={() => decide('erdekel')} aria-pressed={false} data-testid="scout-yes">Érdekel</button>}
+          {canOutreach && s.decision === 'erdekel' && !s.outreach && (
+            <button type="button" className="cta" disabled={busy} onClick={requestOutreach} data-testid="dev-outreach-request">✉ Megkeresés</button>
+          )}
+          {canDecide && s.decision !== 'nem_erdekel' && <button type="button" className="pbtn" disabled={busy} onClick={() => decide('nem_erdekel')} aria-pressed={false} data-testid="scout-no">Nem érdekel</button>}
+          {canDecide && s.decision && <button type="button" className="pbtn" disabled={busy} onClick={() => decide(null)} data-testid="scout-reset">Visszavonás</button>}
+        </div>
+      )}
       {canOutreach && s.outreach && (
         <div className="tiny" data-testid="dev-outreach-state"><b>Megkeresés:</b> {s.outreach.label}{s.outreach.at ? <span className="muted"> ({s.outreach.at})</span> : null}
           {' '}· <Link className="lnk" href="/jatekok/megkeresesek">Fejlesztő-megkeresések</Link></div>
@@ -140,9 +140,13 @@ function Mail({ gameId, count }: { gameId: string; count: number }) {
   };
   return (
     <div className="stack" style={{ gap: 6 }}>
-      <button type="button" className="btn ghost small" onClick={toggle} aria-expanded={open} data-testid="game-mail-toggle">
-        {open ? '▾' : '▸'} Teljes levelezés ({count} levél)
-      </button>
+      <div className="p-actions">
+        <button type="button" className="pbtn" onClick={toggle} aria-expanded={open} data-testid="game-mail-toggle">
+          {open ? '▾' : '▸'} Teljes levelezés ({count} levél)
+        </button>
+        <span className="spacer" />
+        <Link className="pbtn accent" href={`/jatekok/${gameId}`}>Adatlap ›</Link>
+      </div>
       {open && (
         <div className="stack" style={{ gap: 6 }} data-testid="game-mail">
           {err && <div className="tiny bad">{err}</div>}
@@ -164,39 +168,40 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
   return (
     <div className="gfeat" data-testid="game-cards">
       {cards.map((g) => (
-        <article key={g.id} className="fcard gfcard" data-testid="game-card">
+        <article key={g.id} className="fcard gfcard gcard" data-testid="game-card">
           <Media g={g} />
-          <div className="stack" style={{ gap: 6, padding: '10px 12px' }}>
-            <Link href={`/jatekok/${g.id}`} style={{ textDecoration: 'none', color: 'inherit' }}><b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{g.name}</b></Link>
-            {g.meta && <div className="tiny muted">{g.meta}</div>}
-            {!g.scout && g.stage && g.stage.stage < 3 && <div className="tiny muted" data-testid="game-card-stage">{stageText(g.stage)}</div>}
-            <div className="chips2">
-              {!g.scout && g.prescreen && <span className={`chip2 ${PRE[g.prescreen].cls}`}>{PRE[g.prescreen].t}</span>}
-              {g.hasDemo && <span className="chip2">demó</span>}
-              {g.qaSuggested && <Link href="/teszteles#javasolt" className="chip2 b-info" style={{ textDecoration: 'none' }} title="Build / kulcs érkezett levélben – egy kattintással kiosztható" data-testid="game-card-qa-sugg">🧪 Tesztelésre javasolt</Link>}
-              {g.steam && <span className="chip2" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
-              {g.scout && <span className="chip2" data-testid="scout-vr">{g.scout.noQuest ? (g.scout.watch ? 'VR (Steam)' : 'VR (Quest nélkül)') : 'Quest VR'}</span>}
-              {g.scout?.watch && <span className="chip2" data-testid="scout-watch">{g.scout.watch.label}{g.scout.watch.earlyAccess && g.scout.watch.label !== 'Early Access' ? ' · Early Access' : ''}</span>}
-              {g.scout?.pubCheck?.warn && <span className="chip2 b-warn" data-testid="scout-nopub">valószínűleg nincs kiadója</span>}
-              <span className="chip2">{ORIGIN[g.origin] ?? g.origin}</span>
+          <div className="gbody">
+            <Link href={`/jatekok/${g.id}`} className="p-title"><b>{g.name}</b></Link>
+            {(g.meta || (!g.scout && g.stage && g.stage.stage < 3)) && (
+              <div className="p-meta">{g.meta}{g.meta && !g.scout && g.stage && g.stage.stage < 3 ? ' · ' : ''}
+                {!g.scout && g.stage && g.stage.stage < 3 && <span data-testid="game-card-stage">{stageText(g.stage)}</span>}</div>
+            )}
+            <div className="p-tags">
+              {!g.scout && g.prescreen && <span className={`ptag ${PRE[g.prescreen].cls.replace('b-', '')}`}>{PRE[g.prescreen].t}</span>}
+              {g.hasDemo && <span className="ptag">demó</span>}
+              {g.qaSuggested && <Link href="/teszteles#javasolt" className="ptag info" style={{ textDecoration: 'none' }} title="Build / kulcs érkezett levélben – egy kattintással kiosztható" data-testid="game-card-qa-sugg">🧪 Tesztelésre javasolt</Link>}
+              {g.steam && <span className="ptag" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
+              {g.scout && <span className="ptag" data-testid="scout-vr">{g.scout.noQuest ? (g.scout.watch ? 'VR (Steam)' : 'VR (Quest nélkül)') : 'Quest VR'}</span>}
+              {g.scout?.watch && <span className="ptag" data-testid="scout-watch">{g.scout.watch.label}{g.scout.watch.earlyAccess && g.scout.watch.label !== 'Early Access' ? ' · Early Access' : ''}</span>}
+              {g.scout?.pubCheck?.warn && <span className="ptag warn" data-testid="scout-nopub">valószínűleg nincs kiadója</span>}
+              <span className="ptag">{ORIGIN[g.origin] ?? g.origin}</span>
             </div>
-            <div className="stack ginfo" style={{ gap: 4 }} data-testid="game-card-info">
-              <div className="tiny" style={{ fontWeight: 600 }}>Mit tudunk róla</div>
-              {g.mail?.summary && <div className="small" data-testid="game-card-summary">{g.mail.summary}</div>}
+            <div className="stack ginfo" data-testid="game-card-info">
+              {g.mail?.summary && <p className="p-sum" data-testid="game-card-summary">{g.mail.summary}</p>}
               {g.scout && <Scout gameId={g.id} s={g.scout} canDecide={canDecide} canOutreach={canOutreach} />}
               {g.mail && (
-                <div className="tiny" data-testid="game-card-mailcount">
+                <div className="p-line" data-testid="game-card-mailcount">
                   <b>Levélváltás:</b> {g.mail.messages} levél (tőlük {g.mail.inbound}, tőlünk {g.mail.outbound}){g.mail.threads > 1 ? `, ${g.mail.threads} levelezésben` : ''}{g.mail.lastAt ? ` · utolsó: ${g.mail.lastAt}` : ''}
                 </div>
               )}
-              <div className="tiny" data-testid="game-card-where">
+              <div className="p-line" data-testid="game-card-where">
                 <b>Hol tartunk:</b> {g.stageLabel}{g.ballLabel && g.ballLabel !== '—' ? ` · ${g.ballLabel}` : ''}
                 {g.nextStep ? ` · Következő lépés: ${g.nextStep}` : g.mail?.waitingFor ? ` · Mire várunk: ${g.mail.waitingFor}` : ''}
               </div>
-              {!g.scout && <div className="tiny" data-testid="game-card-verdict"><b>Menjünk tovább?</b> <span className={`badge gverdict ${TONE[g.verdict.tone]}`}>{g.verdict.text}</span></div>}
+              {!g.scout && <div className="p-line" data-testid="game-card-verdict"><b>Menjünk tovább?</b> <span className={`gverdict ${TONE[g.verdict.tone]}`}>{g.verdict.text}</span></div>}
             </div>
-            {g.mail && g.mail.messages > 0 && <Mail gameId={g.id} count={g.mail.messages} />}
-            <Link className="lnk small" href={`/jatekok/${g.id}`}>Adatlap</Link>
+            {g.mail && g.mail.messages > 0 ? <Mail gameId={g.id} count={g.mail.messages} />
+              : <div className="p-actions"><Link className="pbtn accent" href={`/jatekok/${g.id}`}>Adatlap ›</Link></div>}
           </div>
         </article>
       ))}

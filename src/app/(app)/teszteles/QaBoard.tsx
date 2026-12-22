@@ -44,8 +44,9 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
     <div className="stack" data-testid="qa-board">
       {msg && <div className="card small" role="status" data-testid="qa-msg">{msg}</div>}
 
-      <div className="section-title">Új tesztfeladat{preset.retestOf ? ' (újrateszt)' : ''}</div>
-      <div className="card stack" style={{ gap: 8 }} data-testid="qa-new">
+      <details className="addbox" open={!!(preset.gameId || preset.retestOf)} data-testid="qa-new-box">
+      <summary className="pbtn accent">＋ Új tesztfeladat{preset.retestOf ? ' (újrateszt)' : ''}</summary>
+      <div className="card stack" style={{ gap: 8, marginTop: 6 }} data-testid="qa-new">
         <label className="field"><span className="lbl">Játék</span>
           <select value={v.gameId} onChange={(e) => setV({ ...v, gameId: e.target.value })} data-testid="qa-new-game"><option value="">– válassz –</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
         <label className="field"><span className="lbl">Tesztelő</span>
@@ -64,6 +65,7 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
         <div className="tiny muted">A tesztelő csak ezt látja: játék neve, brief, build, link, határidő, (jóváhagyás után) a kulcs és az értékelő űrlap. Levelet, pénzügyet, tárgyalást nem.</div>
         <button className="btn primary" disabled={busy || !ok} onClick={create} data-testid="qa-new-save">Kiosztás</button>
       </div>
+      </details>
 
       {GROUPS.map(([title, sts]) => {
         const items = inbox.filter((a) => sts.includes(a.status));

@@ -1,6 +1,12 @@
-import { kapuNap, PERIOD_STARTS, PERIODS, type Period, type Theme, type ThemeVars } from './themes';
+import { kapuNap, PERIOD_STARTS, PERIODS, SECTION_PREFIXES, type Period, type Section, type Theme, type ThemeVars } from './themes';
 
-export { PERIODS, type Period };
+export { PERIODS, type Period, type Section };
+
+/** Melyik fő témához tartozik az oldal (a fejléckép miatt). */
+export function sectionOf(path: string): Section {
+  for (const [pre, sec] of SECTION_PREFIXES) if (path === pre || path.startsWith(pre + '/')) return sec;
+  return 'ma';
+}
 
 /** AZ AKTÍV ARCULAT – csak ezt a sort kell átírni a cseréhez. */
 export const ACTIVE_THEME: Theme = kapuNap;
@@ -32,7 +38,12 @@ export function themeCss(t: Theme = ACTIVE_THEME): string {
     vars.push(`--hero-sub:${ps.heroSub ?? ps.vars.heroInk}`, `--hero-img:url("${t.hero.image(p)}")`, `--hero-x:${t.hero.x}`);
     return `${sel}{${vars.join(';')};color-scheme:${ps.dark ? 'dark' : 'light'}}`;
   };
-  return [block(':root', 'del'), ...PERIODS.map((p) => block(`:root[data-period="${p}"]`, p))].join('\n');
+  // fő témánkénti fejléckép: a napszak-blokkok után, erősebb kijelölővel
+  const sec = Object.entries(t.sections ?? {}).flatMap(([k, img]) => [
+    `:root[data-section="${k}"]{--hero-img:url("${img!('del')}")}`,
+    ...PERIODS.map((p) => `:root[data-period="${p}"][data-section="${k}"]{--hero-img:url("${img!(p)}")}`),
+  ]);
+  return [block(':root', 'del'), ...PERIODS.map((p) => block(`:root[data-period="${p}"]`, p)), ...sec].join('\n');
 }
 
 /** A telefon felső sávjának színe napszakonként. */
@@ -45,7 +56,7 @@ export const themeColors = (t: Theme = ACTIVE_THEME): Record<Period, string> =>
  */
 export function themeInitScript(t: Theme = ACTIVE_THEME): string {
   const s = PERIOD_STARTS, dark = PERIODS.filter((p) => t.periods[p].dark);
-  return `(function(){try{var h=new Date().getHours(),p=h>=${s.reggel}&&h<${s.del}?'reggel':h>=${s.del}&&h<${s.delutan}?'del':h>=${s.delutan}&&h<${s.este}?'delutan':'este',d=document.documentElement;d.setAttribute('data-period',p);d.setAttribute('data-scheme',${JSON.stringify(dark)}.indexOf(p)>=0?'dark':'light');var c=${JSON.stringify(themeColors(t))}[p],m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',c);}catch(e){}})();`;
+  return `(function(){try{var h=new Date().getHours(),p=h>=${s.reggel}&&h<${s.del}?'reggel':h>=${s.del}&&h<${s.delutan}?'del':h>=${s.delutan}&&h<${s.este}?'delutan':'este',d=document.documentElement;d.setAttribute('data-period',p);d.setAttribute('data-scheme',${JSON.stringify(dark)}.indexOf(p)>=0?'dark':'light');var x=location.pathname,q=${JSON.stringify(SECTION_PREFIXES)},sec='ma';for(var i=0;i<q.length;i++){if(x===q[i][0]||x.indexOf(q[i][0]+'/')===0){sec=q[i][1];break;}}d.setAttribute('data-section',sec);var c=${JSON.stringify(themeColors(t))}[p],m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',c);}catch(e){}})();`;
 }
 
 export const isDarkPeriod = (p: Period, t: Theme = ACTIVE_THEME) => t.periods[p].dark;

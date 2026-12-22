@@ -1,5 +1,6 @@
 import { Children } from 'react';
 import Link from 'next/link';
+import { TabsIntoView } from './TabsIntoView';
 import { Bell } from './Bell';
 import { AutoBack, BackButton } from './BackButton';
 import { Icon } from './Icon';
@@ -12,6 +13,7 @@ function TopTabs({ tabs }: { tabs: Tab[] }) {
   return (
     <nav className="toptabs" aria-label="Nézetek">
       {tabs.map((t) => <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} data-testid={t.testid}>{t.label}</Link>)}
+      <TabsIntoView key={tabs.find((t) => t.active)?.href ?? ''} />
     </nav>
   );
 }
