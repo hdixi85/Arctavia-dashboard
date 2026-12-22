@@ -1190,7 +1190,7 @@ Dani 2026-12-20 (az állapotlista-szálon át, szó szerint): „Legyen egy nem 
 - **Eltérés / nyitott (Dani dönt):** a napi 25 közös a creator-megkeresésekkel (a leírás 10-es pilotot javasol); a fejlesztő-megkeresés utánkövetése – Dani 2026-12-20: „Utánkövetés 5. és 12. nap, maradjon a 25” → lásd 86.
 - Ellenőrzés: `tests/dev-outreach.test.ts` (10 teszt); e2e 34. blokk; a main (PR #102) beolvasztása után vitest 970/970, e2e 747/747. Képernyőképek: `kepernyokepek-24/`.
 
-## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – munkaágon `claude/hangasszisztens` (2026-12-20)
+## 86. Hangasszisztens 2–3. lépés: szóbeli végrehajtás (csak admin) + emlékek – ÖSSZEVONVA (PR #105, 2026-12-20; élesítés ellenőrizve)
 
 Dani (2026-12-20): „ha döntést hozok szóban mint admin akkor is csinálja meg ne kelljen utána koppintanom sehova”; „1. Mindent 2. Ok 3. Jó”; „ár stb. … ha én utasítom akkor mehet”; „Folytasd … egyszerre próbálom ki”.
 **TUDATOS ELTÉRÉS** a CLAUDE.md biztonsági szabályától („kiküldés csak rögzített felhasználói jóváhagyás után” – itt a rögzített jóváhagyás Dani kimondott „igen”-je, naplózva) és a V1.8 2.1-től („a pontos tartalom látható” – itt felolvasva).
@@ -1243,6 +1243,14 @@ Döntései itt (2026-12-20): „Privát gomb”, „Magától megy ki”, „Ige
 - A Slack-thread szöveges válaszaiból az app nem pontoz: a pontokat a 7 pontos űrlap adja (appban vagy a Slack-űrlapon).
 - „Adat kell” előszűrésnél nincs automatikus visszajelzés (ember intézi).
 - Ellenőrzés: `tests/qa-part2.test.ts` 24, `tests/autonomy.test.ts` (9 téma); mutáció 20/20. Teljes: vitest 1012/1012, e2e 771/771 (`TZ=Europe/Budapest`, a main PR #105-tel együtt); képernyőképek `kepernyokepek-25/`.
+
+## 89. Hangasszisztens – javítások Dani első próbája után – munkaágon `claude/hangasszisztens` (2026-12-21)
+
+Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyon akadozik … túl gépies”. Az ok élesben innen nem látható (külső AI módban az „Utolsó AI-hiba” nem jelenik meg).
+- Beállítások → Hangasszisztens: „Utolsó hiba” – az API / hálózat pontos üzenete (csak admin, 7 nap). A `voice_turns.error` a technikai okot tárolja.
+- 400 a `fallbacks` miatt → egyszer újra nélküle (`fallbackOff`).
+- Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
+- Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
 ## Hiánylista és ütközés-ellenőrzés (2026-12-12, a teljes V1.8 leírás újraolvasásával)
 **Ütközések (a mostani kódban):**

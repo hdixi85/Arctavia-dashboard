@@ -4,6 +4,7 @@ import { SourcesSummary, type Source } from '@/components/settings/ScoutSettings
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Icon } from '@/components/Icon';
 import type { GameListItem } from '@/lib/games';
 import { STAGE_LABEL, STAGES } from '@/lib/games/util';
 import { GameCards } from './GameCards';
@@ -66,38 +67,41 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
   const run = async (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => {
     setBusy(true); setMsg(''); const r = await fn(); setBusy(false); setMsg(r.ok ? ok(r.data) : r.data?.error ?? 'Nem sikerült.'); router.refresh();
   };
+  // hány szűrő aktív (a „Szűrők” gomb jelzése; aktív szűrőnél a panel nyitva marad)
+  const activeFilters = (scoutView ? [sp.sort, sp.q] : [sp.p, sp.s && sp.s !== 'aktiv' ? sp.s : '', sp.sort, sp.demo, sp.q]).filter(Boolean).length;
   const csv = async (file: File) => run(async () => api('/api/games/csv', 'POST', { text: await file.text() }),
     (d) => `CSV: ${d.created} új, ${d.existing} már megvolt${(d.errors as unknown[]).length ? `, ${(d.errors as unknown[]).length} hibás sor` : ''}.`);
   return (
     <div className="stack" data-testid="games">
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
-      <div className="chips2" role="tablist" aria-label="Nézet">
+      <div className="chips2 chiprow" role="tablist" aria-label="Nézet">
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
         <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
         <Link href="/jatekok/megjelenes" className="chip2" role="tab" aria-selected={false} data-testid="gview-release">Megjelenés után</Link>
         {isAdmin && <Link href="/jatekok/megkeresesek" className="chip2" role="tab" aria-selected={false} data-testid="gview-outreach">Megkeresések{outreachWaiting ? ` (${outreachWaiting})` : ''}</Link>}
       </div>
       {scoutView && <>
-        <div className="card small tiny muted" data-testid="scout-intro">
+        <details className="infobox" data-testid="scout-intro"><summary>Mi ez a lista?</summary><div className="tiny muted" style={{ marginTop: 6 }}>
           Potenciális VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
           az elmúlt 90 napban megjelent és az Early Access VR-játékok (Steamen vagy Questen – ehhez nem kell Quest-változat; a kiadójukat az app megnézi),
           YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). A YouTube / Reddit / TikTok Quest nélküli (pl. csak PC-s) VR-játéka is megjelenik, „Quest-változat nem említve” jelöléssel;
           a boltokból (Meta / SideQuest / Steam) a Quest nélküli játék, valamint a 2D app, eszköz és mod nem kerül be (lásd „Kizárva”).
           A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
           Ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
-        </div>
+        </div></details>
         <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
           {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'nyitott' ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
             {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
         </div>
-        {scoutFilter !== 'kizart' && (
-          <div className="chips2" role="group" aria-label="Állapot" data-testid="scout-watch-filter">
-            {WATCH_F.map(([k, l]) => <Link key={k || 'mind'} href={href({ allapot: k || undefined })} className={`chip2 ${(sp.allapot ?? '') === k ? 'on' : ''}`} data-testid={`scout-w-${k || 'mind'}`}>{l}</Link>)}
-          </div>
-        )}
-        {/* Dani 2026-12-21: a források kapcsolói és a Projekt-pont beállítása a Beállítások → Projektek / Játékok fülön; itt csak az állapot */}
-        <SourcesSummary sources={sources} />
       </>}
+      {scoutView && scoutFilter !== 'kizart' && (
+        <div className="chips2 chiprow" role="group" aria-label="Állapot" data-testid="scout-watch-filter">
+          {WATCH_F.map(([k, l]) => <Link key={k || 'mind'} href={href({ allapot: k || undefined })} className={`chip2 ${(sp.allapot ?? '') === k ? 'on' : ''}`} data-testid={`scout-w-${k || 'mind'}`}>{l}</Link>)}
+        </div>
+      )}
+      <details className="filters" open={activeFilters > 0} data-testid="g-filters">
+        <summary className="filters-sum"><Icon name="filter" size={18} /> Szűrők és keresés{activeFilters ? <span className="ibadge">{activeFilters}</span> : null}</summary>
+        <div className="stack filters-body" style={{ gap: 8 }}>
       {!scoutView && <>
       <div className="chips2" role="group" aria-label="Platform">
         {PLATFORM.map(([k, l]) => <Link key={k} href={href({ p: k || undefined })} className={`chip2 ${((sp.p ?? '') === k) ? 'on' : ''}`} data-testid={`gp-${k || 'mind'}`}>{l}</Link>)}
@@ -126,6 +130,8 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         <button className="btn ghost">Keresés</button>
       </form>
 
+        </div>
+      </details>
       {!scoutView && merges.length > 0 && <MergeSection merges={merges} busy={busy} run={run} />}
 
       {scoutView && scoutFilter === 'kizart' ? (
@@ -139,7 +145,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           ))}
         </section>
       ) : <>
-        <div className="sec">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
+        <div className="section-title">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
         {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
         <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} canOutreach={isAdmin} />
         {cards.length > TOP_N && (
@@ -150,8 +156,9 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         )}
       </>}
 
-      <div className="sec">Játék felvétele</div>
-      <form className="card stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
+      <details className="addbox" data-testid="add-game-box">
+      <summary className="pbtn accent"><Icon name="plus" size={18} /> Játék felvétele</summary>
+      <form className="card stack" style={{ gap: 6, marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
         <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, SideQuest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam-linknél nem kell)" aria-label="Játék neve" />
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -160,6 +167,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         </div>
         <div className="tiny muted">CSV-oszlopok: name, store_url, developer, platform, genre. Ami már megvan (store-azonosító vagy link alapján), nem duplikálódik.</div>
       </form>
+      </details>
 
       <SourcesSummary sources={sources} />
     </div>
