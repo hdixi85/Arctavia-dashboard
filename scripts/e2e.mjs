@@ -2255,6 +2255,22 @@ try {
       && Number((await one(`SELECT count(*)::int AS n FROM slack_outbox WHERE assignment_id = $1 AND kind = 'qa_main'`, [slackTask.id])).n) === 1, JSON.stringify(dup));
     await page.locator('[data-testid=qa-slack]').scrollIntoViewIfNeeded().catch(() => null);
     await page.screenshot({ path: `${SHOTS}/74-teszteles-slack.png` });
+    // 8.1/4 (Dani 2026-12-22): a tesztelő Slack-válaszai bekerülnek az űrlapba; ő ellenőrzi és küldi be
+    await db.query(`INSERT INTO qa_thread_notes (assignment_id, slack_user, user_id, is_tester, text, ts) VALUES ($1, 'U0E2ETEO', $2, true, $3, '1.1')`,
+      [slackTask.id, teoId, '1. 8\n2. 7\n3. 6\n4. 7\n5. 9\n6. 5\n8. Jó a mozgás és a hangok.\n10. nincs\n12. Ígéretes játék, de kevés a tartalom.\n14. 40 perc']);
+    await page.reload();
+    check('Slack-válaszok: a menedzser látja, hol tart (6/7 pont, mi hiányzik)', await page.isVisible('[data-testid=qa-thread-progress]:has-text("6/7 pont")') && await page.isVisible('[data-testid=qa-thread-progress]:has-text("Kereskedelmi")'));
+    await p4.goto(BASE + '/teszteles/' + slackTask.id);
+    await p4.waitForSelector('[data-testid=qa-thread-filled]', { timeout: 10000 }).catch(() => null);
+    check('Slack-válaszok: a tesztelő űrlapja kitöltve, idézettel; a hiányzó kiírva; megerősítés üres', await p4.inputValue('[data-testid=qa-f-s_gameplay]') === '8' && await p4.inputValue('[data-testid=qa-f-playtime]') === '40'
+      && await p4.isVisible('[data-testid=qa-q-s_gameplay]:has-text("1. 8")') && await p4.isVisible('[data-testid=qa-thread-filled]:has-text("Kereskedelmi")')
+      && await p4.isVisible('[data-testid=qa-live-score]:has-text("1 pont hiányzik")') && !(await p4.isChecked('[data-testid=qa-f-confirmed]')) && await p4.isDisabled('[data-testid=qa-submit]'));
+    await p4.selectOption('[data-testid=qa-f-s_commercial]', '7');
+    await p4.selectOption('[data-testid=qa-f-s_gameplay]', '9');
+    check('Slack-válaszok: javítás után a QA-pont azonnal újraszámolva (71/100)', await p4.isVisible('[data-testid=qa-live-score]:has-text("71/100")'), (await p4.textContent('[data-testid=qa-live-score]').catch(() => '')) ?? '');
+    check('Slack-válaszok: nincs vízszintes kilógás', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await p4.locator('[data-testid=qa-form]').scrollIntoViewIfNeeded().catch(() => null);
+    await p4.screenshot({ path: `${SHOTS}/74b-teszteles-slack-valasz.png`, fullPage: true });
     {
       const ev = await page.request.post(BASE + '/api/slack/events', { data: { type: 'url_verification', challenge: 'abc' } });
       const it = await page.request.post(BASE + '/api/slack/interactions', { form: { payload: '{}' } });

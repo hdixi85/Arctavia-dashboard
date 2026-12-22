@@ -9,6 +9,8 @@ import { budapestDay } from './time';
 import { budapestParts } from './tz';
 import { enqueue, enqueueStatus, enqueueThread, outboxList } from './slack/outbox';
 import { getSlackSettings, slackInUse } from './slack/settings';
+import { mergedDraft } from './qa-thread';
+import { labelOf } from './qa-thread-parse';
 
 /**
  * 8. QA & Playtesting – D1 (app) + D2 (Slack: src/lib/slack).
@@ -435,7 +437,10 @@ export async function assignmentView(id: string, u: Actor) {
   const notes = await q<{ id: string; text: string; is_tester: boolean; name: string | null; created_at: Date; edited_at: Date | null }>(
     `SELECT n.id, n.text, n.is_tester, u.name, n.created_at, n.edited_at FROM qa_thread_notes n LEFT JOIN users u ON u.id = n.user_id
      WHERE n.assignment_id = $1 AND n.deleted_at IS NULL ORDER BY n.created_at`, [id]);
-  const draft = mine && OPEN.includes(a.status) ? (await loadDraft(id))?.data ?? null : null;
+  // a mentett piszkozat + a Slack-threadbe írt válaszok (mezőnként a frissebb); a pontokat csak a tesztelő látja előre, a menedzser csak azt, hol tart
+  const md = OPEN.includes(a.status) ? await mergedDraft(id) : null;
+  const draft = mine && md && Object.keys(md.data).length ? md.data : null;
+  const thread = md?.state.hasNotes ? { dims: md.state.dims, complete: md.state.complete, missing: md.state.missing.map((k) => labelOf(k)), quotes: mine ? md.fromThread : {} } : null;
   const slack = isAdmin(u) ? { inUse: slackInUse(await getSlackSettings()), items: await outboxList(20, id) } : null;
   const keyState = !a.key_id ? 'nincs' : a.key_status === 'visszavonva' ? 'visszavonva' : !a.key_approved_at ? 'jovahagyasra_var' : a.key_status === 'bevaltva' ? 'bevaltva' : 'elerheto';
   return {
@@ -445,7 +450,7 @@ export async function assignmentView(id: string, u: Actor) {
     keyState, keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: manager ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
     report: report ? { ...report, score: qaScore(report) } : null,
     mine, manager, admin: isAdmin(u),
-    slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, slack,
+    slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, draftSaved: mine && !!md?.saved, thread, slack,
   };
 }
 export type AssignmentView = NonNullable<Awaited<ReturnType<typeof assignmentView>>>;

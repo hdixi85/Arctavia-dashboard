@@ -1334,7 +1334,7 @@ Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90
 - A Meta Quest-adat a vrdb.app oldaláról jön (HTML-feldolgozás, másodlagos forrás). Ha a Meta engedélyezett hozzáférést ad, azt érdemes használni.
 - A Steam-értékelésszám nem eladás. A pillanatképek különbsége nem feltétlenül az új értékelések száma (törlés, szűrésváltozás).
 
-## 93. Levélben kapott tesztkulcs magától a kulcstárba – munkaágon (2026-12-22)
+## 93. Levélben kapott tesztkulcs magától a kulcstárba – élesben, PR #120 (2026-12-22)
 
 Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye be a kulcstárba?” – Dani 2026-12-22: „1. Ok”.
 - `src/lib/qa-key-import.ts`, migráció 109 (`game_keys.source`, `source_message_id`, `qa_key_scans`, `qa.key_import`), worker percenként a „Tesztelésre javasolt” előtt; `PUT /api/settings/qa-key-import` (csak admin); Tesztelés → „Kulcs a levelekből” (alapból BE).
@@ -1347,7 +1347,7 @@ Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye b
 - Javítva közben: `maskKeys` a hosszú kulcslisták távolabbi sorait és az egy sorban lévő 20. utáni kulcsokat nem takarta ki.
 - Ellenőrzés: vitest 1077/1077, e2e 818/818 (a main PR #115–116-tal együtt); képernyőkép `kepernyokepek-29/`.
 
-## 94. Publisher Score 5. szabályverzió: 3 hasonló játék + becsült eladás az értékelésszámból (4. rész) – munkaágon (2026-12-22)
+## 94. Publisher Score 5. szabályverzió: 3 hasonló játék + becsült eladás az értékelésszámból (4. rész) – élesben, PR #120 (2026-12-22)
 
 Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (TUDATOS ELTÉRÉS a leírás 7. fejezetének 5–15 játékától); 2026-12-22: „a becsult eladast a review szambol lehet leszurni … steamen kb 75-100 … a metan … kb 50-75”, majd: „a Steam legyen 30–60”.
 - A Claude 5–8 jelöltet ad hasonlósági sorrendben, indokkal; az app a hivatalos boltból ellenőriz (VR-játékhoz csak VR, fizetős / F2P, ~6 évnél nem régebbi, van értékelés, egy bolt), és az első 3-at tartja meg (`pickPeers`, `ps-data.ts`). Ha mindhárom sikerjáték, a harmadik helyére gyengébb kerül. Kevesebb valódi találatnál nem tölti fel.
@@ -1356,4 +1356,15 @@ Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek
 - Becsült eladás (csak admin): értékelésszám × Steam 30–60 / Meta 50–75 (Beállítások → Projektek, átírható), sávval, „becslés, nem valódi eladási adat” felirattal. Ha van saját mért arányunk, azt használja (leírás 7.). F2P-nél nincs. Saját mérce nélkül a becslésből nem lesz pont.
 - Trend 3 játékból csak 3–7 pont lehet, gyengébb bizonyítékként. A meglévő pontokat az app azonnal újraszámolja, a Claude az új szabály szerint a következő futásokban.
 - Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
-- Ellenőrzés: vitest 1087/1087 (a teljes futás után két tesztfájl külön újrafuttatva), e2e 827/827, mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.
+- Ellenőrzés: vitest 1088/1088, e2e 833/833 (a main beolvasztása után), mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.
+
+## 95. A tesztelő Slack-válaszai → értékelő űrlap (V1.8 8.1/4) – munkaágon, még nem élesítve (2026-12-22)
+
+Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolvassa es felteszi az appba (ujraertekeli) a qa-s bemegy az appba es ellenorzi a szamolasokat ertekeket stb es valtoztat rajta ha kell. Utana megy tovabb az automatizmus.”
+- Eddig a thread-válasz csak megjegyzés volt. Most a threadben 17 sorszámozott kérdés (`src/lib/qa-thread-parse.ts`), a sorszámozott válaszokat az app azonnal az űrlapba írja (`src/lib/qa-thread.ts`), idézettel.
+- Pont csak egész 1–10; „7,5”, „8–9”, „3 perc után” nem pont. A hibaleírás 1. 2. 3. lépései nem lesznek válaszok. Csak a kijelölt tesztelő üzenete számít; szerkesztés / törlés követve.
+- Visszajelzés a threadbe: mi van meg (x/7), mi hiányzik; ha minden megvan, app-értesítés és „Ellenőrzés és beküldés az appban” gomb.
+- Kézzel mentett piszkozat és Slack-válasz közül mezőnként a frissebb számít. A „ténylegesen játszottam” soha nincs előre bejelölve; **beküldeni csak a tesztelő tud**, utána a meglévő automatizmus fut (Publisher Score, összefoglaló, fejlesztői visszajelzés).
+- Az űrlapon mezőnként a Slack-idézet, és élő „QA-pont most”. A menedzser beküldés előtt csak azt látja, hol tart (nem a pontokat).
+- Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. **Élesítés után** az ütemezett feladat promptjába be kell írni.
+- Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1103/1103, e2e 838/838, mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
