@@ -2161,6 +2161,7 @@ try {
       && !(await one(`SELECT 1 FROM audit_log WHERE details::text LIKE $1`, ['%' + TKEY + '%'])));
 
     await p4.goto(BASE + '/teszteles');
+    await p4.waitForSelector('[data-testid=qa-mine-item]', { timeout: 10000 }).catch(() => null);
     check('tesztelő: a saját feladata látszik a listában', await p4.isVisible('[data-testid=qa-mine-item]:has-text("Glacier Run")'));
     await p4.goto(BASE + '/teszteles/' + asg);
     await p4.waitForLoadState('networkidle').catch(() => null);
@@ -3006,14 +3007,8 @@ try {
     await page.click('[data-testid=cat-store_link] [data-testid=cat-dry]');
     await page.waitForSelector('[data-testid=cat-store_link][data-mode=auto][data-dry="1"]');
     check('visszaváltva próbaüzemre', (await one(`SELECT mode, dry_run FROM autonomy_categories WHERE key = 'store_link'`))?.dry_run === true);
-    const d = await one(`SELECT d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
-      WHERE d.status = 'aktiv' AND t.state = 'valaszra_var' AND t.category = 'normal' AND NOT t.internal AND t.hidden_at IS NULL AND t.ai_pending_at IS NULL AND NOT t.no_reply_suggested
-        AND d.risk_flags = '{}' AND NOT ('penzugy' = ANY(d.tags)) AND d.decision_deadline IS NULL AND NOT d.ai_fallback AND d.source <> 'kezi'
-        AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var')
-        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo')
-        AND NOT EXISTS (SELECT 1 FROM send_approvals a JOIN send_jobs j ON j.approval_id = a.id WHERE a.draft_id = d.id) ORDER BY t.created_at LIMIT 1`)
-      ?? await (async () => {
-        // ha a korábbi lépések minden tervezetet elküldtek: saját, friss levél + választerv a próbaüzemhez
+    // mindig saját, friss levél + választerv – a megmaradt mintatervezetek közt jogi / kézi is lehet, amit az app helyesen nem küld magától
+    const d = await (async () => {
         await db.query(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, from_name, to_addrs, cc_addrs, subject, body_text, headers, sent_at, unread)
           VALUES ('e2e-auto-1', 't-e2e-auto', 'in', 'ivy@emberlight.example', 'Ivy', '{info@arctavia.games}', '{}', 'Emberlight – store link', 'Hi, here is our pitch for Emberlight.', '{}', now(), true)`);
         execSync(`npx tsx -e "import('./src/lib/inbox.ts').then(m => m.syncInbox()).then(() => process.exit(0))"`, { stdio: 'pipe' });
