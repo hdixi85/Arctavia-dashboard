@@ -1338,9 +1338,22 @@ Tesztek: `tests/thread-media.test.ts` (3) + e2e (Ma, válaszra vár lista); a 90
 
 Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye be a kulcstárba?” – Dani 2026-12-22: „1. Ok”.
 - `src/lib/qa-key-import.ts`, migráció 109 (`game_keys.source`, `source_message_id`, `qa_key_scans`, `qa.key_import`), worker percenként a „Tesztelésre javasolt” előtt; `PUT /api/settings/qa-key-import` (csak admin); Tesztelés → „Kulcs a levelekből” (alapból BE).
-- Csak az élesítés / bekapcsolás után érkező, játékhoz kötött, nem rejtett, nem belső levelezés bejövő levele; idézett sor nem számít; melléklet nem.
+- **Régi levelek is** (Dani 2026-12-22: „A regieket is kuldje ki es tegye be”): az élesítéskor egyszer minden eddigi levelet átnéz; a 3 napnál régebbi levél kulcsánál kiírja, hogy lehet, hogy már beváltották; a „Tesztelésre javasolt” sorba a 30 napnál régebbi levél is bekerül, ha a kulcsa most lett meg. Ki- és visszakapcsolás után csak az újak.
+- Javítva: „amit mi küldtünk ki” – a fejlesztőnek írt válaszunkban idézett kulcs és a kollégának továbbított levél nem számít annak (különben a régi kulcsok nagy része kimaradt volna); csak ha a kulcs már a bejövő levél előtt nálunk volt, vagy külső harmadiknak ment.
+- Játékhoz kötött, nem rejtett, nem belső levelezés bejövő levele; idézett sor nem számít; melléklet nem.
 - Nem veszi át, de szól: a levél szerint nem működő / lejárt / felhasznált kulcs; másik ismert játék neve a kulcs mellett. Csendben kihagyja: amit mi küldtünk ki, ami már a kulcstárban van (visszavont is), creator-megkeresésre jött válasz.
 - A levelezés másik játékhoz kerül → a szabad kulcs is; leválasztva / elrejtve → kikerül. A 12 órás kiadás a lejáratkor ezt is ellenőrzi.
 - A kulcs titkosítva tárolódik; értesítésben, naplóban, a Claude-nak nincs. A kiadás szabályai nem változtak (admin vagy 12 órás, leállítható javaslat).
 - Javítva közben: `maskKeys` a hosszú kulcslisták távolabbi sorait és az egy sorban lévő 20. utáni kulcsokat nem takarta ki.
 - Ellenőrzés: vitest 1077/1077, e2e 818/818 (a main PR #115–116-tal együtt); képernyőkép `kepernyokepek-29/`.
+
+## 94. Publisher Score 5. szabályverzió: 3 hasonló játék + becsült eladás az értékelésszámból (4. rész) – munkaágon (2026-12-22)
+
+Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek” (TUDATOS ELTÉRÉS a leírás 7. fejezetének 5–15 játékától); 2026-12-22: „a becsult eladast a review szambol lehet leszurni … steamen kb 75-100 … a metan … kb 50-75”.
+- A Claude 5–8 jelöltet ad hasonlósági sorrendben, indokkal; az app a hivatalos boltból ellenőriz (VR-játékhoz csak VR, fizetős / F2P, ~6 évnél nem régebbi, van értékelés, egy bolt), és az első 3-at tartja meg (`pickPeers`, `ps-data.ts`). Ha mindhárom sikerjáték, a harmadik helyére gyengébb kerül. Kevesebb valódi találatnál nem tölti fel.
+- Táblázat a levél oldalán (Publisher Score) és a játék adatlapján (Admin / Csapattag): értékelésszám, pozitív arány, ár, kor, bolt, miért hasonló, piaci esély / fő kockázat (szám nélkül), bolti link; a döntési kártyán a nevek.
+- „Nem hasonló” (Admin / Csapattag; `ps_peer_exclusions`, migráció 110, `POST /api/similar-games`): a tartalék lép be, a pont újraszámolódik; ha 3 alá csökken, a Claude egyszer újat keres. Visszavonható.
+- Becsült eladás (csak admin): értékelésszám × Steam 75–100 / Meta 50–75 (Beállítások → Projektek, átírható), sávval, „becslés, nem valódi eladási adat” felirattal. Ha van saját mért arányunk, azt használja (leírás 7.). F2P-nél nincs. Saját mérce nélkül a becslésből nem lesz pont.
+- Trend 3 játékból csak 3–7 pont lehet, gyengébb bizonyítékként. A meglévő pontokat az app azonnal újraszámolja, a Claude az új szabály szerint a következő futásokban.
+- Javítva közben: hiányos saját eladási adat (1 eladás / értékelés alatt, vagy a megjelenés után 2 hónapnál később kezdődik) nem ad arányt – különben irreálisan alacsony becslés jönne ki; régi, hiányos pont-adat nem borítja fel a játék oldalát.
+- Ellenőrzés: vitest 1087/1087 (a teljes futás után két tesztfájl külön újrafuttatva), e2e 827/827, mutáció 6/6; képernyőképek `kepernyokepek-30/`. Valódi bolttal és valódi Slackkel még nincs kipróbálva.

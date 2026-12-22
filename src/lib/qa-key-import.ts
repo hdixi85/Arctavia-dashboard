@@ -1,5 +1,6 @@
 import { audit } from './audit';
 import { q, q1, tx } from './db';
+import { isTeamAddress, normEmail } from './email';
 import { ConflictError } from './errors';
 import { detectKeysWithContext } from './keys';
 import { isAdmin, type Who } from './permissions';
@@ -8,8 +9,9 @@ import { isStopped } from './stops';
 
 /**
  * 8. QA – a fejlesztő levelében érkezett tesztkulcs magától a kulcstárba kerül (migráció 109; Dani 2026-12-22: „1. Ok”).
- *  - Csak a bekapcsolás (élesítés) után érkezett, játékhoz kötött, nem belső levelezés bejövő levele; az idézett (korábbi) sorok nem számítanak.
- *  - Kihagyja: amit mi küldtünk ki (pl. creatornak adott kulcs visszaidézve), amiről a levél azt írja, hogy nem működik / lejárt / felhasznált,
+ *  - Játékhoz kötött, nem belső levelezés bejövő levele; az idézett (korábbi) sorok nem számítanak. Az élesítéskor a RÉGI leveleket is átnézi
+ *    (Dani 2026-12-22: „A regieket is kuldje ki es tegye be”) – ezeket lehet, hogy már beváltotta valaki, ezért az értesítés ezt külön írja.
+ *  - Kihagyja: amit mi küldtünk ki (pl. creatornak adott kulcs visszaidézve; a saját válaszunkban idézett fejlesztői kulcs nem ilyen), amiről a levél azt írja, hogy nem működik / lejárt / felhasznált,
  *    és ami mellett egy másik ismert játék neve áll – ezekről szól, ember dönt.
  *  - A kulcs csak titkosítva tárolódik; naplóba, értesítésbe, a Claude-nak nem kerül. A kiadás szabályai nem változnak
  *    (Admin jóváhagyása vagy a 12 órás, leállítható javaslat – qa-key-auto.ts).
@@ -58,6 +60,21 @@ export function namesOtherGame(context: string, own: string[], others: string[])
   return others.some((o) => { const n = norm(o); return n.length >= 6 && t.includes(n) && !mine.includes(n); });
 }
 
+/**
+ * Mi adtuk-e ki ezt a kulcsot. Igen, ha egy kimenő levelünkben már a bejövő levél ELŐTT szerepelt, vagy utána olyan külső címre ment, aki nem
+ * résztvevője a bejövő levélnek (pl. creatornak továbbadva). A fejlesztőnek írt válaszunk, amely alul idézi az ő levelét, és a kollégáknak
+ * továbbított levél nem számít (2026-12-22: élesben a régi kulcsok nagy részét ez tévesen kihagyta volna).
+ */
+async function sentByUs(code: string, inbound: { id: string; sent_at: Date; people: string[] }): Promise<boolean> {
+  const outs = await q<{ before: boolean; rcpt: string[] }>(`SELECT o.sent_at < $2::timestamptz AS before, o.to_addrs || o.cc_addrs || o.bcc_addrs AS rcpt
+    FROM mail_messages o WHERE o.direction = 'out' AND position($1 in o.body_text) > 0`, [code, inbound.sent_at]);
+  const known = new Set(inbound.people.map(normEmail));
+  return outs.some((o) => o.before || o.rcpt.some((a) => a.trim() && !isTeamAddress(a) && !known.has(normEmail(a))));
+}
+
+/** Ennél régebbi levél kulcsánál figyelmeztetünk: lehet, hogy már beváltották. */
+const OLD_DAYS = 3;
+
 const PLATFORM: Record<'Steam' | 'Quest' | 'ismeretlen', KeyPlatform> = { Steam: 'steam', Quest: 'meta_quest', ismeretlen: 'egyeb' };
 const PLATFORM_LABEL: Record<string, string> = { steam: 'Steam', meta_quest: 'Meta Quest', egyeb: 'platform nem derült ki' };
 
@@ -92,10 +109,11 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
   const s = await keyImportSettings();
   if (!s.enabled || !s.since || await isStopped('workers')) return { added: 0, skipped: 0, undone: 0 };
   const undone = await followThreads();
-  const rows = await q<{ id: string; game_id: string; name: string; aliases: string[]; body: string }>(
-    `SELECT m.id, t.game_id, g.name, g.aliases, m.body_text AS body
+  const rows = await q<{ id: string; game_id: string; name: string; aliases: string[]; body: string; sent_at: Date; old: boolean; people: string[] }>(
+    `SELECT m.id, t.game_id, g.name, g.aliases, m.body_text AS body, m.sent_at, m.sent_at < now() - make_interval(days => ${OLD_DAYS}) AS old,
+        array_remove(ARRAY[m.from_addr, m.reply_to] || m.to_addrs || m.cc_addrs, NULL) AS people
        FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id JOIN games g ON g.id = t.game_id
-      WHERE m.direction = 'in' AND NOT m.is_automated AND m.sent_at >= $1::timestamptz AND m.sent_at > now() - interval '30 days'
+      WHERE m.direction = 'in' AND NOT m.is_automated AND m.sent_at >= $1::timestamptz
         AND t.hidden_at IS NULL AND NOT t.internal AND g.deleted_at IS NULL AND g.merged_into IS NULL AND g.origin <> 'versenytars'
         AND NOT EXISTS (SELECT 1 FROM qa_key_scans x WHERE x.message_id = m.id AND x.game_id = t.game_id)
         AND NOT EXISTS (SELECT 1 FROM outreach_drafts o WHERE o.reply_thread_id = t.id)
@@ -103,7 +121,7 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
   if (!rows.length) return { added: 0, skipped: 0, undone };
   let others: { id: string; name: string; aliases: string[] }[] | null = null;
   let added = 0, skipped = 0;
-  const done = new Map<string, { name: string; platforms: Map<string, number> }>();
+  const done = new Map<string, { name: string; platforms: Map<string, number>; old: boolean }>();
   const ask = new Map<string, Set<SkipReason>>();
   for (const r of rows) {
     const found = detectKeysWithContext(r.body ?? '');
@@ -114,7 +132,7 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
       if (looksDead(k.context)) { skipOne('nem_mukodik'); continue; }
       others ??= await q(`SELECT id, name, aliases FROM games WHERE merged_into IS NULL AND deleted_at IS NULL`);
       if (namesOtherGame(k.context, [r.name, ...r.aliases], others.filter((o) => o.id !== r.game_id).flatMap((o) => [o.name, ...o.aliases]))) { skipOne('masik_jatek'); continue; }
-      if (await q1(`SELECT 1 AS x FROM mail_messages WHERE direction = 'out' AND position($1 in body_text) > 0 LIMIT 1`, [k.code])) { skipOne('mi_kuldtuk'); continue; }
+      if (await sentByUs(k.code, r)) { skipOne('mi_kuldtuk'); continue; }
       ok.push({ code: k.code, platform: PLATFORM[k.platform] });
     }
     const n = await tx(async (c) => {
@@ -130,11 +148,14 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
           ON CONFLICT (game_id, key_hash) DO NOTHING RETURNING id`, [r.game_id, k.platform, e.box, e.hint, e.hash, r.id]);
         if (!res.rows.length) { skipOne('mar_megvan'); continue; }
         ins++;
-        const d = done.get(r.game_id) ?? { name: r.name, platforms: new Map() };
+        const d = done.get(r.game_id) ?? { name: r.name, platforms: new Map(), old: false };
+        d.old ||= r.old;
         d.platforms.set(k.platform, (d.platforms.get(k.platform) ?? 0) + 1);
         done.set(r.game_id, d);
       }
       await c.query(`UPDATE qa_key_scans SET added = $2, skipped = $3 WHERE message_id = $1`, [r.id, ins, JSON.stringify(skip)]);
+      // a „Tesztelésre javasolt” sorban ne maradjon a régi kérés („tedd a kulcstárba”)
+      if (ins) await c.query(`UPDATE qa_suggestions SET auto_note = $2 WHERE message_id = $1 AND status = 'nyitott'`, [r.id, importedNote(ins, r.old)]);
       if (ins) await audit({ userId: null, action: 'qa_keys_imported', entityType: 'game', entityId: r.game_id, details: { added: ins, messageId: r.id } }, c);
       return ins;
     });
@@ -143,7 +164,7 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
     for (const why of ['nem_mukodik', 'masik_jatek'] as const) if (skip[why]) ask.set(r.name, (ask.get(r.name) ?? new Set()).add(why));
   }
   if (done.size) {
-    const list = [...done.values()].map((d) => `${d.name}: ${[...d.platforms].map(([p, n]) => `${n} kulcs (${PLATFORM_LABEL[p] ?? p})`).join(', ')}`);
+    const list = [...done.values()].map((d) => `${d.name}: ${[...d.platforms].map(([p, n]) => `${n} kulcs (${PLATFORM_LABEL[p] ?? p})`).join(', ')}${d.old ? ' – régebbi levélből, lehet, hogy már beváltották' : ''}`);
     await notifyManagers('Tesztkulcs érkezett – a kulcstárba tettem', `${list.slice(0, 3).join('; ')}${list.length > 3 ? ` és még ${list.length - 3} játék` : ''}. A tesztelő kiosztását a Tesztelés oldalon találod.`, '/teszteles#javasolt');
   }
   if (ask.size) {
@@ -152,6 +173,9 @@ export async function importKeysFromMail(limit = 100): Promise<{ added: number; 
   }
   return { added, skipped, undone };
 }
+
+/** A „Tesztelésre javasolt” sor szövege átvett kulcsnál. */
+export const importedNote = (n: number, old: boolean) => `A levélben érkezett ${n === 1 ? 'kulcs' : `${n} kulcs`} már a kulcstárban van.${old ? ' Régebbi levélből jött: lehet, hogy már beváltották.' : ''}`;
 
 /** Az átvett kulcsok száma levelenként (a „Tesztelésre javasolt” szövegéhez). */
 export async function importedCount(messageId: string): Promise<number> {

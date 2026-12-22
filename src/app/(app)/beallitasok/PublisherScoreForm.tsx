@@ -10,6 +10,8 @@ const TH = [
   ['automationMin', 'Automation Score küszöb (0–100)'], ['capacityHoursMonth', 'Automatizált játék: max. emberóra / hó'],
   ['premiumUsd', 'Prémium-határ: az Arctaviára jutó profit az első 12 hónapban (USD)'], ['bandPct', 'Sáv a határ körül (±%) – ebben mindig te döntesz'],
 ] as const;
+/** Becsült eladás: eladott darab egy értékelésre (Dani 2026-12-22); csak ha saját arány nincs. */
+const SPR = [['sprSteamMin', 'Steam – legalább'], ['sprSteamMax', 'Steam – legfeljebb'], ['sprQuestMin', 'Meta Quest – legalább'], ['sprQuestMax', 'Meta Quest – legfeljebb']] as const;
 const AN: [AnchorKey, string, string][] = [
   ['reviewsSteam', 'Piac / közönség mérce – Steam-értékelésszám', 'saját játékaink mediánja'],
   ['reviewsQuest', 'Piac / közönség mérce – Quest-értékelésszám', 'saját játékaink mediánja'],
@@ -27,12 +29,12 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
   stats: { total: number; ready: number; ready_kell: number; kell: number; nem_kell: number; tovabbi: number; against: number };
   proposals?: { elfogadva: number; felulbiralva: number; magatol: number; nyitott: number } }) {
   const router = useRouter();
-  const [t, setT] = useState<Record<string, string>>(Object.fromEntries(TH.map(([k]) => [k, String(s[k])])));
+  const [t, setT] = useState<Record<string, string>>(Object.fromEntries([...TH, ...SPR].map(([k]) => [k, String(s[k])])));
   const [a, setA] = useState<Record<string, string>>(Object.fromEntries(AN.map(([k]) => [k, s.anchors[k] === null ? '' : String(s.anchors[k])])));
   const [msg, setMsg] = useState<{ t: 'ok' | 'bad'; m: string } | null>(null);
   const save = async () => {
     setMsg(null);
-    const th = Object.fromEntries(TH.map(([k]) => [k, toNum(t[k])]));
+    const th = Object.fromEntries([...TH, ...SPR].map(([k]) => [k, toNum(t[k])]));
     const an = Object.fromEntries(AN.map(([k]) => [k, toNum(a[k])]));
     if ([...Object.values(th), ...Object.values(an)].some((x) => x !== null && !Number.isFinite(x)) || Object.values(th).some((x) => x === null)) return setMsg({ t: 'bad', m: 'Csak számot írj be; a küszöbök kötelezők.' });
     const r = await api<{ error?: string }>('/api/settings/publisher-score', 'PUT', { ...th, anchors: an });
@@ -43,6 +45,12 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
     <div className="stack" data-testid="ps-settings">
       <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
+        <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
+          <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
+      ))}
+      <div className="lbl">Becsült eladás: hány eladott darab jut 1 értékelésre</div>
+      <div className="small muted">A te számaid (2026-12-22): Steam 75–100, Meta Quest 50–75. Feltételezés, nem mért adat – amint van elég saját eladási adatunk, az app a saját arányunkat használja helyette. F2P-játéknál nem számol eladást.</div>
+      {SPR.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
       ))}

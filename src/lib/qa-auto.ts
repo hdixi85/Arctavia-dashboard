@@ -4,7 +4,7 @@ import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
 import { insertAssignment, notifyManagers } from './qa';
-import { importedCount } from './qa-key-import';
+import { importedCount, importedNote } from './qa-key-import';
 import { enqueue } from './slack/outbox';
 import { isStopped } from './stops';
 
@@ -159,13 +159,15 @@ export async function saveProfile(userId: string, p: Partial<ProfileInput>, u: W
 // ---------------------------------------------------------------------------------------------
 // „Tesztelésre javasolt” – felismerés (worker) és döntés
 // ---------------------------------------------------------------------------------------------
-/** Új javaslatok a friss (30 napon belüli) bejövő levelekből. Egy játékhoz legfeljebb egy nyitott javaslat. */
+/** Új javaslatok a friss (30 napon belüli) bejövő levelekből – és a régiekből, ha a kulcsuk most került a kulcstárba. Egy játékhoz legfeljebb egy nyitott javaslat. */
 export async function scanQaSuggestions(limit = 150): Promise<number> {
-  const rows = await q<{ message_id: string; thread_id: string; game_id: string; game_name: string; body: string; names: string[] }>(
-    `SELECT m.id AS message_id, m.thread_id, t.game_id, g.name AS game_name, m.body_text AS body,
+  const rows = await q<{ message_id: string; thread_id: string; game_id: string; game_name: string; body: string; names: string[]; old: boolean }>(
+    `SELECT m.id AS message_id, m.thread_id, t.game_id, g.name AS game_name, m.body_text AS body, m.sent_at < now() - interval '3 days' AS old,
         coalesce((SELECT array_agg(a->>'name') FROM jsonb_array_elements(m.attachments) a), '{}') AS names
        FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id JOIN games g ON g.id = t.game_id
-      WHERE m.direction = 'in' AND NOT m.is_automated AND m.sent_at > now() - interval '30 days'
+      WHERE m.direction = 'in' AND NOT m.is_automated 
+        -- 30 napnál régebbi levél csak akkor, ha a kulcsa most került a kulcstárba, és még szabad (Dani 2026-12-22: „A regieket is kuldje ki”)
+        AND (m.sent_at > now() - interval '30 days' OR EXISTS (SELECT 1 FROM game_keys k WHERE k.source_message_id = m.id AND k.status = 'szabad'))
         AND t.hidden_at IS NULL AND NOT t.internal AND g.deleted_at IS NULL AND g.merged_into IS NULL AND g.origin <> 'versenytars'
         AND NOT EXISTS (SELECT 1 FROM qa_suggestions s WHERE s.message_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM qa_suggestions s WHERE s.game_id = t.game_id AND (s.status = 'nyitott' OR s.decided_at > m.sent_at OR s.created_at > m.sent_at))
@@ -182,7 +184,7 @@ export async function scanQaSuggestions(limit = 150): Promise<number> {
     seen.add(r.game_id);
     const ins = await q(`INSERT INTO qa_suggestions (game_id, thread_id, message_id, access, build_url, auto_note) VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT DO NOTHING RETURNING id`, [r.game_id, r.thread_id, r.message_id, acc.access, acc.buildUrl,
-      imported ? `A levélben érkezett ${imported === 1 ? 'kulcs' : `${imported} kulcs`} már a kulcstárban van.` : acc.access === 'link' && acc.alsoKey ? 'Kulcs is érkezett a levélben – tedd a kulcstárba.' : acc.access === 'kulcs' ? 'Tedd a kulcsot a kulcstárba, és hagyd jóvá a kiadását.' : acc.access === 'melleklet' ? 'A mellékletet az app nem futtatja: tedd elérhetővé a tesztelőnek (pl. megosztott mappa), és add meg a linket.' : '']);
+      imported ? importedNote(imported, r.old) : acc.access === 'link' && acc.alsoKey ? 'Kulcs is érkezett a levélben – tedd a kulcstárba.' : acc.access === 'kulcs' ? 'Tedd a kulcsot a kulcstárba, és hagyd jóvá a kiadását.' : acc.access === 'melleklet' ? 'A mellékletet az app nem futtatja: tedd elérhetővé a tesztelőnek (pl. megosztott mappa), és add meg a linket.' : '']);
     if (ins.length) { created++; if (!imported) tell.push(r.game_name); }
   }
   if (tell.length) {

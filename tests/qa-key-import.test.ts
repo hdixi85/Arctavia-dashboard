@@ -28,18 +28,17 @@ beforeEach(async () => {
   mark = { id: u.find((x) => x.email === 'mark.ablonczy@arctavia.games')!.id, role: 'csapattag', tabs: [] };
   tester = { id: (await q1<{ id: string }>(`INSERT INTO users (email, name, password_hash, role) VALUES ('teszt1@example.com', 'Teszt Elek', 'x', 'tesztelo') RETURNING id`))!.id, role: 'tesztelo', tabs: [] };
   game = await createGame({ name: 'Frost Arena', origin: 'kezi', platforms: ['Quest'], vr: true });
-  await q(`UPDATE app_settings SET value = jsonb_set(value, '{since}', to_jsonb((now() - interval '1 hour')::text)) WHERE key = 'qa.key_import'`);
   await q(`DELETE FROM notifications`);
 });
 afterAll(closePool);
 
-async function mail(body: string, o: { gameId?: string | null; minutesAgo?: number; dir?: 'in' | 'out'; threadId?: string; automated?: boolean } = {}) {
+async function mail(body: string, o: { from?: string; to?: string[]; gameId?: string | null; minutesAgo?: number; dir?: 'in' | 'out'; threadId?: string; automated?: boolean } = {}) {
   const n = ++seq;
   const th = o.threadId ?? (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id) VALUES ('demo', $1, 'Our VR game', $2) RETURNING id`,
     [`ki-${n}`, o.gameId === undefined ? game : o.gameId]))!.id;
   const m = (await q1<{ id: string }>(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, is_automated, sent_at)
-    VALUES ($1, $2, $3, 'dev@studio.example', 'Dev', '{info@arctavia.games}', 'Our VR game', $4, $5, now() - make_interval(mins => $6)) RETURNING id`,
-    [th, `ki-m-${n}`, o.dir ?? 'in', body, o.automated ?? false, o.minutesAgo ?? 5]))!.id;
+    VALUES ($1, $2, $3, $7, 'Dev', $8, 'Our VR game', $4, $5, now() - make_interval(mins => $6)) RETURNING id`,
+    [th, `ki-m-${n}`, o.dir ?? 'in', body, o.automated ?? false, o.minutesAgo ?? 5, o.from ?? (o.dir === 'out' ? 'info@arctavia.games' : 'dev@studio.example'), o.to ?? (o.dir === 'out' ? ['dev@studio.example'] : ['info@arctavia.games'])]))!.id;
   return { threadId: th, messageId: m };
 }
 const vault = () => q<{ id: string; game_id: string; platform: string; key_hint: string; key_box: string; source: string; source_message_id: string | null; status: string }>(
@@ -100,8 +99,10 @@ describe('Átvétel a kulcstárba', () => {
     expect((await revealKey(a.id, tester)).key).toBe(K1);
   });
 
-  it('nem veszi át: régi levél, automatikus levél, idézett sor, játék nélküli / rejtett / belső levelezés, kimenő levél', async () => {
-    await mail(`Steam key: ${K1}`, { minutesAgo: 90 });                                           // a bekapcsolás előtti
+  it('nem veszi át: a ki- és visszakapcsolás előtti levél, automatikus levél, idézett sor, játék nélküli / rejtett / belső levelezés, kimenő levél', async () => {
+    await setKeyImport(false, admin); await setKeyImport(true, admin);
+    await mail(`Steam key: ${K1}`, { minutesAgo: 90 });                                           // a visszakapcsolás előtti
+    await q(`UPDATE app_settings SET value = jsonb_set(value, '{since}', to_jsonb((now() - interval '1 hour')::text)) WHERE key = 'qa.key_import'`);
     await mail(`Steam key: ${K1}`, { automated: true });
     await mail(`Thanks!\n> Steam key: ${K1}`);
     await mail(`Steam key: ${K1}`, { gameId: null });
@@ -126,7 +127,7 @@ describe('Átvétel a kulcstárba', () => {
 
     await q(`DELETE FROM notifications`);
     const ours = 'OURS1-KEYS2-SENT3', dup = 'DUPL1-KEYS2-HAVE3';
-    await mail(`Your Steam key: ${ours}`, { dir: 'out' });
+    await mail(`Your Steam key: ${ours}`, { dir: 'out', minutesAgo: 60, to: ['creator@tube.example'] });
     await addKeys({ gameId: game, platform: 'steam', keys: dup }, admin);
     await revokeKey((await listKeys(admin))[0].id, admin);
     await mail(`Hey, the Steam key you sent: ${ours}`);
@@ -148,6 +149,48 @@ describe('Átvétel a kulcstárba', () => {
     expect((await importKeysFromMail()).added).toBe(0);
     await setStop('workers', false, admin, '');
     expect((await importKeysFromMail()).added).toBe(1);
+  });
+});
+
+describe('Régi levelek (Dani 2026-12-22: „A regieket is kuldje ki es tegye be”)', () => {
+  const DAY = 1440;
+  it('az élesítéskor a régi levél kulcsa is bekerül (jelzi, hogy lehet már beváltott), egyszer; utána „Tesztelésre javasolt” is lesz', async () => {
+    expect(new Date((await keyImportSettings()).since!).getFullYear()).toBeLessThan(2001);
+    await mail(`Hi, a Quest build key: ${K1}`, { minutesAgo: 60 * DAY });
+    await mail('Our new build is on Steam, no key yet.', { minutesAgo: 60 * DAY, gameId: await createGame({ name: 'Old Quest', origin: 'kezi' }) });
+    expect((await importKeysFromMail()).added).toBe(1);
+    expect((await importKeysFromMail()).added).toBe(0);
+    expect((await notes())[0].body).toMatch(/lehet, hogy már beváltották/);
+    expect(await scanQaSuggestions()).toBe(1);                                                      // a kulcs nélküli régi levélből nem lesz javaslat
+    expect((await openSuggestions(admin))[0].auto_note).toMatch(/kulcstárban van.*beváltották/);
+    await q(`DELETE FROM notifications`);
+    await mail(`Steam key: ${K2}`);
+    await importKeysFromMail();
+    expect((await notes())[0].body).not.toMatch(/beváltották/);                                     // friss levélnél nincs figyelmeztetés
+  });
+
+  it('a válaszunkban idézett és a kollégának továbbított kulcs a fejlesztőé marad; a creatornak továbbadott már nem', async () => {
+    const m = await mail(`Steam key: ${K1}`, { minutesAgo: 10 * DAY });
+    await mail(`Thanks, we will test it!\n\nOn Monday Dev wrote:\n> Steam key: ${K1}`, { dir: 'out', threadId: m.threadId, minutesAgo: 9 * DAY });
+    await mail(`FYI\nSteam key: ${K1}`, { dir: 'out', to: ['kollega@xrealgames.com'], minutesAgo: 8 * DAY });
+    await mail(`Steam key: ${K2}`, { minutesAgo: 10 * DAY });
+    await mail(`Your key: ${K2}`, { dir: 'out', to: ['creator@tube.example'], minutesAgo: 9 * DAY });
+    expect(await importKeysFromMail()).toMatchObject({ added: 1, skipped: 1 });
+    expect((await vault())[0].source_message_id).toBe(m.messageId);
+    // mi küldtük neki először, ő írja vissza → a miénk, nem kerül be
+    const ours = 'OURS1-KEYS2-SENT3';
+    await mail(`Your Steam key: ${ours}`, { dir: 'out', to: ['dev@studio.example'], minutesAgo: 7 * DAY });
+    await mail(`Thanks! I redeemed the Steam key ${ours}`, { minutesAgo: 6 * DAY });
+    await mail(`One more thing about the Steam key: ${ours}`, { minutesAgo: 5 * DAY });
+    expect((await importKeysFromMail()).added).toBe(0);
+  });
+
+  it('a már nyitott javaslat szövege frissül („tedd a kulcstárba” helyett „már a kulcstárban van”)', async () => {
+    await mail(`Our new build is ready to test, Steam key: ${K1}`);
+    expect(await scanQaSuggestions()).toBe(1);
+    expect((await openSuggestions(admin))[0].auto_note).not.toMatch(/kulcstárban van/);
+    await importKeysFromMail();
+    expect((await openSuggestions(admin))[0].auto_note).toMatch(/már a kulcstárban van/);
   });
 });
 

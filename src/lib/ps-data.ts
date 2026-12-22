@@ -5,8 +5,9 @@ import { questData, steamData } from './market/sources';
 /**
  * Publisher Score 2 – adatból számolt tények (V1.8 9., 7., 10.; Dani 2026-12-16).
  *  - Mérce: a saját játékaink (BIZALMAS – a számok csak adminnak látszanak) → javaslat; az admin a Beállításokban felülírhatja („a és b keveréke”).
- *  - Az értékelésszám SOHA nem eladás: darabszámot csak a saját, azonos boltból számolt arányunkkal becsülünk (eladott darab / értékelés),
- *    sávval (a saját játékok közti legkisebb–legnagyobb arány). Egyetemes szorzó nincs (leírás 7.).
+ *  - Az értékelésszám SOHA nem eladás: darabszámot a saját, azonos boltból számolt arányunkkal becsülünk (eladott darab / értékelés),
+ *    sávval (a saját játékok közti legkisebb–legnagyobb arány). Ha saját arány nincs: a beállított feltételezés (SALES_PER_REVIEW, Dani 2026-12-22) –
+ *    a leírás 7. szerint adathiánynál csak széles, kiírt feltételezés lehet; ezért mindenhol „feltételezés” felirattal és sávval látszik.
  *  - F2P-nél értékelésből nem becslünk: csak a fejlesztő idézett adataiból (havi játékos, fizetők aránya, költés).
  *  - A pontozás log skálán: a mércével egyező szint = 5, kétszeres = 7,5, négyszeres = 10, fele = 2,5, negyede = 0 (induló szabály, pilot után kalibrálandó).
  */
@@ -14,6 +15,11 @@ export type Store = 'steam' | 'quest';
 export const MIN_REVIEWS_FOR_RATIO = 50;    // ennél kevesebb értékelésnél az arány zajos – nem kalibrálunk belőle
 export const MAX_PEER_AGE_YEARS = 6;        // ennél régebbi összehasonlító játék élettartam-adata torzít – kihagyjuk
 export const MIN_PEERS = 3;
+/** 5. szabályverzió (Dani 2026-12-20: „Eleg 3 hasonlo jatek”): pontosan ennyi, a leghasonlóbb játék látszik és számít. */
+export const PEER_COUNT = 3;
+export type Range = { min: number; max: number };
+/** Eladott darab egy értékelésre – Dani 2026-12-22: „steamen kb 75-100 … a metan … kb 50-75”. Az admin a Beállításokban átírhatja. */
+export const SALES_PER_REVIEW: Record<Store, Range> = { steam: { min: 75, max: 100 }, quest: { min: 50, max: 75 } };
 export const SELF_CLAIM_CAP = 7;            // a fejlesztő igazolatlan állítása legfeljebb 7 pont
 export const QA_CRITICAL_CAP = 4;           // kritikus QA-hiba mellett a minőség legfeljebb 4 (induló szabály)
 const STORE_TTL_DAYS = 7;
@@ -53,34 +59,40 @@ export type Calibration = Record<Store, StoreCalibration>;
 
 /** Saját játékaink boltonként: darab és nettó a Steam pénzügyi letöltésből (vagy a CSV-importból), értékelésszám a nyilvános boltból. */
 export async function ownCalibration(): Promise<Calibration> {
-  const rows = await q<{ game_id: string; name: string; store: Store; units: number | null; net_usd: string | null; source: 'steam_api' | 'csv'; reviews: number | null; list_usd: string | null }>(
+  const rows = await q<{ game_id: string; name: string; store: Store; units: number | null; net_usd: string | null; source: 'steam_api' | 'csv'; reviews: number | null; list_usd: string | null; first_sale: string | null; release_on: string | null }>(
     `WITH own AS (
        SELECT g.id, g.name, l.external_id AS appid FROM games g LEFT JOIN game_links l ON l.game_id = g.id AND l.kind = 'steam' AND l.external_id ~ '^[0-9]+$'
         WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars'
      ), fin AS (
-       SELECT o.id, sum(r.net_units_sold)::int AS units, sum(r.net_sales_usd)::text AS net_usd FROM own o
+       SELECT o.id, sum(r.net_units_sold)::int AS units, sum(r.net_sales_usd)::text AS net_usd, min(r.date)::text AS first_sale FROM own o
          JOIN steam_fin_rows r ON r.primary_appid::text = o.appid AND coalesce(r.line_item_type, '') !~* 'micro'
         GROUP BY o.id
      ), csv AS (
        SELECT s.game_id, s.platform, sum(s.units)::int AS units,
-              CASE WHEN bool_and(upper(coalesce(s.currency, '')) = 'USD') THEN sum(s.net)::text END AS net_usd
+              CASE WHEN bool_and(upper(coalesce(s.currency, '')) = 'USD') THEN sum(s.net)::text END AS net_usd, min(s.month)::text AS first_sale
          FROM sales_monthly s WHERE s.superseded_at IS NULL GROUP BY s.game_id, s.platform
      )
      SELECT o.id AS game_id, o.name, 'steam' AS store, coalesce(f.units, c.units) AS units, coalesce(f.net_usd, c.net_usd) AS net_usd,
             CASE WHEN f.id IS NOT NULL THEN 'steam_api' ELSE 'csv' END AS source,
             (SELECT m.reviews_total FROM game_metrics m WHERE m.game_id = o.id AND m.store = 'steam' AND m.reviews_total IS NOT NULL ORDER BY m.day DESC LIMIT 1) AS reviews,
-            (SELECT x.data->>'listUsd' FROM ps_store_cache x WHERE x.store = 'steam' AND x.ext_id = o.appid) AS list_usd
+            (SELECT x.data->>'listUsd' FROM ps_store_cache x WHERE x.store = 'steam' AND x.ext_id = o.appid) AS list_usd,
+            CASE WHEN f.id IS NOT NULL THEN f.first_sale ELSE c.first_sale END AS first_sale,
+            (SELECT x.data->>'releaseOn' FROM ps_store_cache x WHERE x.store = 'steam' AND x.ext_id = o.appid) AS release_on
        FROM own o LEFT JOIN fin f ON f.id = o.id LEFT JOIN csv c ON c.game_id = o.id AND c.platform = 'steam'
       WHERE f.id IS NOT NULL OR c.game_id IS NOT NULL
      UNION ALL
      SELECT o.id, o.name, 'quest', c.units, c.net_usd, 'csv',
-            (SELECT m.rating_count FROM game_metrics m WHERE m.game_id = o.id AND m.store = 'quest' AND m.rating_count IS NOT NULL ORDER BY m.day DESC LIMIT 1), NULL
+            (SELECT m.rating_count FROM game_metrics m WHERE m.game_id = o.id AND m.store = 'quest' AND m.rating_count IS NOT NULL ORDER BY m.day DESC LIMIT 1), NULL, c.first_sale, NULL
        FROM (SELECT DISTINCT id, name FROM own) o JOIN csv c ON c.game_id = o.id AND c.platform = 'meta'`);
   const out = { steam: emptyCal(), quest: emptyCal() } as Calibration;
   for (const r of rows) {
     if (out[r.store].games.some((g) => g.gameId === r.game_id)) continue;      // egy játéknak több Steam-linkje is lehet
     const units = r.units === null ? null : Number(r.units), reviews = r.reviews === null ? null : Number(r.reviews);
-    const ratio = units !== null && units > 0 && reviews !== null && reviews >= MIN_REVIEWS_FOR_RATIO ? units / reviews : null;
+    // Hiányos eladási adatból (pl. csak az utolsó hónapok vannak meg) hamisan alacsony arány jönne: egy értékeléshez legalább egy vásárlás kell, és az első
+    // eladási adat a megjelenés környékéről való legyen. Különben ez a játék nem kalibrál.
+    const late = r.first_sale && r.release_on ? releaseMs(r.first_sale.slice(0, 10)) - releaseMs(r.release_on) > 62 * 86400_000 : false;
+    const raw = units !== null && units > 0 && reviews !== null && reviews >= MIN_REVIEWS_FOR_RATIO ? units / reviews : null;
+    const ratio = raw !== null && raw >= 1 && !late ? raw : null;
     out[r.store].games.push({ gameId: r.game_id, name: r.name, store: r.store, reviews, units, netUsd: r.net_usd === null ? null : Number(r.net_usd),
       listPriceUsd: r.list_usd === null ? null : Number(r.list_usd), ratio, source: r.source });
   }
@@ -147,7 +159,11 @@ export async function refreshOwnStoreData(limit = 5) {
 export type PeerData = { store: Store; id: string; name: string; reviews: number | null; positivePct: number | null; listUsd: number | null; free: boolean;
   releaseOn: string | null; fetchedAt: string; ageYears: number | null;
   /** Steam-fejlesztők (4. szabályverziótól; a régebben mentett adatban nincs) – a fejlesztő korábbi játékainak ellenőrzéséhez */
-  developers?: string[] };
+  developers?: string[];
+  /** Steam VR-kategória (5. szabályverziótól; a régebben mentett adatban nincs). A Quest-játék mindig VR. */
+  vr?: boolean;
+  /** miért hasonló – a chat indoklása (számok nélkül) */
+  why?: string };
 
 /** Bolti adat gyorsítótárral (7 nap). Steam: értékelés-API + appdetails (cc=us → USD), Quest: vrdb.app (másodlagos forrás). */
 export async function storePeer(store: Store, id: string, name: string, mode: 'normal' | 'force' | 'cache' = 'normal'): Promise<PeerData | null> {
@@ -161,7 +177,7 @@ export async function storePeer(store: Store, id: string, name: string, mode: 'n
       const pd = r.data.priceDetail;
       data = { store, id, name: r.data.name, reviews: r.data.reviews?.total ?? null, positivePct: r.data.reviews?.pct ?? null,
         listUsd: pd && pd.currency === 'USD' ? pd.list : null, free: r.data.free, releaseOn: r.data.releaseOn ?? null, fetchedAt: r.data.fetchedAt, ageYears: null,
-        developers: r.data.developers ?? [] };
+        developers: r.data.developers ?? [], vr: r.data.vr };
     } else note = r.note ?? 'A Steam nem adott adatot.';
   } else {
     const r = await questData(name, id || null);
@@ -199,15 +215,63 @@ export function usablePeers(peers: PeerData[], model: 'premium' | 'f2p'): { used
   return { used, skipped };
 }
 
+export type SkippedPeer = { name: string; why: string; store?: Store; id?: string; /** ember jelölte: „Nem hasonló” */ excluded?: boolean };
+export const peerKey = (p: { store: Store; id: string }) => `${p.store}:${p.id}`;
 /**
- * Korai megtérülés-becslés (prémium): összehasonlító játékok értékelésszáma (alsó negyed / medián / felső negyed) × saját arányunk
- * (legkisebb / medián / legnagyobb) = becsült darab; × ár × realizált hányad = becsült bevétel USD. Mérce: saját játékaink nettó mediánja.
+ * A 3 hasonló játék kiválasztása (5. szabályverzió). A chat hasonlósági sorrendben ad jelölteket; az app kiszűri, ami a hivatalos bolti adat szerint
+ * nem összehasonlítható, és az első 3 marad – egy boltból, mert a Steam- és a Quest-értékelésszám nem vethető össze.
+ * Ne csak sikerjátékok legyenek (leírás 7.): ha mindhárom az összes jelölt mediánja fölött van, a harmadik helyére a sorban következő gyengébb kerül.
+ * 3-nál kevesebb használható játéknál nem töltjük fel: kevés az adat.
+ */
+export function pickPeers(peers: PeerData[], model: 'premium' | 'f2p', o: { excluded?: ReadonlySet<string>; vrGame?: boolean } = {}):
+  { store: Store | null; picked: PeerData[]; skipped: SkippedPeer[]; swapped: boolean } {
+  const skipped: SkippedPeer[] = [];
+  const skip = (p: PeerData, why: string, excluded = false) => skipped.push({ name: p.name, why, store: p.store, id: p.id, ...(excluded ? { excluded } : {}) });
+  const seen = new Set<string>(), cand: PeerData[] = [];
+  for (const p of peers) {
+    if (seen.has(peerKey(p))) continue;
+    seen.add(peerKey(p));
+    if (o.excluded?.has(peerKey(p))) skip(p, 'nem hasonló (ti jelöltétek)', true);
+    else if (o.vrGame && p.store === 'steam' && p.vr === false) skip(p, 'nem VR-játék');
+    else {
+      const u = usablePeers([p], model);
+      if (u.used.length) cand.push(p); else skip(p, u.skipped[0].why);
+    }
+  }
+  const nSteam = cand.filter((p) => p.store === 'steam').length, nQuest = cand.length - nSteam;
+  const store: Store | null = !cand.length ? null : nSteam >= nQuest ? 'steam' : 'quest';
+  const same = cand.filter((p) => p.store === store);
+  for (const p of cand) if (p.store !== store) skip(p, 'másik bolt – az értékelésszámok nem vethetők össze');
+  const picked = same.slice(0, PEER_COUNT);
+  let swapped = false;
+  if (same.length > PEER_COUNT) {
+    const med = median(same.map((p) => p.reviews!))!;
+    if (picked.every((p) => p.reviews! > med)) {
+      const weaker = same.slice(PEER_COUNT).find((p) => p.reviews! <= med);
+      if (weaker) { picked[PEER_COUNT - 1] = weaker; swapped = true; }
+    }
+  }
+  for (const p of same) if (!picked.includes(p)) skip(p, swapped && p === same[PEER_COUNT - 1] ? 'helyette egy gyengébben teljesítő került be, hogy ne csak sikerjátékok legyenek' : 'tartalék (kevésbé hasonló)');
+  return { store, picked, skipped, swapped };
+}
+
+export type SalesRatio = { min: number; mid: number; max: number; from: 'sajat' | 'feltetelezes' };
+/** Eladott darab / értékelés: a saját játékaink aránya, ha van; különben a beállított feltételezés. */
+export function salesRatio(cal: StoreCalibration | null, assumed: Range): SalesRatio {
+  if (cal && cal.ratioMin !== null && cal.ratioMed !== null && cal.ratioMax !== null) return { min: cal.ratioMin, mid: cal.ratioMed, max: cal.ratioMax, from: 'sajat' };
+  return { min: assumed.min, mid: (assumed.min + assumed.max) / 2, max: assumed.max, from: 'feltetelezes' };
+}
+
+/**
+ * Korai megtérülés-becslés (prémium): összehasonlító játékok értékelésszáma (alsó negyed / medián / felső negyed) × eladás / értékelés arány
+ * (legkisebb / közép / legnagyobb – saját, ennek hiányában a beállított feltételezés) = becsült darab; × ár × realizált hányad = becsült bevétel USD. Mérce: saját játékaink nettó mediánja.
  * Ha a realizált hányad vagy az ár nem ismert, darabszám alapján hasonlít (a saját darab-mediánhoz).
  */
-export function premiumEstimate(peerReviews: number[], cal: StoreCalibration, priceUsd: number | null, anchorNetUsd: number | null) {
+export function premiumEstimate(peerReviews: number[], cal: StoreCalibration, priceUsd: number | null, anchorNetUsd: number | null, assumed: Range | null = null) {
   const p25 = quantile(peerReviews, 0.25), p50 = quantile(peerReviews, 0.5), p75 = quantile(peerReviews, 0.75);
-  if (p25 === null || p50 === null || p75 === null || cal.ratioMin === null || cal.ratioMed === null || cal.ratioMax === null) return null;
-  const units = { pesszimista: Math.round(p25 * cal.ratioMin), alap: Math.round(p50 * cal.ratioMed), optimista: Math.round(p75 * cal.ratioMax) };
+  const r = assumed || cal.ratioMed !== null ? salesRatio(cal, assumed ?? { min: 0, max: 0 }) : null;
+  if (p25 === null || p50 === null || p75 === null || !r) return null;
+  const units = { pesszimista: Math.round(p25 * r.min), alap: Math.round(p50 * r.mid), optimista: Math.round(p75 * r.max) };
   const byRevenue = priceUsd !== null && priceUsd > 0 && cal.realized !== null && anchorNetUsd !== null;
   const rev = byRevenue ? { pesszimista: Math.round(units.pesszimista * priceUsd! * cal.realized!), alap: Math.round(units.alap * priceUsd! * cal.realized!), optimista: Math.round(units.optimista * priceUsd! * cal.realized!) } : null;
   const anchor = byRevenue ? anchorNetUsd : cal.unitsMedian;

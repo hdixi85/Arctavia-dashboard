@@ -14,6 +14,7 @@ CREATE TABLE qa_key_scans (
   scanned_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Csak az élesítés után érkező levelek: a régi levelekben lévő kulcsot lehet, hogy már beváltotta valaki.
-INSERT INTO app_settings (key, value) VALUES ('qa.key_import', jsonb_build_object('enabled', true, 'since', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+-- A régi levelek kulcsai is (Dani 2026-12-22: „A regieket is kuldje ki es tegye be”): az élesítéskor egyszer az összes eddigi levelet átnézi.
+-- Ezek között lehet már beváltott kulcs – az értesítés és a javaslat szövege ezt jelzi. Ki- és visszakapcsoláskor a „since” az új időpont lesz.
+INSERT INTO app_settings (key, value) VALUES ('qa.key_import', '{"enabled": true, "since": "2000-01-01T00:00:00Z"}')
   ON CONFLICT (key) DO NOTHING;

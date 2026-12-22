@@ -183,7 +183,7 @@ export function QaKeyImport({ admin, enabled }: { admin: boolean; enabled: boole
       <div className="section-title">Kulcs a levelekből</div>
       <div className="card small stack" style={{ gap: 6 }}>
         <Toggle on={on} disabled={!admin} busy={busy} onChange={toggle} label="A levélben kapott kulcs magától a kulcstárba" testid="qa-key-import-toggle" />
-        <div className="tiny muted">Bekapcsolva: ha a fejlesztő Steam- vagy Quest-kulcsot küld egy játékhoz kötött levélben, titkosítva a kulcstárba teszem, és szólok. Csak a bekapcsolás után érkező leveleket nézem. Nem teszem be, ha a levél szerint a kulcs nem működik, vagy másik játék neve áll mellette – ilyenkor külön szólok. Mellékletben lévő kulcsot nem olvasok ki.{admin ? '' : ' Beállítani csak Admin tudja.'}</div>
+        <div className="tiny muted">Bekapcsolva: ha a fejlesztő Steam- vagy Quest-kulcsot küld egy játékhoz kötött levélben, titkosítva a kulcstárba teszem, és szólok. A régi leveleket is átnézem egyszer; ha a kulcs régebbi levélből jött, kiírom, hogy lehet, hogy már beváltották. Nem teszem be, ha a levél szerint a kulcs nem működik, vagy másik játék neve áll mellette – ilyenkor külön szólok. Mellékletben lévő kulcsot nem olvasok ki.{admin ? '' : ' Beállítani csak Admin tudja.'}</div>
         {msg && <div className="tiny" role="status" data-testid="qa-key-import-msg">{msg}</div>}
       </div>
     </div>
