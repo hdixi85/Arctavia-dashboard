@@ -5,6 +5,7 @@ import { setAIProviderForTests } from '@/lib/ai';
 import { AnthropicAI, setAnthropicFetchForTests } from '@/lib/ai/anthropic';
 import { syncInbox, threadAction } from '@/lib/inbox';
 import { clearDealFlag, quoteFound, trackThread, undoTracking } from '@/lib/tracking';
+import { dismissTopic, TOPIC_KEY_SQL } from '@/lib/topics';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -141,6 +142,15 @@ describe('AI-projektkövetés', () => {
     const p = await project('Ice Drift');
     expect(p.auto_created).toBe(true);
     expect(p.partner_domains).toEqual([]);
+  });
+
+  it('elrejtett téma: a későbbi érdeklődő válaszunkból sem lesz magától projekt', async () => {
+    await mail('t-dis', 'in', 'eva@duneworks.example', 'Eva', 'Pitch: Dune Drift (Quest)', 'Hi! We are developing Dune Drift, a VR racer for Meta Quest. Interested in publishing support?');
+    const key = (await q1<{ key: string }>(`SELECT ${TOPIC_KEY_SQL} AS key FROM mail_threads t WHERE t.id = $1`, [await threadId('Pitch: Dune Drift%')]))!.key;
+    await dismissTopic(key, userId);
+    mockTrack(base({ ourStance: 'erdeklodunk', ourStanceQuote: 'Could you send us the build?', info: { gameName: 'Dune Drift', partner: '', genre: 'racing', platforms: ['Meta Quest'], businessModel: 'premium', description: 'VR' } }));
+    await mail('t-dis', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Dune Drift (Quest)', 'Hi Eva,\n\nThanks! Could you send us the build?\n\nBest regards,\nThe Arctavia Team');
+    expect(await q1(`SELECT 1 FROM projects WHERE name = 'Dune Drift'`)).toBeNull();
   });
 
   it('érdeklődés nélkül (vagy elutasított témánál) nem hoz létre projektet', async () => {
