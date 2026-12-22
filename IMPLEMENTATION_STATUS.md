@@ -1343,4 +1343,4 @@ Kérdés: „A fejlesztők levélben küldött kulcsait az app magától tegye b
 - A levelezés másik játékhoz kerül → a szabad kulcs is; leválasztva / elrejtve → kikerül. A 12 órás kiadás a lejáratkor ezt is ellenőrzi.
 - A kulcs titkosítva tárolódik; értesítésben, naplóban, a Claude-nak nincs. A kiadás szabályai nem változtak (admin vagy 12 órás, leállítható javaslat).
 - Javítva közben: `maskKeys` a hosszú kulcslisták távolabbi sorait és az egy sorban lévő 20. utáni kulcsokat nem takarta ki.
-- Ellenőrzés: vitest 1076/1076, e2e 816/816 (a main PR #115-tel együtt); képernyőkép `kepernyokepek-29/`.
+- Ellenőrzés: vitest 1077/1077, e2e 818/818 (a main PR #115–116-tal együtt); képernyőkép `kepernyokepek-29/`.
