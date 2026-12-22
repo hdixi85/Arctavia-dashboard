@@ -1,11 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { SendSheet } from './SendSheet';
 import type { DecisionInfo } from '@/lib/decisions';
 import type { ThreadMedia } from '@/lib/thread-media';
-import { api } from './api';
 import { NoVideo, ThreadVideo } from './ThreadVideo';
 import { StatusLine } from './StatusLine';
 import type { ThreadStatus } from '@/lib/thread-status';
@@ -28,29 +24,10 @@ export function DecisionLines({ d, summary, auto }: { d?: Pick<DecisionInfo, 'wh
   );
 }
 
-/** Elküldöm (megerősítő ablak a teljes szöveggel; a kockázatosnál a levél megnyitását kéri) / Átírom (a levél oldala). */
-export function DecisionButtons({ d, threadId, onSend }: { d: DecisionInfo; threadId: string; onSend?: () => void }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const noReply = async () => {
-    if (!confirm('Lezárod válasz nélkül? Eltűnik a listából (a Gmailben semmi nem törlődik).')) return;
-    setBusy(true);
-    const r = await api<{ error?: string }>(`/api/threads/${threadId}/action`, 'POST', { type: 'nem_igenyel' });
-    setBusy(false);
-    if (!r.ok) alert(r.data?.error ?? 'Nem sikerült.'); else router.refresh();
-  };
-  return (
-    <div className="row" style={{ gap: 6 }}>
-      <button className="tbtn" onClick={(e) => { e.preventDefault(); if (onSend) onSend(); else setOpen(true); }} data-testid="decision-send">Elküldöm</button>
-      <Link className="tbtn sub" href={`/levelek/${threadId}`} data-testid="decision-edit">Átírom</Link>
-      <button className="tbtn sub" disabled={busy} onClick={(e) => { e.preventDefault(); void noReply(); }} data-testid="decision-noreply">Nincs válasz</button>
-      {open && <SendSheet draftId={d.draftId} mode="lista" onClose={() => setOpen(false)} onDone={() => { setOpen(false); router.refresh(); }} />}
-    </div>
-  );
-}
-
-/** A csempe mögötti lista sora, ha a levelezés nálad van: Ki és miről · Miért te? · Javaslatom · Elküldöm / Átírom. */
+/**
+ * A csempe mögötti lista sora, ha a levelezés nálad van: Ki és miről · Miért te? · AI javaslat · megnyitás.
+ * Küldés / lezárás itt nincs (Dani 2026-12-22: „két-három helyen ne lehessen ugyanazt csinálni”) – az a Ma oldalon és a levél oldalán van.
+ */
 export function DecisionCard({ d, title, sub, at, unread, href, media, noVideo, status }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null; noVideo?: boolean; status?: ThreadStatus }) {
   return (
     <article className="card small stack" style={{ gap: 6 }} data-testid="kpi-row" data-decision="1">
@@ -65,7 +42,7 @@ export function DecisionCard({ d, title, sub, at, unread, href, media, noVideo, 
       {media ? <ThreadVideo m={media} /> : noVideo && <NoVideo />}
       {status && <StatusLine s={status} />}
       <DecisionLines d={d} />
-      <DecisionButtons d={d} threadId={d.threadId} />
+      <div className="row"><Link className="tbtn sub" href={href} data-testid="decision-open">Levél és válasz</Link></div>
     </article>
   );
 }

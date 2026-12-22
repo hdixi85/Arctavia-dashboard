@@ -18,7 +18,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   valaszra: { label: 'válaszra vár', title: 'Válaszra vár',
     explain: 'Minden levelezés, amelyre az app szerint válasz kell (az olvasott is): a „Rád vár” és „A Claude intézi” levelei együtt. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél.' },
   dontes: { label: 'rád vár', title: 'Rád vár',
-    explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként látod, miért te, és mit javasol a Claude – onnan el is küldheted.' },
+    explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként látod, miért te, és mit javasol a Claude.' },
   claude: { label: 'a Claude intézi', title: 'A Claude intézi',
     explain: 'Válaszra váró levelezés, amellyel most nincs teendőd: a Claude még írja a választ, vagy a kész válasz hamarosan magától kimegy. Ha kiderül, hogy mégis döntened kell, átkerül a „Rád vár” csempére – a kettőben soha nincs ugyanaz a levél.' },
   jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
