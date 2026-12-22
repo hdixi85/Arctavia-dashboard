@@ -34,9 +34,8 @@ if (process.env.HAPTIC_FORCE) {
     const orig = L[name];
     L[name] = async function (o) { const t = await target(this); if (t === this) return orig.call(this, o); if ((await this.isChecked()) !== want) await click.call(t, o); };
   }
-  page.click = (sel, o) => page.locator(sel).first().click(o);
-  page.check = (sel, o) => page.locator(sel).first().check(o);
-  page.uncheck = (sel, o) => page.locator(sel).first().uncheck(o);
+  const P = Object.getPrototypeOf(page);
+  for (const name of ['click', 'check', 'uncheck']) P[name] = function (sel, o) { return this.locator(sel).first()[name](o); };
 }
 // a betöltési váz (loading.tsx) után a tartalom streamelve érkezik: minden oldalváltás után megvárjuk, hogy a váz eltűnjön
 const rawGoto = page.goto.bind(page);
