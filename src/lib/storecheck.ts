@@ -49,21 +49,41 @@ export function storeLinks(text: string): { store: string; url: string }[] {
 const keyOf = (links: { url: string }[]) => createHash('sha1').update(links.map((l) => l.url).sort().join('|')).digest('hex').slice(0, 16);
 
 /** Ellenőrzésre váró szálak: bejövő levélben store-link, és még nincs (vagy elavult) ellenőrzés. A worker hívja. */
+/** 2026-12-21 (gyorsítás): a worker percenként hívja; az első kör után csak azokat a szálakat nézi, amelyekbe az előző teljes kör óta bejövő levél érkezett.
+ *  A határ csak akkor lép tovább, ha a kör nem állt meg a limitnél és nem érte el az 50-es lekérési korlátot; a visszaléptetett szálak (ai_backoff) mindig sorra kerülnek. */
+let scannedUntil: Date | null = null;
+export function resetStoreCheckWatermark() { scannedUntil = null; }
+
 export async function storeCheckPending(limit = 5): Promise<number> {
-  const rows = await q<{ id: string; text: string; store_check: StoreCheck | null }>(`SELECT t.id, string_agg(m.body_text, E'\\n') AS text, t.store_check
-    FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id AND m.direction = 'in'
-    WHERE t.category = 'normal' AND t.last_message_at > now() - interval '30 days' AND m.body_text ~* '(steampowered|meta\\.com|oculus\\.com|playstation|xbox\\.com|nintendo\\.com|apps\\.apple|play\\.google|itch\\.io|epicgames)'
-    GROUP BY t.id ORDER BY max(m.sent_at) DESC LIMIT 50`);
-  let done = 0;
+  const started = new Date();
+  const since = scannedUntil;
+  // a jelölt szálakat előbb olcsó feltételekkel szűrjük (MATERIALIZED), és csak az ő bejövő leveleiken fut a reguláris kifejezés
+  const rows = await q<{ id: string; text: string; store_check: StoreCheck | null }>(`
+    WITH cand AS MATERIALIZED (
+      SELECT t.id, t.store_check FROM mail_threads t
+      WHERE t.category = 'normal' AND t.last_message_at > now() - interval '30 days'
+        -- 2026-12-21 (gyorsítás): csak ahol még nincs ellenőrzés, vagy azóta új bejövő levél jött (különben a linkek – és így a kulcs – ugyanazok, a régi kód is kihagyta)
+        AND (t.store_check IS NULL OR t.store_check->>'at' IS NULL
+             OR EXISTS (SELECT 1 FROM mail_messages mx WHERE mx.thread_id = t.id AND mx.direction = 'in' AND mx.created_at > (t.store_check->>'at')::timestamptz))
+        AND ($1::timestamptz IS NULL OR t.updated_at > $1   -- pl. Tájékoztatóból visszasorolt levelezés
+             OR EXISTS (SELECT 1 FROM ai_backoff b WHERE b.key = 'store:' || t.id)   -- visszaléptetett: később újra sorra kerül
+             OR EXISTS (SELECT 1 FROM mail_messages my WHERE my.thread_id = t.id AND my.direction = 'in' AND my.created_at > $1)))
+    SELECT c.id, string_agg(m.body_text, E'\\n') AS text, c.store_check
+    FROM cand c JOIN mail_messages m ON m.thread_id = c.id AND m.direction = 'in'
+    WHERE m.body_text ~* '(steampowered|meta\\.com|oculus\\.com|playstation|xbox\\.com|nintendo\\.com|apps\\.apple|play\\.google|itch\\.io|epicgames)'
+    GROUP BY c.id, c.store_check ORDER BY max(m.sent_at) DESC LIMIT 50`, [since]);
+  let done = 0, complete = rows.length < 50;
   for (const r of rows) {
-    if (done >= limit) break;
     const links = storeLinks(r.text);
     if (!links.length) continue;
     if (r.store_check?.key === keyOf(links)) continue;
+    if (done >= limit) { complete = false; break; }
     if (await backoffActive(`store:${r.id}`)) continue;
     await withBackoff(`store:${r.id}`, () => checkThread(r.id, links));
     done++;
   }
+  // 2 perc ráhagyás: az épp a lekérdezés alatt beírt levél se maradjon ki
+  if (complete) scannedUntil = new Date(started.getTime() - 2 * 60_000);
   return done;
 }
 
