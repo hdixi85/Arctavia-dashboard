@@ -2616,6 +2616,8 @@ try {
         && whys.every((w) => w.startsWith('Miért te?') && w.length > 12) && props.every((x) => x.startsWith('AI javaslat:')), `${nCards} · ${whys[0] ?? ''} · ${props[0] ?? ''}`);
       check('Döntésre vár: Elküldöm és Átírom gomb minden levélkártyán', (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-send]').count()) === nCards
         && (await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=decision-edit]').count()) === nCards);
+      const sts = await page.locator('[data-testid=kpi-row][data-decision="1"] [data-testid=thread-status]').allTextContents();
+      check('Döntésre vár: minden levélkártyán egymondatos „Állás” és a tények (hány levél, ki írt utoljára)', sts.length === nCards && sts.every((x) => /^Állás: .{10,}\d+ levél/.test(x)), sts[0] ?? '');
       check('Döntésre vár: nincs vízszintes túlcsordulás', await noOverflow());
       await page.screenshot({ path: `${SHOTS}/120-dontesre-var.png`, fullPage: true });
       if (nCards) {

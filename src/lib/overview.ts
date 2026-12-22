@@ -11,6 +11,7 @@ import { aiPendingNote } from './ai-pending';
 import { autoReadMode, type AutoReadMode } from './auto-read';
 import { type Evaluation } from './evaluation';
 import { autoNotes, humanDecisions, type AutoNote, type DecisionInfo } from './decisions';
+import { statusForThreads, type ThreadStatus } from './thread-status';
 import { mediaForThreads, type ThreadMedia } from './thread-media';
 import { weekCounts, type WeekCounts } from './week-tiles';
 
@@ -51,7 +52,9 @@ export type KpiRow = { type: 'level' | 'projekt' | 'dontes' | 'jatek' | 'creator
   /** a levelezés nem megy ki magától: miért te + a Claude javaslata (döntési kártya) */
   decision?: DecisionInfo;
   /** kis videó a játékról, ha van (Dani 2026-12-22) */
-  media?: ThreadMedia | null };
+  media?: ThreadMedia | null;
+  /** hol tart a levelezés, egy mondatban (Dani 2026-12-22) */
+  status?: ThreadStatus };
 
 const T_ROW = `SELECT 'level' AS type, t.id::text AS id, '/levelek/' || t.id AS href, coalesce(nullif(t.topic, ''), t.subject) AS title,
     coalesce(nullif(m.from_name, ''), m.from_addr, '') || CASE WHEN coalesce(nullif(t.topic, ''), t.subject) <> t.subject THEN ' · ' || t.subject ELSE '' END AS sub,
@@ -109,8 +112,9 @@ export async function kpiList(kind: KpiKind): Promise<KpiRow[]> {
     out.push(...th.map((r) => ({ ...r, decision: human.get(r.id) })));
     out.sort((a, b) => (b.at ? new Date(b.at).getTime() : 0) - (a.at ? new Date(a.at).getTime() : 0));
   }
-  const media = await mediaForThreads(out.filter((r) => r.type === 'level').map((r) => r.id));
-  return out.map((r) => (r.type === 'level' && media.has(r.id) ? { ...r, media: media.get(r.id) } : r));
+  const ids = out.filter((r) => r.type === 'level').map((r) => r.id);
+  const [media, status] = await Promise.all([mediaForThreads(ids), statusForThreads(ids)]);
+  return out.map((r) => (r.type !== 'level' ? r : { ...r, ...(media.has(r.id) ? { media: media.get(r.id) } : {}), status: status.get(r.id) }));
 }
 
 /** Olvasatlan levelezések az appban: mennyi van a csempén, és mi nincs rajta (hogy a Gmail számával összevethető legyen). */
