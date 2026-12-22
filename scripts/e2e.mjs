@@ -743,6 +743,11 @@ try {
     // Dani 2026-12-22: „a válaszra várnál is kellene egy kis videó a projektről” – a levélkártyán és a csempe listáján
     const tvState = await one(`SELECT state, category, is_pitch, last_message_at FROM mail_threads WHERE id = $1`, [evThread.id]);
     await db.query(`UPDATE mail_threads SET state = 'valaszra_var', category = 'normal', is_pitch = true, last_message_at = now() WHERE id = $1`, [evThread.id]);
+    // Dani 2026-12-22: „ahol nincs videó, ott írja ki” – egy másik levelezés játékos, videó nélkül; egy harmadik nem játékos
+    const nvRows = (await db.query(`SELECT t.id, t.is_pitch, t.game_id, t.links, t.store_check, t.last_message_at, (g.id IS NOT NULL OR t.is_pitch) AS jatek FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL
+      WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND t.id <> $1 ORDER BY t.last_message_at DESC LIMIT 2`, [evThread.id])).rows;
+    console.log('  (videó nélküli próba előtt: ' + nvRows.map((r) => (r.jatek ? 'játékos' : 'nem játékos')).join(', ') + ')');
+    for (const [i, r] of nvRows.entries()) await db.query(`UPDATE mail_threads SET is_pitch = $2, game_id = NULL, links = '[]', store_check = NULL, last_message_at = now() WHERE id = $1`, [r.id, i === 0]);
     for (const [path, row, shot] of [['/ma', 'ov-item', '121-ma-level-video'], ['/ma/lista/valaszra', 'kpi-row', '122-valaszra-var-video']]) {
       await page.goto(BASE + path);
       const card = page.locator(`[data-testid=${row}]:has([data-testid=thread-video])`).first();
@@ -755,8 +760,12 @@ try {
         && !!box && box.height > 120 && box.height <= 221 && await card.isVisible(), JSON.stringify({ early, box }));
       const vids = await page.locator(`[data-testid=${row}] [data-testid=thread-video]`).count(), all = await page.locator(`[data-testid=${row}]`).count();
       check(`${path}: videó nélküli levélnél nincs üres doboz; nincs vízszintes túlcsordulás`, vids > 0 && vids < all && await noOverflow(), `${vids} / ${all}`);
+      const label = (id) => page.locator(`[data-testid=${row}]:has(a[href="/levelek/${id}"]), a[data-testid=${row}][href="/levelek/${id}"]`).first().locator('[data-testid=no-video]');
+      const lab = [await label(nvRows[0].id).count(), await label(nvRows[1].id).count(), await label(evThread.id).count()];
+      check(`${path}: játékos levélnél kiírja, hogy nincs videó; nem játékosnál és videósnál nem`, lab.join() === '1,0,0' && ((await label(nvRows[0].id).textContent()) ?? '').includes('Nincs videó a projekthez'), lab.join());
       await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
     }
+    for (const r of nvRows) await db.query(`UPDATE mail_threads SET is_pitch = $2, game_id = $3, links = $4, store_check = $5, last_message_at = $6 WHERE id = $1`, [r.id, r.is_pitch, r.game_id, JSON.stringify(r.links ?? []), r.store_check === null ? null : JSON.stringify(r.store_check), r.last_message_at]);
     await db.query(`UPDATE mail_threads SET state = $2, category = $3, is_pitch = $4, last_message_at = $5 WHERE id = $1`, [evThread.id, tvState.state, tvState.category, tvState.is_pitch, tvState.last_message_at]);
     await page.goto(BASE + '/ma');
     await db.query(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [evThread.id, sc0.store_check === null ? null : JSON.stringify(sc0.store_check), JSON.stringify(sc0.links ?? [])]);

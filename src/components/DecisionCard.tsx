@@ -6,7 +6,7 @@ import { SendSheet } from './SendSheet';
 import type { DecisionInfo } from '@/lib/decisions';
 import type { ThreadMedia } from '@/lib/thread-media';
 import { api } from './api';
-import { ThreadVideo } from './ThreadVideo';
+import { NoVideo, ThreadVideo } from './ThreadVideo';
 import { StatusLine } from './StatusLine';
 import type { ThreadStatus } from '@/lib/thread-status';
 
@@ -51,7 +51,7 @@ export function DecisionButtons({ d, threadId, onSend }: { d: DecisionInfo; thre
 }
 
 /** A csempe mögötti lista sora, ha a levelezés nálad van: Ki és miről · Miért te? · Javaslatom · Elküldöm / Átírom. */
-export function DecisionCard({ d, title, sub, at, unread, href, media, status }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null; status?: ThreadStatus }) {
+export function DecisionCard({ d, title, sub, at, unread, href, media, noVideo, status }: { d: DecisionInfo; title: string; sub: string; at: string | null; unread: boolean; href: string; media?: ThreadMedia | null; noVideo?: boolean; status?: ThreadStatus }) {
   return (
     <article className="card small stack" style={{ gap: 6 }} data-testid="kpi-row" data-decision="1">
       <Link href={href} className="dlink stack" style={{ gap: 2 }}>
@@ -62,7 +62,7 @@ export function DecisionCard({ d, title, sub, at, unread, href, media, status }:
         </div>
         {sub && <div className="tiny muted ellipsis">{sub}</div>}
       </Link>
-      {media && <ThreadVideo m={media} />}
+      {media ? <ThreadVideo m={media} /> : noVideo && <NoVideo />}
       {status && <StatusLine s={status} />}
       <DecisionLines d={d} />
       <DecisionButtons d={d} threadId={d.threadId} />
