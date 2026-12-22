@@ -39,7 +39,7 @@ export function DecisionCard({ d, title, sub, at, unread, href, media }: { d: De
       </Link>
       {media && <ThreadVideo m={media} />}
       <DecisionLines d={d} />
-      <Link className="lnk small" href={href} data-testid="decision-open">Levél és válasz ›</Link>
+      <div className="row"><Link className="tbtn sub" href={href} data-testid="decision-open">Levél és válasz</Link></div>
     </article>
   );
 }
