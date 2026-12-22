@@ -7,6 +7,7 @@ import type { Area, Role } from '@/lib/permissions';
 import { Icon } from './Icon';
 import { tabsFor } from './nav';
 import { haptic } from '@/lib/haptic';
+import { TAB_TICK } from '@/lib/haptic-overlay';
 
 /**
  * Alsó menü (lebegő, lekerekített sáv az arculat szerint): csoportonként egy fül – Ma · Levelek · Projektek · Marketing
@@ -27,7 +28,7 @@ export function TabBar({ badges = {}, areas, role }: { badges?: Record<string, n
     const i = Math.min(shown.length - 1, Math.max(0, Math.floor(((x - r.left) / r.width) * shown.length)));
     return shown[i]?.href ?? null;
   };
-  const onDown = (e: React.PointerEvent<HTMLElement>) => { drag.current = { id: e.pointerId, x: e.clientX, moved: false, last: null }; };
+  const onDown = (e: React.PointerEvent<HTMLElement>) => { suppress.current = false; drag.current = { id: e.pointerId, x: e.clientX, moved: false, last: null }; };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
@@ -39,7 +40,12 @@ export function TabBar({ badges = {}, areas, role }: { badges?: Record<string, n
     const href = tabAt(e.currentTarget, e.clientX);
     if (!href || href === d.last) return;
     d.last = href;
-    if (href !== (pending ?? path)) { haptic(); setPending(href); router.push(href); }
+    if (href !== (pending ?? path)) {
+      // iPhone: a kapcsoló-réteg rezeg (haptic-overlay.ts), máshol a készülék saját rezgése
+      if (e.currentTarget.querySelector('[data-haptic-attached]')) e.currentTarget.dispatchEvent(new Event(TAB_TICK));
+      else haptic();
+      setPending(href); router.push(href);
+    }
   };
   const onUp = () => { if (drag.current?.moved) suppress.current = true; drag.current = null; };
   return (
