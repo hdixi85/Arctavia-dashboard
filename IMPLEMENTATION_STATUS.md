@@ -1368,3 +1368,14 @@ Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolva
 - Az űrlapon mezőnként a Slack-idézet, és élő „QA-pont most”. A menedzser beküldés előtt csak azt látja, hol tart (nem a pontokat).
 - Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. **Élesítés után** az ütemezett feladat promptjába be kell írni.
 - Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1103/1103, e2e 838/838, mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
+
+## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – munkaágon, még nem élesítve (2026-12-22)
+
+Dani 2026-12-22: „itt menjen automatikusan a levelezes mert addig nem targyalunk ilyenekrol ameg nincs steam vagy meta build video stb… ezeket kulturaltan meg is irhatjuk”; „Nem szeretnek windows buildet kiprobalni”.
+TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bejövő levélben → ember dönt), csak ebben az új témában.
+- Gyökérok: a felvásárlásos leveleknek nem volt témája („nincs_tema”), az első pitcheknél pedig a bejövő levél jogi szava állította meg a küldést („jogi”).
+- Új önálló téma: `build_elobb` „Üzleti kérdés Steam- / Quest-build nélkül” (migráció 112). A válasz: köszönet; amíg nem próbáltuk ki Steam- vagy Quest-buildből, üzleti kérdésről nem tudunk beszélni; Windows-build sajnos nem elég. Összeg, ígéret, feltétel, és a partner pénzére / komolyságára utalás nélkül.
+- Az app a küldés előtt ellenőrzi (`build_elobb_feltetel`, `jogi`, `penzugy`): nincs átadott Steam- / Quest-build, kulcs vagy APK; nincs beküldött teszt; nincs „Kell” döntés; legfeljebb 2 ilyen levél levelezésenként; a bejövő levél nem kér aláírást / NDA-t / term sheetet; a mi szövegünkben nincs jogi vagy pénzügyi szó, és kér Steam- / Quest-buildet. Különben ember dönt.
+- Élesítéskor csak akkor indul bekapcsolva, ha a „Köszönő / átnézzük” témát egy aktív admin már élesben bekapcsolta; Levelek → Önállóság oldalon kikapcsolható. Utána nincs emlékeztető és nincs döntési feladat.
+- A pendingben `steamOrQuestBuild`; Windows-buildnél a Claude nem ígérhet kipróbálást. Csak Windows-buildből nem lesz „Tesztelésre javasolt” (`windowsOnlyBuild`). Az elutasítás és a lezárás szabálya nem változott: kipróbálatlan buildnél továbbra is ember dönt.
+- A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. **Élesítés után** az ütemezett feladat 2. lépését ki kell egészíteni (`build_elobb`).

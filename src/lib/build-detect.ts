@@ -1,4 +1,6 @@
 import { q } from './db';
+import { detectKeys } from './keys';
+import { stripQuoted } from './quoted';
 
 /**
  * Dani 2026-12-16 („Építsd be”): ha a fejlesztő játszható buildet / demót küldött vagy ígért, és még senki nem próbálta ki
@@ -38,5 +40,38 @@ export async function buildUntested(threadIds: string[]): Promise<Set<string>> {
       WHERE m.thread_id = ANY($1) AND m.direction = 'in'`, [threadIds]);
   const out = new Set<string>();
   for (const r of rows) if (!r.tested && mentionsBuild(r.text)) out.add(r.thread_id);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steam- / Meta Quest-build (Dani 2026-12-18 és 2026-12-22: Windows-buildet nem próbálunk ki – csak Steam- vagy Quest-build elég)
+// ---------------------------------------------------------------------------------------------
+const ACCEPTED = /\bsteam[ -]?(?:play ?test|builds?|keys?|codes?|beta|demo|access)\b|\bplay ?test (?:keys?|access|invit\w*|link)\b|\b(?:quest|oculus|meta)[ -]?(?:\d ?)?(?:builds?|keys?|demo|apk)\b|\brelease channel\b|\bapp ?lab\b|\bsidequest\b|\bapk\b|\bdemo\b[^.!?\n]{0,30}\bon (?:steam|quest|the meta)\b|(?<!\p{L})(?:steam|quest)[- ]?(?:kulcs|build|demó)\p{L}*/iu;
+/** Tagadás, feltétel vagy „még nincs kész” ugyanabban a mondatban: ez nem átadott build. */
+const NOT_YET = /\b(?:no|not|never|without|unfortunately|if|once|when|whenever|until|unless|yet|soon|later|would|could|should|might|cannot|can't|waiting|pending|instead of|rather than|working on|set(?:ting)? up|prepar\w+|plan\w*|look(?:ing)? into|will|prefer\w*|requir\w*|need\w*|understand)\b|n[’']t\b|(?<!\p{L})(?:nincs|nem|még|ha|majd|amint|hamarosan)(?!\p{L})/iu;
+
+/** A partner saját szövegében (idézet nélkül) átadott Steam- / Quest-build, kulcs vagy hozzáférés. Szándékosan tág: ha kétes, inkább ember nézze meg. */
+export function givesSteamOrQuestBuild(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n\s*\n/).some((s) => ACCEPTED.test(s) && !NOT_YET.test(s));
+}
+/** Csak Windows-build (PC-s futtatható állomány, letöltés) – Steam- / Quest-build nélkül. */
+export function windowsOnlyBuild(text: string): boolean {
+  return /\bwindows\b|\.(?:exe|msi)\b|\bstandalone\b|\bpc[ -]build\b/i.test(text) && mentionsBuild(text) && !givesSteamOrQuestBuild(text);
+}
+
+/**
+ * Azok a levelezések (a megadottak közül), ahol már van kipróbálható Steam- vagy Quest-build: kulcs a kulcstárban, .apk melléklet, kulcs a levélben,
+ * vagy a partner azt írta, hogy átadta. Ilyenkor az üzleti kérdésről ember dönt.
+ */
+export async function steamQuestBuildThreads(threadIds: string[]): Promise<Set<string>> {
+  if (!threadIds.length) return new Set();
+  const rows = await q<{ thread_id: string; text: string; names: string; has_key: boolean }>(
+    `SELECT m.thread_id, coalesce(m.body_text, '') AS text, coalesce((SELECT string_agg(a->>'name', E'\n') FROM jsonb_array_elements(m.attachments) a), '') AS names,
+            EXISTS (SELECT 1 FROM game_keys k WHERE k.game_id = t.game_id) AS has_key
+       FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.thread_id = ANY($1) AND m.direction = 'in'`, [threadIds]);
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (r.has_key || /\.(apk|aab)$/im.test(r.names) || detectKeys(r.text).length || givesSteamOrQuestBuild(stripQuoted(r.text))) out.add(r.thread_id);
+  }
   return out;
 }
