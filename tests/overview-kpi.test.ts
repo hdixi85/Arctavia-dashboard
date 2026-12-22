@@ -4,7 +4,8 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { ingestNegative, ingestRecap, pendingNegatives, pendingRecaps, unknownFigures } from '@/lib/chat-review';
 import { syncInbox } from '@/lib/inbox';
 import { pendingForChat } from '@/lib/ingest';
-import { KPI_KINDS, negativeLabel } from '@/lib/kpi-info';
+import { KPI_KINDS, NEWS_KINDS, TODO_KINDS, negativeLabel } from '@/lib/kpi-info';
+import { humanDecisions } from '@/lib/decisions';
 import { items, kpiList, kpis, negatives, readyDrafts, unreadBreakdown } from '@/lib/overview';
 import { resetSendAsCache } from '@/lib/send';
 import { migrate } from '../scripts/migrate';
@@ -73,7 +74,7 @@ describe('csempe = lista (ugyanaz a lekérdezés)', () => {
     await q(`INSERT INTO project_events (project_id, kind, text) VALUES ($1, 'allapot', 'AI-követés: Lezárt – a partner visszalépett.\nIdézet: „We signed with another publisher.”')`, [del]);
     await q(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [del]);         // törölt projekt se a számban, se a listában
     const k = await kpis();
-    const byKind = { valaszra: k.newEmails, jatek: k.newPitches, projekt: k.projectUpdates, lehetoseg: k.opportunities, negativ: k.negatives, dontes: k.decisions };
+    const byKind = { valaszra: k.newEmails, jatek: k.newPitches, projekt: k.projectUpdates, lehetoseg: k.opportunities, negativ: k.negatives, dontes: k.decisions, claude: k.claude };
     for (const kind of KPI_KINDS) expect((await kpiList(kind)).length, kind).toBe(byKind[kind]);
     expect(k.newEmails).toBeGreaterThan(0);
     expect(k.negatives).toBe(1);
@@ -82,6 +83,38 @@ describe('csempe = lista (ugyanaz a lekérdezés)', () => {
     expect(neg[0]).toMatchObject({ title: 'Frost Hollow', type: 'projekt' });
     expect(neg[0].sub).toMatch(/^kizárólagosság – /);
     expect(neg[0].href).toBe(`/projektek/${neg[0].id}`);
+  });
+
+  it('teendő-csempék (Dani 2026-12-22): egy levelezés csak egyben van; rád vár + a Claude intézi = minden válaszra váró + saját emlékeztető', async () => {
+    const vv = await q<{ id: string }>(`SELECT id FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND hidden_at IS NULL ORDER BY last_message_at DESC`);
+    // egy levélnél a Claude még dolgozik, és egy projekthez kötött, friss levelezésnek nincs teendője
+    await q(`UPDATE drafts SET status = 'elavult' WHERE thread_id = $1 AND status = 'aktiv'`, [vv[0].id]);
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, partner, kind, status) VALUES ('Hír projekt', 'P', 'futo', 'aktiv') RETURNING id`))!;
+    const news = await thread('Csak hír', 1);
+    await q(`UPDATE drafts SET status = 'elavult' WHERE thread_id = $1`, [news.id]);
+    await q(`UPDATE mail_threads SET project_id = $2, state = 'nem_igenyel' WHERE id = $1`, [news.id, p.id]);
+    await q(`UPDATE mail_messages SET sent_at = now() - interval '1 hour' WHERE thread_id = $1`, [news.id]);
+    // ugyanahhoz a projekthez egy válaszra váró is jött: az nem lehet projekt-hír
+    await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [vv[1].id, p.id]);
+    await q(`UPDATE mail_messages SET sent_at = now() - interval '1 hour' WHERE thread_id = $1 AND direction = 'in'`, [vv[1].id]);
+
+    const lists = await Promise.all(TODO_KINDS.map((x) => kpiList(x)));
+    const ids = lists.flat().filter((r) => r.type === 'level').map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);                          // nincs átfedés
+    const [mine, claude, proj] = lists.map((l) => l.filter((r) => r.type === 'level').map((r) => r.id));
+    expect(claude).toContain(vv[0].id);
+    expect(proj).toContain(news.id);
+    expect(proj).not.toContain(vv[1].id);
+    expect([...mine, ...claude]).toContain(vv[1].id);
+    const human = await humanDecisions();
+    expect(new Set(mine)).toEqual(new Set(human.keys()));
+    expect(new Set([...mine, ...claude])).toEqual(new Set([...vv.map((x) => x.id), ...human.keys()]));   // semmi nem vész el
+    expect([...TODO_KINDS, ...NEWS_KINDS].sort()).toEqual([...KPI_KINDS].sort());
+    // a Ma oldal kártyái: elöl a rád várók, utána a Claude-é, ugyanazok a levelek
+    const its = await items(100);
+    expect(its.filter((c) => c.decision).map((c) => c.id).sort()).toEqual([...mine].sort());
+    expect(its.filter((c) => !c.decision).map((c) => c.id).sort()).toEqual([...claude].sort());
+    expect(its.findIndex((c) => !c.decision)).toBe(mine.length);
   });
 
   it('olvasatlan bontás: válaszra vár + ami nem = összes olvasatlan; a csempe az olvasottat is számolja', async () => {

@@ -18,7 +18,7 @@ import { fmtShort } from '@/lib/time';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import { RecapLine } from '@/components/RecapLine';
 import type { SyncStatus } from '@/lib/inbox';
-import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NOT_READY_LABEL, OK_ALL_EXPLAIN, WEEK_INFO, WEEK_KINDS } from '@/lib/kpi-info';
+import { ITEMS_EXPLAIN, KPI_INFO, KPI_KINDS, type KpiKind, NEWS_KINDS, NOT_READY_LABEL, OK_ALL_EXPLAIN, TODO_KINDS, WEEK_INFO, WEEK_KINDS } from '@/lib/kpi-info';
 
 const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', szerzodes: 'Szerződéses', vallalas: 'Vállalás', tisztazatlan: 'Tisztázatlan' };
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
@@ -50,12 +50,13 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
     router.refresh();
   };
 
-  const KN: Record<KpiKind, [number, string]> = { valaszra: [k.newEmails, ''], jatek: [k.newPitches, k.newPitches ? 'g' : ''], projekt: [k.projectUpdates, ''],
+  const KN: Record<KpiKind, [number, string]> = { valaszra: [k.newEmails, ''], claude: [k.claude, ''], jatek: [k.newPitches, k.newPitches ? 'g' : ''], projekt: [k.projectUpdates, ''],
     lehetoseg: [k.opportunities, k.opportunities ? 'g' : ''], negativ: [k.negatives, k.negatives ? 'r' : ''], dontes: [k.decisions, k.decisions ? 'o' : ''] };
   // az appban látható, de a csempén nem szereplő olvasatlan levelezések (a Gmail számával összevetéshez)
   const notOnTile = ub ? [[ub.tajekoztato, 'tájékoztató / hírlevél'], [ub.nemIgenyel, '„Nem kell válasz”'], [ub.kesobbre, '„Később”'], [ub.torolt, 'törölve az appból'], [ub.egyeb, 'egyéb (pl. megválaszolt)']]
     .filter(([n]) => (n as number) > 0).map(([n, l]) => `${n} ${l}`) : [];
 
+  const mine = data.items.filter((c) => c.decision), claudes = data.items.filter((c) => !c.decision);
   const nr = data.notReady ?? [];
   const nrTotal = nr.reduce((x, r) => x + r.n, 0);
   const more = [data.negatives.length ? `${data.negatives.length} negatív fejlemény` : '', (data.competitorAlerts?.length ?? 0) ? `${data.competitorAlerts!.length} versenytárs-változás` : ''].filter(Boolean);
@@ -64,16 +65,21 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
   return (
     <div className="stack" data-testid="overview">
       <div className="kpis" data-testid="kpis">
-        {KPI_KINDS.map((kind) => (
+        {TODO_KINDS.map((kind) => (
           <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
         ))}
       </div>
       {/* második sor (Dani 2026-12-18): utolsó 7 nap – új talált játék, új talált creator, kiment tartalom */}
-      {data.week && <div className="kpis kpis-week" data-testid="kpis-week">
-        {WEEK_KINDS.map((kind) => (
+      {/* Dani 2026-12-22: a felső három teendő-csempe kizárja egymást; itt tájékoztató számok vannak, külön feliratozva */}
+      <div className="tiny muted" data-testid="kpis-news-title">Hírek és új találatok – tájékoztató számok, nem külön teendők</div>
+      <div className="kpis kpis-week" data-testid="kpis-week">
+        {NEWS_KINDS.map((kind) => (
+          <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
+        ))}
+        {data.week && WEEK_KINDS.map((kind) => (
           <Link key={kind} href={`/ma/lista/${kind}`} className="kpi" data-testid={`kpi-${kind}`}><b>{data.week![kind]}</b><span>{WEEK_INFO[kind].label}<em className="kpi-per">{WEEK_INFO[kind].period}</em></span></Link>
         ))}
-      </div>}
+      </div>
       <div className="row" style={{ gap: 6 }}>{syncState && <SyncStatusLine s={syncState} />}<span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
@@ -88,7 +94,8 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
         <FeaturedGames items={data.featured} total={data.featuredTotal} />
       </>}
 
-      <div className="sec" data-testid="ov-decisions-title">Döntésre várnak – legfrissebb elöl ({(data.itemsTotal ?? 0) > data.items.length ? `${data.items.length} / ${data.itemsTotal}` : data.items.length})</div>
+      <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>
+      {k.projectDecisions > 0 && <Link href="/ma/lista/dontes" className="card small row dlink" data-testid="ov-project-decisions"><span><b>{k.projectDecisions} projekt-döntés</b> <span className="muted">– a többi {k.decisions - k.projectDecisions} levél itt lent</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
       {(ready.ids.length > 0 || nrTotal > 0) && (
         <div className="card small stack" style={{ gap: 6 }} data-testid="ov-okall-box">
           {ready.ids.length > 0
@@ -98,8 +105,10 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
           {nrTotal > 0 && <div className="tiny muted" data-testid="ov-not-ready">Nem megy vele ({nrTotal}): {nr.map((r) => `${r.n} – ${NOT_READY_LABEL[r.reason]}`).join('; ')}.</div>}
         </div>
       )}
-      {data.items.length === 0 && <p className="empty">Nincs válaszra váró levél.</p>}
-      {data.items.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+      {mine.length === 0 && <p className="empty">{k.decisions > k.projectDecisions ? 'A levelek a Levelekben vannak.' : 'Most egy levél sem vár rád.'}</p>}
+      {mine.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+      {k.claude > 0 && <div className="sec" data-testid="ov-claude-title">A Claude intézi ({k.claude}) <span className="tiny muted">– nincs vele teendőd</span></div>}
+      {claudes.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
 
       <details className="card small" data-testid="ov-more-info" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -142,7 +151,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance }: {
             <b>ℹ️ Mit jelentenek a számok?</b> <span className="muted">(koppints egy csempére a listához)</span>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
-              <li><b>Döntésre várnak</b> – {ITEMS_EXPLAIN}</li>
+              <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
               <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>
               <li><b>🧵 Eddig</b> – 4 vagy több levélből álló levelezésnél rövid összefoglaló arról, miről beszéltünk eddig. A Claude írja; szám csak akkor lehet benne, ha a levelekben is szerepel.</li>

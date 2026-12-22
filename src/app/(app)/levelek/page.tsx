@@ -48,7 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const closedSet = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'];
   // a nézetválasztó felirata (a mintában „2 új megkeresés ˅”) – a valódi darabszámokkal
   const TITLE: Record<V, string> = {
-    uj: `${c.uj ?? 0} új levél`, dontes: `Döntésre vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
+    uj: `${c.uj ?? 0} új levél`, dontes: `Válaszra vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
     osszes: 'Összes levél', spam: 'Spam-ellenőrzés', tajekoztato: 'Elrejtett levelek', torolt: 'Törölt',
   };
   return (

@@ -2,22 +2,33 @@
  * A „Ma” csempéinek neve és magyarázata – kliensből is használható (nincs szerveroldali import).
  * A csempe száma és a mögötte lévő lista ugyanabból a lekérdezésből jön (src/lib/overview.ts → KPI_SQL).
  */
-export type KpiKind = 'valaszra' | 'jatek' | 'projekt' | 'lehetoseg' | 'negativ' | 'dontes';
-export const KPI_KINDS: KpiKind[] = ['valaszra', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes'];
+/**
+ * Dani 2026-12-22 („ne legyen átfedés, azaz a 9-be ne legyen semmi a 8-ból és fordítva”): a felső sor három teendő-csempéje kizárja egymást –
+ * egy levelezés pontosan egyben van: dontes (rád vár) → claude (a Claude intézi) → projekt (hír, nincs vele teendő).
+ * A második sor (NEWS_KINDS + utolsó 7 nap) tájékoztató szám, nem teendő. A `valaszra` (dontes + claude levelei) nem csempe, de a listája és a száma él
+ * (régi linkek, Claude-csatlakozó, vezetői összefoglaló).
+ */
+export type KpiKind = 'dontes' | 'claude' | 'projekt' | 'jatek' | 'lehetoseg' | 'negativ' | 'valaszra';
+export const TODO_KINDS: KpiKind[] = ['dontes', 'claude', 'projekt'];
+export const NEWS_KINDS: KpiKind[] = ['jatek', 'lehetoseg', 'negativ'];
+export const KPI_KINDS: KpiKind[] = [...TODO_KINDS, ...NEWS_KINDS];
+const ALL_KPI: KpiKind[] = [...KPI_KINDS, 'valaszra'];
 
 export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: string; explain: string }> = {
   valaszra: { label: 'válaszra vár', title: 'Válaszra vár',
-    explain: 'Minden levelezés, amelyre az app szerint válasz kell (az olvasott is) – ugyanaz, mint a Teendők. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél. Nem 24 órás szám.' },
+    explain: 'Minden levelezés, amelyre az app szerint válasz kell (az olvasott is): a „Rád vár” és „A Claude intézi” levelei együtt. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél.' },
+  dontes: { label: 'rád vár', title: 'Rád vár',
+    explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként látod, miért te, és mit javasol a Claude – onnan el is küldheted.' },
+  claude: { label: 'a Claude intézi', title: 'A Claude intézi',
+    explain: 'Válaszra váró levelezés, amellyel most nincs teendőd: a Claude még írja a választ, vagy a kész válasz hamarosan magától kimegy. Ha kiderül, hogy mégis döntened kell, átkerül a „Rád vár” csempére – a kettőben soha nincs ugyanaz a levél.' },
   jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
     explain: 'Az utolsó 24 órában először beérkezett levelezés, amely játék-megkeresésnek (pitch) látszik.' },
-  projekt: { label: 'projekt-fejlemény', period: '24 óra', title: 'Projekt-fejlemények',
-    explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől.' },
+  projekt: { label: 'projekt-hír', period: '24 óra', title: 'Projekt-hírek',
+    explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” csempén van.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
     explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el (ugyanaz az alap, mint a Kiemelt lehetőségek sávé). Nem 24 órás szám.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
-  dontes: { label: 'döntésre vár', title: 'Döntésre vár',
-    explain: 'Minden levelezés, amelynek kész választerve NEM megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként: miért neked kell döntened, és mit javasol a Claude – onnan el is küldheted. Ami csak a várakozási idő miatt áll, vagy amire a Claude még ír választ, nincs benne. Nem 24 órás szám.' },
 };
 
 /**
@@ -36,7 +47,7 @@ export const WEEK_INFO: Record<WeekKind, { label: string; period: string; title:
 };
 export type ListKind = KpiKind | WeekKind;
 export const LIST_INFO: Record<ListKind, { label: string; period?: string; title: string; explain: string }> = { ...KPI_INFO, ...WEEK_INFO };
-export const isListKind = (k: string): k is ListKind => (KPI_KINDS as string[]).includes(k) || (WEEK_KINDS as string[]).includes(k);
+export const isListKind = (k: string): k is ListKind => (ALL_KPI as string[]).includes(k) || (WEEK_KINDS as string[]).includes(k);
 
 /** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */
 export const OK_ALL_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is) kész, kockázat nélküli választerve – egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne; ami kimarad, a gomb alatt látszik, okkal.';
@@ -49,7 +60,7 @@ export const NOT_READY_LABEL: Record<'nincs_valasz' | 'kockazat' | 'kezi' | 'lei
   nem_kell: '„Nem igényel választ” javaslat',
   spam_gyanu: 'spam-gyanús (Levelek → Spam-ellenőrzés)',
 };
-export const ITEMS_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is), a legfrissebb elöl.';
+export const ITEMS_EXPLAIN = 'Felül a „Rád vár” levelei, alatta amit a Claude intéz – mindkettőben a legfrissebb elöl, az olvasott is.';
 
 /**
  * Negatív fejlemény 1–3 szóban. Ha a chat (Claude) már ellenőrizte és címkét adott, az; különben a levélből idézett mondatból

@@ -21,6 +21,8 @@ export type ExecSummary = {
   topGames: { threadId: string; name: string; scoreMin: number; scoreMax: number; score: number; prescreen: string }[];
   spam: { folder: number; inbox: number };
   negatives: number;
+  /** nyitott projekt-döntés – a „Rád vár” csempében a levelek mellett ezek vannak */
+  projectDecisions: number;
   text: string;
 };
 
@@ -50,11 +52,12 @@ export function execText(s: Omit<ExecSummary, 'text'>): string {
     + `${n(y.sent, 'levelet küldtünk')}, ebből ${y.auto} ment ki magától.`);
   parts.push(`Ma eddig ${n(t.inbound, 'levél jött')}, ${t.sent} ment ki (${t.auto} magától).`);
   const w = s.waiting;
-  if (!w.total) parts.push('Most egy levél sem vár a döntésedre.');
+  const pd = s.projectDecisions;
+  if (!w.total && !pd) parts.push('Most egy levél sem vár a döntésedre.');
   else {
     const human = w.total - w.soon - w.writing;
     const why = w.byReason.slice(0, 2).map((r) => `${r.n} – ${r.label.replace(/\.$/, '').toLowerCase()}`).join('; ');
-    parts.push(`Most ${n(human, 'levél vár a döntésedre')}${why ? ` (${why})` : ''}${w.writing ? `; ${w.writing} levélre a Claude még ír választ` : ''}${w.soon ? `; ${w.soon} hamarosan magától kimegy` : ''}.`);
+    parts.push(`Most ${n(human, 'levél vár a döntésedre')}${why ? ` (${why})` : ''}${pd ? `, és ${pd} projekt-döntés` : ''}${w.writing ? `; ${w.writing} levélre a Claude még ír választ` : ''}${w.soon ? `; ${w.soon} hamarosan magától kimegy` : ''}.`);
   }
   if (s.topGames.length) parts.push(`Legjobb játékok: ${s.topGames.map((g) => `${g.name} ${band(g)} pont`).join(', ')}.`);
   if (s.negatives) parts.push(`${n(s.negatives, 'negatív fejlemény')} a projekteknél.`);
@@ -74,13 +77,13 @@ const SHORT: Record<string, string> = {
 };
 
 /** negatives: a Ma oldal „negatív fejlemény” csempéjének száma (ugyanaz a lekérdezés, az overview adja át). */
-export async function execSummary(opts: { negatives: number }): Promise<ExecSummary> {
+export async function execSummary(opts: { negatives: number; projectDecisions?: number }): Promise<ExecSummary> {
   const [yesterday, today] = await Promise.all([windowCounts(WIN.tegnap), windowCounts(WIN.ma)]);
-  const waitingThreads = await q<{ id: string; title: string }>(`SELECT t.id, coalesce(nullif(t.topic, ''), t.subject) AS title FROM mail_threads t
-     WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' ORDER BY t.last_message_at DESC NULLS LAST`);
-  const why = new Map((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((r) => r.code as string)]));
-  // „vár a döntésedre” = ugyanaz, mint a „Döntésre vár” csempe levelei (humanDecisions) – Dani 2026-12-17: ne legyen két különböző szám
+  // „vár a döntésedre” = ugyanaz, mint a „Rád vár” csempe levelei (humanDecisions, a saját emlékeztető-tervezet is) – Dani 2026-12-17: ne legyen két különböző szám
   const human = await humanDecisions();
+  const waitingThreads = await q<{ id: string; title: string }>(`SELECT t.id, coalesce(nullif(t.topic, ''), t.subject) AS title FROM mail_threads t
+     WHERE (t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') OR t.id = ANY($1) ORDER BY t.last_message_at DESC NULLS LAST`, [[...human.keys()]]);
+  const why = new Map((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((r) => r.code as string)]));
   const counts = new Map<string, number>();
   let soon = 0, writing = 0;
   const lines: ExecLine[] = [];
@@ -115,7 +118,7 @@ export async function execSummary(opts: { negatives: number }): Promise<ExecSumm
   const base = {
     at: new Date().toISOString(), yesterday, today,
     waiting: { total: waitingThreads.length, soon, writing, byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([label, k]) => ({ label, n: k })), lines },
-    autoSent, topGames, spam: sp, negatives,
+    autoSent, topGames, spam: sp, negatives, projectDecisions: opts.projectDecisions ?? 0,
   };
   return { ...base, text: execText(base) };
 }
