@@ -1272,7 +1272,7 @@ Dani: „egy szia után hibára futott (nem válaszolt)”, „a női hang nagyo
 - Felolvasás: legjobb magyar hang, mondatonként, hangválasztó + tempó + próba (a telefonon megjegyzi). Felhős hang: Dani dönt, előtte árak.
 - Tesztek: `tests/voice.test.ts` +3 (hibaüzenet, fallbacks-újrapróba, mondatokra bontás); e2e: hangválasztó. vitest 987/987, e2e 756/756; a main beolvasztása után vitest 1019/1019, e2e 777/777.
 
-## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – munkaágon (2026-12-22)
+## 90. Tesztkulcs és fejlesztő-megkeresés 12 óra után magától – élesben (PR #114) (2026-12-22)
 
 Dani 2026-12-21 (az állapotlista-szálon át, szó szerint): „amit tudsz kulcsot kapcsold be oke de ezeknel 12ora legyen. ugy is kapok ertesitot”;
 a sorrendet itt hagyta jóvá 2026-12-22: „Igen mehet” (1. tesztkulcs + tesztelő-profil Slack-azonosítóval, 2. fejlesztő-megkeresés napi 10-es határral).
@@ -1300,7 +1300,7 @@ az app javasol → értesítés az adminoknak → ha 12 órán belül senki nem 
 
 Tesztek: `tests/qa-auto-key.test.ts` (13), `tests/dev-outreach-auto.test.ts` (6), `tests/dev-outreach.test.ts` (az értesítés címe); mutáció 13/13; vitest 1053/1053, e2e 806/806 (`TZ=Europe/Budapest`); képernyőképek `kepernyokepek-27/`; e2e: Slack-azonosító, javaslat, „Ne add ki”, jogosultság, Ma-sáv, 12 órás időpont, „Ne küldd magától”.
 
-## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – munkaágon
+## 91. Kis videó a válaszra váró leveleknél (2026-12-22) – élesben (PR #114)
 
 Dani 2026-12-22: „A válaszra várnál is kellene egy kis videó a projektről.”
 - A Ma oldal levélkártyáin és a levelezéses csempék listáin (`/ma/lista/…`: válaszra vár, döntésre vár, új játék, lehetőség, projekt) kis videó a játékról, hang nélkül, magától indul, amikor látszik.
