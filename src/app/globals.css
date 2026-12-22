@@ -589,8 +589,8 @@ html, body { letter-spacing: 0; line-height: 1.5; }
 .brandwrap button.brand.menubtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 8px; }
 .brandwrap .iconbtn.menubtn { min-width: 32px; padding: 0 2px; }
 
-/* Látható koppintás-visszajelzés (Dani 2026-12-21: „A”): az iOS 26.5 óta a weboldal nem rezegtetheti az iPhone-t,
-   ezért minden akció-elem rövid „benyomódással” jelez. A Haptics komponens egy üres touchstart-figyelővel
+/* Látható koppintás-visszajelzés (Dani 2026-12-21: „A”): a rezgés mellett (haptic-overlay.ts)
+   minden akció-elem rövid „benyomódással” jelez. A Haptics komponens egy üres touchstart-figyelővel
    bekapcsolja az :active állapotot iOS-en. Csökkentett mozgásnál csak elhalványul. */
 button, a.cta, a.pbtn, a.btn, a.chip2, .chip2, summary, [role="switch"], .tabbar a, .toptabs a, .appmenu a, .ptag, a.card, a.dlink, label.toggle {
   -webkit-tap-highlight-color: transparent;
@@ -606,3 +606,6 @@ button:not(:disabled):active, a.cta:active, a.pbtn:active, a.btn:active, a.chip2
   button:not(:disabled):active, a.cta:active, a.pbtn:active, a.btn:active, a.chip2:active, summary:active,
   .tabbar a:active, .toptabs a:active, .appmenu a:active, a.card:active, a.dlink:active, label.toggle:active { transform: none; }
 }
+
+/* Kikapcsolt rezgés: az átlátszó kapcsoló-rétegek (haptic-overlay.ts) ne fogják el a koppintást */
+html[data-haptic-off] [data-haptic-overlay] { display: none !important; }

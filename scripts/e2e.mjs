@@ -22,6 +22,8 @@ const check = (name, ok, extra = '') => { results.push({ name, ok, extra }); con
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+// HAPTIC_FORCE=1: a teljes próba az iPhone-os kapcsoló-réteggel fut (minden gomb a rétegen át kapja a koppintást)
+if (process.env.HAPTIC_FORCE) await ctx.addInitScript(() => { try { localStorage.setItem('arctavia.hapticOverlay', 'force'); } catch {} });
 const page = await ctx.newPage();
 // a betöltési váz (loading.tsx) után a tartalom streamelve érkezik: minden oldalváltás után megvárjuk, hogy a váz eltűnjön
 const rawGoto = page.goto.bind(page);
@@ -187,6 +189,29 @@ try {
     const tog = await page.evaluate(() => [...document.querySelectorAll('.tabbar a label[data-haptic-overlay] input[switch]')].some((i) => i.checked));
     check('iPhone-rezgés kapcsoló-réteggel (kényszerítve): a réteg a gombokon, a koppintás egyszer fut, a lap vált, a kapcsoló átbillen',
       nOv >= 4 && (await page.locator('[data-testid=ov-noreply]').count() === 0 || dlg === 1) && new URL(page.url()).pathname === '/levelek' && tog, `${nOv} ${dlg} ${page.url()} ${tog}`);
+    // Dani 2026-12-22: „mehet a többi gombra is … húzásnál is jó lenne”
+    await page.goto(BASE + '/beallitasok?f=projektek'); await page.waitForTimeout(1200);
+    const cov = await page.evaluate(() => { const v = [...document.querySelectorAll('button, label.toggle')].filter((e) => e.offsetWidth > 0); return [v.length, v.filter((e) => !e.querySelector(':scope > [data-haptic-overlay]')).length]; });
+    check('iPhone-rezgés: minden látható gombon és BE / KI kapcsolón ott a réteg', cov[0] > 5 && cov[1] === 0, cov.join(' / '));
+    await page.goto(BASE + '/beallitasok'); await page.waitForTimeout(1200);
+    const ht = page.locator('[data-testid=haptic-toggle]'); const hl = page.locator('label.toggle', { has: ht });
+    await hl.click(); const off = !(await ht.isChecked()) && await page.evaluate(() => getComputedStyle(document.querySelector('.tabbar [data-haptic-overlay]')).display === 'none');
+    await hl.click(); check('iPhone-rezgés: a kapcsoló egy koppintásra egyszer vált; kikapcsolva a rétegek eltűnnek', off && await ht.isChecked());
+    {
+      await page.goto(BASE + '/ma'); await page.waitForTimeout(1200);
+      await page.evaluate(() => { window.__ticks = 0; document.querySelector('.tabbar').addEventListener('arctavia:tabtick', () => { window.__ticks++; }); });
+      const cdp = await page.context().newCDPSession(page); const bb = await page.locator('.tabbar').boundingBox();
+      const pt = (i) => ({ x: bb.x + bb.width * (i + 0.5) / 4, y: bb.y + bb.height / 2 }); const sides = [];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(0)] }); await page.waitForTimeout(260);
+      for (let i = 1; i <= 30; i++) {
+        const q = pt(i / 10); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [q] }); await page.waitForTimeout(15);
+        const left = await page.evaluate((x) => { const el = document.querySelector('.tabbar a [data-haptic-switch]'); if (!el.style.transform) return null; const r = el.getBoundingClientRect(); return x < r.left + r.width / 2; }, q.x);
+        if (left !== null && sides.at(-1) !== left) sides.push(left);   // null: a böngésző az első pár képpontot még nem jelenti
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForURL('**/kreatorok', { timeout: 10000 }).catch(() => null);
+      const ticks = await page.evaluate(() => window.__ticks);
+      check('iPhone-rezgés húzásnál: fülváltásonként egy átbillenés, és a húzás a megfelelő fülre visz', ticks === 3 && sides.length === 4 && new URL(page.url()).pathname === '/kreatorok', `${ticks} ${sides} ${page.url()}`);
+    }
     await page.evaluate(() => localStorage.removeItem('arctavia.hapticOverlay'));
     await page.goto(BASE + '/beallitasok'); await page.waitForSelector('[data-testid=haptic-test]'); await page.waitForTimeout(600);
   }
@@ -194,8 +219,8 @@ try {
   await page.click('[data-testid=haptic-test]');
   await page.waitForSelector('[data-testid=haptic-msg]', { timeout: 10000 }).catch(() => null);
   check('Rezgés kipróbálása: iPhone-on a rendszer-kapcsolós mód fut (a vibrate nem nyeli el), nem marad rejtett elem',
-    /iPhone-mód/.test((await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? '') && (await page.locator('label input[switch]').count()) === 0,
-    `${(await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? ''} | ${await page.locator('label input[switch]').count()}`);
+    /iPhone-mód/.test((await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? '') && (await page.locator('label input[switch]:not([data-haptic-switch])').count()) === 0,
+    `${(await page.textContent('[data-testid=haptic-msg]').catch(() => '')) ?? ''} | ${await page.locator('label input[switch]:not([data-haptic-switch])').count()}`);
   {
     const heroOf = async (u) => { await page.goto(BASE + u); return page.evaluate(() => [document.documentElement.dataset.section, getComputedStyle(document.documentElement).getPropertyValue('--hero-img')]); };
     const [sMa, iMa] = await heroOf('/ma'); const [sLev, iLev] = await heroOf('/levelek'); const [sJat, iJat] = await heroOf('/jatekok'); const [sKr, iKr] = await heroOf('/kreatorok');
