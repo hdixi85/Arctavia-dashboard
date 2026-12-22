@@ -51,7 +51,7 @@ try {
   await page.click('button:has-text("Belépés")');
   await page.waitForURL('**/levelek');   // belépés után a szerep szerinti kezdőoldal (Admin: Levelek)
   await page.waitForSelector('[data-testid=mail-card]');
-  check('Levelek az induló nézet, Döntésre vár blokkal', await page.isVisible('text=Döntésre vár'));
+  check('Levelek az induló nézet, Válaszra vár blokkal', await page.isVisible('#dontes-h:has-text("Válaszra vár")'));
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
   check('mobilon nincs vízszintes túlcsordulás (Levelek)', await noOverflow());
   const firstCard = await page.textContent('[data-testid=mail-card]');
@@ -594,7 +594,7 @@ try {
   // 10) „Ma” áttekintés
   await page.goto(BASE + '/ma');
   await page.waitForSelector('[data-testid=kpis]');
-  check('Ma: 6 KPI-szám', (await page.locator('[data-testid=kpis] .kpi').count()) === 6);
+  check('Ma: 3 teendő-csempe', (await page.locator('[data-testid=kpis] .kpi').count()) === 3);
   await page.waitForFunction(() => !document.querySelector('[data-testid=exec-summary]')?.textContent?.includes('Készül'), null, { timeout: 15000 }).catch(() => null);
   const ex = (await page.textContent('[data-testid=exec-summary]')) ?? '';
   check('Ma: vezetői összefoglaló elkészül', ex.length > 30 && !ex.includes('Készül'), ex.slice(0, 100));
@@ -2490,8 +2490,20 @@ try {
     const ubText = (await page.textContent('[data-testid=unread-breakdown]').catch(() => '')) ?? '';
     check('olvasatlan sor: hány olvasatlan van még és miért; „csak ami nem kell” mód (Dani 2026-12-15)', ubText.includes(`Olvasatlan az appban: ${ub.total} levelezés`) && (ub.vv === 0 || ubText.includes(`${ub.vv} válaszra vár`)) && ubText.includes('tájékoztató')
       && ubText.includes('A válaszra váró olvasatlan marad'), ubText);
-    check('első csempe: „válaszra vár” – minden válaszra váró levelezés, az olvasott is', Number(await page.textContent('[data-testid=kpi-valaszra] b')) === vvAll.n
-      && ((await page.textContent('[data-testid=kpi-valaszra] span')) ?? '').startsWith('válaszra vár'), `${await page.textContent('[data-testid=kpi-valaszra] b')} / ${vvAll.n}`);
+    // Dani 2026-12-22: három teendő-csempe átfedés nélkül; a tájékoztató számok külön sorban
+    const todoTiles = await page.locator('[data-testid=kpis] > a').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    check('Ma: a felső sorban csak a három teendő-csempe van (rád vár, a Claude intézi, projekt-hír), a „válaszra vár” nincs', JSON.stringify(todoTiles) === JSON.stringify(['kpi-dontes', 'kpi-claude', 'kpi-projekt'])
+      && ((await page.textContent('[data-testid=kpi-dontes] span')) ?? '') === 'rád vár' && ((await page.textContent('[data-testid=kpi-claude] span')) ?? '') === 'a Claude intézi', JSON.stringify(todoTiles));
+    check('Ma: a tájékoztató számok külön, feliratozott sorban', ((await page.textContent('[data-testid=kpis-news-title]')) ?? '').includes('nem külön teendők') && (await page.locator('[data-testid=kpis-week] > a').count()) === 6);
+    {
+      const seen = [], per = {};
+      for (const kind of ['dontes', 'claude', 'projekt']) {
+        const html = await (await page.request.get(`${BASE}/ma/lista/${kind}`)).text();
+        per[kind] = [...new Set([...html.matchAll(/href="\/levelek\/([0-9a-f-]{36})"/g)].map((m) => m[1]))]; seen.push(...per[kind]);
+      }
+      check('Ma: nincs átfedés – egy levelezés csak egy teendő-csempén szerepel, és minden válaszra váró benne van', new Set(seen).size === seen.length && per.dontes.length + per.claude.length >= vvAll.n,
+        `rád vár ${per.dontes.length} · Claude ${per.claude.length} · hír ${per.projekt.length} · válaszra váró ${vvAll.n}`);
+    }
     // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
     const order = await page.evaluate(() => ['kpis', 'exec-summary', 'ov-featured-title', 'ov-decisions-title', 'ov-more-info'].map((id) => {
       const el = document.querySelector(`[data-testid=${id}]`); return el ? el.getBoundingClientRect().top + window.scrollY : null; }));
@@ -2505,7 +2517,7 @@ try {
     await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
     await page.click('[data-testid=ov-more-info] > summary');
     const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
-    check('magyarázó mező: minden csempe, a Döntésre várnak és a Minden OK jelentése', ['válaszra vár', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'döntésre vár', 'Döntésre várnak', 'Minden OK', 'Eddig'].every((x) => help.includes(x)));
+    check('magyarázó mező: minden csempe, a Döntésre várnak és a Minden OK jelentése', ['rád vár', 'a Claude intézi', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'projekt-hír', 'Levelek a Ma oldalon', 'Minden OK', 'Eddig'].every((x) => help.includes(x)));
     const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
     check('negatív fejlemény: 1–3 szavas címke + idézet a levélből', (await page.textContent('[data-testid=negative]:has-text("Frost Hollow") [data-testid=negative-label]').catch(() => '')) === 'kizárólagosság'
       && negText.includes('„We would need exclusivity on Quest for the first year.”'), negText.slice(0, 160));
@@ -2525,7 +2537,7 @@ try {
     await page.screenshot({ path: `${SHOTS}/89-ma-negativ.png` });
     await page.locator('[data-testid=ov-item]:has([data-testid=recap])').screenshot({ path: `${SHOTS}/91-ma-eddig.png` });
     let allEq = true; const det = [];
-    for (const kind of ['valaszra', 'jatek', 'projekt', 'lehetoseg', 'negativ', 'dontes']) {
+    for (const kind of ['dontes', 'claude', 'projekt', 'jatek', 'lehetoseg', 'negativ']) {
       await page.goto(BASE + '/ma');
       await page.waitForSelector(`[data-testid=kpi-${kind}]`);
       const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
@@ -2535,7 +2547,7 @@ try {
       const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
       det.push(`${kind}: ${n}/${rows}`);
       if (n !== rows || cnt !== rows) allEq = false;
-      if (kind === 'valaszra') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-valaszra.png` }); }
+      if (kind === 'claude') { check('csempe-lista: nincs vízszintes túlcsordulás', await noOverflow()); await page.screenshot({ path: `${SHOTS}/90-ma-lista-claude.png` }); }
     }
     check('Ma: minden csempe kattintható, a lista hossza = a csempe száma', allEq, det.join(' · '));
     // döntési kártya (Dani 2026-12-17): a „Döntésre vár” mindent mutat, ami nem megy ki magától; levelenként Miért te? + Javaslatom + Elküldöm / Átírom
@@ -3111,9 +3123,8 @@ try {
       await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=kpis-week]');
-      check('Ma: második csemposor 3 csempével, „7 nap” jelöléssel, az első sor alatt', (await page.locator('[data-testid=kpis-week] .kpi').count()) === 3
-        && (await page.locator('[data-testid=kpis-week] .kpi-per').allTextContents()).every((t) => t === '7 nap')
-        && await page.evaluate(() => document.querySelector('[data-testid=kpis]')?.nextElementSibling?.getAttribute('data-testid') === 'kpis-week'));
+      check('Ma: a tájékoztató számok között 3 csempe „7 nap” jelöléssel, a teendő-csempék alatt', (await page.locator('[data-testid=kpis-week] .kpi-per:text-is("7 nap")').count()) === 3
+        && await page.evaluate(() => document.querySelector('[data-testid=kpis]').getBoundingClientRect().bottom <= document.querySelector('[data-testid=kpis-week]').getBoundingClientRect().top));
       await page.screenshot({ path: `${SHOTS}/p23a-ma-7nap-csempek.png` }).catch(() => null);
       const want = { ujjatek: 'E2E PCVR Gamma', ujcreator: 'E2E Creator Delta', tartalom: 'E2E Poszt hét' };
       let ok = true; const det = [];

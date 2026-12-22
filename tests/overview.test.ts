@@ -28,7 +28,10 @@ describe('Áttekintés', () => {
     const ts = its.map((c) => new Date(c.last_message_at as unknown as string).getTime());
     expect(ts.length).toBeGreaterThan(1);
     expect(ts.every(Number.isFinite)).toBe(true);
-    expect(ts).toEqual([...ts].sort((a, b) => b - a));
+    for (const part of [its.filter((x) => x.decision), its.filter((x) => !x.decision)]) {   // Dani 2026-12-22: elöl ami rád vár, utána a Claude-é; mindkettőben a legfrissebb elöl
+      const at = part.map((x) => new Date(x.last_message_at as unknown as string).getTime());
+      expect(at).toEqual([...at].sort((a, b) => b - a));
+    }
     expect(its[0].last_in_body).toBeTruthy();
   });
   it('vezetői összefoglaló: elkészül, és ha az alap nem változott, nem kér újat', async () => {

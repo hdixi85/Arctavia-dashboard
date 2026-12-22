@@ -37,13 +37,13 @@ const waitingRow = (r: W) => ({ id: r.id, tema: r.title, partner: r.partner, jat
 export const TOOLS: Tool[] = [
   {
     name: 'mai_attekintes', title: 'Mi van ma?',
-    description: 'Az Arctavia mai áttekintése: hány levél vár válaszra, új pitch, projektfrissítés, lehetőség, romló üzlet, döntés; és a legfontosabb 5 válaszra váró levél. Kérdésekre, mint „mi van ma?”, „mi újság?”.',
+    description: 'Az Arctavia mai áttekintése: hány ügy vár emberi döntésre (dontesre_var), hány levelet intéz a Claude (claude_intezi; a kettőben nincs közös levél), új pitch, projekt-hír teendő nélkül, lehetőség, romló üzlet, döntés; és a legfontosabb 5 válaszra váró levél. Kérdésekre, mint „mi van ma?”, „mi újság?”.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: async () => {
       const k = await kpis();
       const top = await q<W>(`${waitingSql} ORDER BY ${PRIO_ORDER}, t.unread DESC, t.last_message_at DESC NULLS LAST LIMIT 5`);
       const open = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM todos WHERE deleted_at IS NULL AND status NOT IN ('kesz', 'elutasitott')`);
-      return { szamok: { valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, projektfrissites_24h: k.projectUpdates, lehetoseg: k.opportunities, romlo_uzlet: k.negatives, dontesre_var: k.decisions,
+      return { szamok: { valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, projektfrissites_24h: k.projectUpdates, lehetoseg: k.opportunities, romlo_uzlet: k.negatives, dontesre_var: k.decisions, claude_intezi: k.claude,
         nyitott_feladat: open?.n ?? 0 }, legfontosabb_levelek: top.map(waitingRow), megjegyzes: NOTE };
     },
   },

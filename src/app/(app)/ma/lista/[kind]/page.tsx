@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
-import { isListKind, KPI_KINDS, type KpiKind, LIST_INFO, WEEK_KINDS, type WeekKind } from '@/lib/kpi-info';
+import { isListKind, type KpiKind, LIST_INFO, WEEK_KINDS, type WeekKind } from '@/lib/kpi-info';
 import { kpiList } from '@/lib/overview';
 import { weekList } from '@/lib/week-tiles';
 import { fmtShort } from '@/lib/time';
@@ -16,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
   if (!isListKind(kind)) notFound();
   const info = LIST_INFO[kind];
   // az első sor a levelezésből, a második (utolsó 7 nap) a felderítésből / creator-keresésből / posztnaplóból
-  const rows = (WEEK_KINDS as string[]).includes(kind) ? await weekList(kind as WeekKind) : KPI_KINDS.includes(kind as KpiKind) ? await kpiList(kind as KpiKind) : [];
+  const rows = (WEEK_KINDS as string[]).includes(kind) ? await weekList(kind as WeekKind) : await kpiList(kind as KpiKind);
   return (
     <>
       <TopBar title={info.title} back="/ma" />
