@@ -44,6 +44,7 @@ Próbaüzemben elkészült (ki nem ment) főüzenetet élesítés után a felada
 **Újraküldés** gombbal küldheted ki.
 
 ## 6. Hogyan válaszol a tesztelő (2026-12-22)
+0. A kiosztás pillanatában kimegy a főüzenet és a threadben a kérdések (2026-12-23). Ha Admin oszt ki, és van szabad kulcs, a tesztelő rögtön le is kérheti.
 1. A kiosztás után a threadben 17 sorszámozott kérdés jön: 1–7 pont (1–10, egész szám), 8–12 szöveg, 13–17 a tesztről.
 2. A tesztelő a threadben válaszol, a sorszámmal, új sorokban – több üzenetben is:
    ```

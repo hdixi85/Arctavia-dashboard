@@ -1381,7 +1381,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
 - Ellenőrzés: `tests/build-elobb.test.ts` 31, vitest 1135/1135 (egy elavult témaszámláló javítva, az a fájl újrafuttatva), e2e 842/842, mutáció 4/4 (egy először átcsúszott, teszt pótolva); képernyőkép `kepernyokepek-32/`. Valódi levéllel csak élesítés után próbálható.
 
-## 97. Feladatok kiosztása a divízióknak (Levelezés · Projektek / Játékok · Marketing) – munkaágon, még nem élesítve (2026-12-23)
+## 97. Feladatok kiosztása a divízióknak (Levelezés · Projektek / Játékok · Marketing) – élesben, PR #127 (2026-12-23)
 - Dani 2026-12-22: „en feladatom az legyen h kiosztom a divizioknak … vagy hanott megakad … ott valakire kerul”; a terv jóváhagyva: „1. igen 2 ok 3ok” (kész eredmény jóváhagyás nélkül rögtön „Kész”).
 - Migráció 113. `src/lib/divisions.ts`, `src/lib/division-util.ts`, `POST /api/tasks/assign` (Admin / Csapattag), `/api/ingest/division-tasks` (betöltési kulcs), pendingben `divisionTasks`.
 - Feladatok oldal: Kiosztásra vár · Divízióknál · Emberre vár · Kész (30 nap). A nézetet a `FLOW` kifejezés számolja a meglévő mezőkből (nincs külön állapotmező). A régi `?n=nekem|elakadt|csapat` linkek átirányulnak.
@@ -1392,16 +1392,27 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Adatvédelem: levélből jött feladatnál az eredmény és az ok levél-jog nélkül nem látszik; Social Inbox-feladatból csak a cím megy át a Claude-nak.
 - Ellenőrzés: vitest 1150/1150, e2e 853/853. Határ: valódi Claude-dal csak élesítés után próbálható.
 
-## 98. Csapat oldal (kinek mi a feladata, felvétel, eltávolítás, jogosultság) – munkaágon, még nem élesítve (2026-12-23)
+## 98. Csapat oldal (kinek mi a feladata, felvétel, eltávolítás, jogosultság) – élesben, PR #127 (2026-12-23)
 - Dani 2026-12-23: „az arctavia legorduloben hogy csapat es ott lennek ki van benne kinek mi a feladata”; a mostani öt szerep marad („1ok 2ok”).
 - Menü → Ma → Csapat (`/csapat`, `src/lib/team.ts`): emberek a nyitott feladataikkal és játéktesztjeikkel, a három divízió, Tesztelőnél a hiányzó Slack-azonosító / profil.
 - Admin: meghívás, jogosultság (szerep), új jelszó, 2FA, eltávolítás / visszavétel. Csapattag csak látja; a többi szerep nem éri el.
 - A felhasználókezelés a Beállításokból ide költözött (ott csak link maradt).
 - Eltávolításkor azonnal kilép, és a nyitott feladatai újra kiosztásra várnak. A nála lévő játékteszt nála marad (a megerősítő ablak szól), azt a Tesztelés oldalon kell visszavonni. Migráció nincs.
 
-## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – munkaágon, még nem élesítve (2026-12-23)
+## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – élesben, PR #127 (2026-12-23)
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
+
+## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. Kézi kiosztáskor a főüzenet és a threadben a 17 kérdés azonnal kimegy (`src/lib/qa-instant.ts`), nem vár a kulcskiadásra és a workerre.
+- Ha Admin oszt ki, és van megfelelő szabad kulcs, a kiosztás egyben a kiadás jóváhagyása. Csapattagnál a kulcs az Adminra (vagy a 12 órás automatikára) vár.
+- A később kiadott kulcsnál a meglévő üzenet frissül a „Kulcs / build lekérése” gombbal, új üzenet nem megy. A nyers kulcs továbbra sem kerül a csatornába.
+- Slack-hibánál a kiosztás megmarad, a worker újrapróbálja. Az automatikus kiosztás (alapból KI) nem változott. Migráció nincs.
+
+## 101. Slack-főüzenet: a játék leírása és a videó – munkaágon, még nem élesítve (2026-12-23)
+- Az első valódi tesztfeladatnál (Padel Panic) a „Rövid leírás” a feladat általános szövege volt, és nem látszott, hogy nincs videó.
+- Most „A játékról”: a saját bolti oldal hivatalos leírása (egyező bolti azonosítóval); ha nincs, a sor kimarad (nem találunk ki). A kiosztó saját szövege „Mire figyelj”; az általános szöveg kimarad. Trailer nélkül: „nincs bolti trailer”.
+- Nyitott, Dani dönt: a fejlesztő levelében kapott videólink kikerülhet-e a csatornába (lehet nem listázott).
 
 ## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – munkaágon, még nem élesítve (2026-12-22)
 - Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.

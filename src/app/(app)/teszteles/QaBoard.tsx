@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import type { InstantResult } from '@/lib/qa-instant';
+import { instantText } from './instant-text';
 import type { InboxItem, KeyListItem } from '@/lib/qa';
 
 const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Folyamatban', submitted: 'Beküldve – átnézésre vár', reviewed: 'Átnézve', retest_required: 'Újrateszt kell', cancelled: 'Visszavonva' };
@@ -22,9 +24,9 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
   const [k, setK] = useState({ gameId: preset.gameId ?? '', platform: 'steam', build: '', expiresOn: '', keys: '' });
   const create = async () => {
     setBusy(true);
-    const r = await api<{ error?: string; id?: string; dueOn?: string }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf });
+    const r = await api<{ error?: string; id?: string; dueOn?: string; instant?: InstantResult }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf });
     setBusy(false);
-    if (r.ok) { setMsg(`Kiosztva, határidő: ${r.data?.dueOn}. A tesztelő értesítést kapott.`); setV({ ...v, testerId: '', brief: '' }); router.refresh(); }
+    if (r.ok) { setMsg(`Kiosztva, határidő: ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}`); setV({ ...v, testerId: '', brief: '' }); router.refresh(); }
     else setMsg(r.data?.error ?? 'Nem sikerült.');
   };
   const addKeys = async () => {
@@ -63,6 +65,7 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
         <label className="field"><span className="lbl">Brief a tesztelőnek (mit nézzen, mire figyeljen)</span>
           <textarea style={{ minHeight: 90 }} value={v.brief} onChange={(e) => setV({ ...v, brief: e.target.value })} data-testid="qa-new-brief" /></label>
         <div className="tiny muted">A tesztelő csak ezt látja: játék neve, brief, build, link, határidő, (jóváhagyás után) a kulcs és az értékelő űrlap. Levelet, pénzügyet, tárgyalást nem.</div>
+        <div className="tiny muted">A kiosztás azonnal kimegy a Slack-csatornába a kérdésekkel. Ha Adminként osztod ki, és van szabad kulcs, a tesztelő rögtön megkapja (a kulcsot csak ő látja).</div>
         <button className="btn primary" disabled={busy || !ok} onClick={create} data-testid="qa-new-save">Kiosztás</button>
       </div>
       </details>

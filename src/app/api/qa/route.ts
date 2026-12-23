@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { body, route } from '@/lib/http';
 import { isQaManager } from '@/lib/permissions';
+import { sendInstantly } from '@/lib/qa-instant';
 import { createAssignment, myAssignments, qaInbox } from '@/lib/qa';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -23,5 +24,6 @@ export const POST = route(async (req, u) => {
   if (!isQaManager(u)) return Response.json({ error: 'Tesztfeladatot Admin vagy Csapattag oszthat ki.' }, { status: 403 });
   const b = Create.safeParse(await body(req));
   if (!b.success) return Response.json({ error: 'Hibás adatok.' }, { status: 400 });
-  return Response.json({ ok: true, ...(await createAssignment(b.data, u)) });
+  const a = await createAssignment(b.data, u);
+  return Response.json({ ok: true, ...a, instant: await sendInstantly(a.id, u) });
 });
