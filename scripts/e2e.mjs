@@ -2769,8 +2769,15 @@ try {
       && ubText.includes('A válaszra váró olvasatlan marad'), ubText);
     // Dani 2026-12-22: három teendő-csempe átfedés nélkül; a tájékoztató számok külön sorban
     const todoTiles = await page.locator('[data-testid=kpis] > a').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    check('Ma: a felső sorban csak a három teendő-csempe van (rád vár, a Claude intézi, projekt-hír), a „válaszra vár” nincs', JSON.stringify(todoTiles) === JSON.stringify(['kpi-dontes', 'kpi-claude', 'kpi-projekt'])
-      && ((await page.textContent('[data-testid=kpi-dontes] span')) ?? '') === 'rád vár' && ((await page.textContent('[data-testid=kpi-claude] span')) ?? '') === 'a Claude intézi', JSON.stringify(todoTiles));
+    check('Ma: felül rád vár · javaslat · saját feladat (Dani 2026-12-23)', JSON.stringify(todoTiles) === JSON.stringify(['kpi-dontes', 'ma-task-suggestions', 'ma-tasks']), JSON.stringify(todoTiles));
+    const parts = (await page.textContent('[data-testid=kpi-dontes-parts]')) ?? '', partSum = [...parts.matchAll(/(\d+) (levél|döntés)/g)].reduce((x, m) => x + Number(m[1]), 0);
+    check('Ma: a „rád vár” csempe kiírja, miből áll, és az összege stimmel', partSum === Number(await page.textContent('[data-testid=kpi-dontes] b')), parts);
+    check('Ma: a csempék szövege nem lóg ki (iPhone 13 és 360 px)', await (async () => { const fit = () => page.evaluate(() => [...document.querySelectorAll('.kpis > a')].every((a) => { const r = a.getBoundingClientRect(); return [...a.querySelectorAll('span, em')].every((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right <= r.right - 4; }); }));
+      const vp = page.viewportSize(), a = await fit(); await page.setViewportSize({ width: 360, height: 800 }); const b = await fit(); await page.setViewportSize(vp); return a && b; })());
+    const mineN = await one(`SELECT count(*)::int AS n FROM todos t JOIN users u ON u.id = t.owner_id WHERE u.email = 'dani@arctavia.games' AND t.deleted_at IS NULL AND t.status NOT IN ('kesz', 'elutasitott')`);
+    check('Ma: a „saját feladat” csak a belépett felhasználóé', Number(await page.textContent('[data-testid=ma-tasks] b')) === mineN.n, String(mineN.n));
+    check('Ma: a projekt-hír a tájékoztató sor végén, a kiment tartalom és a Claude intézi nem csempe', (await page.locator('[data-testid=kpis-week] > a').last().getAttribute('data-testid')) === 'kpi-projekt'
+      && (await page.locator('[data-testid=kpi-tartalom], [data-testid=kpi-claude]').count()) === 0);
     check('Ma: a tájékoztató számok külön, feliratozott sorban', ((await page.textContent('[data-testid=kpis-news-title]')) ?? '').includes('nem külön teendők') && (await page.locator('[data-testid=kpis-week] > a').count()) === 6);
     {
       const seen = [], per = {};
@@ -2816,9 +2823,10 @@ try {
     let allEq = true; const det = [];
     for (const kind of ['dontes', 'claude', 'projekt', 'jatek', 'lehetoseg', 'negativ']) {
       await page.goto(BASE + '/ma');
-      await page.waitForSelector(`[data-testid=kpi-${kind}]`);
-      const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
-      await page.click(`[data-testid=kpi-${kind}]`);
+      const link = kind === 'claude' ? '[data-testid=ov-claude-title] a' : `[data-testid=kpi-${kind}]`;   // a Claude intézi a szakaszcímről nyílik
+      await page.waitForSelector(link);
+      const n = Number(((await page.textContent(kind === 'claude' ? link : `${link} b`)) ?? '').match(/\d+/)?.[0]);
+      await page.click(link);
       await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
       const rows = await page.locator('[data-testid=kpi-row]').count();
       const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
@@ -3051,7 +3059,9 @@ try {
     check('régi „elakadt” link → Emberre vár: a blokkolt feladat itt, az okkal', ((await page.textContent('[data-testid=task]:has-text("E2E: store link")').catch(() => '')) ?? '').includes('Nem válaszolnak'));
     await page.screenshot({ path: `${SHOTS}/97-feladatok-elakadt.png` });
     await page.goto(BASE + '/ma');
-    check('Ma oldal: „📋” link a feladataimhoz, a számmal', ((await page.textContent('[data-testid=ma-tasks]').catch(() => '')) ?? '').includes('📋'));
+    const own = Number(await page.textContent('[data-testid=ma-tasks] b')); await page.click('[data-testid=ma-tasks]'); await page.waitForSelector('[data-testid=tasks]');
+    check('Ma oldal: „saját feladat” csempe → „Emberre vár” nézet (elöl a sajátjaim)', own > 0 && page.url().includes('n=ember') && Number(((await page.textContent('[data-testid=tab-ember]')) ?? '').match(/\d+/)?.[0]) >= own, `${own} ${page.url()}`);
+    await page.goto(BASE + '/ma');
     check('Ma: továbbra is a csempékkel kezdődik', await page.evaluate(() => document.querySelector('[data-testid=overview]')?.firstElementChild?.getAttribute('data-testid') === 'kpis'));
   }
 
@@ -3350,7 +3360,10 @@ try {
       ($1, 'E2E: döntés a kiadásról', 'e2e döntés a kiadásról', 'A fejlesztő a döntésünkre vár.', 'dontes_elokeszites', 'magas', (SELECT id FROM users WHERE email = 'dani@arctavia.games')),
       ($1, 'E2E: build kipróbálása', 'e2e build kipróbálása', 'Megjött a demó.', 'qa', 'kozepes', NULL)`, [th.id]);
     await page.goto(BASE + '/ma');
-    check('Ma: a javaslatok száma a feladat-gombon', ((await page.textContent('[data-testid=ma-task-suggestions]')) ?? '').includes('2 javaslat'));
+    check('Ma: a javaslatok száma a csempén', (await page.textContent('[data-testid=ma-task-suggestions] b')) === '2');
+    const asg = Number(((await page.textContent('[data-testid=ma-tasks-assign]').catch(() => '')) ?? '').match(/\d+/)?.[0] ?? 0);
+    await page.click('[data-testid=ma-task-suggestions]'); await page.waitForSelector('[data-testid=tab-kiosztas]');
+    check('Ma: a kiosztásra váró feladatok száma a csempén = a Feladatok fülén', Number(((await page.textContent('[data-testid=tab-kiosztas]')) ?? '').match(/\d+/)?.[0]) === asg, String(asg));
     await page.goto(BASE + '/feladatok');
     await page.waitForSelector('[data-testid=task-suggestions]');
     check('Feladatok: 2 javaslat, a levelezésre mutat', (await page.locator('[data-testid=task-suggestion]').count()) === 2 && await page.isVisible(`[data-testid=task-suggestion] a[href="/levelek/${th.id}"]`));
@@ -3449,16 +3462,17 @@ try {
       await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=kpis-week]');
-      check('Ma: a tájékoztató számok között 3 csempe „7 nap” jelöléssel, a teendő-csempék alatt', (await page.locator('[data-testid=kpis-week] .kpi-per:text-is("7 nap")').count()) === 3
+      check('Ma: a tájékoztató számok között 2 csempe „7 nap” jelöléssel, a teendő-csempék alatt', (await page.locator('[data-testid=kpis-week] .kpi-per:text-is("7 nap")').count()) === 2
         && await page.evaluate(() => document.querySelector('[data-testid=kpis]').getBoundingClientRect().bottom <= document.querySelector('[data-testid=kpis-week]').getBoundingClientRect().top));
       await page.screenshot({ path: `${SHOTS}/p23a-ma-7nap-csempek.png` }).catch(() => null);
       const want = { ujjatek: 'E2E PCVR Gamma', ujcreator: 'E2E Creator Delta', tartalom: 'E2E Poszt hét' };
       let ok = true; const det = [];
       for (const kind of ['ujjatek', 'ujcreator', 'tartalom']) {
-        await page.goto(BASE + '/ma');
-        await page.waitForSelector(`[data-testid=kpi-${kind}]`);
-        const n = Number(await page.textContent(`[data-testid=kpi-${kind}] b`));
-        await page.click(`[data-testid=kpi-${kind}]`);
+        // a kiment tartalom 2026-12-23 óta nem csempe, a listája él
+        await page.goto(BASE + (kind === 'tartalom' ? '/ma/lista/tartalom' : '/ma'));
+        if (kind !== 'tartalom') await page.waitForSelector(`[data-testid=kpi-${kind}]`);
+        const n = Number(await page.textContent(kind === 'tartalom' ? '[data-testid=kpi-list-count]' : `[data-testid=kpi-${kind}] b`));
+        if (kind !== 'tartalom') await page.click(`[data-testid=kpi-${kind}]`);
         await page.waitForSelector(`[data-testid=kpi-list][data-kind=${kind}]`, { timeout: 10000 });
         const rows = await page.locator('[data-testid=kpi-row]').count();
         const cnt = Number(await page.textContent('[data-testid=kpi-list-count]'));
