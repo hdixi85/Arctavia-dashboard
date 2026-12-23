@@ -56,7 +56,7 @@ export async function createFollowUps(now = new Date()): Promise<{ created: numb
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv')
       -- Dani 2026-12-17 (2A): elutasítás vagy köszönő / „átnézzük” levél után nincs emlékeztető (magától vagy kézzel küldve)
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
-                       WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges', 'lezaras'))
+                       WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) IN ('elutasitas', 'koszono', 'nemleges', 'lezaras', 'build_elobb'))   -- build_elobb: a labda náluk van (2026-12-22)
       -- Dani 2026-12-20: a Gmailből / kézzel küldött levelünket a Claude sorolja be – elutasítás / köszönő / nemleges / lezáró után sincs emlékeztető
       AND coalesce(m.sent_kind, '') NOT IN ('elutasitas', 'koszono', 'nemleges', 'lezaras')
       -- QA 2. rész (2026-12-20): a tesztelés utáni „most nem folytatjuk” visszajelzés után nincs emlékeztető

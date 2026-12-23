@@ -1,5 +1,5 @@
 import { audit } from './audit';
-import { mentionsBuild } from './build-detect';
+import { mentionsBuild, windowsOnlyBuild } from './build-detect';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
@@ -78,6 +78,8 @@ export function accessFrom(body: string, attachmentNames: string[]): { access: A
   if (!mentionsBuild(`${body}\n${attachmentNames.join('\n')}`)) return null;
   const link = trustedBuildLink(body);
   const key = hasKeyPattern(body);
+  // Dani 2026-12-22: Windows-buildet nem próbálunk ki – abból nem lesz tesztjavaslat (Steam- / Quest-build kell)
+  if (!key && !attachmentNames.some((n) => /\.(apk|aab)$/i.test(n.trim())) && windowsOnlyBuild(`${body}\n${attachmentNames.join('\n')}`)) return null;
   if (link) return { access: 'link', buildUrl: link, alsoKey: key };
   if (key) return { access: 'kulcs', buildUrl: '', alsoKey: true };
   if (buildAttachment(attachmentNames)) return { access: 'melleklet', buildUrl: '', alsoKey: false };

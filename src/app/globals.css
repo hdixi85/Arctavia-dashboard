@@ -375,7 +375,6 @@ html, body { overflow-x: clip; }
 .pbtn.accent { color: var(--brand); }
 .pbtn:disabled { opacity: .5; cursor: default; }
 .pitch .moremenu > summary { margin-right: -10px; }
-.batchbtn { justify-self: start; color: var(--brand); }
 .readold { border-top: 1px solid var(--line); padding-top: 8px; }
 .readold > summary { min-height: 44px; display: flex; align-items: center; color: var(--sub); }
 .mailfoot { display: grid; gap: 10px; margin-top: 6px; }

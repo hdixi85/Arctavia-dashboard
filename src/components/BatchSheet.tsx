@@ -6,7 +6,7 @@ import { type Outcome, type PreviewData, statusBadge } from './SendSheet';
 
 type Item = PreviewData & { eligible: boolean; reasonText: string };
 
-/** OK mindegyik: áttekinthető kijelölés darabszámmal, címzettekkel és minden elküldendő szöveggel. */
+/** Minden OK (Ma oldal): áttekinthető kijelölés darabszámmal, címzettekkel és minden elküldendő szöveggel. */
 export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; onClose: () => void; onDone: () => void }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [sel, setSel] = useState<Record<string, boolean>>({});
@@ -44,9 +44,9 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
 
   const okCount = Object.values(results).filter((x) => x.ok).length;
   return (
-    <div className="sheet-bg" role="dialog" aria-modal="true" aria-label="OK mindegyik">
+    <div className="sheet-bg" role="dialog" aria-modal="true" aria-label="Minden OK">
       <div className="sheet">
-        <div className="row sheet-head"><button className="btn ghost small" disabled={busy} aria-label="Vissza" data-testid="sheet-back" onClick={() => { if (done) onDone(); onClose(); }}>‹ Vissza</button><h2>OK mindegyik</h2><span className="spacer" /><button className="btn ghost small" disabled={busy} onClick={() => { if (done) onDone(); onClose(); }}>Bezár</button></div>
+        <div className="row sheet-head"><button className="btn ghost small" disabled={busy} aria-label="Vissza" data-testid="sheet-back" onClick={() => { if (done) onDone(); onClose(); }}>‹ Vissza</button><h2>Minden OK</h2><span className="spacer" /><button className="btn ghost small" disabled={busy} onClick={() => { if (done) onDone(); onClose(); }}>Bezár</button></div>
         {err && <div className="alert bad">{err}</div>}
         {!items && !err && <p className="muted">Kijelölés előkészítése…</p>}
         {items && !done && (
