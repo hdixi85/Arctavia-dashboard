@@ -63,7 +63,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
     <Link href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}{extra}</span></Link>
   );
   const letters = k.decisions - k.projectDecisions;
-  const waiting = [letters ? `${letters} levél` : '', k.projectDecisions ? `${k.projectDecisions} projekt-döntés` : ''].filter(Boolean);
+  const waiting = [letters ? `${letters} levél` : '', k.projectDecisions ? `${k.projectDecisions} döntés` : ''].filter(Boolean);
 
   const mine = data.items.filter((c) => c.decision), claudes = data.items.filter((c) => !c.decision);
   const nr = data.notReady ?? [];
@@ -168,6 +168,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
               {tasks && <li><b>saját feladat</b> – a nyitott feladatok, amelyeknek te vagy a felelőse. Mindenki a sajátját látja.</li>}
               {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; feladat csak elfogadás után lesz belőlük. Ez közös lista (Admin és Csapattag).</li>}
+              <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése.</li>
               <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
               <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>

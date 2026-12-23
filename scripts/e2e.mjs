@@ -2606,7 +2606,7 @@ try {
     // Dani 2026-12-22: három teendő-csempe átfedés nélkül; a tájékoztató számok külön sorban
     const todoTiles = await page.locator('[data-testid=kpis] > a').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
     check('Ma: felül rád vár · javaslat · saját feladat (Dani 2026-12-23)', JSON.stringify(todoTiles) === JSON.stringify(['kpi-dontes', 'ma-task-suggestions', 'ma-tasks']), JSON.stringify(todoTiles));
-    const parts = (await page.textContent('[data-testid=kpi-dontes-parts]')) ?? '', partSum = [...parts.matchAll(/(\d+) (levél|projekt-döntés)/g)].reduce((x, m) => x + Number(m[1]), 0);
+    const parts = (await page.textContent('[data-testid=kpi-dontes-parts]')) ?? '', partSum = [...parts.matchAll(/(\d+) (levél|döntés)/g)].reduce((x, m) => x + Number(m[1]), 0);
     check('Ma: a „rád vár” csempe kiírja, miből áll, és az összege stimmel', partSum === Number(await page.textContent('[data-testid=kpi-dontes] b')), parts);
     check('Ma: a csempék szövege nem lóg ki (iPhone 13 és 360 px)', await (async () => { const fit = () => page.evaluate(() => [...document.querySelectorAll('.kpis > a')].every((a) => { const r = a.getBoundingClientRect(); return [...a.querySelectorAll('span, em')].every((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right <= r.right - 4; }); }));
       const vp = page.viewportSize(), a = await fit(); await page.setViewportSize({ width: 360, height: 800 }); const b = await fit(); await page.setViewportSize(vp); return a && b; })());
