@@ -7,6 +7,7 @@ import type { Role } from '@/lib/permissions';
 import { addKeys, approveKeyRelease, assignmentView, attachKey, cancelAssignment, createAssignment, listKeys, postToSlack, saveDraft, startAssignment, submitReport, type ReportInput } from '@/lib/qa';
 import { setSlackFetchForTests, setSlackRespondForTests, verifySlackSignature, type SlackResult } from '@/lib/slack/client';
 import { handleInteraction, processEvent, processInbox, storeEvent } from '@/lib/slack/inbound';
+import { sendInstantly } from '@/lib/qa-instant';
 import { processOutbox, retryOutbox } from '@/lib/slack/outbox';
 import { getSlackSettings, setSlackSettings } from '@/lib/slack/settings';
 import { mapSlackUser, setSlackLive } from '@/lib/slack/admin';
@@ -335,5 +336,65 @@ describe('Slack-űrlap: csak a kijelölt tesztelő; előnézet; egy értékelés
     const ev = await q<{ payload: unknown }>(`SELECT payload FROM slack_events`);
     expect(ev.length).toBeGreaterThan(0);
     expect(JSON.stringify(ev)).not.toContain('TITKOS-VELEMENY');
+  });
+});
+
+/** Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. */
+describe('azonnali kiküldés kiosztáskor', () => {
+  const mk = async (key: boolean, live = true) => {
+    await setSlackSettings({ channelId: CH, teamId: TEAM, live }, admin.id);
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    if (key) await addKeys({ gameId: g, platform: 'meta_quest', keys: KEY }, admin);
+    return { g, a: await createAssignment({ gameId: g, testerId: tester.id, build: '0.9', platform: 'Quest 3' }, admin) };
+  };
+  const posts = () => calls.filter((c) => c.method === 'chat.postMessage');
+
+  it('Admin + szabad kulcs: rögtön kimegy a főüzenet és a threadben a 17 kérdés; a kulcs kiadva, de nincs az üzenetben', async () => {
+    const { a } = await mk(true);
+    expect(await sendInstantly(a.id, admin)).toEqual({ key: 'kiadva', slack: 'kiment' });
+    expect(posts()).toHaveLength(2);
+    expect(posts()[0].body.thread_ts).toBeUndefined();
+    expect(JSON.stringify(posts()[0].body)).toContain('qa_get_key');
+    expect(posts()[1].body.thread_ts).toBeTruthy();
+    const q17 = JSON.stringify(posts()[1].body);
+    for (let i = 1; i <= 17; i++) expect(q17).toContain(`*${i}.*`);
+    expect(JSON.stringify(calls)).not.toContain(KEY);
+    // ismételve nem megy ki még egyszer
+    await sendInstantly(a.id, admin); await processOutbox();
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('kulcs nélkül is kimegy a kérdésekkel; a később kiadott kulcsnál az üzenet frissül a gombbal, új üzenet nélkül', async () => {
+    const { g, a } = await mk(false);
+    expect(await sendInstantly(a.id, admin)).toEqual({ key: 'nincs', slack: 'kiment' });
+    expect(JSON.stringify(posts()[0].body)).not.toContain('qa_get_key');
+    await addKeys({ gameId: g, platform: 'meta_quest', keys: KEY }, admin);
+    await attachKey(a.id, (await listKeys(admin, g))[0].id, admin);
+    await approveKeyRelease(a.id, admin); await processOutbox();
+    expect(posts()).toHaveLength(2);
+    const upd = calls.filter((c) => c.method === 'chat.update');
+    expect(upd).toHaveLength(1);
+    expect(JSON.stringify(upd[0].body)).toContain('qa_get_key');
+  });
+
+  it('Csapattag kiosztása: az üzenet kimegy, a kulcs az Adminra vár', async () => {
+    const { a } = await mk(true);
+    expect(await sendInstantly(a.id, mark)).toEqual({ key: 'adminra_var', slack: 'kiment' });
+    expect((await q1<{ k: string | null }>(`SELECT key_approved_at AS k FROM qa_assignments WHERE id = $1`, [a.id]))!.k).toBeNull();
+    await expect(sendInstantly(a.id, tester)).rejects.toThrow();
+  });
+
+  it('próbaüzemben semmi nem megy ki; ha a Slack hibázik, a kiosztás megmarad, és a worker újrapróbálja', async () => {
+    const dry = await mk(false, false);
+    expect((await sendInstantly(dry.a.id, admin)).slack).toBe('probauzem');
+    expect(calls).toHaveLength(0);
+    const g2 = await createGame({ name: 'Másik játék', origin: 'kezi' });
+    const b = await createAssignment({ gameId: g2, testerId: tester.id }, admin);
+    await setSlackSettings({ live: true }, admin.id);
+    const ok = reply; reply = () => ({ ok: false, error: 'internal_error' });
+    expect((await sendInstantly(b.id, admin)).slack).toBe('sorban');
+    reply = ok; await q(`UPDATE slack_outbox SET next_at = now() WHERE status = 'pending'`);
+    await processOutbox(); await processOutbox();
+    expect(posts().filter((c) => c.body.thread_ts)).toHaveLength(1);
   });
 });

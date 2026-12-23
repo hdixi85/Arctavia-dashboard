@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { body, route } from '@/lib/http';
 import { isQaManager } from '@/lib/permissions';
+import { sendInstantly } from '@/lib/qa-instant';
 import { assignSuggestion, dismissSuggestion, openSuggestions } from '@/lib/qa-auto';
 
 /** „Tesztelésre javasolt” játékok (QA 2. rész) – Admin / Csapattag. */
@@ -16,5 +17,6 @@ export const POST = route(async (req, u) => {
   const b = B.safeParse(await body(req));
   if (!b.success) return Response.json({ error: 'Hibás adatok.' }, { status: 400 });
   if (b.data.action === 'dismiss') { await dismissSuggestion(b.data.id, u); return Response.json({ ok: true }); }
-  return Response.json({ ok: true, ...(await assignSuggestion(b.data.id, b.data.testerId ?? null, u)) });
+  const a = await assignSuggestion(b.data.id, b.data.testerId ?? null, u);
+  return Response.json({ ok: true, ...a, instant: await sendInstantly(a.id, u) });
 });

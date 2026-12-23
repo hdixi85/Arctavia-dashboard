@@ -1402,3 +1402,9 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 ## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – élesben, PR #127 (2026-12-23)
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
+
+## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. Kézi kiosztáskor a főüzenet és a threadben a 17 kérdés azonnal kimegy (`src/lib/qa-instant.ts`), nem vár a kulcskiadásra és a workerre.
+- Ha Admin oszt ki, és van megfelelő szabad kulcs, a kiosztás egyben a kiadás jóváhagyása. Csapattagnál a kulcs az Adminra (vagy a 12 órás automatikára) vár.
+- A később kiadott kulcsnál a meglévő üzenet frissül a „Kulcs / build lekérése” gombbal, új üzenet nem megy. A nyers kulcs továbbra sem kerül a csatornába.
+- Slack-hibánál a kiosztás megmarad, a worker újrapróbálja. Az automatikus kiosztás (alapból KI) nem változott. Migráció nincs.

@@ -265,6 +265,8 @@ export async function releaseKey(assignmentId: string, byId: string | null, opts
     await notifyUsers([out.tester_id], 'A tesztkulcsod elérhető', `${g?.name ?? 'Játék'} – nyisd meg a feladatot az appban.`, `/teszteles/${assignmentId}`);
     // 8.1 (Dani döntése): a kulcskiadás jóváhagyása indítja a Slack-főüzenetet – feladatonként pontosan egyet (a nyers kulcs nem megy ki)
     slack = await enqueue('qa_main', assignmentId, `qa_main:${assignmentId}`, byId);
+    // ha a főüzenet már a kiosztáskor kiment (2026-12-23), frissül: megjelenik rajta a „Kulcs / build lekérése” gomb
+    if (!slack) await enqueueStatus(assignmentId, 'kulcs');
   }
   return { approved: !!out, slack };
 }

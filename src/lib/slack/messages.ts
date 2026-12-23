@@ -44,7 +44,7 @@ export function mainMessage(d: MainData) {
     d.storeUrl ? `Bolti oldal: <${d.storeUrl}|${esc(d.gameName)}>` : '',
     video ? `Videó: <${video}|trailer>` : '',
     d.hasAccess ? `Hozzáférés (build / kulcs): a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le – csak ő látja, és nem marad meg a csatornában. Az appban is elérhető.`
-      : `Hozzáférés (build / kulcs): biztonságosan az Arctavia appban, a kijelölt tesztelőnek.`,
+      : `Hozzáférés (build / kulcs): még nincs kiadva – amint megvan, itt megjelenik a „Kulcs / build lekérése” gomb (csak a kijelölt tesztelő látja a kulcsot), és az appban is elérhető.`,
     `Tesztelő: ${mention(d.testerSlack, d.testerName)} | Határidő: ${day(d.dueOn)} | Státusz: *${STATUS[d.status] ?? d.status}*`,
   ].filter(Boolean);
   const title = `${d.retest ? 'Újrateszt' : 'Új játék tesztelésre'}: ${d.gameName}`;
