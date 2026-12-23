@@ -217,9 +217,9 @@ export type Pending = { id: string; kind: ActionKind; payload: Json; readback: s
 /** A beszélgetés nyitott javaslata – csak ha az utolsó asszisztens-válasz tette (azóta nem volt kérdés), és nem járt le. */
 export async function pendingFor(conversationId: string): Promise<Pending | null> {
   await q(`UPDATE voice_actions SET status = 'lejart' WHERE conversation_id = $1 AND status = 'javasolt' AND created_at < now() - make_interval(mins => $2)`, [conversationId, PROPOSAL_TTL_MIN]);
-  const p = await q1<Pending & { created_at: string }>(`SELECT id, kind, payload, readback, user_id, created_at FROM voice_actions WHERE conversation_id = $1 AND status = 'javasolt' ORDER BY created_at DESC LIMIT 1`, [conversationId]);
+  const p = await q1<Pending>(`SELECT id, kind, payload, readback, user_id FROM voice_actions WHERE conversation_id = $1 AND status = 'javasolt' ORDER BY created_at DESC LIMIT 1`, [conversationId]);
   if (!p) return null;
-  const after = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM voice_turns WHERE conversation_id = $1 AND role = 'user' AND at > $2`, [conversationId, p.created_at]);
+  const after = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM voice_turns WHERE conversation_id = $1 AND role = 'user' AND at > (SELECT created_at FROM voice_actions WHERE id = $2)`, [conversationId, p.id]);   // az idő az adatbázisban marad: a JS-dátum ezredmásodpercre kerekítene
   if (after!.n > 0) { await q(`UPDATE voice_actions SET status = 'elvetve', result = 'Nem a következő mondatban hagyták jóvá.' WHERE id = $1`, [p.id]); return null; }
   return p;
 }

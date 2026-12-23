@@ -1403,11 +1403,21 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
 
-## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – munkaágon, még nem élesítve (2026-12-22)
+## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – élesben, PR #129 (2026-12-23)
 - Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.
 - **Az app semmit nem publikál** (Dani 2026-12-22: „ott még emberi jóváhagyásokkal” → „Csak a marketingre”): a csomagot az admin vagy a felelős marketinges hagyja jóvá, a posztot ember teszi ki, és a linkkel jelzi. A korábban megbeszélt automatikus kitétel nincs megépítve.
 - Játékonként profil (célközönség, hangnem, csatornák, elfogadott állítások, embargó, jog, felelős), naptár, anyagok. A COVR profilját a worker egyszer, a hivatalos Steam-oldalról hozza létre, vázlatként; admin aktiválja.
 - A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
 - A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
 - Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
-- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 883/883 (a main PR #127-tel együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.
+- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 888/888 (a main PR #128-cal együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Élesítés ellenőrizve (web + worker success, `/api/health` 200, `/marketing`, `/ma` 307 (8 bájt), `POST /api/marketing/games` belépés nélkül 401, a COVR profilja létrejött és a pendingben `marketingPackages` open 1).
+
+## 101. Videók 1. szakasz: tanulás a régiekből, heti videóötlet, pontozás kiposztolás előtt (V1.8 13., 14.1) – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „en elso korben azt szeretnem ha mi toltenenk fel a videokat te a regiekbol is tanulva tanulnad hogy milyen videot lenne jo vagni”; terv jóváhagyva („Igen”). Az app nem vág és nem publikál; próbavágás csak kérésre, éles gépi vágás csak külön engedéllyel.
+- Marketing → Heti csomag → játék → „Videók”. Migráció 115, `src/lib/marketing-video*.ts`, `src/components/MarketingVideos.tsx`, `/api/ingest/videos`, pendingben `marketingVideos`, worker `videoTick`; leírás `docs/VIDEOK.md`.
+- A videófájl Dropbox / Drive linkkel jön (posztlink nem jó); a Claude az ütemezett futásban nézi meg, futásonként legfeljebb 2-t. Az összeget és a döntést (80 / 60) az app számolja, a mért hiba visszavágja a túl jó pontot.
+- A pont a heti csomag posztja mellett is látszik, de nem tilt. A tanulság (platformonkénti középérték 5 videótól, összehasonlítás 3–3-tól) és a komment-témák a heti csomag írójához is eljutnak.
+- Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
+- Korlát: a videók Dropbox-linkje a Claude futásából nyilvánosan megnyitható kell legyen. A nézés lépései kipróbálva a COVR nyilvános Steam-trailerén (a lejátszási lista letöltése és a villanást vágásnak vevő kereső miatt az utasítás javítva); saját videóval és ütemezett Claude-futással még nincs kipróbálva.
+- Ellenőrzés: `tests/marketing-video.test.ts` 14, mutáció 7/7, vitest 1192/1192, e2e 900/900; képernyőképek `kepernyokepek-34/` (mintaadatokkal).
+- Mellette javítva: hangasszisztens – a szóbeli „igen” ellenőrzése ezredmásodpercre kerekített időt hasonlított (`pendingFor`); ha egy mondat és a javaslat ugyanabba az ezredmásodpercbe esett, a javaslat elvetődött. Teszt: `tests/voice-actions.test.ts`.
