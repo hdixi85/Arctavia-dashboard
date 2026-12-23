@@ -51,7 +51,7 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
           <select value={v.gameId} onChange={(e) => setV({ ...v, gameId: e.target.value })} data-testid="qa-new-game"><option value="">– válassz –</option>{games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
         <label className="field"><span className="lbl">Tesztelő</span>
           <select value={v.testerId} onChange={(e) => setV({ ...v, testerId: e.target.value })} data-testid="qa-new-tester"><option value="">– válassz –</option>{testers.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</option>)}</select></label>
-        {testers.every((t) => t.role !== 'tesztelo') && <div className="tiny muted">Még nincs Tesztelő fiók: Beállítások → Felhasználók és meghívók → szerep: Tesztelő.</div>}
+        {testers.every((t) => t.role !== 'tesztelo') && <div className="tiny muted">Még nincs Tesztelő fiók: Csapat → Új ember meghívása → szerep: Tesztelő.</div>}
         <div className="row" style={{ gap: 6 }}>
           <label className="field" style={{ flex: 1 }}><span className="lbl">Határidő (üresen: 3 munkanap)</span><input type="date" value={v.dueOn} onChange={(e) => setV({ ...v, dueOn: e.target.value })} data-testid="qa-new-due" /></label>
           <label className="field" style={{ flex: 1 }}><span className="lbl">Platform / eszköz</span><input type="text" value={v.platform} placeholder="pl. Quest 3" onChange={(e) => setV({ ...v, platform: e.target.value })} data-testid="qa-new-platform" /></label>

@@ -1993,6 +1993,15 @@ try {
 
   // 21) Meghívó link és szerepek: Közreműködő (csak Játékok + Creatorok, leveleket nem lát, e-mailt nem küld), Olvasó (csak olvas)
   await page.goto(BASE + '/beallitasok');
+  check('Beállítások: a felhasználókezelés helyett link a Csapat oldalra', await page.isVisible('[data-testid=set-team-link]') && !(await page.isVisible('[data-testid=users-admin]')));
+  await page.click('[data-testid=app-menu-button]');
+  await page.click('[data-testid=app-menu] a[href="/csapat"]');
+  await page.waitForURL('**/csapat');
+  await page.waitForSelector('[data-testid=users-admin]');
+  check('Csapat: emberek és a három divízió', (await page.locator('[data-testid=user-row]').count()) >= 2 && (await page.locator('[data-testid^=team-division-]').count()) === 3);
+  check('Csapat: nincs vízszintes túlcsordulás', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p40-csapat.png`, fullPage: true });
+  await page.click('[data-testid=team-invite] > summary');
   check('Márk szerepe: Csapattag', ((await page.textContent('[data-testid=user-row]:has-text("Márk") [data-testid=user-role]')) ?? '').includes('Csapattag'));
   await page.fill('[data-testid=inv-name]', 'Kata E2E');
   await page.fill('[data-testid=inv-email]', 'kata@arctavia.games');
@@ -2053,7 +2062,7 @@ try {
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());
   await p2.goto(BASE + '/beallitasok');
-  check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=users-admin]')));
+  check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=set-team-link]')));
   check('mobilon nincs vízszintes túlcsordulás (meghívott)', await p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await p2.goto(link);
   check('a meghívó link másodszor már nem használható', await p2.isVisible('[data-testid=invite-invalid]'));
@@ -2068,7 +2077,7 @@ try {
   const oPost = await p3.evaluate(async () => { const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'X' }) }); return [r.status, (await r.json()).error]; });
   check('Olvasó: csak a kiválasztott fül, „csak olvasás” jelzés, módosítás tiltva', p3.url().includes('/projektek') && (await p3.locator('nav.tabbar a').count()) === 1 && await p3.isVisible('[data-testid=readonly-banner]') && oPost[0] === 403 && String(oPost[1]).includes('Olvasó'), oPost.join());
   // szerepváltás azonnal érvényes
-  await page.goto(BASE + '/beallitasok');
+  await page.goto(BASE + '/csapat');
   await page.locator('[data-testid=user-row]:has-text("Kata E2E") [data-testid=user-role-edit]').dispatchEvent('click');
   await page.selectOption('[data-testid=user-role-select]', 'csapattag');
   await page.locator('[data-testid=user-role-save]').dispatchEvent('click');
@@ -2093,6 +2102,30 @@ try {
   await p2.goto(BASE + '/beallitasok/sajat-adatok');
   await p2.waitForURL((u) => !u.toString().includes('sajat-adatok'), { timeout: 10000 }).catch(() => null);
   check('saját eladási adat: Csapattag nem látja (adatlap, oldal, API 403)', !ownSalesSeen && !(await p2.isVisible('[data-testid=own-data]')) && !p2.url().includes('sajat-adatok') && apiOwn === 403, `${ownSalesSeen} ${apiOwn} ${p2.url()}`);
+  // Csapat: a Csapattag látja, de nem kezeli; az Olvasó nem éri el; eltávolítás → kilép, a feladata újra kiosztásra vár
+  await p2.goto(BASE + '/csapat');
+  await p2.waitForSelector('[data-testid=user-row]');
+  check('Csapat: a Csapattag látja, de nem módosíthat', !(await p2.isVisible('[data-testid=user-manage]')) && !(await p2.isVisible('[data-testid=team-invite]')) && !(await p2.isVisible('[data-testid=mfa-required]'))
+    && (await p2.evaluate(async () => (await fetch('/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'mfa_required', on: true }) })).status)) === 403);
+  await p3.goto(BASE + '/csapat');
+  check('Csapat: az Olvasó nem éri el', !p3.url().includes('/csapat'), p3.url());
+  await db.query(`INSERT INTO todos (title, owner_id, owner) SELECT 'E2E Kata feladata', id, name FROM users WHERE name = 'Kata E2E'`);
+  await page.goto(BASE + '/csapat');
+  const kata = page.locator('[data-testid=user-row]:has-text("Kata E2E")');
+  check('Csapat: látszik, kinek mi a feladata', ((await kata.locator('[data-testid=user-tasks]').textContent()) ?? '').includes('E2E Kata feladata'));
+  await kata.locator('[data-testid=user-manage] > summary').click();
+  await page.screenshot({ path: `${SHOTS}/p41-csapat-kezeles.png`, fullPage: true });
+  await kata.locator('[data-testid=user-active]').click();
+  await page.waitForSelector('[data-testid=team-gone]');
+  const kt = await one(`SELECT t.owner_id, t.status, u.active, (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id) AS s FROM todos t, users u WHERE t.title = 'E2E Kata feladata' AND u.name = 'Kata E2E'`);
+  await p2.goto(BASE + '/ma');
+  check('Eltávolítás: azonnal kilép, a feladata újra kiosztásra vár', kt.active === false && kt.s === 0 && kt.owner_id === null && kt.status === 'uj' && p2.url().includes('/belepes'), JSON.stringify(kt));
+  await page.click('[data-testid=team-gone]');
+  await kata.locator('[data-testid=user-manage] > summary').click();
+  await kata.locator('[data-testid=user-active]').click();
+  await page.waitForSelector('[data-testid=team-gone]', { state: 'detached' });
+  check('Visszavétel: újra aktív', (await one(`SELECT active FROM users WHERE name = 'Kata E2E'`)).active === true);
+  await db.query(`UPDATE todos SET deleted_at = now() WHERE title = 'E2E Kata feladata'`);
   await ctx2.close(); await ctx3.close();
 
   // 22) 8. QA & Playtesting (D1): Tesztelő szerep, kiosztás, titkosított kulcs + jóváhagyó gomb, 7 pontos űrlap, összegzés
@@ -2481,7 +2514,7 @@ try {
       && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'login' AND details->>'mfa' = 'totp'`)), pm.url());
 
     // admin: jelvény + kötelezővé tétel; Márk (még nincs 2FA) csak a beállító oldalt éri el
-    await pm.goto(BASE + '/beallitasok');
+    await pm.goto(BASE + '/csapat');
     await pm.waitForSelector('[data-testid=mfa-required]');
     check('Felhasználók: 2FA-jelvény (Dani bekapcsolva, Márk nem)', ((await pm.textContent('[data-testid=user-row]:has-text("dani@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('2FA')
       && ((await pm.textContent('[data-testid=user-row]:has-text("mark.ablonczy@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('nincs'));

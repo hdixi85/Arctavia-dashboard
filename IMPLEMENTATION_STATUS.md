@@ -1391,3 +1391,10 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Elakadásnál a kiosztóhoz kerül (ha nem aktív, az adminhoz), okkal és teendővel; betöltésenként személyenként egy értesítés. A divízió levelet nem küld, nem posztol, nem költ.
 - Adatvédelem: levélből jött feladatnál az eredmény és az ok levél-jog nélkül nem látszik; Social Inbox-feladatból csak a cím megy át a Claude-nak.
 - Ellenőrzés: vitest 1150/1150, e2e 853/853. Határ: valódi Claude-dal csak élesítés után próbálható.
+
+## 98. Csapat oldal (kinek mi a feladata, felvétel, eltávolítás, jogosultság) – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „az arctavia legorduloben hogy csapat es ott lennek ki van benne kinek mi a feladata”; a mostani öt szerep marad („1ok 2ok”).
+- Menü → Ma → Csapat (`/csapat`, `src/lib/team.ts`): emberek a nyitott feladataikkal és játéktesztjeikkel, a három divízió, Tesztelőnél a hiányzó Slack-azonosító / profil.
+- Admin: meghívás, jogosultság (szerep), új jelszó, 2FA, eltávolítás / visszavétel. Csapattag csak látja; a többi szerep nem éri el.
+- A felhasználókezelés a Beállításokból ide költözött (ott csak link maradt).
+- Eltávolításkor azonnal kilép, és a nyitott feladatai újra kiosztásra várnak. A nála lévő játékteszt nála marad (a megerősítő ablak szól), azt a Tesztelés oldalon kell visszavonni. Migráció nincs.
