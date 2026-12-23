@@ -2478,14 +2478,14 @@ try {
       const t1 = await r1.text();
       check('Tesztelő: a Slack-beállítás nem érhető el (oldal és API)', s1 === 403 && !/slack-admin|Csatorna-azonosító|G0E2ETEST/.test(t1), `${s1} ${r1.status()}`);
     }
-    // kulcs nélküli feladat: Admin „Küldés Slackre” → pontosan egy főüzenet a sorban (a worker küldi; próbaüzemben nem megy ki)
+    // kulcs nélküli feladat: a kiosztás magától küldi – pontosan egy főüzenet; próbaüzemben nem megy ki
     const slackTask = await page.evaluate(async ([g, t]) => (await (await fetch('/api/qa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: g, testerId: t, build: '1.0' }) })).json()), [other, teoId]);
     await page.goto(BASE + '/teszteles/' + slackTask.id);
-    await page.waitForSelector('[data-testid=qa-slack-post]', { timeout: 10000 }).catch(() => null);
-    await page.locator('[data-testid=qa-slack-post]').click();
+    // Dani 2026-12-23: a kiosztás azonnal küldi (itt próbaüzem: a csatornába semmi nem megy ki)
+    check('kiosztás → azonnal Slackre (próbaüzemben csak előnézet), kulcs nélkül jelzi', slackTask.instant?.slack === 'probauzem' && slackTask.instant?.key === 'nincs', JSON.stringify(slackTask));
     await page.waitForSelector('[data-testid=qa-slack-item]', { timeout: 10000 }).catch(() => null);
     const dup = await page.evaluate(async (id) => (await (await fetch('/api/qa/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'slack_post' }) })).json()), slackTask.id);
-    check('„Küldés Slackre”: egy főüzenet sorban; ismételt kérés nem tesz újat', await page.isVisible('[data-testid=qa-slack-item]:has-text("Főüzenet")') && dup.queued === false
+    check('kiosztáskor egy főüzenet készül; ismételt kérés nem tesz újat', await page.isVisible('[data-testid=qa-slack-item]:has-text("Főüzenet")') && dup.queued === false
       && Number((await one(`SELECT count(*)::int AS n FROM slack_outbox WHERE assignment_id = $1 AND kind = 'qa_main'`, [slackTask.id])).n) === 1, JSON.stringify(dup));
     await page.locator('[data-testid=qa-slack]').scrollIntoViewIfNeeded().catch(() => null);
     await page.screenshot({ path: `${SHOTS}/74-teszteles-slack.png` });

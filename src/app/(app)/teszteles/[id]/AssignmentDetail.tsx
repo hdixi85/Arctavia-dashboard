@@ -212,7 +212,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             {v.keyState === 'jovahagyasra_var' && v.admin && (
               <button className="btn primary" disabled={busy} onClick={() => confirm(`Jóváhagyod, hogy ${v.testerName} megkapja a kulcsot?`) && post({ action: 'approve_key' }, 'Jóváhagyva – a tesztelő értesítést kapott, és most már látja a kulcsot.' + (v.slack?.inUse ? ' A feladat a Slack-csatornába is sorba került.' : ''))} data-testid="qa-approve-key">Kulcs kiadásának jóváhagyása</button>
             )}
-            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás küldi a feladatot a QA Slack-csatornába is (kulcs nélkül).' : ''}</div>
+            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás után a Slack-üzenetben is megjelenik a „Kulcs / build lekérése” gomb (a kulcsot csak ő látja).' : ''}</div>
           </div>
         </>
       )}

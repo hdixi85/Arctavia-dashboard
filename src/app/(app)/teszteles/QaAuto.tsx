@@ -2,6 +2,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import type { InstantResult } from '@/lib/qa-instant';
+import { instantText } from './instant-text';
 import { Toggle } from '@/components/Toggle';
 
 /**
@@ -24,9 +26,9 @@ export function QaSuggestions({ items, testers }: { items: Suggestion[]; testers
   const act = async (s: Suggestion, action: 'assign' | 'dismiss') => {
     if (action === 'dismiss' && !confirm(`Elveted a javaslatot (${s.game_name})? Új build / kulcs érkezésekor újra megjelenhet.`)) return;
     setBusy(true);
-    const r = await api<{ error?: string; dueOn?: string }>('/api/qa/suggestions', 'POST', { action, id: s.id, testerId: pick[s.id] || null });
+    const r = await api<{ error?: string; dueOn?: string; instant?: InstantResult }>('/api/qa/suggestions', 'POST', { action, id: s.id, testerId: pick[s.id] || null });
     setBusy(false);
-    setMsg(r.ok ? (action === 'assign' ? `${s.game_name}: kiosztva, határidő ${r.data?.dueOn}. A tesztelő értesítést kapott.` : `${s.game_name}: javaslat elvetve.`) : r.data?.error ?? 'Nem sikerült.');
+    setMsg(r.ok ? (action === 'assign' ? `${s.game_name}: kiosztva, határidő ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}` : `${s.game_name}: javaslat elvetve.`) : r.data?.error ?? 'Nem sikerült.');
     router.refresh();
   };
   return (

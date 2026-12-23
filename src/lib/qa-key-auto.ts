@@ -131,7 +131,7 @@ export async function proposeKeys(limit = 20): Promise<{ proposed: number }> {
 }
 
 /** Levélből átvett kulcs (migráció 109): a levelezés még mindig ehhez a játékhoz tartozik, és nincs elrejtve (pl. spam). Kézi kulcsnál mindig igaz. */
-async function sourceStillFits(keyId: string): Promise<boolean> {
+export async function sourceStillFits(keyId: string): Promise<boolean> {
   const r = await q1<{ ok: boolean }>(`SELECT (m.id IS NULL OR (t.game_id IS NOT DISTINCT FROM k.game_id AND t.hidden_at IS NULL AND NOT t.internal)) AS ok
     FROM game_keys k LEFT JOIN mail_messages m ON m.id = k.source_message_id LEFT JOIN mail_threads t ON t.id = m.thread_id WHERE k.id = $1`, [keyId]);
   return r?.ok === true;

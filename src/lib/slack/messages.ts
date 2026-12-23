@@ -1,4 +1,4 @@
-import { DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
+import { AUTO_BRIEF, DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
 import { QUESTIONS } from '../qa-thread-parse';
 
 /**
@@ -8,13 +8,17 @@ import { QUESTIONS } from '../qa-thread-parse';
  * Csak ellenőrzött bolti link és a bolt nyilvános trailere mehet (2026-12-20, QA 2. rész).
  */
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** A bolti leírásban lévő HTML-jelölések (&amp;amp; stb.) visszaalakítása – utána az esc() a Slackhez újra védi. */
+const unescapeHtml = (s: string) => s.replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const STATUS: Record<string, string> = { assigned: 'tesztelésre vár', in_progress: 'tesztelés folyamatban', submitted: 'értékelés beküldve – átnézésre vár', reviewed: 'átnézve', retest_required: 'újrateszt kell', cancelled: 'visszavonva' };
 const day = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s + 'T12:00:00Z'));
 const mention = (slackUser: string | null, name: string) => (slackUser && /^[UW][A-Z0-9]{2,}$/.test(slackUser) ? `<@${slackUser}>` : esc(name));
 
 export type MainData = { assignmentId: string; gameName: string; storeUrl: string | null; platform: string; build: string; genre: string; dueOn: string; status: string;
   testerName: string; testerSlack: string | null; appUrl: string; retest: boolean;
-  /** a kiosztó rövid leírása a játékról / a feladatról (1–3 mondat; a levelezésből semmi nem kerül ide) */
+  /** a játék hivatalos bolti leírása (a levelezésből semmi nem kerül ide) */
+  description?: string | null;
+  /** a kiosztó saját szavai: mit nézzen a tesztelő (1–3 mondat); az általános szöveg kimarad */
   blurb?: string;
   /** hol tart a fejlesztés (a játék adatlapjáról: megjelent / hamarosan / early access / prototípus, demó) */
   devStage?: string;
@@ -34,17 +38,19 @@ export function shortBlurb(s: string): string {
 const safeUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s<>|]+$/.test(u) ? u : null);
 
 export function mainMessage(d: MainData) {
-  const blurb = shortBlurb(d.blurb ?? '');
+  const blurb = d.blurb?.trim() === AUTO_BRIEF ? '' : shortBlurb(d.blurb ?? '');
+  const about = shortBlurb(unescapeHtml(d.description ?? ''));
   const video = safeUrl(d.videoUrl);
   const lines = [
     [d.platform && `Platform: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
     d.genre ? `Műfaj: ${esc(d.genre)}` : '',
-    blurb ? `Rövid leírás: ${esc(blurb)}` : '',
+    about ? `A játékról: ${esc(about)}` : '',
+    blurb ? `Mire figyelj: ${esc(blurb)}` : '',
     d.devStage ? `Hol tart a fejlesztés: ${esc(d.devStage)}` : '',
     d.storeUrl ? `Bolti oldal: <${d.storeUrl}|${esc(d.gameName)}>` : '',
-    video ? `Videó: <${video}|trailer>` : '',
+    video ? `Videó: <${video}|trailer>` : 'Videó: nincs bolti trailer.',
     d.hasAccess ? `Hozzáférés (build / kulcs): a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le – csak ő látja, és nem marad meg a csatornában. Az appban is elérhető.`
-      : `Hozzáférés (build / kulcs): biztonságosan az Arctavia appban, a kijelölt tesztelőnek.`,
+      : `Hozzáférés (build / kulcs): még nincs kiadva – amint megvan, itt megjelenik a „Kulcs / build lekérése” gomb (csak a kijelölt tesztelő látja a kulcsot), és az appban is elérhető.`,
     `Tesztelő: ${mention(d.testerSlack, d.testerName)} | Határidő: ${day(d.dueOn)} | Státusz: *${STATUS[d.status] ?? d.status}*`,
   ].filter(Boolean);
   const title = `${d.retest ? 'Újrateszt' : 'Új játék tesztelésre'}: ${d.gameName}`;
