@@ -1,37 +1,68 @@
 'use client';
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/components/api';
+import { DIVISIONS, DIVISION_LABEL, isDivision, suggestDivision, type Division } from '@/lib/division-util';
 
 type Task = {
   id: string; title: string; reason: string; kind: string; source: string; source_ref: string | null; project_id: string | null; project_name: string | null;
   owner_id: string | null; owner_name: string | null; owner_text: string; priority: string; status: string; blocked_reason: string | null; due_at: string | null; overdue: boolean;
   depends_on: string | null; depends_title: string | null; depends_open: boolean; est_hours: number | null; actual_hours: number | null; updated_at: string; created_by_name: string | null;
+  division: Division | null; division_hint: Division | null; division_why: string; assigned_at: string | null; result: string; result_sources: { url: string; quote: string }[];
+  result_at: string | null; mail_open: boolean | null;
 };
 type Ev = { id: number; kind: string; from_value: string | null; to_value: string | null; note: string; at: string; user_name: string | null };
 
-const STATUS: [string, string][] = [['uj', 'Új'], ['folyamatban', 'Folyamatban'], ['review', 'Átnézésre'], ['blokkolt', 'Blokkolt'], ['kesz', 'Kész'], ['elutasitott', 'Elutasítva']];
+const STATUS: [string, string][] = [['uj', 'Új'], ['folyamatban', 'Folyamatban'], ['review', 'Átnézésre'], ['blokkolt', 'Elakadt'], ['kesz', 'Kész'], ['elutasitott', 'Elutasítva']];
 const PRIO: [string, string][] = [['magas', 'Magas'], ['kozepes', 'Közepes'], ['alacsony', 'Alacsony']];
 const KIND: [string, string][] = [['feladat', 'Feladat'], ['adatbekeres', 'Adatbekérés'], ['qa', 'QA'], ['bug', 'Hiba (bug)'], ['fejlesztesi_javaslat', 'Fejlesztési javaslat'], ['dontes_elokeszites', 'Döntés-előkészítés']];
-const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat' };
+const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat', social: 'Social Inbox', hang: 'hangasszisztens' };
 const EV: Record<string, string> = { letrehozva: 'Létrehozva', statusz: 'Státusz', felelos: 'Felelős', hatarido: 'Határidő', prioritas: 'Prioritás', megjegyzes: 'Megjegyzés',
-  ora: 'Tényleges óra', becsles: 'Becsült óra', fugges: 'Függés', cim: 'Cím', indok: 'Indok módosítva', tipus: 'Típus', elakadas: 'Elakadás oka', torolve: 'Törölve' };
+  ora: 'Tényleges óra', becsles: 'Becsült óra', fugges: 'Függés', cim: 'Cím', indok: 'Indok módosítva', tipus: 'Típus', elakadas: 'Elakadás oka', torolve: 'Törölve', divizio: 'Divízió' };
 const lbl = (list: [string, string][], v: string | null) => list.find((x) => x[0] === v)?.[1] ?? v ?? '—';
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString('sv-SE', { timeZone: 'Europe/Budapest' }) : '');
 const when = (s: string) => new Date(s).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const HELP: Record<string, string> = {
+  kiosztas: 'Oszd ki egy divíziónak vagy egy embernek. A javasolt divízió már ki van választva.',
+  divizio: 'A Claude a következő futásában dolgozik rajtuk (hétköznap 7:40–17:40 között, kétóránként). Levelet nem küld, nem posztol.',
+  ember: 'Ezekhez ember kell: elakadt a divíziónál, vagy eleve embernek osztottátok ki.',
+  kesz: 'Az elmúlt 30 nap lezárt feladatai, az eredménnyel.',
+};
 const EMPTY: Record<string, string> = {
-  nekem: 'Nincs rád osztott nyitott feladat.', csapat: 'Nincs nyitott feladat.', elakadt: 'Nincs elakadt feladat (blokkolt, lejárt vagy másikra váró).',
+  kiosztas: 'Nincs kiosztásra váró feladat.', divizio: 'Most egyik divíziónál sincs feladat.', ember: 'Nincs emberre váró feladat.', kesz: 'Az elmúlt 30 napban nem zárult le feladat.',
 };
 
-export function TasksBoard({ view, items, closed, people, projects, me, canEdit }: {
-  view: string; items: Task[]; closed: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean;
+export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssign }: {
+  view: string; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [events, setEvents] = useState<Ev[]>([]);
-  const [nf, setNf] = useState({ title: '', ownerId: view === 'nekem' ? me : '', due: '', priority: 'kozepes', kind: 'feladat', reason: '', projectId: '' });
+  const [nf, setNf] = useState({ title: '', ownerId: '', due: '', priority: 'kozepes', kind: 'feladat', reason: '', projectId: '' });
+
+  // kiosztás: feladatonként a kiválasztott cél (alapból a javasolt divízió); több feladat egyszerre a jelölőnégyzettel
+  const [to, setTo] = useState<Record<string, string>>({});
+  const [sel, setSel] = useState<string[]>([]);
+  const target = (t: Task) => to[t.id] ?? (view === 'kiosztas' ? suggestDivision(t).division : '');
+  const picked = items.filter((t) => sel.includes(t.id));
+  const assign = async (list: { id: string; to: string; note?: string }[], ok: string) => {
+    setBusy(true); setMsg('');
+    const r = await api<{ error?: string; results?: { id: string; ok: boolean; reason?: string }[] }>('/api/tasks/assign', 'POST', { items: list });
+    setBusy(false);
+    if (!r.ok) { setMsg(r.data?.error ?? 'Nem sikerült.'); router.refresh(); return; }
+    const bad = r.data.results?.filter((x) => !x.ok) ?? [];
+    setSel([]); setMsg(bad.length ? `${list.length - bad.length} kiosztva, ${bad.length} nem sikerült: ${bad[0].reason}` : ok); router.refresh();
+  };
+  const nameOf = (v: string) => (isDivision(v) ? DIVISION_LABEL[v] : people.find((p) => p.id === v)?.name ?? '');
+  const picker = (t: Task) => (
+    <select value={target(t)} disabled={busy} onChange={(e) => setTo({ ...to, [t.id]: e.target.value })} aria-label={`Kinek: ${t.title}`} data-testid="task-target">
+      {view !== 'kiosztas' && <option value="">– újra kiosztom –</option>}
+      <optgroup label="Divízió">{DIVISIONS.map((d) => <option key={d} value={d}>{DIVISION_LABEL[d]}</option>)}</optgroup>
+      <optgroup label="Ember">{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+    </select>
+  );
 
   const create = async () => {
     setBusy(true); setMsg('');
@@ -39,7 +70,7 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
       reason: nf.reason, projectId: nf.projectId || null });
     setBusy(false);
     if (!r.ok) { setMsg(r.data?.error ?? 'Nem sikerült.'); return; }
-    setNf({ ...nf, title: '', reason: '', due: '' }); setMsg('Feladat felvéve.'); router.refresh();
+    setNf({ ...nf, title: '', reason: '', due: '' }); setMsg(nf.ownerId ? 'Feladat felvéve – az „Emberre vár” fülön látod.' : 'Feladat felvéve – kiosztásra vár.'); router.refresh();
   };
   const upd = async (t: Task, patch: Record<string, unknown>, ok = 'Mentve.') => {
     setBusy(true); setMsg('');
@@ -65,15 +96,16 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
   return (
     <div className="stack" data-testid="tasks">
       {msg && <div className="card small" role="status" data-testid="tasks-msg">{msg}</div>}
-      {canEdit && (
-        <details className="card" data-testid="task-new" open={items.length === 0 && view === 'nekem'}>
+      <div className="tiny muted" data-testid="tasks-help">{HELP[view]}</div>
+      {canEdit && (view === 'kiosztas' || !mayAssign) && (
+        <details className="card" data-testid="task-new" >
           <summary><b>＋ Új feladat</b></summary>
           <div className="stack" style={{ gap: 6, marginTop: 8 }}>
             <input placeholder="Mi a feladat?" value={nf.title} maxLength={300} onChange={(e) => setNf({ ...nf, title: e.target.value })} data-testid="task-title" aria-label="Feladat" />
             <textarea placeholder="Rövid indok / részletek (nem kötelező)" value={nf.reason} rows={2} maxLength={2000} onChange={(e) => setNf({ ...nf, reason: e.target.value })} aria-label="Indok" />
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <select value={nf.ownerId} onChange={(e) => setNf({ ...nf, ownerId: e.target.value })} aria-label="Felelős" data-testid="task-owner">
-                <option value="">– nincs felelős –</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                <option value="">Kiosztásra vár</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
               <input type="date" value={nf.due} onChange={(e) => setNf({ ...nf, due: e.target.value })} aria-label="Határidő" data-testid="task-due" />
               <select value={nf.priority} onChange={(e) => setNf({ ...nf, priority: e.target.value })} aria-label="Prioritás">{PRIO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <select value={nf.kind} onChange={(e) => setNf({ ...nf, kind: e.target.value })} aria-label="Típus">{KIND.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -85,23 +117,56 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
         </details>
       )}
       {!items.length && <div className="empty" data-testid="tasks-empty">{EMPTY[view]}</div>}
-      {items.map((t) => (
-        <div key={t.id} className="card" data-testid="task" data-status={t.status}>
+      {view === 'kiosztas' && mayAssign && items.length > 1 && (
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid="task-bulk">
+          <button className="btn small ghost" disabled={busy} onClick={() => setSel(sel.length === items.length ? [] : items.map((t) => t.id))} data-testid="task-select-all">
+            {sel.length === items.length ? 'Kijelölés törlése' : `Mindet kijelölöm (${items.length})`}</button>
+          <button className="btn small primary" disabled={busy || !picked.length} onClick={() => assign(picked.slice(0, 100).map((t) => ({ id: t.id, to: target(t) })), `${picked.length} feladat kiosztva.`)}
+            data-testid="task-bulk-assign">Kijelöltek kiosztása ({picked.length})</button>
+        </div>
+      )}
+      {items.map((t, i) => (<Fragment key={t.id}>
+        {view === 'ember' && (i === 0 || (items[i - 1].owner_id === me) !== (t.owner_id === me)) && <div className="mailgroup-h" data-testid={t.owner_id === me ? 'tasks-mine' : 'tasks-others'}>{t.owner_id === me ? 'Rád vár' : 'Másra vár'}</div>}
+        <div className="card" data-testid="task" data-status={t.status}>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'baseline' }}>
+            {view === 'kiosztas' && mayAssign && <input type="checkbox" checked={sel.includes(t.id)} onChange={(e) => setSel(e.target.checked ? [...sel, t.id] : sel.filter((x) => x !== t.id))}
+              aria-label={`Kijelölöm: ${t.title}`} data-testid="task-select" style={{ width: 22, height: 22, alignSelf: 'center' }} />}
             <button style={{ textAlign: 'left', flex: 1, minWidth: 160, overflowWrap: 'anywhere', background: 'none', border: 0, padding: '4px 0', color: 'inherit', font: 'inherit', minHeight: 44, cursor: 'pointer' }} onClick={() => toggle(t.id)} data-testid="task-open"><b>{t.title}</b></button>
             {t.priority === 'magas' && <span className="badge b-bad">Magas</span>}
-            {t.status === 'blokkolt' && <span className="badge b-bad" data-testid="task-blocked">Blokkolt</span>}
+            {t.status === 'blokkolt' && <span className="badge b-bad" data-testid="task-blocked">Elakadt</span>}
             {t.overdue && <span className="badge b-warn" data-testid="task-overdue">Lejárt</span>}
             {t.depends_open && <span className="badge b-warn" title={t.depends_title ?? ''}>Vár: {t.depends_title}</span>}
           </div>
           <div className="tiny muted" style={{ overflowWrap: 'anywhere' }}>
-            {lbl(STATUS, t.status)} · {t.owner_name ?? (t.owner_text || 'nincs felelős')}{t.due_at ? ` · határidő ${day(t.due_at)}` : ''} · {lbl(KIND, t.kind)}
+            {view === 'kiosztas' ? null : view === 'divizio' && t.division ? <><b>{DIVISION_LABEL[t.division]}</b> · kiosztva: {t.assigned_at ? when(t.assigned_at) : '—'} · </>
+              : <>{lbl(STATUS, t.status)} · {t.owner_name || t.owner_text || (t.division ? DIVISION_LABEL[t.division] : 'nincs felelős')} · </>}{lbl(KIND, t.kind)}{t.due_at ? ` · határidő ${day(t.due_at)}` : ''}
             {t.project_name && <> · <a href={`/projektek/${t.project_id}`}>{t.project_name}</a></>}{t.source !== 'kezi' ? ` · forrás: ${SRC[t.source] ?? t.source}` : ''}{t.source === 'level' && t.source_ref ? <> · <a href={`/levelek/${t.source_ref}`} data-testid="task-thread-link">levelezés</a></> : null}
+            {view !== 'kesz' && t.mail_open === false && <> · <span data-testid="task-mail-done">a levél már meg van válaszolva – lehet, hogy elintéződött</span></>}
           </div>
-          {t.status === 'blokkolt' && t.blocked_reason && <div className="tiny b-bad">Elakadás: {t.blocked_reason}</div>}
+          {t.status === 'blokkolt' && t.blocked_reason && <div className="small" data-testid="task-stuck" style={{ marginTop: 6, overflowWrap: 'anywhere' }}><b>{t.division ? `${DIVISION_LABEL[t.division]} – elakadt: ` : 'Elakadt: '}</b>{t.blocked_reason}</div>}
+          {t.result && (
+            <details data-testid="task-result" open={view === 'ember'} style={{ marginTop: 6 }}>
+              <summary className="small"><b>{view === 'kesz' ? 'Eredmény' : view === 'ember' ? 'Amit a divízió előkészített' : 'Korábbi eredmény'}</b></summary>
+              <div className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: 4 }}>{t.result}</div>
+              {t.result_sources.map((s, k) => <div key={k} className="tiny muted" style={{ overflowWrap: 'anywhere' }}><a href={s.url} target="_blank" rel="noreferrer">{s.url}</a> – „{s.quote}”</div>)}
+            </details>
+          )}
+          {view === 'kiosztas' && mayAssign && (
+            <div className="stack" style={{ gap: 4, marginTop: 8 }}>
+              <div className="tiny muted" data-testid="task-suggested">Javaslat: <b>{DIVISION_LABEL[suggestDivision(t).division]}</b> – {suggestDivision(t).why}</div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {picker(t)}
+                <button className="btn primary small" disabled={busy} onClick={() => assign([{ id: t.id, to: target(t) }], `Kiosztva: ${nameOf(target(t))}.`)} data-testid="task-assign">Kiosztom</button>
+                <button className="btn ghost small" disabled={busy} onClick={() => upd(t, { status: 'elutasitott' }, 'Lezárva – nem kell.')} data-testid="task-drop">Nem kell</button>
+              </div>
+            </div>
+          )}
+          {view === 'divizio' && mayAssign && <button className="btn ghost small" style={{ marginTop: 6 }} disabled={busy} onClick={() => assign([{ id: t.id, to: 'vissza' }], 'Visszavéve – újra kiosztásra vár.')} data-testid="task-back">Visszaveszem</button>}
+          {view === 'ember' && canEdit && <button className="btn small" style={{ marginTop: 6 }} disabled={busy} onClick={() => upd(t, { status: 'kesz' }, 'Kész.')} data-testid="task-done">Kész</button>}
           {open === t.id && (
             <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-detail">
               {t.reason && <div className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.reason}</div>}
+              {mayAssign && (view === 'ember' || view === 'kesz') && <Reassign picker={picker(t)} ready={!!target(t)} busy={busy} onAssign={(note) => assign([{ id: t.id, to: target(t), note }], `Újra kiosztva: ${nameOf(target(t))}.`)} />}
               {canEdit && (
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                   <select value={t.status} disabled={busy} onChange={(e) => setStatus(t, e.target.value)} aria-label="Státusz" data-testid="task-status">
@@ -126,13 +191,7 @@ export function TasksBoard({ view, items, closed, people, projects, me, canEdit 
             </div>
           )}
         </div>
-      ))}
-      {closed.length > 0 && (
-        <details className="card small" data-testid="tasks-closed">
-          <summary>Az elmúlt 7 napban lezárva · {closed.length}</summary>
-          {closed.map((t) => <div key={t.id} className="tiny muted" style={{ overflowWrap: 'anywhere' }}>{lbl(STATUS, t.status)} · {t.title} · {t.owner_name ?? '—'}</div>)}
-        </details>
-      )}
+      </Fragment>))}
     </div>
   );
 }
@@ -143,6 +202,18 @@ function NoteBox({ onSave, busy }: { onSave: (s: string) => void; busy: boolean 
     <div className="row" style={{ gap: 6 }}>
       <input placeholder="Megjegyzés a naplóba" value={v} maxLength={1000} onChange={(e) => setV(e.target.value)} style={{ flex: 1 }} aria-label="Megjegyzés" data-testid="task-note" />
       <button className="btn small" disabled={busy || !v.trim()} onClick={() => { onSave(v); setV(''); }} data-testid="task-note-save">Hozzáír</button>
+    </div>
+  );
+}
+
+/** Újra kiosztás (elakadt vagy kész feladat): kinek + mit javítson. A megjegyzést a divízió megkapja. */
+function Reassign({ picker, ready, busy, onAssign }: { picker: ReactNode; ready: boolean; busy: boolean; onAssign: (note: string) => void }) {
+  const [note, setNote] = useState('');
+  return (
+    <div className="stack" style={{ gap: 6 }} data-testid="task-reassign">
+      <input placeholder="Mit javítson vagy mire figyeljen? (nem kötelező)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a kiosztáshoz" data-testid="task-reassign-note" />
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{picker}
+        <button className="btn small" disabled={busy || !ready} onClick={() => onAssign(note)} data-testid="task-reassign-ok">Újra kiosztom</button></div>
     </div>
   );
 }

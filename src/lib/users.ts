@@ -48,10 +48,20 @@ export async function addUser(input: { email: string; name: string; role: Role }
 
 export async function setUserActive(id: string, active: boolean, by: string) {
   if (id === by && !active) throw new ConflictError('SELF', 'Saját magadat nem tilthatod le.');
-  const r = await q('UPDATE users SET active = $2 WHERE id = $1 RETURNING id', [id, active]);
-  if (!r.length) throw new ConflictError('NOT_FOUND', 'Nincs ilyen felhasználó.');
-  if (!active) await q('DELETE FROM sessions WHERE user_id = $1', [id]);
-  await audit({ userId: by, action: active ? 'user_enabled' : 'user_disabled', entityType: 'user', entityId: id });
+  await tx(async (c) => {
+    const r = await c.query('UPDATE users SET active = $2 WHERE id = $1 RETURNING id', [id, active]);
+    if (!r.rowCount) throw new ConflictError('NOT_FOUND', 'Nincs ilyen felhasználó.');
+    let released = 0;
+    if (!active) {
+      await c.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+      // Dani 2026-12-23: akit eltávolítunk, annak a nyitott feladatai újra kiosztásra várnak (nem vesznek el)
+      const t = await c.query<{ id: string }>(`UPDATE todos SET owner_id = NULL, owner = '', division = NULL, division_run = NULL, status = 'uj', blocked_reason = NULL, updated_at = now()
+        WHERE owner_id = $1 AND deleted_at IS NULL AND status NOT IN ('kesz', 'elutasitott') RETURNING id`, [id]);
+      released = t.rowCount ?? 0;
+      for (const x of t.rows) await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, from_value, to_value) VALUES ($1, $2, 'felelos', (SELECT name FROM users WHERE id = $3), 'kiosztásra vár')`, [x.id, by, id]);
+    }
+    await audit({ userId: by, action: active ? 'user_enabled' : 'user_disabled', entityType: 'user', entityId: id, details: { releasedTasks: released } }, c);
+  });
 }
 
 export async function resetUserPassword(id: string, by: string) {

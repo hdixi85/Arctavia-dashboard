@@ -38,7 +38,7 @@ export const chatRunConfigured = () => config() !== null;
 export async function chatWork(): Promise<number> {
   const p = await pendingForChat();
   // proaktív fejlesztő-megkeresés: az admin „Megkeresés” kérése is elindíthatja (Dani ne várjon a következő kétórás futásig)
-  return p.threads.length + (p.coachRequests?.open ?? 0) + (p.devOutreach?.open ?? 0);
+  return p.threads.length + (p.coachRequests?.open ?? 0) + (p.devOutreach?.open ?? 0) + (p.divisionTasks?.open ?? 0);
 }
 
 export async function maybeStartChatRun(userId: string, fetchImpl: typeof fetch = fetch): Promise<ChatRunResult> {

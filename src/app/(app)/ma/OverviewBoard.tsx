@@ -24,7 +24,7 @@ const RISK: Record<string, string> = { jogi: 'Jogi', penzugyi: 'Pénzügyi', sze
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
-export type TaskTiles = { mine: number; overdue: number; suggestions: number | null };
+export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
 export function OverviewBoard({ data, briefing, syncState, evening, finance, tasks }: { data: Overview; tasks?: TaskTiles | null; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
@@ -77,10 +77,10 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
         {/* Dani 2026-12-23: a „rád vár” kiírja, miből áll; mellette a javaslatok és a saját feladatok (a fejléc 📋 gombja helyett) */}
         {tile('dontes', <em className="kpi-per" data-testid="kpi-dontes-parts">{waiting.length ? waiting.map((w) => <span key={w} className="kpi-line">{w}</span>) : 'nincs semmi'}</em>)}
         {tasks && tasks.suggestions !== null
-          ? <Link href="/feladatok#javaslatok" className={`kpi ${tasks.suggestions ? 'o' : ''}`} data-testid="ma-task-suggestions"><b>{tasks.suggestions}</b><span>javaslat<em className="kpi-per">elfogadásra vár</em></span></Link>
+          ? <Link href="/feladatok?n=kiosztas" className={`kpi ${tasks.suggestions || tasks.assign ? 'o' : ''}`} data-testid="ma-task-suggestions"><b>{tasks.suggestions}</b><span>javaslat<em className="kpi-per">{tasks.assign > 0 ? <><span className="kpi-line" data-testid="ma-tasks-assign">+ {tasks.assign} feladat</span><span className="kpi-line">kiosztásra vár</span></> : 'elfogadásra vár'}</em></span></Link>
           : tile('claude')}
         {tasks
-          ? <Link href="/feladatok?n=nekem#feladatok" className={`kpi ${tasks.overdue ? 'r' : tasks.mine ? 'o' : ''}`} data-testid="ma-tasks"><b>{tasks.mine}</b><span>saját feladat{tasks.overdue > 0 && <em className="kpi-per b-bad" data-testid="ma-tasks-overdue">{tasks.overdue} lejárt</em>}</span></Link>
+          ? <Link href="/feladatok?n=ember" className={`kpi ${tasks.overdue ? 'r' : tasks.mine ? 'o' : ''}`} data-testid="ma-tasks"><b>{tasks.mine}</b><span>saját feladat{tasks.overdue > 0 && <em className="kpi-per b-bad" data-testid="ma-tasks-overdue">{tasks.overdue} lejárt</em>}</span></Link>
           : tile('projekt')}
       </div>
       {/* második sor (Dani 2026-12-18): utolsó 7 nap – új talált játék, új talált creator, kiment tartalom */}
@@ -167,7 +167,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
               {tasks && <li><b>saját feladat</b> – a nyitott feladatok, amelyeknek te vagy a felelőse. Mindenki a sajátját látja.</li>}
-              {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; feladat csak elfogadás után lesz belőlük. Ez közös lista (Admin és Csapattag).</li>}
+              {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; feladat csak elfogadás után lesz belőlük. Alatta, hány kész feladat vár arra, hogy kioszd (divíziónak vagy embernek). Ez közös lista (Admin és Csapattag).</li>}
               <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése.</li>
               <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>

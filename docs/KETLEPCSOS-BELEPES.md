@@ -15,7 +15,7 @@ pl. Google Authenticator, Microsoft Authenticator vagy 1Password. A kód 30 más
 Belépéskor: e-mail + jelszó, utána a kód. Ha nincs nálad a telefon, egy tartalékkód is jó.
 
 ## Admin
-- Beállítások → Felhasználók: mindenkinél látszik, be van-e kapcsolva („🔐 2FA” / „nincs 2FA”).
+- Csapat: mindenkinél látszik, be van-e kapcsolva („🔐 2FA” / „nincs 2FA”).
 - **Kétlépcsős belépés kötelező a csapatnak**: csak akkor kapcsolható be, ha az adminnál már be van kapcsolva.
   Aki még nem állította be, belépés után csak a beállító oldalt éri el, amíg be nem állítja.
 - **2FA visszaállítása** (pl. elveszett telefon): kikapcsolja az illető kétlépcsős belépését, és minden eszközről kilépteti.

@@ -620,7 +620,5 @@ button:not(:disabled):active, a.cta:active, a.pbtn:active, a.btn:active, a.chip2
 /* Kikapcsolt rezgés: az átlátszó kapcsoló-rétegek (haptic-overlay.ts) ne fogják el a koppintást */
 html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 
-/* Ugrópont (Ma csempe → Feladatok): a rögzített fejléc ne takarja el */
-.jumpto { scroll-margin-top: 120px; }
 .kpi .kpi-line { display: block; font-size: inherit; line-height: 1.35; color: inherit; }
 [data-testid=overview] .kpi { align-content: start; }

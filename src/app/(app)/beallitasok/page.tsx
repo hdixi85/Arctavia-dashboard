@@ -37,8 +37,6 @@ import { StopsPanel } from './StopsPanel';
 import { PasswordForm } from './PasswordForm';
 import { SenderRules } from './SenderRules';
 import { GmailConnect } from './GmailConnect';
-import { UsersAdmin } from './UsersAdmin';
-import { listInvitations, listUsers } from '@/lib/users';
 import { hasArea, homeOf, ROLE_DESC, ROLE_LABEL } from '@/lib/permissions';
 import { baseUrl } from '@/lib/mail/gmail-oauth';
 import { headers } from 'next/headers';
@@ -101,7 +99,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const ai = await aiStatus();
   const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
   const [aiMode, ingestKeys] = user.role === 'admin' ? await Promise.all([refreshAiMode(), listIngestKeys()]) : ['kulso' as const, []];
-  const [users, invitations] = user.role === 'admin' ? await Promise.all([listUsers(), listInvitations()]) : [[], []];
   const h = await headers();
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
   const rules = await q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern');
@@ -187,8 +184,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
         <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
 
-        {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Felhasználók és meghívók</div>
-        <div className="card"><UsersAdmin users={JSON.parse(JSON.stringify(users))} invitations={JSON.parse(JSON.stringify(invitations))} me={user.id} mfaRequired={!!user.mfa_required} /></div></>}
+        {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Csapat</div>
+        <a className="card dlink" href="/csapat" data-testid="set-team-link">Felvétel, eltávolítás, jogosultságok: <b>Csapat</b> ›</a></>}
 
         <div className="section-title">Jelszó</div>
         <div className="card"><PasswordForm /></div>

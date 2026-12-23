@@ -1,3 +1,4 @@
+import { FLOW } from './tasks';
 import { q, q1 } from './db';
 import { execSummary } from './exec-summary';
 import { kpis, kpiList } from './overview';
@@ -95,7 +96,7 @@ export async function buildEveningReport(now = new Date()): Promise<EveningData>
   if (!hbAt || Number.isNaN(hbAt.getTime()) || now.getTime() - hbAt.getTime() > 15 * 60_000) problems.push('A háttérfeldolgozó 15 perce nem jelentkezett.');
 
   const tw = tomorrowWindow(now);
-  const tasks = await q<{ id: string; title: string; owner: string | null; due_at: string }>(`SELECT t.id, t.title, coalesce(u.name, nullif(t.owner, '')) AS owner, t.due_at FROM todos t
+  const tasks = await q<{ id: string; title: string; owner: string | null; due_at: string }>(`SELECT t.id, t.title, coalesce(u.name, nullif(t.owner, ''), CASE WHEN ${FLOW} = 'divizio' THEN 'divíziónál' ELSE 'kiosztásra vár' END) AS owner, t.due_at FROM todos t
       LEFT JOIN users u ON u.id = t.owner_id LEFT JOIN projects p ON p.id = t.project_id
      WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND t.status NOT IN ('kesz', 'elutasitott') AND t.due_at >= $1 AND t.due_at < $2
      ORDER BY t.due_at, t.created_at`, [tw.from, tw.to]);

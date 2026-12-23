@@ -1,7 +1,7 @@
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
 import { canEdit, hasArea } from '@/lib/permissions';
-import { assignees, listTasks, maskMailTask, recentlyClosed, taskCounts, VIEWS, type TaskView } from '@/lib/tasks';
+import { assignees, flowCounts, FLOWS, listFlow, maskMailTask, type TaskFlow } from '@/lib/tasks';
 import { q } from '@/lib/db';
 import { TasksBoard } from './TasksBoard';
 import { SuggestionsPanel } from './SuggestionsPanel';
@@ -9,28 +9,27 @@ import { listSuggestions } from '@/lib/task-suggestions';
 
 export const dynamic = 'force-dynamic';
 
-/** 16.1 Közös feladatkezelő: Nekem / Csapat / Elakadt. */
+const TAB: Record<TaskFlow, string> = { kiosztas: 'Kiosztásra vár', divizio: 'Divízióknál', ember: 'Emberre vár', kesz: 'Kész' };
+/** A régi nézetek linkjei (értesítés, könyvjelző) az új nézetekre visznek. */
+const OLD: Record<string, TaskFlow> = { nekem: 'ember', elakadt: 'ember', csapat: 'kiosztas' };
+
+/** Feladatok (16.1 + Dani 2026-12-22): kiosztásra vár → divízióknál → kész, vagy elakadva emberre vár. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ n?: string }> }) {
   const user = await requirePageUser();
-  const sp = await searchParams;
-  const view: TaskView = (VIEWS as readonly string[]).includes(sp.n ?? '') ? (sp.n as TaskView) : 'nekem';
-  const [items, counts, people, closed, projects] = await Promise.all([listTasks(view, user.id), taskCounts(user.id), assignees(), recentlyClosed(),
+  const n = (await searchParams).n ?? '';
+  const mayAssign = user.role === 'admin' || user.role === 'csapattag';
+  const view: TaskFlow = (FLOWS as readonly string[]).includes(n) ? (n as TaskFlow) : OLD[n] ?? (mayAssign ? 'kiosztas' : 'ember');
+  const [items, counts, people, projects] = await Promise.all([listFlow(view, user.id), flowCounts(), assignees(),
     q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL AND status = 'aktiv' ORDER BY name`)]);
-  const mayDecide = user.role === 'admin' || user.role === 'csapattag';
   const mail = hasArea(user, 'levelek');
-  const suggestions = mayDecide ? await listSuggestions() : [];
-  const tabs = [
-    { href: '/feladatok?n=nekem', label: `Nekem · ${counts.nekem}`, active: view === 'nekem', testid: 'tab-nekem' },
-    { href: '/feladatok?n=csapat', label: `Csapat · ${counts.csapat}`, active: view === 'csapat', testid: 'tab-csapat' },
-    { href: '/feladatok?n=elakadt', label: `Elakadt · ${counts.elakadt}`, active: view === 'elakadt', testid: 'tab-elakadt' },
-  ];
+  const suggestions = mayAssign && view === 'kiosztas' ? await listSuggestions() : [];
+  const tabs = FLOWS.map((f) => ({ href: `/feladatok?n=${f}`, label: `${TAB[f]} · ${counts[f]}`, active: view === f, testid: `tab-${f}` }));
   return (
     <>
       <TopBar title="Feladatok" back="/ma" tabs={tabs} />
-      {/* a Ma oldal két csempéje ide ugrik: #javaslatok, #feladatok */}
-      <div id="javaslatok" className="jumpto">{suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}</div>
-      <div id="feladatok" className="jumpto"><TasksBoard view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} closed={JSON.parse(JSON.stringify(closed.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
-        me={user.id} canEdit={canEdit(user)} /></div>
+      <TasksBoard key={view} view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
+        me={user.id} canEdit={canEdit(user)} mayAssign={mayAssign} />
+      {suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}
     </>
   );
 }
