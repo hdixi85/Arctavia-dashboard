@@ -91,7 +91,7 @@ export async function trackThread(threadId: string, opts: { quiet?: boolean; all
 
   // csak élő projekt, vagy kapcsolatlan, nem belső, nem tájékoztató szál, amire mi írtunk utoljára
   const eligibleLinked = !!p && !p.deleted_at && p.status === 'aktiv';
-  const dismissed = !p && (await q1(`SELECT 1 FROM topic_dismissals d, mail_threads t WHERE t.id = $1 AND d.key = ${TOPIC_KEY_SQL}`, [threadId]).catch(() => null));
+  const dismissed = !p && (await q1(`SELECT 1 FROM topic_dismissals d, mail_threads t WHERE t.id = $1 AND d.topic_key = ${TOPIC_KEY_SQL}`, [threadId]));
   const eligibleCreate = !p && allowCreate && last.direction === 'out' && t.category === 'normal' && external.length > 0 && !dismissed;
   if (!eligibleLinked && !eligibleCreate) { await markTracked(threadId, lastId); return { tracked: false }; }
 
