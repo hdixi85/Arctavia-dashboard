@@ -5,6 +5,8 @@
 /**
  * Dani 2026-12-22 („ne legyen átfedés, azaz a 9-be ne legyen semmi a 8-ból és fordítva”): a felső sor három teendő-csempéje kizárja egymást –
  * egy levelezés pontosan egyben van: dontes (rád vár) → claude (a Claude intézi) → projekt (hír, nincs vele teendő).
+ * Dani 2026-12-23: a Ma felső sorában a claude / projekt helyén a javaslatok és a saját feladatok csempéje van (OverviewBoard); a projekt-hír lejjebb került,
+ * a „Claude intézi” a levéllista szakaszcíméről nyílik. A három lista továbbra is kizárja egymást.
  * A második sor (NEWS_KINDS + utolsó 7 nap) tájékoztató szám, nem teendő. A `valaszra` (dontes + claude levelei) nem csempe, de a listája és a száma él
  * (régi linkek, Claude-csatlakozó, vezetői összefoglaló).
  */
@@ -20,11 +22,11 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   dontes: { label: 'rád vár', title: 'Rád vár',
     explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként látod, miért te, és mit javasol a Claude.' },
   claude: { label: 'a Claude intézi', title: 'A Claude intézi',
-    explain: 'Válaszra váró levelezés, amellyel most nincs teendőd: a Claude még írja a választ, vagy a kész válasz hamarosan magától kimegy. Ha kiderül, hogy mégis döntened kell, átkerül a „Rád vár” csempére – a kettőben soha nincs ugyanaz a levél.' },
+    explain: 'Válaszra váró levelezés, amellyel most nincs teendőd: a Claude még írja a választ, vagy a kész válasz hamarosan magától kimegy. Ha kiderül, hogy mégis döntened kell, átkerül a „Rád vár” listára – a kettőben soha nincs ugyanaz a levél.' },
   jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
     explain: 'Az utolsó 24 órában először beérkezett levelezés, amely játék-megkeresésnek (pitch) látszik.' },
   projekt: { label: 'projekt-hír', period: '24 óra', title: 'Projekt-hírek',
-    explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” csempén van.' },
+    explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” listán van.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
     explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el (ugyanaz az alap, mint a Kiemelt lehetőségek sávé). Nem 24 órás szám.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
