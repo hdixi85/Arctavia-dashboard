@@ -1398,3 +1398,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Admin: meghívás, jogosultság (szerep), új jelszó, 2FA, eltávolítás / visszavétel. Csapattag csak látja; a többi szerep nem éri el.
 - A felhasználókezelés a Beállításokból ide költözött (ott csak link maradt).
 - Eltávolításkor azonnal kilép, és a nyitott feladatai újra kiosztásra várnak. A nála lévő játékteszt nála marad (a megerősítő ablak szól), azt a Tesztelés oldalon kell visszavonni. Migráció nincs.
+
+## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – munkaágon, még nem élesítve (2026-12-23)
+- Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
+- Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
