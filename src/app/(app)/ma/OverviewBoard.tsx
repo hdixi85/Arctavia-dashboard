@@ -63,7 +63,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
     <Link href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}{extra}</span></Link>
   );
   const letters = k.decisions - k.projectDecisions;
-  const waiting = [letters ? `${letters} levél` : '', k.projectDecisions ? `${k.projectDecisions} projekt-döntés` : ''].filter(Boolean).join(' + ') || 'nincs semmi';
+  const waiting = [letters ? `${letters} levél` : '', k.projectDecisions ? `${k.projectDecisions} projekt-döntés` : ''].filter(Boolean);
 
   const mine = data.items.filter((c) => c.decision), claudes = data.items.filter((c) => !c.decision);
   const nr = data.notReady ?? [];
@@ -75,9 +75,9 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
     <div className="stack" data-testid="overview">
       <div className="kpis" data-testid="kpis">
         {/* Dani 2026-12-23: a „rád vár” kiírja, miből áll; mellette a javaslatok és a saját feladatok (a fejléc 📋 gombja helyett) */}
-        {tile('dontes', <em className="kpi-per" data-testid="kpi-dontes-parts">{waiting}</em>)}
+        {tile('dontes', <em className="kpi-per" data-testid="kpi-dontes-parts">{waiting.length ? waiting.map((w) => <span key={w} className="kpi-line">{w}</span>) : 'nincs semmi'}</em>)}
         {tasks && tasks.suggestions !== null
-          ? <Link href="/feladatok#javaslatok" className={`kpi ${tasks.suggestions ? 'o' : ''}`} data-testid="ma-task-suggestions"><b>{tasks.suggestions}</b><span>javaslat<em className="kpi-per">feladatnak, elfogadásra</em></span></Link>
+          ? <Link href="/feladatok#javaslatok" className={`kpi ${tasks.suggestions ? 'o' : ''}`} data-testid="ma-task-suggestions"><b>{tasks.suggestions}</b><span>javaslat<em className="kpi-per">elfogadásra vár</em></span></Link>
           : tile('claude')}
         {tasks
           ? <Link href="/feladatok?n=nekem#feladatok" className={`kpi ${tasks.overdue ? 'r' : tasks.mine ? 'o' : ''}`} data-testid="ma-tasks"><b>{tasks.mine}</b><span>saját feladat{tasks.overdue > 0 && <em className="kpi-per b-bad" data-testid="ma-tasks-overdue">{tasks.overdue} lejárt</em>}</span></Link>
