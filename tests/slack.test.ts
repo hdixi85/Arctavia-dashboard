@@ -446,10 +446,10 @@ describe('főüzenet: a játék leírása és a videó', () => {
     expect(info.videos.map((v) => v.kind)).toEqual(['store', 'youtube']);
   });
 
-  it('115-ös migráció: a már kiment, nyitott feladat üzenetét átírja (új üzenet nélkül)', async () => {
+  it('116-os migráció: a már kiment, nyitott feladat üzenetét átírja (új üzenet nélkül)', async () => {
     const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
     await post(g, '');
-    await q(readFileSync('db/migrations/115_qa_message_refresh.sql', 'utf8'));
+    await q(readFileSync('db/migrations/116_qa_message_refresh.sql', 'utf8'));
     await q(`UPDATE slack_outbox SET next_at = now() WHERE status = 'pending'`);
     const n = calls.filter((c) => c.method === 'chat.postMessage').length;
     await processOutbox();
