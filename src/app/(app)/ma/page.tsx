@@ -4,7 +4,7 @@ import { overview } from '@/lib/overview';
 import { latestBriefing } from '@/lib/briefing';
 import { syncStatus } from '@/lib/inbox';
 import { OverviewBoard } from './OverviewBoard';
-import { taskCounts } from '@/lib/tasks';
+import { flowCounts, taskCounts } from '@/lib/tasks';
 import { suggestionCount } from '@/lib/task-suggestions';
 import { hasArea } from '@/lib/permissions';
 import { recentEveningReports } from '@/lib/evening-report';
@@ -26,6 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const u = await requirePageUser();
   const o = await overview({ admin: u.role === 'admin' });
   const tc = hasArea(u, 'projektek') ? await taskCounts(u.id).catch(() => null) : null;
+  const fc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await flowCounts().catch(() => null) : null;
   const sc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await suggestionCount().catch(() => 0) : 0;
   // esti jelentés (Dani 2026-12-17): levélcímeket mutat, ezért csak Admin / Csapattag látja
   const staff = u.role === 'admin' || u.role === 'csapattag';
@@ -52,7 +53,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     <>
       <TopBar title={`Ma · ${day}`}>
         {voice && <a href="/hang" className="btn ghost small" data-testid="ma-voice" aria-label="Hangasszisztens" title="Hangasszisztens: kérdezz szóban">🎙️</a>}
-        {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
+        {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Feladatok: kiosztásra vár / rád vár">📋 {fc?.kiosztas ? <span data-testid="ma-tasks-assign">{fc.kiosztas} kiosztásra vár · </span> : null}{tc.nekem} rád vár{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>
       {health && (health.workerDown || health.issues.length > 0) && <a href="/beallitasok#hatter" className="alert bad" role="alert" data-testid="ma-job-alert" style={{ display: 'block', textDecoration: 'none' }}>

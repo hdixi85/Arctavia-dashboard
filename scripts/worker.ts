@@ -5,6 +5,7 @@ import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
+import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
@@ -249,6 +250,11 @@ async function reminders() {
     const d = await dailySummary();
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
   } catch (e) { jobError('összefoglaló hiba', e); }
+  try {
+    // Dani 2026-12-22: a megválaszolatlan levelekből jövő javaslat magától feladat lesz, és kiosztásra vár
+    const pr = await promoteSuggestions();
+    if (pr) console.log(new Date().toISOString(), 'kiosztásra váró új feladat:', pr);
+  } catch (e) { jobError('feladat-javaslat hiba', e); }
   try {
     const e = await eveningReportTick();
     if (e.sent) console.log(new Date().toISOString(), 'esti jelentés:', e.headline);

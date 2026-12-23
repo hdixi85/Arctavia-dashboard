@@ -1380,3 +1380,14 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A pendingben `steamOrQuestBuild`; Windows-buildnél a Claude nem ígérhet kipróbálást. Csak Windows-buildből nem lesz „Tesztelésre javasolt” (`windowsOnlyBuild`). Az elutasítás és a lezárás szabálya nem változott: kipróbálatlan buildnél továbbra is ember dönt.
 - A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
 - Ellenőrzés: `tests/build-elobb.test.ts` 31, vitest 1135/1135 (egy elavult témaszámláló javítva, az a fájl újrafuttatva), e2e 842/842, mutáció 4/4 (egy először átcsúszott, teszt pótolva); képernyőkép `kepernyokepek-32/`. Valódi levéllel csak élesítés után próbálható.
+
+## 97. Feladatok kiosztása a divízióknak (Levelezés · Projektek / Játékok · Marketing) – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-22: „en feladatom az legyen h kiosztom a divizioknak … vagy hanott megakad … ott valakire kerul”; a terv jóváhagyva: „1. igen 2 ok 3ok” (kész eredmény jóváhagyás nélkül rögtön „Kész”).
+- Migráció 113. `src/lib/divisions.ts`, `src/lib/division-util.ts`, `POST /api/tasks/assign` (Admin / Csapattag), `/api/ingest/division-tasks` (betöltési kulcs), pendingben `divisionTasks`.
+- Feladatok oldal: Kiosztásra vár · Divízióknál · Emberre vár · Kész (30 nap). A nézetet a `FLOW` kifejezés számolja a meglévő mezőkből (nincs külön állapotmező). A régi `?n=nekem|elakadt|csapat` linkek átirányulnak.
+- A még megválaszolatlan levelek javaslata a workerben (percenként) magától feladat lesz (TUDATOS ELTÉRÉS a 31. pont jóváhagyásos módjától, Dani döntése); a már megválaszoltakról továbbra is ember dönt.
+- Kiosztás egy koppintással (a javasolt divízió előre kiválasztva) vagy többet egyszerre; embernek is; visszavehető; elakadt / kész feladat megjegyzéssel újra kiosztható.
+- Az app ellenőrzi a Claude eredményét: forrás nélküli szám, kitöltetlen rész, „elküldtem / kiposztoltam / kifizettem” állítás nem megy át; webes forrás csak a lekért oldalon megtalált idézettel; játék kipróbálását és „te döntesz” feladatot nem zárhat le; 3 visszautasítás után emberhez kerül. Elavult (közben visszavett, újra kiosztott) feladatra eredményt nem fogad el.
+- Elakadásnál a kiosztóhoz kerül (ha nem aktív, az adminhoz), okkal és teendővel; betöltésenként személyenként egy értesítés. A divízió levelet nem küld, nem posztol, nem költ.
+- Adatvédelem: levélből jött feladatnál az eredmény és az ok levél-jog nélkül nem látszik; Social Inbox-feladatból csak a cím megy át a Claude-nak.
+- Ellenőrzés: vitest 1150/1150, e2e 853/853. Határ: valódi Claude-dal csak élesítés után próbálható.
