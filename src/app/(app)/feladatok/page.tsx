@@ -27,9 +27,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   return (
     <>
       <TopBar title="Feladatok" back="/ma" tabs={tabs} />
-      {suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}
-      <TasksBoard view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} closed={JSON.parse(JSON.stringify(closed.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
-        me={user.id} canEdit={canEdit(user)} />
+      {/* a Ma oldal két csempéje ide ugrik: #javaslatok, #feladatok */}
+      <div id="javaslatok" className="jumpto">{suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}</div>
+      <div id="feladatok" className="jumpto"><TasksBoard view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} closed={JSON.parse(JSON.stringify(closed.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
+        me={user.id} canEdit={canEdit(user)} /></div>
     </>
   );
 }

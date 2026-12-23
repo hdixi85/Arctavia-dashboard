@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const u = await requirePageUser();
   const o = await overview({ admin: u.role === 'admin' });
   const tc = hasArea(u, 'projektek') ? await taskCounts(u.id).catch(() => null) : null;
-  const sc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await suggestionCount().catch(() => 0) : 0;
+  const sc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await suggestionCount().catch(() => 0) : null;
   // esti jelentés (Dani 2026-12-17): levélcímeket mutat, ezért csak Admin / Csapattag látja
   const staff = u.role === 'admin' || u.role === 'csapattag';
   const evening = staff ? await recentEveningReports(7).catch(() => []) : [];
@@ -52,7 +52,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     <>
       <TopBar title={`Ma · ${day}`}>
         {voice && <a href="/hang" className="btn ghost small" data-testid="ma-voice" aria-label="Hangasszisztens" title="Hangasszisztens: kérdezz szóban">🎙️</a>}
-        {tc && <a href="/feladatok" className="btn ghost small" data-testid="ma-tasks" title="Közös feladatkezelő: Nekem / Csapat / Elakadt">📋 {tc.nekem}{tc.nekem_lejart ? <span className="b-bad"> ({tc.nekem_lejart} lejárt)</span> : null}{sc ? <span data-testid="ma-task-suggestions"> · 💡 {sc} javaslat</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}
       </TopBar>
       {health && (health.workerDown || health.issues.length > 0) && <a href="/beallitasok#hatter" className="alert bad" role="alert" data-testid="ma-job-alert" style={{ display: 'block', textDecoration: 'none' }}>
@@ -70,7 +69,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       {keyProps.length > 0 && <a href="/teszteles#kulcskiadas" className="card dlink small" data-testid="ma-key-proposals" style={{ display: 'block' }}>
         <b>🔑 Tesztkulcs magától ({keyProps.length})</b> <span className="tiny muted">– 12 óra után kiadom a tesztelőnek, ha nem állítod le</span>
         <div className="tiny" suppressHydrationWarning>{keyProps.slice(0, 3).map((p) => `${p.game_name} → ${p.tester_name} (${new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })})`).join(' · ')}{keyProps.length > 3 ? ` · +${keyProps.length - 3}` : ''}</div></a>}
-      <OverviewBoard data={JSON.parse(JSON.stringify(o))} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
+      <OverviewBoard data={JSON.parse(JSON.stringify(o))} tasks={tc && { mine: tc.nekem, overdue: tc.nekem_lejart, suggestions: sc }} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />
     </>
