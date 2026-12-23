@@ -57,5 +57,5 @@ Forrás: https://platform.claude.com/docs/en/get-api-key
 ## 7. Felhasználók élesben
 
 A demóadat élesben nem töltődik be. Az első admin az **első indítás** oldalon jön létre (a `SETUP_CODE` kóddal, amelyet a Render generál);
-a többi felhasználót az admin a Beállítások → Felhasználók részen adja hozzá (ideiglenes jelszóval), tiltja le, vagy ad nekik új jelszót.
+a többi felhasználót az admin a Csapat oldalon adja hozzá (ideiglenes jelszóval), tiltja le, vagy ad nekik új jelszót.
 Parancssori alternatíva: `npm run user:create -- --email ... --name "..." [--role admin]`.

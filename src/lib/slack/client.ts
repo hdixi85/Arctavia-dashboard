@@ -16,14 +16,21 @@ export const slackToken = () => process.env.SLACK_BOT_TOKEN ?? '';
 export const signingSecret = () => process.env.SLACK_SIGNING_SECRET ?? '';
 export const slackConfigured = () => !!(testFetch || (slackToken() && signingSecret()));
 
+/**
+ * Ezek a metódusok a Slack leírása szerint csak űrlap-formátumot fogadnak; a JSON-törzs mezőit figyelmen kívül hagyják
+ * (docs.slack.dev/reference/methods, 2026-12-23) – JSON-nal a csatorna-ellenőrzés „invalid_arguments” hibát adott.
+ */
+const FORM_METHODS = new Set(['conversations.info', 'chat.getPermalink']);
+
 export async function slackApi(method: string, body: Record<string, unknown>): Promise<SlackResult> {
   if (testFetch) return testFetch(method, body);
   const token = slackToken();
   if (!token) return { ok: false, error: 'not_configured' };
+  const form = FORM_METHODS.has(method);
   const r = await fetch(`https://slack.com/api/${method}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${token}`, 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8' },
+    body: form ? new URLSearchParams(Object.entries(body).map(([k, v]) => [k, String(v)])).toString() : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
   if (r.status === 429) return { ok: false, error: 'ratelimited', retryAfter: Number(r.headers.get('retry-after') ?? '30') || 30 };

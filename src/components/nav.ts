@@ -13,9 +13,10 @@ export type NavItem = { href: string; label: string; area?: Area; adminOnly?: bo
 export type NavGroup = { id: string; label: string; tabLabel?: string; icon: IconName; area?: Area; match: string[]; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-  { id: 'ma', label: 'Ma', icon: 'day', area: 'ma', match: ['/ma', '/feladatok', '/hang'], items: [
+  { id: 'ma', label: 'Ma', icon: 'day', area: 'ma', match: ['/ma', '/feladatok', '/csapat', '/hang'], items: [
     { href: '/ma', label: 'Áttekintés', area: 'ma' },
     { href: '/feladatok', label: 'Feladatok', area: 'projektek' },
+    { href: '/csapat', label: 'Csapat', area: 'ma', hint: 'kinek mi a feladata, jogosultságok' },
   ] },
   { id: 'levelezes', label: 'Levelezés', tabLabel: 'Levelek', icon: 'mail', match: ['/levelek'], items: [
     { href: '/levelek', label: 'Levelek', area: 'levelek' },

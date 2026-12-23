@@ -94,7 +94,7 @@ function Item({ it, assignees }: { it: ItemRow; assignees: { id: string; name: s
           {it.status === 'elkuldve_kezzel' && it.draft_text && <div className="tiny muted" style={{ flex: '1 1 100%', whiteSpace: 'pre-wrap' }} data-testid="social-sent-text">Elküldött válasz: {it.draft_text}</div>}
           {it.status !== 'feladat' && <button className="btn ghost small" disabled={busy} onClick={() => act({ action: 'reopen' }, 'Visszanyitva.')} data-testid="social-reopen">Visszanyitás</button>}
           {it.status === 'nem_kell' && <button className="btn ghost small" disabled={busy} onClick={() => setMode(mode === 'task' ? '' : 'task')}>Feladat</button>}
-          {it.task_id && <a className="btn ghost small" href="/feladatok?n=csapat">Feladatok fül</a>}
+          {it.task_id && <a className="btn ghost small" href="/feladatok">Feladatok fül</a>}
         </div>
       )}
       <div className="row"><span className="spacer" />

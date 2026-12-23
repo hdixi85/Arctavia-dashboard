@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { audit } from './audit';
 import { q, q1, tx } from './db';
+import { DIVISIONS, type Division } from './division-util';
 import { ConflictError } from './errors';
 import { maskKeys } from './keys';
 import { incompleteParts } from './placeholders';
@@ -22,6 +23,9 @@ export const TaskSuggestionSchema = z.object({
   owner: z.string().max(100).nullable().optional(),        // az assignees egyik neve, vagy null
   due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   dueQuote: z.string().max(300).nullable().optional(),
+  // melyik divíziónak való (Dani 2026-12-22) – csak javaslat, a kiosztás az emberé; hibás érték nem dobja el a többi mezőt
+  division: z.enum(DIVISIONS).nullable().optional().catch(null),
+  divisionWhy: z.string().max(200).nullable().optional().catch(null),
 });
 export type TaskSuggestionIn = z.infer<typeof TaskSuggestionSchema>;
 
@@ -55,9 +59,9 @@ export async function storeTaskSuggestions(threadId: string, items: TaskSuggesti
     // ha már van ilyen nyitott feladat ebből a levelezésből, nem javasoljuk újra
     const dupTask = await q1(`SELECT 1 FROM todos WHERE source = 'level' AND source_ref = $1 AND deleted_at IS NULL AND status NOT IN ('kesz', 'elutasitott') AND lower(title) = lower($2)`, [threadId, title]);
     if (dupTask) { skip('Már van ilyen nyitott feladat.'); continue; }
-    const r = await q(`INSERT INTO task_suggestions (thread_id, message_id, title, norm_title, reason, kind, priority, owner_id, due_on, due_quote)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (thread_id, norm_title) DO NOTHING RETURNING id`,
-    [threadId, t.last_message_id, title, n, maskKeys(it.reason.trim()), it.kind, it.priority, ownerId, due, due ? it.dueQuote : null]);
+    const r = await q(`INSERT INTO task_suggestions (thread_id, message_id, title, norm_title, reason, kind, priority, owner_id, due_on, due_quote, division, division_why)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (thread_id, norm_title) DO NOTHING RETURNING id`,
+    [threadId, t.last_message_id, title, n, maskKeys(it.reason.trim()), it.kind, it.priority, ownerId, due, due ? it.dueQuote : null, it.division ?? null, maskKeys((it.divisionWhy ?? '').trim())]);
     if (r.length) res.added++; else skip('Ezt a teendőt ebben a levelezésben már javasolta (vagy elvetették).');
   }
   await q(`UPDATE mail_threads SET task_checked_msg = last_message_id WHERE id = $1`, [threadId]);
@@ -130,13 +134,13 @@ export async function suggestionCount(): Promise<number> {
 /** Elfogadás: feladat lesz belőle (a felelős az elfogadáskor átírható). Csak egyszer. */
 export async function acceptSuggestion(id: string, userId: string, ownerId?: string | null): Promise<string> {
   // előbb lefoglaljuk (két egyidejű elfogadásból csak egy nyer), aztán készül a feladat; hiba esetén visszaáll javaslatra
-  const s = await q1<{ thread_id: string; title: string; reason: string; kind: never; priority: never; owner_id: string | null; due_on: string | null }>(
+  const s = await q1<{ thread_id: string; title: string; reason: string; kind: never; priority: never; owner_id: string | null; due_on: string | null; division: Division | null; division_why: string }>(
     `UPDATE task_suggestions SET status = 'elfogadva', decided_by = $2, decided_at = now() WHERE id = $1 AND status = 'javaslat'
-     RETURNING thread_id, title, reason, kind, priority, owner_id, to_char(due_on, 'YYYY-MM-DD') AS due_on`, [id, userId]);
+     RETURNING thread_id, title, reason, kind, priority, owner_id, to_char(due_on, 'YYYY-MM-DD') AS due_on, division, division_why`, [id, userId]);
   if (!s) throw new ConflictError('DECIDED', 'Nincs ilyen nyitott javaslat (vagy már döntöttek róla).');
   try {
     const todoId = await createTask({ title: s.title, reason: s.reason, kind: s.kind, priority: s.priority, ownerId: ownerId === undefined ? s.owner_id : ownerId,
-      due: s.due_on, source: 'level', sourceRef: s.thread_id }, userId);
+      due: s.due_on, source: 'level', sourceRef: s.thread_id, divisionHint: s.division, divisionWhy: s.division_why }, userId);
     await q(`UPDATE task_suggestions SET todo_id = $2 WHERE id = $1`, [id, todoId]);
     await audit({ userId, action: 'task_suggestion_accepted', entityType: 'task_suggestion', entityId: id, details: { todoId } });
     return todoId;

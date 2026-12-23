@@ -1993,6 +1993,15 @@ try {
 
   // 21) Meghívó link és szerepek: Közreműködő (csak Játékok + Creatorok, leveleket nem lát, e-mailt nem küld), Olvasó (csak olvas)
   await page.goto(BASE + '/beallitasok');
+  check('Beállítások: a felhasználókezelés helyett link a Csapat oldalra', await page.isVisible('[data-testid=set-team-link]') && !(await page.isVisible('[data-testid=users-admin]')));
+  await page.click('[data-testid=app-menu-button]');
+  await page.click('[data-testid=app-menu] a[href="/csapat"]');
+  await page.waitForURL('**/csapat');
+  await page.waitForSelector('[data-testid=users-admin]');
+  check('Csapat: emberek és a három divízió', (await page.locator('[data-testid=user-row]').count()) >= 2 && (await page.locator('[data-testid^=team-division-]').count()) === 3);
+  check('Csapat: nincs vízszintes túlcsordulás', await noOverflow());
+  await page.screenshot({ path: `${SHOTS}/p40-csapat.png`, fullPage: true });
+  await page.click('[data-testid=team-invite] > summary');
   check('Márk szerepe: Csapattag', ((await page.textContent('[data-testid=user-row]:has-text("Márk") [data-testid=user-role]')) ?? '').includes('Csapattag'));
   await page.fill('[data-testid=inv-name]', 'Kata E2E');
   await page.fill('[data-testid=inv-email]', 'kata@arctavia.games');
@@ -2053,7 +2062,7 @@ try {
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());
   await p2.goto(BASE + '/beallitasok');
-  check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=users-admin]')));
+  check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=set-team-link]')));
   check('mobilon nincs vízszintes túlcsordulás (meghívott)', await p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await p2.goto(link);
   check('a meghívó link másodszor már nem használható', await p2.isVisible('[data-testid=invite-invalid]'));
@@ -2068,7 +2077,7 @@ try {
   const oPost = await p3.evaluate(async () => { const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'X' }) }); return [r.status, (await r.json()).error]; });
   check('Olvasó: csak a kiválasztott fül, „csak olvasás” jelzés, módosítás tiltva', p3.url().includes('/projektek') && (await p3.locator('nav.tabbar a').count()) === 1 && await p3.isVisible('[data-testid=readonly-banner]') && oPost[0] === 403 && String(oPost[1]).includes('Olvasó'), oPost.join());
   // szerepváltás azonnal érvényes
-  await page.goto(BASE + '/beallitasok');
+  await page.goto(BASE + '/csapat');
   await page.locator('[data-testid=user-row]:has-text("Kata E2E") [data-testid=user-role-edit]').dispatchEvent('click');
   await page.selectOption('[data-testid=user-role-select]', 'csapattag');
   await page.locator('[data-testid=user-role-save]').dispatchEvent('click');
@@ -2093,6 +2102,30 @@ try {
   await p2.goto(BASE + '/beallitasok/sajat-adatok');
   await p2.waitForURL((u) => !u.toString().includes('sajat-adatok'), { timeout: 10000 }).catch(() => null);
   check('saját eladási adat: Csapattag nem látja (adatlap, oldal, API 403)', !ownSalesSeen && !(await p2.isVisible('[data-testid=own-data]')) && !p2.url().includes('sajat-adatok') && apiOwn === 403, `${ownSalesSeen} ${apiOwn} ${p2.url()}`);
+  // Csapat: a Csapattag látja, de nem kezeli; az Olvasó nem éri el; eltávolítás → kilép, a feladata újra kiosztásra vár
+  await p2.goto(BASE + '/csapat');
+  await p2.waitForSelector('[data-testid=user-row]');
+  check('Csapat: a Csapattag látja, de nem módosíthat', !(await p2.isVisible('[data-testid=user-manage]')) && !(await p2.isVisible('[data-testid=team-invite]')) && !(await p2.isVisible('[data-testid=mfa-required]'))
+    && (await p2.evaluate(async () => (await fetch('/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'mfa_required', on: true }) })).status)) === 403);
+  await p3.goto(BASE + '/csapat');
+  check('Csapat: az Olvasó nem éri el', !p3.url().includes('/csapat'), p3.url());
+  await db.query(`INSERT INTO todos (title, owner_id, owner) SELECT 'E2E Kata feladata', id, name FROM users WHERE name = 'Kata E2E'`);
+  await page.goto(BASE + '/csapat');
+  const kata = page.locator('[data-testid=user-row]:has-text("Kata E2E")');
+  check('Csapat: látszik, kinek mi a feladata', ((await kata.locator('[data-testid=user-tasks]').textContent()) ?? '').includes('E2E Kata feladata'));
+  await kata.locator('[data-testid=user-manage] > summary').click();
+  await page.screenshot({ path: `${SHOTS}/p41-csapat-kezeles.png`, fullPage: true });
+  await kata.locator('[data-testid=user-active]').click();
+  await page.waitForSelector('[data-testid=team-gone]');
+  const kt = await one(`SELECT t.owner_id, t.status, u.active, (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id) AS s FROM todos t, users u WHERE t.title = 'E2E Kata feladata' AND u.name = 'Kata E2E'`);
+  await p2.goto(BASE + '/ma');
+  check('Eltávolítás: azonnal kilép, a feladata újra kiosztásra vár', kt.active === false && kt.s === 0 && kt.owner_id === null && kt.status === 'uj' && p2.url().includes('/belepes'), JSON.stringify(kt));
+  await page.click('[data-testid=team-gone]');
+  await kata.locator('[data-testid=user-manage] > summary').click();
+  await kata.locator('[data-testid=user-active]').click();
+  await page.waitForSelector('[data-testid=team-gone]', { state: 'detached' });
+  check('Visszavétel: újra aktív', (await one(`SELECT active FROM users WHERE name = 'Kata E2E'`)).active === true);
+  await db.query(`UPDATE todos SET deleted_at = now() WHERE title = 'E2E Kata feladata'`);
   await ctx2.close(); await ctx3.close();
 
   // 22) 8. QA & Playtesting (D1): Tesztelő szerep, kiosztás, titkosított kulcs + jóváhagyó gomb, 7 pontos űrlap, összegzés
@@ -2481,7 +2514,7 @@ try {
       && !!(await one(`SELECT 1 AS x FROM audit_log WHERE action = 'login' AND details->>'mfa' = 'totp'`)), pm.url());
 
     // admin: jelvény + kötelezővé tétel; Márk (még nincs 2FA) csak a beállító oldalt éri el
-    await pm.goto(BASE + '/beallitasok');
+    await pm.goto(BASE + '/csapat');
     await pm.waitForSelector('[data-testid=mfa-required]');
     check('Felhasználók: 2FA-jelvény (Dani bekapcsolva, Márk nem)', ((await pm.textContent('[data-testid=user-row]:has-text("dani@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('2FA')
       && ((await pm.textContent('[data-testid=user-row]:has-text("mark.ablonczy@arctavia.games") [data-testid=user-mfa]')) ?? '').includes('nincs'));
@@ -2802,11 +2835,11 @@ try {
     check('feloldás után a sáv eltűnik', !(await page.isVisible('[data-testid=stop-banner]')));
   }
 
-  // 28) Közös feladatkezelő (16.1): Nekem / Csapat / Elakadt, státusz, napló; a Ma oldalról elérhető
+  // 28) Feladatok: kiosztásra vár / divízióknál / emberre vár / kész; kiosztás, státusz, napló; a Ma oldalról elérhető
   {
     await page.goto(BASE + '/feladatok');
     await page.waitForSelector('[data-testid=tasks]');
-    check('feladatok: a három nézet fül látszik', await page.isVisible('[data-testid=tab-nekem]') && await page.isVisible('[data-testid=tab-csapat]') && await page.isVisible('[data-testid=tab-elakadt]'));
+    check('feladatok: a négy nézet fül látszik', (await Promise.all(['kiosztas', 'divizio', 'ember', 'kesz'].map((x) => page.isVisible(`[data-testid=tab-${x}]`)))).every(Boolean));
     if (!(await page.isVisible('[data-testid=task-title]'))) await page.click('[data-testid=task-new] > summary');
     await page.fill('[data-testid=task-title]', 'E2E: store link bekérése a Rustwood csapattól');
     await page.fill('[data-testid=task-due]', '2099-03-01');
@@ -2814,7 +2847,59 @@ try {
     await page.waitForSelector('[data-testid=task]:has-text("E2E: store link")');
     const me = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
     const tk = await one(`SELECT id, owner_id, status FROM todos WHERE title LIKE 'E2E: store link%'`);
-    check('új feladat: mentve, a „Nekem” nézetben (felelős: én)', tk?.owner_id === me.id && tk.status === 'uj');
+    check('új feladat: mentve, kiosztásra vár (nincs felelős)', !!tk && tk.owner_id === null && tk.status === 'uj');
+    const card = page.locator('[data-testid=task]:has-text("E2E: store link")');
+    check('kiosztásra vár: javasolt divízió az indokkal', /Javaslat: .+ – .+/.test((await card.locator('[data-testid=task-suggested]').textContent()) ?? ''));
+    // egy koppintás: Marketing
+    await card.locator('[data-testid=task-target]').selectOption('marketing');
+    await card.locator('[data-testid=task-assign]').click();
+    await page.waitForSelector('[data-testid=tasks-msg]:has-text("Kiosztva: Marketing")');
+    check('Kiosztom → a Marketing divíziónál', (await one(`SELECT division FROM todos WHERE id = $1`, [tk.id])).division === 'marketing');
+    // több feladat egyszerre, a javaslat szerint
+    await db.query(`INSERT INTO todos (title, kind) VALUES ('E2E tömeges: creatorok keresése', 'feladat'), ('E2E tömeges: adatok bekérése', 'adatbekeres')`);
+    await page.goto(BASE + '/feladatok?n=kiosztas');
+    for (const x of ['creatorok keresése', 'adatok bekérése']) await page.check(`[data-testid=task]:has-text("E2E tömeges: ${x}") [data-testid=task-select]`);
+    check('feladatok (kiosztás): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/96a-feladatok-kiosztas.png` });
+    await page.click('[data-testid=task-bulk-assign]');
+    await page.waitForSelector('[data-testid=tasks-msg]:has-text("2 feladat kiosztva")');
+    const bulk = (await db.query(`SELECT division FROM todos WHERE title LIKE 'E2E tömeges:%' ORDER BY title`)).rows.map((x) => x.division).sort();
+    check('több feladat egyszerre, mind a javasolt divízióhoz', JSON.stringify(bulk) === JSON.stringify(['levelezes', 'marketing']), bulk.join(','));
+    // a divízió (Claude) eredménye: az egyik kész, a másik elakad → emberhez
+    const dKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${me.id}', 'e2e-divizio')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const dH = { authorization: `Bearer ${dKey}`, 'content-type': 'application/json' };
+    check('divízió-végpont: kulcs nélkül 401', (await fetch(BASE + '/api/ingest/division-tasks')).status === 401);
+    const dt = (await (await fetch(BASE + '/api/ingest/division-tasks', { headers: dH })).json()).tasks;
+    const f1 = dt.find((x) => x.title.includes('creatorok keresése')), f2 = dt.find((x) => x.title.includes('adatok bekérése'));
+    const dr = await (await fetch(BASE + '/api/ingest/division-tasks', { method: 'POST', headers: dH, body: JSON.stringify({ items: [
+      { taskId: f1.taskId, run: f1.run, outcome: 'kesz', result: 'Javasolt creatorok: VR-rel foglalkozó, angol nyelvű csatornák listája elkészült.' },
+      { taskId: f2.taskId, run: f2.run, outcome: 'elakadt', result: 'Összeírtam a hiányzó adatokat.', stuckReason: 'A partner feltételeket kér.', todo: 'Döntsd el, mit ajánljunk.' }] }) })).json();
+    check('divízió: eredmény és elakadás betöltve', dr.results.every((x) => x.ok), JSON.stringify(dr));
+    await page.goto(BASE + '/feladatok?n=divizio');
+    await page.waitForSelector('[data-testid=tasks]');
+    check('Divízióknál: csak a még folyamatban lévő', await page.isVisible('[data-testid=task]:has-text("E2E: store link")') && !(await page.isVisible('[data-testid=task]:has-text("E2E tömeges")')));
+    await page.screenshot({ path: `${SHOTS}/96b-feladatok-divizioknal.png` });
+    await page.goto(BASE + '/feladatok?n=kesz');
+    check('Kész: az eredmény olvasható', ((await page.textContent('[data-testid=task]:has-text("creatorok keresése") [data-testid=task-result]')) ?? '').includes('Javasolt creatorok'));
+    await page.click('[data-testid=task]:has-text("creatorok keresése") [data-testid=task-result] summary');
+    await page.screenshot({ path: `${SHOTS}/96c-feladatok-kesz.png` });
+    await page.goto(BASE + '/feladatok?n=ember');
+    const stuck = page.locator('[data-testid=task]:has-text("adatok bekérése")');
+    check('Emberre vár: az elakadás oka, a teendő és az előkészített rész', /A partner feltételeket kér\. Teendő: Döntsd el/.test((await stuck.textContent()) ?? '') && ((await stuck.locator('[data-testid=task-result]').textContent()) ?? '').includes('Összeírtam'));
+    check('feladatok (emberre vár): nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/96d-feladatok-emberre-var.png` });
+    await stuck.locator('[data-testid=task-done]').click();
+    await page.waitForSelector('[data-testid=task]:has-text("adatok bekérése")', { state: 'detached' });
+    // visszaveszem → magamnak osztom
+    await page.goto(BASE + '/feladatok?n=divizio');
+    await page.locator('[data-testid=task]:has-text("E2E: store link") [data-testid=task-back]').click();
+    await page.waitForSelector('[data-testid=tasks-msg]:has-text("Visszavéve")');
+    await page.goto(BASE + '/feladatok?n=kiosztas');
+    await card.locator('[data-testid=task-target]').selectOption(me.id);
+    await card.locator('[data-testid=task-assign]').click();
+    await page.waitForSelector('[data-testid=tasks-msg]:has-text("Kiosztva: Dani")');
+    await page.goto(BASE + '/feladatok?n=ember');
+    check('embernek kiosztva: „Rád vár”', await page.isVisible('[data-testid=tasks-mine]') && (await one(`SELECT owner_id FROM todos WHERE id = $1`, [tk.id])).owner_id === me.id);
     await page.click('[data-testid=task]:has-text("E2E: store link") [data-testid=task-open]');
     await page.waitForSelector('[data-testid=task-detail]');
     await page.selectOption('[data-testid=task-detail] [data-testid=task-status]', 'folyamatban');
@@ -2824,7 +2909,7 @@ try {
     await page.click('[data-testid=task-detail] [data-testid=task-note-save]');
     await page.waitForSelector('[data-testid=task-events]:has-text("Levélben kértük")');
     const evs = (await db.query(`SELECT kind FROM todo_events WHERE todo_id = $1 ORDER BY id`, [tk.id])).rows.map((r) => r.kind);
-    check('napló: létrehozás, státusz, megjegyzés', JSON.stringify(evs) === JSON.stringify(['letrehozva', 'statusz', 'megjegyzes']), evs.join(','));
+    check('napló: létrehozás, kiosztás, visszavétel, felelős, státusz, megjegyzés', JSON.stringify(evs) === JSON.stringify(['letrehozva', 'divizio', 'divizio', 'felelos', 'statusz', 'megjegyzes']), evs.join(','));
     check('feladatok: nincs vízszintes túlcsordulás', await noOverflow());
     await page.screenshot({ path: `${SHOTS}/96-feladatok.png` });
     const r = await page.request.put(BASE + `/api/tasks/${tk.id}`, { data: { status: 'blokkolt' } });
@@ -2832,7 +2917,7 @@ try {
     await page.request.put(BASE + `/api/tasks/${tk.id}`, { data: { status: 'blokkolt', blockedReason: 'Nem válaszolnak' } });
     await page.goto(BASE + '/feladatok?n=elakadt');
     await page.waitForSelector('[data-testid=tasks]');
-    check('Elakadt nézet: a blokkolt feladat itt, az okkal', ((await page.textContent('[data-testid=task]:has-text("E2E: store link")').catch(() => '')) ?? '').includes('Nem válaszolnak'));
+    check('régi „elakadt” link → Emberre vár: a blokkolt feladat itt, az okkal', ((await page.textContent('[data-testid=task]:has-text("E2E: store link")').catch(() => '')) ?? '').includes('Nem válaszolnak'));
     await page.screenshot({ path: `${SHOTS}/97-feladatok-elakadt.png` });
     await page.goto(BASE + '/ma');
     check('Ma oldal: „📋” link a feladataimhoz, a számmal', ((await page.textContent('[data-testid=ma-tasks]').catch(() => '')) ?? '').includes('📋'));
@@ -3150,7 +3235,7 @@ try {
     await page.waitForSelector('[data-testid=task-suggestions]', { state: 'detached' });
     check('Elvetem → nincs belőle feladat, a javaslat elvetve', !(await one(`SELECT 1 AS x FROM todos WHERE title = 'E2E: build kipróbálása'`))
       && (await one(`SELECT status FROM task_suggestions WHERE title = 'E2E: build kipróbálása'`))?.status === 'elvetve');
-    await page.goto(BASE + '/feladatok?n=csapat');
+    await page.goto(BASE + '/feladatok?n=ember');
     check('a feladatnál link a levelezésre', await page.isVisible(`[data-testid=task-thread-link][href="/levelek/${th.id}"]`));
   }
 
