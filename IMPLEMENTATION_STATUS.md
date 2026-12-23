@@ -1440,4 +1440,4 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - 3. ok: a Claude 6 évnél régebbi hasonló játékokat adott meg, ezeket az app kidobta, de nem szólt. Most az utasítás kimondja a határt, és a POST válasza megadja a kiesés okát (`peersUsed`, `peersNeeded`, `peersSkipped`).
 - `RUBRIC_VERSION` 6: minden pontot újra kell számolni. **A szabály, a súlyok és a küszöbök (45 / 60 / 80) nem változtak.**
 - Nyitott, Dani dönt: a felderített játék hiányzó adata most 0 pont, ezért javítás után is kb. 41 / 60 a legjobb (számított példa). Javaslat: az ismert részből arányosan, ha a pontok legalább fele ismert; a 45 marad.
-- Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1198/1198.
+- Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1204/1204, e2e 901/901 (a main PR #130-cal együtt).
