@@ -14,8 +14,9 @@ export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | '
 ];
 
 /** A Marketing csoport alnézetei (Dani 2026-12-20): Creatorok (csak creator-joggal), Videó kreátor (a Tartalmak: kiment posztok / videók), Social Inbox, Számok (tartalmak kimutatás). */
-export const marketingTabs = (active: 'tartalmak' | 'social' | 'kimutatas', creators = true) => [
+export const marketingTabs = (active: 'csomag' | 'tartalmak' | 'social' | 'kimutatas', creators = true, staff = false) => [
   ...(creators ? [{ href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-mkt-kreatorok' }] : []),
+  ...(staff ? [{ href: '/marketing', label: 'Heti csomag', active: active === 'csomag', testid: 'tab-mkt-csomag' }] : []),
   { href: '/tartalmak', label: 'Videó kreátor', active: active === 'tartalmak', testid: 'tab-tartalmak' },
   { href: '/tartalmak/social', label: 'Social Inbox', active: active === 'social', testid: 'tab-social' },
   { href: '/tartalmak/kimutatas', label: 'Számok', active: active === 'kimutatas', testid: 'tab-kimutatas' },

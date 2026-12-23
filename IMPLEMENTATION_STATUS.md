@@ -1369,7 +1369,7 @@ Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolva
 - Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. Az ütemezett Claude a pending `rules` listájából kapja az utasítást (a 96. résszel élesedik; a feladat promptja nem változik).
 - Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1104/1104, e2e 842/842 (a main PR #122–123-mal), mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
 
-## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – munkaágon, még nem élesítve (2026-12-22)
+## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – élesben, PR #125 (2026-12-22)
 
 Dani 2026-12-22: „itt menjen automatikusan a levelezes mert addig nem targyalunk ilyenekrol ameg nincs steam vagy meta build video stb… ezeket kulturaltan meg is irhatjuk”; „Nem szeretnek windows buildet kiprobalni”.
 TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bejövő levélben → ember dönt), csak ebben az új témában.
@@ -1402,3 +1402,12 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 ## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – munkaágon, még nem élesítve (2026-12-23)
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
+
+## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – munkaágon, még nem élesítve (2026-12-22)
+- Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.
+- **Az app semmit nem publikál** (Dani 2026-12-22: „ott még emberi jóváhagyásokkal” → „Csak a marketingre”): a csomagot az admin vagy a felelős marketinges hagyja jóvá, a posztot ember teszi ki, és a linkkel jelzi. A korábban megbeszélt automatikus kitétel nincs megépítve.
+- Játékonként profil (célközönség, hangnem, csatornák, elfogadott állítások, embargó, jog, felelős), naptár, anyagok. A COVR profilját a worker egyszer, a hivatalos Steam-oldalról hozza létre, vázlatként; admin aktiválja.
+- A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
+- A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
+- Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
+- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 883/883 (a main PR #127-tel együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.

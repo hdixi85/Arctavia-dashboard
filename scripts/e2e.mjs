@@ -1158,6 +1158,137 @@ try {
     await page.goto(BASE + '/ma');
     check('Ma oldal: 💬 Social Inbox jelzés nincs, ha nincs nyitott tétel', !(await page.isVisible('[data-testid=ma-social]')));
   }
+  // V1.8 12. Heti marketingcsomag (Dani 2026-12-22: ember hagyja jóvá és ember teszi ki): profil → aktiválás → a Claude csomagja → jóváhagyás → „Kitettem” – az app semmit nem publikál
+  {
+    const sj0 = (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n;
+    const tx = async (sel) => ((await page.textContent(sel).catch(() => '')) ?? '').replace(/\s+/g, ' ');
+    const wait = (sel) => page.waitForSelector(sel, { timeout: 10000 }).catch(() => null);
+    await page.goto(BASE + '/tartalmak');
+    check('Marketing-fülek: „Heti csomag” fül látszik (Admin)', await page.isVisible('[data-testid=tab-mkt-csomag]'));
+    await page.click('[data-testid=tab-mkt-csomag]');
+    await page.waitForSelector('[data-testid=marketing]');
+    check('Marketing: üresen „Még nincs játék”', await page.isVisible('[data-testid=mk-empty]'));
+    await page.click('[data-testid=mk-add] > summary');
+    await page.selectOption('[data-testid=mk-add-game]', grId);
+    await page.click('[data-testid=mk-add-save]');
+    await page.waitForSelector('[data-testid=mk-profile]', { timeout: 10000 });
+    check('Marketing: új profil „Beállítás alatt”, kiírja, mi hiányzik, aktiválni nem lehet', (await tx('[data-testid=mk-status]')).includes('Beállítás alatt') && (await tx('[data-testid=mk-missing]')).includes('célközönség') && await page.isDisabled('[data-testid=mk-activate]'));
+    await page.click('[data-testid=mk-rights]');
+    await wait('[data-testid=mk-profile-msg]:has-text("Rögzítve")');
+    await page.fill('[data-testid=mk-claim-new]', 'Up to 4 players in co-op');
+    await page.click('[data-testid=mk-claim-add]');
+    await wait('[data-testid=mk-claim]');
+    await page.fill('[data-testid=mk-p-audience]', 'VR-lövöldözős játékosok');
+    await page.fill('[data-testid=mk-p-tone]', 'lendületes, közvetlen');
+    await page.fill('[data-testid=mk-p-usp]', 'Négyfős co-op gyors körökkel');
+    await page.click('[data-testid=mk-ch-reddit]');
+    await page.click('[data-testid=mk-p-save]');
+    await wait('[data-testid=mk-profile-msg2]:has-text("Mentve")');
+    check('Marketing: mobilon nincs vízszintes túlcsordulás (profil)', await noOverflow());
+    await shot('p33-marketing-profil');
+    await page.waitForSelector('[data-testid=mk-activate]:not([disabled])', { timeout: 10000 }).catch(() => null);
+    await page.click('[data-testid=mk-activate]');
+    await wait('[data-testid=mk-pause]');
+    const prof = await one(`SELECT status, rights_ok, channels, claims FROM marketing_profiles WHERE game_id = $1`, [grId]);
+    check('Marketing: kitöltve aktiválható (jog, állítás, csatornák mentve)', prof?.status === 'aktiv' && prof.rights_ok === true && prof.channels.includes('reddit') && prof.claims[0]?.ok === true, JSON.stringify(prof));
+    // anyag + naptár
+    await page.click('[data-testid=mk-view-anyagok]');
+    await page.waitForSelector('[data-testid=mk-assets]');
+    await page.fill('[data-testid=mk-asset-title]', 'Co-op klip');
+    await page.fill('[data-testid=mk-asset-url]', 'https://www.youtube.com/watch?v=abcdefghijk');
+    await page.click('[data-testid=mk-asset-save]');
+    await wait('[data-testid=mk-asset]:has-text("Co-op klip")');
+    const asset = await one(`SELECT id, rights_ok FROM marketing_assets WHERE game_id = $1 AND title = 'Co-op klip'`, [grId]);
+    await page.locator('[data-testid=mk-asset]', { hasText: 'Co-op klip' }).locator('[data-testid=mk-asset-rights]').click();
+    await wait('[data-testid=mk-asset-msg]:has-text("Felhasználható")');
+    check('Marketing: anyag felvéve jog nélkül, külön kapcsolóval engedélyezve', asset?.rights_ok === false && (await one(`SELECT rights_ok FROM marketing_assets WHERE id = $1`, [asset.id])).rights_ok === true);
+    await page.click('[data-testid=mk-view-naptar]');
+    await page.waitForSelector('[data-testid=mk-calendar]');
+    await page.fill('[data-testid=mk-event-title]', 'Belső próbanap');
+    await page.fill('[data-testid=mk-event-start]', '2027-02-05');
+    await page.click('[data-testid=mk-event-save]');
+    await wait('[data-testid=mk-event]');
+    check('Marketing: naptári esemény alapból belső (a dátum nem kerülhet posztba)', (await tx('[data-testid=mk-event]')).includes('Csak belső'));
+    // csomag kérése → a Claude írja (valódi betöltési végpont)
+    await page.click('[data-testid=mk-view-csomag]');
+    await page.waitForSelector('[data-testid=mk-ask]');
+    await page.fill('[data-testid=mk-ask-note]', 'Co-op legyen a téma');
+    await page.click('[data-testid=mk-ask-next]');
+    await wait('[data-testid=mk-package][data-status=claude_irja]');
+    const pk = await one(`SELECT id, week_start::text AS w FROM marketing_packages WHERE game_id = $1`, [grId]);
+    const meM = await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`);
+    const mkKey = execSync(`npx tsx -e "import('./src/lib/ingest.ts').then(m => m.createIngestKey('${meM.id}', 'e2e-marketing')).then((k) => { console.log('KEY=' + k.key); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/KEY=(\S+)/)[1];
+    const mAuth = { authorization: `Bearer ${mkKey}` };
+    const mGet = await (await page.request.get(BASE + '/api/ingest/marketing', { headers: mAuth })).json();
+    check('chat: a váró csomag lekérhető a kéréssel, az elfogadott állítással és az engedélyezett anyaggal', mGet.packages?.[0]?.id === pk.id && mGet.packages[0].request === 'Co-op legyen a téma'
+      && mGet.packages[0].profile.approvedClaims[0] === 'Up to 4 players in co-op' && mGet.packages[0].profile.assets.some((a) => a.id === asset.id), JSON.stringify(mGet.packages?.[0]?.profile?.assets ?? null));
+    const dayOf = (k, h) => { const d = new Date(`${pk.w}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + k); return `${d.toISOString().slice(0, 10)}T${h}:00Z`; };
+    const good = [
+      { channel: 'youtube', scheduledAt: dayOf(1, '17:00'), title: 'Four of us, one door', body: 'Grab three friends and clear the room together. Up to 4 players in co-op.', cta: 'Wishlist it on Steam.', hashtags: ['VR', 'coop'], assetId: asset.id, summary: 'Rövid co-op klip: együtt törik be az ajtót.' },
+      { channel: 'reddit', place: 'r/oculus', scheduledAt: dayOf(2, '17:00'), title: 'We are building a co-op VR shooter, ask us anything', body: 'We are the developers. Tell us what makes co-op fun for you.', summary: 'Fejlesztői beszélgetés-indító, nyíltan a saját nevünkben.' },
+      { channel: 'tiktok', scheduledAt: dayOf(3, '17:00'), body: 'When your squad goes the wrong way.', cta: 'Link in bio.', hashtags: ['VR'], assetBrief: 'Rövid, vicces klip: a csapat rossz ajtón megy be.', summary: 'Vicces helyzet a co-op módból.' }];
+    const send = (items) => page.request.post(BASE + '/api/ingest/marketing', { headers: mAuth, data: { packages: [{ id: pk.id, goal: 'Kívánságlistára tétel', summary: 'Három rövid poszt a közös játék öröméről.', market: 'angol nyelvű VR-játékosok', learnings: 'Még nincs mért adat, ezért óvatosan indulunk.', items }] } }).then((r) => r.json());
+    const r1 = await send([{ ...good[0], body: 'Over 90 weapons and 2 million fans.' }]);
+    check('chat: forrás nélküli szám → a csomag visszadobva, indokkal', r1.saved?.packages === 0 && /90/.test(r1.rejected?.[0]?.reasons?.join() ?? ''), JSON.stringify(r1));
+    const r2 = await send(good);
+    check('chat: szabályos csomag mentve', r2.saved?.packages === 1 && r2.rejected.length === 0, JSON.stringify(r2));
+    await page.goto(BASE + '/ma');
+    check('Ma oldal: 📣 jelzés a jóváhagyásra váró posztokról (3)', (await tx('[data-testid=ma-marketing]')).includes('📣 3'), await tx('[data-testid=ma-marketing]'));
+    await page.click('[data-testid=ma-marketing]');
+    await page.waitForSelector('[data-testid=mk-game]');
+    check('Marketing lista: 3 poszt jóváhagyásra vár', (await tx('[data-testid=mk-game]')).includes('3 poszt jóváhagyásra vár'));
+    await shot('p33-marketing-lista');
+    await page.click('[data-testid=mk-game]');
+    await page.waitForSelector('[data-testid=mk-item]');
+    const it = (c) => page.locator(`[data-testid=mk-item][data-channel=${c}]`);
+    check('Marketing csomag: videó nélküli TikTok jelezve, „Ilyen anyag kellene” leírással; a jó posztok külön jóváhagyhatók', (await it('tiktok').locator('[data-testid=mk-item-problems]').textContent()).includes('nincs hozzá videó')
+      && await it('tiktok').locator('[data-testid=mk-item-brief]').isVisible() && (await tx('[data-testid=mk-approve-skip]')).includes('2') && !(await page.isVisible('[data-testid=mk-approve]')));
+    check('Marketing csomag: a videós posztnál videó, a többinél nincs', (await it('youtube').locator('[data-testid=thread-video]').count()) === 1 && (await it('reddit').locator('[data-testid=thread-video]').count()) === 0);
+    check('Marketing: mobilon nincs vízszintes túlcsordulás (heti csomag)', await noOverflow());
+    await shot('p33-marketing-csomag');
+    await it('tiktok').locator('[data-testid=mk-exclude]').click();
+    await wait('[data-testid=mk-item][data-channel=tiktok][data-status=kizarva]');
+    await page.click('[data-testid=mk-approve]');
+    await wait('[data-testid=mk-package][data-status=jovahagyva]');
+    const ap = await one(`SELECT item_count, length(manifest_hash) AS h FROM marketing_approvals WHERE package_id = $1`, [pk.id]);
+    check('Marketing: egy gombos jóváhagyás – 2 poszt, jegyzékkel; a kihagyott nincs benne', ap?.item_count === 2 && ap.h === 64 && (await one(`SELECT count(*)::int AS n FROM marketing_items WHERE package_id = $1 AND status = 'jovahagyva'`, [pk.id])).n === 2, JSON.stringify(ap));
+    // átírás jóváhagyás után: csak az a poszt vár újra
+    await it('reddit').locator('[data-testid=mk-edit]').click();
+    const atBefore = await it('reddit').locator('[data-testid=mk-f-at]').inputValue();
+    await it('reddit').locator('[data-testid=mk-f-body]').fill('We are the developers of this game. What makes co-op fun for you?');
+    await it('reddit').locator('[data-testid=mk-edit-save]').click();
+    await wait('[data-testid=mk-item][data-channel=reddit][data-status=tervezet]');
+    const red = await one(`SELECT status, version, to_char(scheduled_at AT TIME ZONE 'Europe/Budapest', 'YYYY-MM-DD"T"HH24:MI') AS at FROM marketing_items WHERE package_id = $1 AND channel = 'reddit'`, [pk.id]);
+    check('Marketing: jóváhagyott poszt átírása → csak az vár új jóváhagyásra, az időpont nem csúszik el', red.status === 'tervezet' && red.version === 2 && red.at === atBefore && (await it('youtube').getAttribute('data-status')) === 'jovahagyva', JSON.stringify({ ...red, atBefore }));
+    await page.click('[data-testid=mk-approve]');
+    await wait('[data-testid=mk-item][data-channel=reddit][data-status=jovahagyva]');
+    // esedékes → „Ki kell tenni” → „Kitettem” a linkkel
+    await db.query(`UPDATE marketing_items SET scheduled_at = now() - interval '5 minutes' WHERE package_id = $1 AND channel = 'youtube'`, [pk.id]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=mk-item]');
+    check('Marketing: esedékes poszt „Ki kell tenni”, másolható szöveggel', (await it('youtube').locator('[data-testid=mk-item-status]').textContent()) === 'Ki kell tenni' && await it('youtube').locator('[data-testid=mk-copy]').isVisible());
+    await it('youtube').screenshot({ path: `${SHOTS}/p33-marketing-kitenni.png` });
+    await it('youtube').locator('[data-testid=mk-posted]').click();
+    await it('youtube').locator('[data-testid=mk-posted-url]').fill('https://www.tiktok.com/@arctavia/video/7300000000000000000');
+    await it('youtube').locator('[data-testid=mk-posted-save]').click();
+    await it('youtube').locator('[data-testid=mk-item-msg]:has-text("nem YouTube-link")').waitFor({ timeout: 10000 }).catch(() => null);
+    check('Marketing: rossz platform linkje nem rögzíthető', (await it('youtube').getAttribute('data-status')) === 'jovahagyva');
+    await it('youtube').locator('[data-testid=mk-posted-url]').fill('https://www.youtube.com/watch?v=mkE2eTest01');
+    await it('youtube').locator('[data-testid=mk-posted-save]').click();
+    await wait('[data-testid=mk-item][data-channel=youtube][data-status=kiteve]');
+    const cp = await one(`SELECT p.id, p.game_id, i.status FROM marketing_items i JOIN content_posts p ON p.id = i.post_id WHERE i.package_id = $1`, [pk.id]);
+    check('Marketing: „Kitettem” → a poszt a Tartalmakba került a játékhoz, mérési napokkal', cp?.status === 'kiteve' && cp.game_id === grId && (await tx('[data-testid=mk-item-post]')).includes('30 nap'), JSON.stringify(cp));
+    check('Marketing: az app semmit nem küldött', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sj0);
+    const anon = await (await browser.newContext()).newPage();
+    check('Marketing API és oldal belépés nélkül zárt; ingest kulcs nélkül 401', (await anon.request.post(BASE + '/api/marketing/packages/' + pk.id, { data: {} })).status() === 401
+      && (await anon.request.get(BASE + '/marketing', { maxRedirects: 0 })).status() === 307 && (await anon.request.get(BASE + '/api/ingest/marketing')).status() === 401);
+    await anon.context().close();
+    // a többi rész számait ne zavarja
+    await db.query(`DELETE FROM marketing_packages WHERE id = $1`, [pk.id]);
+    await db.query(`DELETE FROM content_posts WHERE id = $1`, [cp?.id ?? pk.id]);
+    await db.query(`DELETE FROM notifications WHERE url LIKE '/marketing/%'`);
+    await db.query(`DELETE FROM marketing_profiles WHERE game_id = $1`, [grId]);
+  }
   // 7.1 Versenytársak: kézi lista, Steam pozitív/negatív külön, Meta csillag külön, elavult jelzés, archiválás
   await page.goto(BASE + '/jatekok/' + grId);
   await page.waitForSelector('[data-testid=competitors]');
