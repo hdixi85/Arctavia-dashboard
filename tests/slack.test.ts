@@ -7,6 +7,7 @@ import type { Role } from '@/lib/permissions';
 import { addKeys, approveKeyRelease, assignmentView, attachKey, cancelAssignment, createAssignment, listKeys, postToSlack, saveDraft, startAssignment, submitReport, type ReportInput } from '@/lib/qa';
 import { setSlackFetchForTests, setSlackRespondForTests, verifySlackSignature, type SlackResult } from '@/lib/slack/client';
 import { handleInteraction, processEvent, processInbox, storeEvent } from '@/lib/slack/inbound';
+import { AUTO_BRIEF } from '@/lib/qa-dims';
 import { sendInstantly } from '@/lib/qa-instant';
 import { processOutbox, retryOutbox } from '@/lib/slack/outbox';
 import { getSlackSettings, setSlackSettings } from '@/lib/slack/settings';
@@ -396,5 +397,37 @@ describe('azonnali kiküldés kiosztáskor', () => {
     reply = ok; await q(`UPDATE slack_outbox SET next_at = now() WHERE status = 'pending'`);
     await processOutbox(); await processOutbox();
     expect(posts().filter((c) => c.body.thread_ts)).toHaveLength(1);
+  });
+});
+
+/** Dani 2026-12-23 (Padel Panic): a „Rövid leírás” a feladat általános szövege volt, és nem látszott, hogy nincs videó. */
+describe('főüzenet: a játék leírása és a videó', () => {
+  const post = async (g: string, brief: string) => {
+    await setSlackSettings({ channelId: CH, teamId: TEAM, live: true }, admin.id);
+    const a = await createAssignment({ gameId: g, testerId: tester.id, brief }, admin);
+    await sendInstantly(a.id, admin);
+    return JSON.stringify(calls.find((c) => c.method === 'chat.postMessage')!.body);
+  };
+  const store = (appId: number, d: string) => JSON.stringify({ items: [{ store: 'steam', steam: { appId, shortDescription: d, fetchedAt: '2026-12-01' } }] });
+
+  it('a saját bolti oldal leírása kerül ki, a másik játéké nem; az általános feladatszöveg kimarad; trailer nélkül kiírja', async () => {
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    await q(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type) VALUES ($1, 'steam', 'https://store.steampowered.com/app/77', 'x77', '77', 'store')`, [g]);
+    await q(`UPDATE games SET store_check = $2 WHERE id = $1`, [g, JSON.stringify({ items: [...JSON.parse(store(99, 'Egy masik jatek leirasa.')).items, ...JSON.parse(store(77, 'Fast ice duels &amp; bots.')).items] })]);
+    const m = await post(g, AUTO_BRIEF);
+    expect(m).toContain('A játékról: Fast ice duels &amp; bots.');
+    expect(m).not.toContain('masik jatek');
+    expect(m).not.toContain('értékelő űrlapot (7 szempont');
+    expect(m).toContain('nincs bolti trailer');
+  });
+
+  it('bolti leírás nélkül nincs kitalált leírás; a kiosztó saját szövege „Mire figyelj”; a bolti trailer linkje kint van', async () => {
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    await q(`UPDATE games SET trailer = '{"mp4":"https://video.example.com/t.mp4"}' WHERE id = $1`, [g]);
+    const m = await post(g, 'Nézd meg a mozgást.');
+    expect(m).not.toContain('A játékról');
+    expect(m).toContain('Mire figyelj: Nézd meg a mozgást.');
+    expect(m).toContain('https://video.example.com/t.mp4');
+    expect(m).not.toContain('nincs bolti trailer');
   });
 });
