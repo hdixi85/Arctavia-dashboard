@@ -48,7 +48,7 @@ export function homeOf(u: Who): string {
 /** Oldal-útvonal → terület (az Asztalon a projektek adatait mutatja, a Kampányok a Creatorok alatt van). */
 export function pageArea(pathname: string): Area | null {
   const seg = pathname.split('/')[1] ?? '';
-  const map: Record<string, Area> = { ma: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', marketing: 'levelek', feladatok: 'projektek', hang: 'levelek' };
+  const map: Record<string, Area> = { ma: 'ma', csapat: 'ma', levelek: 'levelek', projektek: 'projektek', asztalon: 'projektek', jatekok: 'jatekok', kreatorok: 'kreatorok', kampanyok: 'kreatorok', teszteles: 'teszteles', tartalmak: 'jatekok', marketing: 'levelek', feladatok: 'projektek', hang: 'levelek' };
   return map[seg] ?? null;
 }
 

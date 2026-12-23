@@ -39,9 +39,9 @@ export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: 
         </div>
       );
   return (
-    <div className="stack" data-testid="task-suggestions" style={{ marginBottom: 12 }}>
+    <div className="stack" data-testid="task-suggestions" style={{ marginTop: 16 }}>
       <div className="section-title">💡 Javaslatok a levelekből · {items.length}</div>
-      <div className="tiny muted">A Claude a levelezésekből javasolja. Feladat csak akkor lesz belőle, ha elfogadod; az elvetett nem jön vissza.</div>
+      <div className="tiny muted">A még megválaszolatlan levelekből magától feladat lesz (fent, „Kiosztásra vár”). A már megválaszoltakról te döntesz; az elvetett nem jön vissza.</div>
       {open.length > 0 && <div className="mailgroup-h" data-testid="suggestions-open">Még megválaszolatlan levélből ({open.length})</div>}
       {open.map(card)}
       {done.length > 0 && (

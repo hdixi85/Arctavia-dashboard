@@ -2,6 +2,7 @@ import { audit } from '../audit';
 import { q, q1 } from '../db';
 import { maskKeys } from '../keys';
 import { kpis } from '../overview';
+import { DIVISION_LABEL } from '../division-util';
 import { listTasks, PRIORITY_LABEL, STATUS_LABEL } from '../tasks';
 import type { McpUser } from './oauth';
 
@@ -125,7 +126,7 @@ export const TOOLS: Tool[] = [
     run: async (a, u) => {
       const view = (['nekem', 'csapat', 'elakadt'] as const).find((v) => v === a.nezet) ?? 'csapat';
       const rows = (await listTasks(view, u.id)).slice(0, 30);
-      return { nezet: view, feladatok: rows.map((t) => ({ cim: t.title, felelos: t.owner_name || t.owner_text || null, prioritas: PRIORITY_LABEL[t.priority], allapot: STATUS_LABEL[t.status],
+      return { nezet: view, feladatok: rows.map((t) => ({ cim: t.title, felelos: t.owner_name || t.owner_text || null, prioritas: PRIORITY_LABEL[t.priority], allapot: STATUS_LABEL[t.status], divizio: t.flow === 'divizio' && t.division ? DIVISION_LABEL[t.division] : null, kiosztasra_var: t.flow === 'kiosztas',
         hatarido: t.due_at, lejart: t.overdue, projekt: t.project_name })), megjegyzes: NOTE };
     },
   },
