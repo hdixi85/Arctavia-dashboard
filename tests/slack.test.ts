@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
@@ -7,6 +8,7 @@ import type { Role } from '@/lib/permissions';
 import { addKeys, approveKeyRelease, assignmentView, attachKey, cancelAssignment, createAssignment, listKeys, postToSlack, saveDraft, startAssignment, submitReport, type ReportInput } from '@/lib/qa';
 import { setSlackFetchForTests, setSlackRespondForTests, verifySlackSignature, type SlackResult } from '@/lib/slack/client';
 import { handleInteraction, processEvent, processInbox, storeEvent } from '@/lib/slack/inbound';
+import { testerGames } from '@/lib/qa-game';
 import { AUTO_BRIEF } from '@/lib/qa-dims';
 import { sendInstantly } from '@/lib/qa-instant';
 import { processOutbox, retryOutbox } from '@/lib/slack/outbox';
@@ -418,16 +420,40 @@ describe('főüzenet: a játék leírása és a videó', () => {
     expect(m).toContain('A játékról: Fast ice duels &amp; bots.');
     expect(m).not.toContain('masik jatek');
     expect(m).not.toContain('értékelő űrlapot (7 szempont');
-    expect(m).toContain('nincs bolti trailer');
+    expect(m).toContain('nincs videó a játékhoz');
   });
 
   it('bolti leírás nélkül nincs kitalált leírás; a kiosztó saját szövege „Mire figyelj”; a bolti trailer linkje kint van', async () => {
     const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
-    await q(`UPDATE games SET trailer = '{"mp4":"https://video.example.com/t.mp4"}' WHERE id = $1`, [g]);
+    await q(`UPDATE games SET trailer = '{"store":"steam","mp4":"https://video.example.com/t.mp4","page":"https://store.steampowered.com/app/1"}' WHERE id = $1`, [g]);
     const m = await post(g, 'Nézd meg a mozgást.');
     expect(m).not.toContain('A játékról');
     expect(m).toContain('Mire figyelj: Nézd meg a mozgást.');
     expect(m).toContain('https://video.example.com/t.mp4');
-    expect(m).not.toContain('nincs bolti trailer');
+    expect(m).not.toContain('nincs videó a játékhoz');
+  });
+
+  it('bolti trailer nélkül a fejlesztő levelében kapott videó linkje megy ki (Dani: „igen”); más levéltartalom nem; csak folyamos trailernél a bolti oldal', async () => {
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    await q(`UPDATE mail_threads SET game_id = $1, links = $2 WHERE id = (SELECT id FROM mail_threads WHERE hidden_at IS NULL AND NOT internal LIMIT 1)`,
+      [g, JSON.stringify([{ label: 'Deck', url: 'https://drive.google.com/titkos-deck' }, { label: 'Videó', url: 'https://youtu.be/abcdefghijk' }])]);
+    const m = await post(g, '');
+    expect(m).toContain('<https://youtu.be/abcdefghijk|a fejlesztő videója>');
+    expect(m).not.toContain('titkos-deck');
+    await q(`UPDATE games SET trailer = '{"store":"steam","hls":"https://video.example.com/t.m3u8","page":"https://store.steampowered.com/app/77"}' WHERE id = $1`, [g]);
+    const info = (await testerGames([g])).get(g)!;
+    expect(info).toMatchObject({ videoUrl: 'https://store.steampowered.com/app/77', videoFrom: 'bolt' });
+    expect(info.videos.map((v) => v.kind)).toEqual(['store', 'youtube']);
+  });
+
+  it('115-ös migráció: a már kiment, nyitott feladat üzenetét átírja (új üzenet nélkül)', async () => {
+    const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
+    await post(g, '');
+    await q(readFileSync('db/migrations/115_qa_message_refresh.sql', 'utf8'));
+    await q(`UPDATE slack_outbox SET next_at = now() WHERE status = 'pending'`);
+    const n = calls.filter((c) => c.method === 'chat.postMessage').length;
+    await processOutbox();
+    expect(calls.filter((c) => c.method === 'chat.update')).toHaveLength(1);
+    expect(calls.filter((c) => c.method === 'chat.postMessage')).toHaveLength(n);
   });
 });

@@ -5,11 +5,9 @@ import { QUESTIONS } from '../qa-thread-parse';
  * Slack-üzenetek és -űrlapok (Block Kit) – tiszta függvények.
  * A QA-csatornába NEM kerül: nyers kulcs, pénzügyi adat, tárgyalás, privát e-mail, Publisher Score, build/demó link
  * (az lehet bizalmas – a kijelölt tesztelő a „Kulcs / build lekérése” gombbal privátban, ill. az appban, belépve látja).
- * Csak ellenőrzött bolti link és a bolt nyilvános trailere mehet (2026-12-20, QA 2. rész).
+ * Csak ellenőrzött bolti link és a játék videója mehet: a bolt trailere, ennek híján a fejlesztő YouTube / Vimeo linkje (Dani 2026-12-23).
  */
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-/** A bolti leírásban lévő HTML-jelölések (&amp;amp; stb.) visszaalakítása – utána az esc() a Slackhez újra védi. */
-const unescapeHtml = (s: string) => s.replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const STATUS: Record<string, string> = { assigned: 'tesztelésre vár', in_progress: 'tesztelés folyamatban', submitted: 'értékelés beküldve – átnézésre vár', reviewed: 'átnézve', retest_required: 'újrateszt kell', cancelled: 'visszavonva' };
 const day = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s + 'T12:00:00Z'));
 const mention = (slackUser: string | null, name: string) => (slackUser && /^[UW][A-Z0-9]{2,}$/.test(slackUser) ? `<@${slackUser}>` : esc(name));
@@ -22,8 +20,8 @@ export type MainData = { assignmentId: string; gameName: string; storeUrl: strin
   blurb?: string;
   /** hol tart a fejlesztés (a játék adatlapjáról: megjelent / hamarosan / early access / prototípus, demó) */
   devStage?: string;
-  /** a bolt nyilvános trailere (Steam / Meta CDN) – privát (pl. nem listázott) videó nem */
-  videoUrl?: string | null;
+  /** a bolti trailer, ennek híján a fejlesztő levelében kapott YouTube / Vimeo link (Dani 2026-12-23) */
+  videoUrl?: string | null; videoFrom?: 'bolt' | 'fejleszto' | null;
   /** van-e lekérhető kulcs vagy build-link (a gomb csak ekkor jelenik meg) */
   hasAccess?: boolean };
 
@@ -39,7 +37,7 @@ const safeUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s<>|]+$/.
 
 export function mainMessage(d: MainData) {
   const blurb = d.blurb?.trim() === AUTO_BRIEF ? '' : shortBlurb(d.blurb ?? '');
-  const about = shortBlurb(unescapeHtml(d.description ?? ''));
+  const about = shortBlurb(d.description ?? '');
   const video = safeUrl(d.videoUrl);
   const lines = [
     [d.platform && `Platform: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
@@ -48,7 +46,7 @@ export function mainMessage(d: MainData) {
     blurb ? `Mire figyelj: ${esc(blurb)}` : '',
     d.devStage ? `Hol tart a fejlesztés: ${esc(d.devStage)}` : '',
     d.storeUrl ? `Bolti oldal: <${d.storeUrl}|${esc(d.gameName)}>` : '',
-    video ? `Videó: <${video}|trailer>` : 'Videó: nincs bolti trailer.',
+    video ? `Videó: <${video}|${d.videoFrom === 'fejleszto' ? 'a fejlesztő videója' : 'trailer'}>` : 'Videó: nincs videó a játékhoz.',
     d.hasAccess ? `Hozzáférés (build / kulcs): a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le – csak ő látja, és nem marad meg a csatornában. Az appban is elérhető.`
       : `Hozzáférés (build / kulcs): még nincs kiadva – amint megvan, itt megjelenik a „Kulcs / build lekérése” gomb (csak a kijelölt tesztelő látja a kulcsot), és az appban is elérhető.`,
     `Tesztelő: ${mention(d.testerSlack, d.testerName)} | Határidő: ${day(d.dueOn)} | Státusz: *${STATUS[d.status] ?? d.status}*`,
