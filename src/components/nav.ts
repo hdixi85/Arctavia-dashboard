@@ -30,9 +30,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/jatekok/megjelenes', label: 'Megjelenés után', area: 'jatekok' },
     { href: '/beallitasok?f=projektek', label: 'Beállítások', settings: true, area: 'levelek', hint: 'források, pontozás, pénzügy' },
   ] },
-  { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak'], items: [
+  { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak', '/marketing'], items: [
     { href: '/kreatorok', label: 'Creatorok', area: 'kreatorok' },
     { href: '/kampanyok', label: 'Kampányok', area: 'kreatorok' },
+    { href: '/marketing', label: 'Heti marketingcsomag', area: 'levelek', hint: 'posztok terve, jóváhagyás, kitétel' },
     { href: '/tartalmak', label: 'Videó kreátor', area: 'jatekok', hint: 'Tartalmak: kiment posztok, videók' },
     { href: '/tartalmak/social', label: 'Social Inbox', area: 'jatekok' },
     { href: '/tartalmak/kimutatas', label: 'Számok – tartalmak', area: 'jatekok' },
