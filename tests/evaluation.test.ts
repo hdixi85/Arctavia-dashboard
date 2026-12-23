@@ -7,7 +7,8 @@ import { CRITERIA, type EvaluationAI } from '@/lib/ai/types';
 import { syncInbox } from '@/lib/inbox';
 import { evaluateThread, evaluatePending, featured, scoreOf, validate } from '@/lib/evaluation';
 import { checkThread } from '@/lib/storecheck';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 

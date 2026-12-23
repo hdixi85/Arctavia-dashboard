@@ -3,7 +3,8 @@ import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
 import { createIngestKey } from '@/lib/ingest';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import {
   CHAT_DIM_KEYS, chatPlatforms, creatorFit, DEFAULT_SETTINGS, derive, getPsSettings, ingestScores, latestScore, replyDelay, savePsSettings, scoresForChat, SettingsIn, storeFacts,
   type ChatDimKey, type DeriveCtx, type Dim, type DimKey,

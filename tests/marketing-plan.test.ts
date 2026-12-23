@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame, mergeGames } from '@/lib/games';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { pendingForChat } from '@/lib/ingest';
 import {
   addAsset, addEvent, addItem, addProfile, activationMissing, canonical, composePost, gameMarketing, ingestMarketing, ItemFields, itemAction, itemProblems, manifestHash, marketingForChat, MarketingIngest, marketingOpen, marketingOverview,

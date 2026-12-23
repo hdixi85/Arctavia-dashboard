@@ -7,6 +7,7 @@ import { computeFinance } from './finance';
 import { currentFx, hufToUsd } from './fx';
 import { latestGameFinance, withMarketing } from './games/finance';
 import type { StoreCheck } from './inbox';
+import type { MetaCheck } from './market/meta-page';
 import { financeDefaults } from './projects';
 import {
   f2pRevenue12, loadRating, MIN_PEERS, PEER_COUNT, ownCalibration, premiumEstimate, QA_CRITICAL_CAP, ratioRating, SELF_CLAIM_CAP, storePeer, pickPeers, salesRatio, SALES_PER_REVIEW, median,
@@ -34,12 +35,13 @@ import { buildMentioned } from './build-detect';
 /**
  * 3 (Dani 2026-12-16): bolti leírás idézetével is legfeljebb 7; hasonló játékok hasonlóság (nem siker) szerint, a legtöbb értékelésű kimarad;
  * wishlist-mérce saját adatból. A régebbi szabállyal pontozott szálak újra a chathez kerülnek.
+ * 6 (2026-12-23, javítás – a szabály nem változott): a Steam értékelés-API új címe és a Meta- / SideQuest-adat olvasása miatt minden pontot újra kell számolni.
  * 4 (Dani 2026-12-16: „ezeket kellene jobban kibontani és szofisztikálni”, „Új szempont: Platform”, „40 / 60 / 80”, „Magától elutasít”):
  * minden szempont részpontokra bomlik (ps-subs.ts), új Platform szempont, háromlépcsős küszöb – az első szűrés csak a pitchből elérhető részpontokat nézi.
  * 5 (Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek”; 2026-12-22: becsült eladás az értékelésszámból):
  * pontosan a 3 leghasonlóbb játék látszik és számít (ps-data.ts pickPeers); „Nem hasonló” gomb; piaci esély / kockázat a chattől.
  */
-export const RUBRIC_VERSION = 5;
+export const RUBRIC_VERSION = 6;
 /** Súlyok (Dani 2026-12-16: „Jó így”): a szempont súlya = a részpontjai összege (ps-subs.ts SUB_DEFS). */
 export const DIMS = [
   { key: 'piac', label: 'Zsáner piaci potenciál', weight: 15, measures: 'hasonló játékok értékelésszáma és pozitív aránya, trend' },
@@ -515,12 +517,12 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
 // ---------------------------------------------------------------------------------------------
 // Tárolás
 // ---------------------------------------------------------------------------------------------
-type ThreadInfo = { game_id: string | null; store_check: StoreCheck | null; ps_profile: Profile; store_days: number | null; mail_days: number | null };
+type ThreadInfo = { game_id: string | null; store_check: StoreCheck | null; meta_check?: MetaCheck | null; ps_profile: Profile; store_days: number | null; mail_days: number | null };
 /** A pont tárgya: levelezés (szál), vagy levelezés nélküli játék (felderített VR-játék, Dani 2026-12-17). */
 export type ScoreTarget = { threadId: string } | { gameId: string };
 const targetIds = (t: ScoreTarget) => ('threadId' in t ? { thread: t.threadId, game: null } : { thread: null, game: t.gameId });
 async function gameInfo(gameId: string) {
-  return q1<ThreadInfo>(`SELECT id AS game_id, store_check, 'premium' AS ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
+  return q1<ThreadInfo>(`SELECT id AS game_id, store_check, meta_check, 'premium' AS ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
       NULL::float AS mail_days FROM games WHERE id = $1 AND merged_into IS NULL AND deleted_at IS NULL`, [gameId]);
 }
 async function threadInfo(threadId: string) {
@@ -544,7 +546,12 @@ export function gameFromStore(sc: StoreCheck | null): DeriveCtx['game'] {
 const isFreeOnStore = (sc: StoreCheck | null) => (sc?.items ?? []).some((i) => i.steam?.free);
 
 /** 4: platform, bolti állapot, bolti anyagok a store-ellenőrzésből (Steam előnyben). A régebben mentett adatban nincs trailer-mező → „nem tudjuk”. */
-export function storeFacts(sc: StoreCheck | null): { platforms: PlatformTag[]; storeState: StoreState | null; materials: { trailer: boolean | null; screenshot: boolean } | null; developers: string[] | null; steamAppId: number | null } {
+/**
+ * 2026-12-23 (javítás): a felderített játékok bolti adata a Meta-oldal ellenőrzése (`meta_check`) és a SideQuest-tétel (`items[].sq`) – ezeket eddig nem olvastuk,
+ * ezért a hamarosan megjelenő Quest-játéknál a platform (a „fejlesztő állítása” 7-es plafonjával), a bolti állapot és a bolti anyagok pontja elveszett.
+ * Sorrend: Steam → Meta-oldal → vrdb.app → SideQuest. A SideQuest-dátum sokszor helykitöltő, ezért soha nem számít „dátummal bejelentettnek”.
+ */
+export function storeFacts(sc: StoreCheck | null, meta: MetaCheck | null = null): { platforms: PlatformTag[]; storeState: StoreState | null; materials: { trailer: boolean | null; screenshot: boolean } | null; developers: string[] | null; steamAppId: number | null } {
   const tags = new Set<PlatformTag>();
   let storeState: StoreState | null = null, materials: { trailer: boolean | null; screenshot: boolean } | null = null, developers: string[] | null = null, steamAppId: number | null = null;
   for (const it of sc?.items ?? []) {
@@ -563,8 +570,26 @@ export function storeFacts(sc: StoreCheck | null): { platforms: PlatformTag[]; s
     if (!storeState && (qd.ratingCount ?? 0) > 0) storeState = { released: true, comingSoon: false, earlyAccess: false, dated: true };
     if (!materials) materials = { trailer: qd.trailer === undefined ? null : !!qd.trailer, screenshot: !!qd.image };
   }
+  const sqs = (sc?.items ?? []).flatMap((it) => (it.sq?.quest ? [it.sq] : []));
+  if (meta?.ok || sqs.length) tags.add('vr');
+  if (!storeState && meta?.ok && meta.status === 'megjelent') storeState = { released: true, comingSoon: false, earlyAccess: sqs.some((x) => x.earlyAccess), dated: true };
+  if (!storeState && meta?.ok && (meta.status === 'nem_kaphato' || meta.status === 'elorendelheto')) storeState = { released: false, comingSoon: true, earlyAccess: false, dated: false };
+  for (const x of sqs) {
+    // a SideQuest tartalék (v2) adata hiányos (nincs benne állapot, videó, fejlesztő) – abból nem állítunk semmit
+    const full = !!(x.genres.length || x.developers.length);
+    if (!storeState && full && (x.comingSoon || x.releaseStatus === 'RELEASED')) storeState = { released: !x.comingSoon, comingSoon: x.comingSoon, earlyAccess: !x.comingSoon && x.earlyAccess, dated: false };
+    if (!materials) materials = { trailer: x.trailer ? true : full ? false : null, screenshot: !!x.image };
+    else if (x.trailer && !materials.trailer) materials = { ...materials, trailer: true };
+    if (!developers && x.developers.length) developers = x.developers;
+  }
   return { platforms: [...tags], storeState, materials, developers, steamAppId };
 }
+
+/** Visszajelzés a chatnek: hány hasonló játék maradt használható, és a kiesettek miért estek ki – így még ugyanabban a futásban pótolhatja. */
+export const peersFeedback = (f: Facts) => {
+  const used = f.peers?.used.length ?? 0;
+  return used >= MIN_PEERS ? { peersUsed: used } : { peersUsed: used, peersNeeded: MIN_PEERS, peersSkipped: (f.peers?.skipped ?? []).map((x) => `${x.name}: ${x.why}`).slice(0, 8) };
+};
 
 /** A chat platform-listája: csak az az elem számít, amelyre az (ellenőrzött) idézet is utal. */
 const PLATFORM_WORD: Record<(typeof PLATFORM_IN)[number], RegExp> = {
@@ -667,7 +692,7 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   const cal = await ownCalibration();
   const [qa, fin] = await Promise.all([qaFor(info.game_id), financeFor(info.game_id)]);
   const model = it.businessModel ?? (isFreeOnStore(info.store_check) ? 'f2p' : 'premium');
-  const sf = storeFacts(info.store_check);
+  const sf = storeFacts(info.store_check, info.meta_check ?? null);
   const level = chatPlatforms(it.platforms, all);
   const tags = [...new Set([...sf.platforms, ...level])];
   const [dev, reply, creators, buildM] = await Promise.all([verifiedDevGames(it, sf.developers, sf.steamAppId, all, opts.peerMode),
@@ -735,7 +760,7 @@ export async function storeScore(threadId: string, it: ScoreIn, by: { source: 'c
   const b = await buildScore({ threadId }, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'normal', overrides: prev?.overrides ?? {} });
   if (!b) return { ok: false as const, reason: 'A szál nem olvasható.' };
   const id = await insertRow({ threadId }, ctx.basisKey, it, b, by, prev?.overrides ?? {});
-  return { ok: true as const, id, ...b.sc, trust: b.trust, dropped: b.dropped };
+  return { ok: true as const, id, ...b.sc, trust: b.trust, dropped: b.dropped, facts: b.facts };
 }
 
 /**
@@ -996,7 +1021,7 @@ export async function scoresForChat() {
       'subs = további részpontok, amelyeket csak te tudsz megítélni {rating, quote, note}: utem (wishlist-ütem, növekedés), kozosseg (Discord, követők), penzugyi_kockazat (kér-e előleget / finanszírozást: nem kér = magas pont, nagy összeget kér = alacsony).',
       'platforms = {list, quote}: a játék platformjai a context alapján (quest, pcvr, psvr2, pc, mobil, konzol), szó szerinti idézettel, amely a platformot meg is nevezi. A Steam VR-kategóriát és a Quest-oldalt az app maga nézi. Ha nem derül ki: null.',
       'developer = {name, quote}: a fejlesztő stúdió neve idézettel (ha a context-ben szerepel). devGames = a fejlesztő legfeljebb 5 korábbi Steam-játéka {store: "steam", id: appid, name} – csak amit biztosan ismersz; az app a Steamen ellenőrzi, hogy valóban ő fejlesztette-e (a beküldött játékot ne add meg).',
-      ' peers = 5–8 jelölt hasonló játék, HASONLÓSÁGI SORRENDBEN (a leghasonlóbb elöl): ugyanaz a platform (VR-játékhoz csak VR-játék), hasonló zsáner, játékmenet és üzleti modell (fizetős / F2P), az elmúlt ~5 évben megjelent; {store: "steam" vagy "quest", id: Steam appid (szám) vagy Meta Quest azonosító, name, why (magyarul, 1 rövid mondat: miért hasonló; szám nélkül)}. Az app a hivatalos boltból ellenőrzi őket, és az első 3 használhatót tartja meg (egy boltból – ezért lehetőleg mind ugyanabból a boltból legyen). A HASONLÓSÁG alapján válassz, NE a siker alapján: legyen köztük átlagosan vagy gyengén teljesítő, friss (½–2 éves) és régebbi is. CSAK valóban hasonlót adj meg: ha nincs elég, adj kevesebbet – ne töltsd fel gyengébb találattal. Ne találj ki azonosítót.',
+      ' peers = 5–8 jelölt hasonló játék, HASONLÓSÁGI SORRENDBEN (a leghasonlóbb elöl): ugyanaz a platform (VR-játékhoz csak VR-játék), hasonló zsáner, játékmenet és üzleti modell (fizetős / F2P), az elmúlt 6 évben megjelent (a régebbit az app KIDOBJA – a 2020 előtti VR-klasszikusok, pl. Beat Saber, Job Simulator, Space Pirate Trainer nem használhatók); legalább 3 használható kell, különben a Piac szempont üres marad; {store: "steam" vagy "quest", id: Steam appid (szám) vagy Meta Quest azonosító, name, why (magyarul, 1 rövid mondat: miért hasonló; szám nélkül)}. Az app a hivatalos boltból ellenőrzi őket, és az első 3 használhatót tartja meg (egy boltból – ezért lehetőleg mind ugyanabból a boltból legyen). A HASONLÓSÁG alapján válassz, NE a siker alapján (ha a POST válaszában peersUsed < peersNeeded, a peersSkipped okai alapján keress helyettük mást, és küldd újra egyszer ugyanazt az elemet a teljes peers listával): legyen köztük átlagosan vagy gyengén teljesítő, friss (½–2 éves) és régebbi is. CSAK valóban hasonlót adj meg: ha nincs elég, adj kevesebbet – ne töltsd fel gyengébb találattal. Ne találj ki azonosítót.',
       ' excludedPeers (ha van a szálnál) = "bolt:azonosító" lista: ezeket ember „Nem hasonló”-nak jelölte – ne add meg újra, keress helyettük mást.',
       ' market = {chance, risk}: a hasonló játékok alapján 1–1 rövid magyar mondat a piaci esélyről és a fő kockázatról. Számot NE írj bele (azokat az app a boltból írja ki); ha nem ítélhető meg, null.',
       ' businessModel = "premium" (fizetős) vagy "f2p" – ha nem egyértelmű, null.',
@@ -1014,13 +1039,13 @@ export async function scoresForChat() {
 
 export async function ingestScores(raw: z.input<typeof ScoreIngest>, keyId: string) {
   const input = ScoreIngest.parse(raw);
-  const results: { providerThreadId: string; ok: boolean; reason?: string; scoreMin?: number; scoreMax?: number; prescreen?: Prescreen; dropped?: number }[] = [];
+  const results: { providerThreadId: string; ok: boolean; reason?: string; scoreMin?: number; scoreMax?: number; prescreen?: Prescreen; dropped?: number; peersUsed?: number; peersNeeded?: number; peersSkipped?: string[] }[] = [];
   for (const it of input.scores) {
     const t = await q1<{ id: string; is_pitch: boolean; hidden_at: string | null }>(`SELECT id, is_pitch, hidden_at FROM mail_threads WHERE provider_thread_id = $1`, [it.providerThreadId]);
     if (!t) { results.push({ providerThreadId: it.providerThreadId, ok: false, reason: 'Ismeretlen szál.' }); continue; }
     if (t.hidden_at) { results.push({ providerThreadId: it.providerThreadId, ok: false, reason: 'A szál el van rejtve.' }); continue; }
     const r = await storeScore(t.id, it, { source: 'chat' });
-    results.push(r.ok ? { providerThreadId: it.providerThreadId, ok: true, scoreMin: r.scoreMin, scoreMax: r.scoreMax, prescreen: r.prescreen, dropped: r.dropped }
+    results.push(r.ok ? { providerThreadId: it.providerThreadId, ok: true, scoreMin: r.scoreMin, scoreMax: r.scoreMax, prescreen: r.prescreen, dropped: r.dropped, ...peersFeedback(r.facts) }
       : { providerThreadId: it.providerThreadId, ok: false, reason: r.reason });
   }
   await audit({ action: 'ingest_scores', entityType: 'ingest_key', entityId: keyId, details: { ok: results.filter((r) => r.ok).length, skipped: results.filter((r) => !r.ok).length } });

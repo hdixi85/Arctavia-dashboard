@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame } from '@/lib/games';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import type { Role } from '@/lib/permissions';
 import { excludedPeers, setPeerExclusion } from '@/lib/ps-peers';
 import { CHAT_DIM_KEYS, getPsSettings, ingestScores, latestScore, publicScore, rescore, RUBRIC_VERSION, savePsSettings, scoresForChat, SettingsIn, threadsToScore } from '@/lib/publisher-score';
@@ -57,7 +58,7 @@ const inQueue = async () => (await threadsToScore(500)).some((x) => x.threadId =
 
 describe('3 hasonló játék', () => {
   it('a szerver a boltból ellenőriz, 3-at tart meg; a szövegekből a szám kimarad; becsült eladás csak adminnak', async () => {
-    expect(RUBRIC_VERSION).toBe(5);
+    expect(RUBRIC_VERSION).toBe(6);
     await score(['101', '102', '103', '104']);
     const s = (await latestScore(thread))!;
     expect(s.facts.peers!.used.map((x) => [x.name, x.reviews])).toEqual([['Alpha', 1000], ['Beta', 2000], ['Gamma', 3000]]);

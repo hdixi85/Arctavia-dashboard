@@ -6,7 +6,8 @@ import { syncInbox } from '@/lib/inbox';
 import { addFact, createGame, gameDetail, linkThreadsPending, mergeGames, rebuildGame, setStageManual } from '@/lib/games';
 import { addGameByLink, importCsv, parseCsv, scoutSteamLists } from '@/lib/games/scout';
 import { classifyLink, fiveParts, normUrl, platformGroup } from '@/lib/games/util';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 

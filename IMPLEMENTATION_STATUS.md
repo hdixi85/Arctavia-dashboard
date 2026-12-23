@@ -1421,3 +1421,12 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Korlát: a videók Dropbox-linkje a Claude futásából nyilvánosan megnyitható kell legyen. A nézés lépései kipróbálva a COVR nyilvános Steam-trailerén (a lejátszási lista letöltése és a villanást vágásnak vevő kereső miatt az utasítás javítva); saját videóval és ütemezett Claude-futással még nincs kipróbálva.
 - Ellenőrzés: `tests/marketing-video.test.ts` 14, mutáció 7/7, vitest 1192/1192, e2e 900/900; képernyőképek `kepernyokepek-34/` (mintaadatokkal).
 - Mellette javítva: hangasszisztens – a szóbeli „igen” ellenőrzése ezredmásodpercre kerekített időt hasonlított (`pendingFor`); ha egy mondat és a javaslat ugyanabba az ezredmásodpercbe esett, a javaslat elvetődött. Teszt: `tests/voice-actions.test.ts`.
+
+## 102. Pontozás javítása: Steam-értékelésszám és Meta- / SideQuest-adat – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „nagyon keves jatek kap megfelelo pontszamot ezen modosits”. Mérés: a 14:40-es (UTC) futás 12 felderített játéka mind 7–9 / 60 pontot kapott (ajánlott 45-től).
+- 1. ok: a Steam kivezette a régi értékelés-címet (`store.steampowered.com/appreviews`, 302 a főoldalra) → nem jött értékelésszám. Javítva: hivatalos utód, `IUserReviewsService/GetAppReviews` (`steamReviewsUrl` a `market/sources.ts`-ben), kulcs nélkül. Érinti a versenytársakat, a megjelenés utáni mérést, a véleményelemzést és a levélben érkező pitchek pontját is. Migráció 116: az üres gyorsítótár-sorok törlése.
+- 2. ok: a pontozás nem olvasta a felderített játékok Meta- és SideQuest-adatát (`storeFacts`) → a platform 7-es plafont kapott, a bolti állapot és a trailer 0-t. Javítva; a SideQuest-dátum továbbra sem számít megerősített dátumnak.
+- 3. ok: a Claude 6 évnél régebbi hasonló játékokat adott meg, ezeket az app kidobta, de nem szólt. Most az utasítás kimondja a határt, és a POST válasza megadja a kiesés okát (`peersUsed`, `peersNeeded`, `peersSkipped`).
+- `RUBRIC_VERSION` 6: minden pontot újra kell számolni. **A szabály, a súlyok és a küszöbök (45 / 60 / 80) nem változtak.**
+- Nyitott, Dani dönt: a felderített játék hiányzó adata most 0 pont, ezért javítás után is kb. 41 / 60 a legjobb (számított példa). Javaslat: az ismert részből arányosan, ha a pontok legalább fele ismert; a 45 marad.
+- Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1198/1198.

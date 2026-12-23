@@ -5,7 +5,8 @@ import { setAIProviderForTests, aiStatus } from '@/lib/ai';
 import { AnthropicAI, setAnthropicFetchForTests } from '@/lib/ai/anthropic';
 import { collectNotes, validateResult, costUsd, projectBlock } from '@/lib/market/ai';
 import { listAnalyses, requestAnalysis, runNextMarketJob, scopeFor } from '@/lib/market';
-import { findVrdbGame, metaIdFromUrl, parseSteamCharts, parseVrdbGame, sameTitle, setMarketFetchForTests, setMarketGapForTests, steamAppIdFromUrl } from '@/lib/market/sources';
+import { findVrdbGame, metaIdFromUrl, parseSteamCharts, parseVrdbGame, sameTitle, setMarketGapForTests, steamAppIdFromUrl } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
