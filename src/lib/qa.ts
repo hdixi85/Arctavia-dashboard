@@ -459,8 +459,8 @@ export type AssignmentView = NonNullable<Awaited<ReturnType<typeof assignmentVie
 
 /** A tesztelő saját feladatai (üzleti adat nélkül). */
 export async function myAssignments(u: Actor) {
-  return q<{ id: string; game_name: string; status: QaStatus; due_on: string; overdue: boolean; platform: string; build: string; key_ready: boolean }>(
-    `SELECT a.id, g.name AS game_name, a.status, a.due_on, (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build,
+  return q<{ id: string; game_id: string; game_name: string; status: QaStatus; due_on: string; overdue: boolean; platform: string; build: string; key_ready: boolean }>(
+    `SELECT a.id, a.game_id, g.name AS game_name, a.status, a.due_on, (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build,
        (a.key_approved_at IS NOT NULL AND k.status IN ('kiadva','bevaltva')) AS key_ready
      FROM qa_assignments a JOIN games g ON g.id = a.game_id LEFT JOIN game_keys k ON k.id = a.key_id
      WHERE a.tester_id = $1 AND a.status <> 'cancelled'

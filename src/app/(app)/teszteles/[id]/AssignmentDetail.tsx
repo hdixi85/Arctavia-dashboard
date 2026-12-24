@@ -85,7 +85,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         {(v.platform || v.build) && <div className="small">{v.platform && <>Platform / eszköz: <b>{v.platform}</b></>}{v.platform && v.build ? ' · ' : ''}{v.build && <>Build: <b>{v.build}</b></>}</div>}
         {v.buildUrl && <div className="small">Link: <a className="lnk" href={v.buildUrl} target="_blank" rel="noopener noreferrer nofollow" data-testid="qa-build-link">{v.buildUrl}</a></div>}
         <div className="tiny muted">Buildet csak ebből a megbízható forrásból tölts le; levélmellékletet ne futtass.</div>
-        {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Brief:</b> {v.brief}</div>}
+        {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Mire figyelj:</b> {v.brief}</div>}
         {v.reviewNote && <div className="alert info small" data-testid="qa-review-note">Átnéző megjegyzése: {v.reviewNote}</div>}
         {v.slackPermalink && <a className="lnk small" href={v.slackPermalink} target="_blank" rel="noopener noreferrer" data-testid="qa-slack-link">Slack-szál megnyitása ›</a>}
       </div>

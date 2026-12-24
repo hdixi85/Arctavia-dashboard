@@ -1403,13 +1403,13 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
 
-## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – munkaágon, még nem élesítve (2026-12-23)
+## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – élesben, PR #130 (2026-12-23)
 - Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. Kézi kiosztáskor a főüzenet és a threadben a 17 kérdés azonnal kimegy (`src/lib/qa-instant.ts`), nem vár a kulcskiadásra és a workerre.
 - Ha Admin oszt ki, és van megfelelő szabad kulcs, a kiosztás egyben a kiadás jóváhagyása. Csapattagnál a kulcs az Adminra (vagy a 12 órás automatikára) vár.
 - A később kiadott kulcsnál a meglévő üzenet frissül a „Kulcs / build lekérése” gombbal, új üzenet nem megy. A nyers kulcs továbbra sem kerül a csatornába.
 - Slack-hibánál a kiosztás megmarad, a worker újrapróbálja. Az automatikus kiosztás (alapból KI) nem változott. Migráció nincs.
 
-## 101. Slack-főüzenet: a játék leírása és a videó – munkaágon, még nem élesítve (2026-12-23)
+## 101. Slack-főüzenet: a játék leírása és a videó – élesben, PR #130 (2026-12-23)
 - Az első valódi tesztfeladatnál (Padel Panic) a „Rövid leírás” a feladat általános szövege volt, és nem látszott, hogy nincs videó.
 - Most „A játékról”: a saját bolti oldal hivatalos leírása (egyező bolti azonosítóval); ha nincs, a sor kimarad (nem találunk ki). A kiosztó saját szövege „Mire figyelj”; az általános szöveg kimarad. Trailer nélkül: „nincs bolti trailer”.
 - Nyitott, Dani dönt: a fejlesztő levelében kapott videólink kikerülhet-e a csatornába (lehet nem listázott).
@@ -1422,3 +1422,9 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
 - Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
 - Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 883/883 (a main PR #127-tel együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.
+
+## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „Igen mind a ketto. A tamasnal (es jovoben mindenkinel hasonlo arculat jelenjen meg)”. Közös forrás: `src/lib/qa-game.ts` (leírás és kép csak a saját bolti oldalról; videó: bolti trailer, ennek híján a fejlesztő YouTube / Vimeo linkje).
+- Tesztelő az appban: a feladat tetején és a saját listában ugyanaz a videós kártya, mint a többi oldalon (`GameIntro`).
+- Slack: „trailer” vagy „a fejlesztő videója”; csak HLS-es Steam-trailernél a bolti oldal linkje (korábban ilyenkor nem volt videó).
+- Migráció 116: a már kiment, nyitott feladatok Slack-üzenetét egyszer átírja az új formára (új üzenet nem megy).

@@ -8,6 +8,8 @@ import { listKeys, listTesters, myAssignments, qaInbox, QA_STATUS } from '@/lib/
 import { fmtDate } from '@/lib/time';
 import { autoAssignEnabled, DEVICES, openSuggestions, testerCandidates } from '@/lib/qa-auto';
 import { QaBoard } from './QaBoard';
+import { ThreadVideo } from '@/components/ThreadVideo';
+import { testerGames } from '@/lib/qa-game';
 import { MyAvailability, QaKeyImport, QaKeyRelease, QaSuggestions, QaTesters } from './QaAuto';
 import { autoKeyHolds, autoKeySettings, openKeyProposals } from '@/lib/qa-key-auto';
 import { keyImportSettings } from '@/lib/qa-key-import';
@@ -22,6 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const u = await requirePageUser();
   if (!isQaManager(u)) {
     const [mine, prof] = await Promise.all([myAssignments(u), q<{ available: boolean }>(`SELECT available FROM qa_tester_profiles WHERE user_id = $1`, [u.id])]);
+    const info = await testerGames([...new Set(mine.map((a) => a.game_id))]);
     return (
       <>
         <TopBar title="Tesztelés" />
@@ -30,10 +33,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
           <MyAvailability userId={u.id} available={prof[0]?.available ?? true} hasProfile={!!prof[0]} />
           {mine.length === 0 && <div className="card small muted" data-testid="qa-mine-empty">Most nincs kiosztott tesztfeladatod.</div>}
           {mine.map((a) => (
-            <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 4 }} data-testid="qa-mine-item">
+            <div key={a.id} className="card small stack" style={{ gap: 6 }}>
+            {!!(info.get(a.game_id)?.videos.length || info.get(a.game_id)?.image) && <ThreadVideo m={info.get(a.game_id)!} />}
+            <Link href={`/teszteles/${a.id}`} className="dlink stack" style={{ gap: 4 }} data-testid="qa-mine-item">
               <div className="row" style={{ gap: 6 }}><b style={{ flex: 1 }}>{a.game_name}</b><span className={`badge ${a.overdue ? 'b-bad' : 'b-info'}`}>{a.overdue ? 'Lejárt' : QA_STATUS[a.status]}</span></div>
               <div className="tiny muted">Határidő: {fmtDate(a.due_on)}{a.platform ? ` · ${a.platform}` : ''}{a.build ? ` · build: ${a.build}` : ''}{a.key_ready ? ' · kulcs elérhető' : ''}</div>
             </Link>
+            </div>
           ))}
         </div>
       </>
