@@ -2425,6 +2425,7 @@ try {
     await p4.fill('[data-testid=qa-f-overall]', 'Ígéretes, rövid.');
     await p4.fill('[data-testid=qa-f-playtime]', '40');
     await p4.fill('[data-testid=qa-f-device]', 'Quest 3');
+    check('tesztelő: a feladat tetején a játék bemutatása (videó vagy jelzés)', await p4.isVisible('[data-testid=qa-game-intro]') && (await p4.isVisible('[data-testid=qa-game-intro] [data-testid=thread-video]') || await p4.isVisible('[data-testid=qa-game-intro] [data-testid=no-video]')));
     check('mobilon nincs vízszintes túlcsordulás (tesztelő űrlap)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await p4.screenshot({ path: `${SHOTS}/71-teszteles-urlap.png`, fullPage: true });
     check('beküldés gomb csak a „ténylegesen játszottam” megerősítés után aktív', await p4.isDisabled('[data-testid=qa-submit]'));

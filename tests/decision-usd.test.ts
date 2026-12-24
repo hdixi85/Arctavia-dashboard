@@ -241,6 +241,10 @@ describe('adatbázissal: árfolyam, javaslat, 24 óra', () => {
     expect(hours).toBeLessThanOrEqual(24.01);
     expect((await executeDueProposals()).done).toBe(0);                                   // még nem járt le
     await q(`UPDATE publisher_proposals SET due_at = now() - interval '1 minute' WHERE thread_id = $1`, [r.threadId]);
+    // régi szabályverziójú pontra nem dönt magától, és a javaslat is megmarad (2026-12-24)
+    await q(`UPDATE publisher_scores SET rubric_version = rubric_version - 1 WHERE thread_id = $1`, [r.threadId]);
+    expect(await executeDueProposals()).toEqual({ done: 0, dropped: 0 });
+    await q(`UPDATE publisher_scores SET rubric_version = rubric_version + 1 WHERE thread_id = $1`, [r.threadId]);
     expect(await executeDueProposals()).toEqual({ done: 1, dropped: 0 });
     p = await proposalsOf(r.threadId);
     expect(p[0]).toMatchObject({ status: 'magatol' });

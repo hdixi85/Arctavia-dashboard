@@ -14,6 +14,7 @@ import { emailStopped } from './stops';
 import { autoMoneyBlocked, asksToSign, legalTerms, moneyOffer } from './draft-tags';
 import { buildUntested, steamQuestBuildThreads } from './build-detect';
 import { stripQuoted } from './quoted';
+import { STALE_SCORE_SQL } from './publisher-score';
 export { stripQuoted } from './quoted';
 
 /**
@@ -429,6 +430,7 @@ export const AUTO_BLOCK_LABEL = {
   build_elobb_feltetel: '„Előbb Steam- / Quest-build kell” válasz, de a feltételei nem teljesülnek (már van Steam- vagy Quest-build, a játékot már tesztelték, „Kell” döntés van, két ilyen levél már kiment, vagy a válasz nem kér Steam- / Quest-buildet) – ember dönt.',
   build_kiprobalatlan: 'Elutasítás, de a fejlesztő buildet / demót küldött vagy ígért, és még senki nem próbálta ki – előbb ki kell próbálni.',
   pont_var: 'Új játékbeküldés, még nincs Publisher Score – a pontozás után megy ki (különben a nem átmenő játéktól is anyagot kérnénk).',
+  pont_regi: 'Elutasítás vagy tesztelés utáni visszajelzés, de a játék pontja még a régi számítás szerinti – az újrapontozás után dől el.',
   visszanyitva: 'Kézzel visszanyitott levelezés – ember nyitotta vissza, ő nézi át.',
   qa_feltetel: 'Tesztelés utáni visszajelzés, de a feltételei nem teljesülnek (kritikus hiba, újrateszt, erősen eltérő tesztelői vélemény, szerződés / NDA / kizárólagosság / pénz a levelezésben, „Kell” döntés, nyitott tesztfeladat, vagy a Publisher Score azóta mást mond) – ember dönt.',
   proaktiv: 'Emlékeztető egy általunk kezdeményezett fejlesztő-megkeresésre (még nem válaszolt) – megkeresés soha nem megy ki magától, te küldöd el.',
@@ -456,6 +458,8 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   rule_conflict?: boolean;
   /** új játékbeküldés (még nem írtunk nekik), amelyhez még egyáltalán nincs Publisher Score (2026-12-20) */
   unscored_pitch?: boolean;
+  /** a legutóbbi pont régi szabályverziójú, és a chat még újraszámolja (2026-12-24) */
+  stale_score?: boolean;
   /** ember nyitotta vissza („Visszasorolom”) – a chat későbbi átírása után sem megy ki magától (2026-12-20, átnézés) */
   reopened?: boolean;
   /** ember (vagy az app) már jóváhagyta ezt a verziót, de a küldés nem sikerült – nem próbálja percenként újra, és nem „folyamatban” (2026-12-20) */
@@ -485,6 +489,7 @@ async function candidates(onlyDraft?: string): Promise<Candidate[]> {
             (SELECT ps.prescreen FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1) AS prescreen,
             (t.is_pitch AND t.category = 'normal' AND NOT t.internal AND NOT EXISTS (SELECT 1 FROM publisher_scores ps WHERE ps.thread_id = t.id)
               AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out')) AS unscored_pitch,
+            ${STALE_SCORE_SQL} AS stale_score,
             coalesce(t.state_overridden, false) AS reopened,
             EXISTS (SELECT 1 FROM dev_outreach o WHERE o.provider_thread_id = t.provider_thread_id AND o.status = 'elkuldve') AS dev_cold,
             (SELECT f.verdict FROM qa_feedback f WHERE f.thread_id = t.id AND f.status = 'var' ORDER BY f.created_at DESC LIMIT 1) AS qa_fb_verdict,
@@ -537,6 +542,8 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // (ha a játék nem megy át az első szűrésen, a chat a következő futásban elutasításra írja át). Csak az első válasznál (még nem írtunk nekik), ha SOHA nem volt pontja;
   // az újrapontozás (új levél, új szabályverzió) nem tartja vissza. Nem játékról szóló nemleges válasznál és saját emlékeztetőnél nem számít.
   if (d.unscored_pitch && d.cat && d.cat !== 'nemleges' && d.cat !== 'utankovetes') r.push('pont_var');
+  // 2026-12-24: elutasítás / tesztelés utáni visszajelzés csak a mostani szabályverzió szerinti pont alapján mehet ki magától
+  if (d.stale_score && (d.cat === 'elutasitas' || d.cat === 'qa_visszajelzes')) r.push('pont_regi');
   if (d.reopened) r.push('visszanyitva');
   // proaktív fejlesztő-megkeresés: amíg nem válaszolt, az emlékeztető is megkeresés – soha nem megy ki magától (CLAUDE.md: megkeresés soha nem automatikus)
   if (d.dev_cold) r.push('proaktiv');

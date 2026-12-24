@@ -42,6 +42,12 @@ import { buildMentioned } from './build-detect';
  * pontosan a 3 leghasonlóbb játék látszik és számít (ps-data.ts pickPeers); „Nem hasonló” gomb; piaci esély / kockázat a chattől.
  */
 export const RUBRIC_VERSION = 6;
+/**
+ * Régi szabályverziójú pont, amelyet a chat még újraszámol (`t` = mail_threads). Amíg igaz, a rendszer a pontra nem alapoz magától elutasítást
+ * vagy „Nem kell” döntést (2026-12-24: a Steam-hiba miatt a régi pontok egy része túl alacsony). Csak azt a szálat tartja vissza, amelyik tényleg sorra kerül (threadsToScore).
+ */
+export const STALE_SCORE_SQL = `(t.is_pitch AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
+  AND coalesce((SELECT rs.rubric_version < ${RUBRIC_VERSION} FROM publisher_scores rs WHERE rs.thread_id = t.id ORDER BY rs.created_at DESC LIMIT 1), false))`;
 /** Súlyok (Dani 2026-12-16: „Jó így”): a szempont súlya = a részpontjai összege (ps-subs.ts SUB_DEFS). */
 export const DIMS = [
   { key: 'piac', label: 'Zsáner piaci potenciál', weight: 15, measures: 'hasonló játékok értékelésszáma és pozitív aránya, trend' },

@@ -1403,13 +1403,13 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
 
-## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – munkaágon, még nem élesítve (2026-12-23)
+## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – élesben, PR #130 (2026-12-23)
 - Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. Kézi kiosztáskor a főüzenet és a threadben a 17 kérdés azonnal kimegy (`src/lib/qa-instant.ts`), nem vár a kulcskiadásra és a workerre.
 - Ha Admin oszt ki, és van megfelelő szabad kulcs, a kiosztás egyben a kiadás jóváhagyása. Csapattagnál a kulcs az Adminra (vagy a 12 órás automatikára) vár.
 - A később kiadott kulcsnál a meglévő üzenet frissül a „Kulcs / build lekérése” gombbal, új üzenet nem megy. A nyers kulcs továbbra sem kerül a csatornába.
 - Slack-hibánál a kiosztás megmarad, a worker újrapróbálja. Az automatikus kiosztás (alapból KI) nem változott. Migráció nincs.
 
-## 101. Slack-főüzenet: a játék leírása és a videó – munkaágon, még nem élesítve (2026-12-23)
+## 101. Slack-főüzenet: a játék leírása és a videó – élesben, PR #130 (2026-12-23)
 - Az első valódi tesztfeladatnál (Padel Panic) a „Rövid leírás” a feladat általános szövege volt, és nem látszott, hogy nincs videó.
 - Most „A játékról”: a saját bolti oldal hivatalos leírása (egyező bolti azonosítóval); ha nincs, a sor kimarad (nem találunk ki). A kiosztó saját szövege „Mire figyelj”; az általános szöveg kimarad. Trailer nélkül: „nincs bolti trailer”.
 - Nyitott, Dani dönt: a fejlesztő levelében kapott videólink kikerülhet-e a csatornába (lehet nem listázott).
@@ -1433,7 +1433,13 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Ellenőrzés: `tests/marketing-video.test.ts` 14, mutáció 7/7, vitest 1192/1192, e2e 900/900; képernyőképek `kepernyokepek-34/` (mintaadatokkal).
 - Mellette javítva: hangasszisztens – a szóbeli „igen” ellenőrzése ezredmásodpercre kerekített időt hasonlított (`pendingFor`); ha egy mondat és a javaslat ugyanabba az ezredmásodpercbe esett, a javaslat elvetődött. Teszt: `tests/voice-actions.test.ts`.
 
-## 102. Pontozás javítása: Steam-értékelésszám és Meta- / SideQuest-adat – munkaágon, még nem élesítve (2026-12-23)
+## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „Igen mind a ketto. A tamasnal (es jovoben mindenkinel hasonlo arculat jelenjen meg)”. Közös forrás: `src/lib/qa-game.ts` (leírás és kép csak a saját bolti oldalról; videó: bolti trailer, ennek híján a fejlesztő YouTube / Vimeo linkje).
+- Tesztelő az appban: a feladat tetején és a saját listában ugyanaz a videós kártya, mint a többi oldalon (`GameIntro`).
+- Slack: „trailer” vagy „a fejlesztő videója”; csak HLS-es Steam-trailernél a bolti oldal linkje (korábban ilyenkor nem volt videó).
+- Migráció 116: a már kiment, nyitott feladatok Slack-üzenetét egyszer átírja az új formára (új üzenet nem megy).
+
+## 103. Pontozás javítása: Steam-értékelésszám és Meta- / SideQuest-adat – munkaágon, még nem élesítve (2026-12-23)
 - Dani 2026-12-23: „nagyon keves jatek kap megfelelo pontszamot ezen modosits”. Mérés: a 14:40-es (UTC) futás 12 felderített játéka mind 7–9 / 60 pontot kapott (ajánlott 45-től).
 - 1. ok: a Steam kivezette a régi értékelés-címet (`store.steampowered.com/appreviews`, 302 a főoldalra) → nem jött értékelésszám. Javítva: hivatalos utód, `IUserReviewsService/GetAppReviews` (`steamReviewsUrl` a `market/sources.ts`-ben), kulcs nélkül. Érinti a versenytársakat, a megjelenés utáni mérést, a véleményelemzést és a levélben érkező pitchek pontját is. Migráció 117: az üres gyorsítótár-sorok törlése.
 - 2. ok: a pontozás nem olvasta a felderített játékok Meta- és SideQuest-adatát (`storeFacts`) → a platform 7-es plafont kapott, a bolti állapot és a trailer 0-t. Javítva; a SideQuest-dátum továbbra sem számít megerősített dátumnak.
@@ -1441,3 +1447,4 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - `RUBRIC_VERSION` 6: minden pontot újra kell számolni. **A szabály, a súlyok és a küszöbök (45 / 60 / 80) nem változtak.**
 - Nyitott, Dani dönt: a felderített játék hiányzó adata most 0 pont, ezért javítás után is kb. 41 / 60 a legjobb (számított példa). Javaslat: az ismert részből arányosan, ha a pontok legalább fele ismert; a 45 marad.
 - Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1204/1204, e2e 901/901 (a main PR #130-cal együtt).
+- Védelem (2026-12-24): amíg egy levelezés pontja régi szabályverziójú, elutasítás és tesztelés utáni visszajelzés nem megy ki magától (`pont_regi`), és a 24 órás javaslat sem dönt; az újrapontozás után folytatódik. Emberi döntésnek nem számít. Teszt: `tests/autonomy.test.ts`, `tests/decision-usd.test.ts`.

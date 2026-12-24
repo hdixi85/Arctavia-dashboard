@@ -1,5 +1,6 @@
 import { audit } from '../audit';
 import { q, q1, tx } from '../db';
+import { testerGames, type TesterGame } from '../qa-game';
 import { threadState } from '../qa-thread';
 import { labelOf, QUESTIONS } from '../qa-thread-parse';
 import { budapestDay } from '../time';
@@ -35,7 +36,7 @@ export const enqueueStatus = (assignmentId: string, status: string) => enqueueTh
 
 type ARow = { id: string; game_id: string; game_name: string; genre: string; platform: string; build: string; due_on: string; status: string; retest_of: string | null;
   tester_name: string; tester_slack: string | null; slack_channel: string | null; slack_ts: string | null; store_url: string | null;
-  brief: string; release_state: string; has_demo: boolean; video_url: string | null; description: string | null; has_access: boolean };
+  brief: string; release_state: string; has_demo: boolean; has_access: boolean };
 /** Hol tart a fejlesztés – a játék adatlapjáról (szöveg, nem találgatás). */
 export function devStageText(releaseState: string, hasDemo: boolean): string {
   const map: Record<string, string> = { megjelent: 'megjelent', hamarosan: 'hamarosan megjelenik', 'early access': 'Early Access', prototipus: 'prototípus', 'prototípus': 'prototípus' };
@@ -46,27 +47,20 @@ export function devStageText(releaseState: string, hasDemo: boolean): string {
 async function loadAssignment(id: string): Promise<ARow | null> {
   return q1<ARow>(`SELECT a.id, a.game_id, g.name AS game_name, g.genre, a.platform, a.build, a.due_on, a.status, a.retest_of, t.name AS tester_name, t.slack_user_id AS tester_slack,
       a.slack_channel, a.slack_ts, a.brief, g.release_state, g.has_demo,
-      -- csak a bolt nyilvános trailere (Steam / Meta CDN); a levélben kapott (esetleg nem listázott) videó nem kerül a csatornába
-      coalesce(g.trailer->>'mp4', g.trailer->>'webm') AS video_url,
-      -- a játék saját bolti oldalának leírása: csak ahol a bolti azonosító egyezik (a levélben említett másik játéké nem)
-      (SELECT it->'steam'->>'shortDescription' FROM (SELECT g.store_check AS sc UNION ALL SELECT mt.store_check FROM mail_threads mt WHERE mt.game_id = g.id AND mt.hidden_at IS NULL) src,
-          jsonb_array_elements(CASE WHEN jsonb_typeof(src.sc->'items') = 'array' THEN src.sc->'items' ELSE '[]'::jsonb END) it
-        WHERE coalesce(it->'steam'->>'shortDescription', '') <> '' AND EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind = 'steam' AND l.external_id = it->'steam'->>'appId')
-        ORDER BY it->'steam'->>'fetchedAt' DESC NULLS LAST LIMIT 1) AS description,
       ((a.key_id IS NOT NULL AND a.key_approved_at IS NOT NULL) OR a.build_url <> '') AS has_access,
       (SELECT l.url FROM game_links l WHERE l.game_id = a.game_id AND l.kind IN ('steam', 'quest') AND (l.checked_at IS NOT NULL OR l.source_type = 'store') ORDER BY l.kind = 'steam' DESC LIMIT 1) AS store_url
     FROM qa_assignments a JOIN games g ON g.id = a.game_id JOIN users t ON t.id = a.tester_id WHERE a.id = $1`, [id]);
 }
-const mainData = (a: ARow, s: SlackSettings): MainData => ({ assignmentId: a.id, gameName: a.game_name, storeUrl: a.store_url, platform: a.platform, build: a.build, genre: a.genre,
+const mainData = (a: ARow, s: SlackSettings, g: TesterGame | undefined): MainData => ({ assignmentId: a.id, gameName: a.game_name, storeUrl: a.store_url, platform: a.platform, build: a.build, genre: a.genre,
   dueOn: a.due_on, status: a.status, testerName: a.tester_name, testerSlack: a.tester_slack, appUrl: s.appUrl || FALLBACK_URL(), retest: !!a.retest_of,
-  description: a.description, blurb: a.brief, devStage: devStageText(a.release_state, a.has_demo), videoUrl: a.video_url, hasAccess: a.has_access });
+  description: g?.description, blurb: a.brief, devStage: devStageText(a.release_state, a.has_demo), videoUrl: g?.videoUrl, videoFrom: g?.videoFrom, hasAccess: a.has_access });
 
 /** Az elküldendő üzenet felépítése a jelenlegi adatokból (a nyers kulcs soha nincs benne). */
 async function build(kind: OutboxKind, a: ARow | null, s: SlackSettings): Promise<{ text: string; blocks: unknown[] } | null> {
   if (kind === 'test') return testMessage();
   if (!a) return null;
   switch (kind) {
-    case 'qa_main': case 'qa_status': return mainMessage(mainData(a, s));
+    case 'qa_main': case 'qa_status': return mainMessage(mainData(a, s, (await testerGames([a.game_id])).get(a.game_id)));
     case 'qa_thread_intro': return threadIntro({ assignmentId: a.id, testerSlack: a.tester_slack, testerName: a.tester_name, appUrl: s.appUrl || FALLBACK_URL() });
     case 'qa_reminder': return reminderMessage({ testerSlack: a.tester_slack, testerName: a.tester_name, dueOn: a.due_on, overdue: a.due_on < budapestDay(new Date()) });
     case 'qa_note_ack': {
