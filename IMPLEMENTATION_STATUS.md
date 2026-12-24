@@ -1423,7 +1423,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
 - Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 883/883 (a main PR #127-tel együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.
 
-## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – munkaágon, még nem élesítve (2026-12-23)
+## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – élesben, PR #131 (2026-12-24)
 - Dani 2026-12-23: „Igen mind a ketto. A tamasnal (es jovoben mindenkinel hasonlo arculat jelenjen meg)”. Közös forrás: `src/lib/qa-game.ts` (leírás és kép csak a saját bolti oldalról; videó: bolti trailer, ennek híján a fejlesztő YouTube / Vimeo linkje).
 - Tesztelő az appban: a feladat tetején és a saját listában ugyanaz a videós kártya, mint a többi oldalon (`GameIntro`).
 - Slack: „trailer” vagy „a fejlesztő videója”; csak HLS-es Steam-trailernél a bolti oldal linkje (korábban ilyenkor nem volt videó).
