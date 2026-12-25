@@ -165,6 +165,11 @@ describe('adatbázissal', () => {
     expect(await rescoreDue(10)).toBe(1);
     expect((await latestScore(t.threadId))!.facts?.stage).toMatchObject({ threshold: 50, limit: 'ismeretlen' });
     expect(await rescoreDue(10)).toBe(0);
+    // a mentésnél is a közös 45 az elutasítás határa: elérhetetlenül magas nem VR-határnál (95 > 79) sem lesz elutasítás
+    await q(`INSERT INTO app_settings (key, value) VALUES ('publisher_score.settings', $1)`, [JSON.stringify({ prescreen: 45, prescreenNonVr: 95, midpoint: 95, final: 95 })]);
+    expect(await rescoreDue(10)).toBe(1);
+    expect(await latestScore(t.threadId)).toMatchObject({ prescreen: 'adat_kell', facts: { stage: { threshold: 95 } } });
+    await q(`DELETE FROM app_settings WHERE key = 'publisher_score.settings'`);
     // VR-játék: marad 45
     await q(`DELETE FROM publisher_scores WHERE thread_id = $1`, [t.threadId]);
     expect((await send({ list: ['quest'], quote: 'It is a VR game for Meta Quest.' })).facts?.stage).toMatchObject({ threshold: 45, limit: 'vr' });

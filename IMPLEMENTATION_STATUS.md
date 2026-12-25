@@ -1489,4 +1489,4 @@ Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehess
 - Beállítások → Projektek → Publisher Score: „Első szűrés küszöbe – nem VR- és ismeretlen platformú játék” (csak admin). Sorrend: VR ≤ nem VR ≤ félúti ≤ végső.
 - Migráció 121: az app magától újraszámol, a Claude nem kap új munkát, levél nem megy ki tőle.
 - Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
-- Teszt: `tests/publisher-score-7.test.ts`.
+- Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
