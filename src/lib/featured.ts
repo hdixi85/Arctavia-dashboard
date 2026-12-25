@@ -1,3 +1,4 @@
+import { withVimeo } from './vimeo';
 import { q } from './db';
 import { shownScore, type StageBrief } from './ps-subs';
 import { questTrailerFor, steamTrailerFor } from './market/sources';
@@ -9,7 +10,9 @@ import type { StoreCheck } from './inbox';
  * és ha van videó (Steam-trailer vagy YouTube / Vimeo link a levélből), az hang nélkül magától indul.
  */
 export type FeaturedVideo = { kind: 'store'; store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string }
-  | { kind: 'youtube' | 'vimeo'; src: string; id: string; /** YouTube lejátszási lista: az id a lista azonosítója */ list?: true };
+  | { kind: 'youtube' | 'vimeo'; src: string; id: string; /** YouTube lejátszási lista: az id a lista azonosítója */ list?: true;
+      /** Vimeo: a videó oldala; noEmbed = az appban nem játszható (a tulajdonos letiltotta, vagy még nem tudjuk a számos azonosítót) → borítókép + link */
+      page?: string; noEmbed?: true; title?: string | null; poster?: string | null };
 export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
   image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
@@ -19,6 +22,15 @@ export type FeaturedGame = {
   /** a fő platform (a levélben előbb linkelt bolt; ha nem dönthető el: VR-játéknál a Quest) – ennek a videója indul elsőként */
   mainStore: 'steam' | 'quest' | null;
 };
+
+export const vimeoSrc = (id: string, hash: string | null) => `https://player.vimeo.com/video/${id}?${hash ? `h=${hash}&` : ''}autoplay=1&muted=1&loop=1&playsinline=1`;
+/** „/user123/nev” → „user123/nev”; a Vimeo saját oldalai (csatorna, album, súgó…) nem videók. */
+function vimeoNamed(path: string): string | null {
+  const m = /^\/([A-Za-z0-9_-]{2,60})\/([A-Za-z0-9_-]{2,120})\/?$/.exec(path);
+  if (!m || /^(channels?|groups?|ondemand|showcase|album|albums|manage|help|blog|features|solutions|categories|api|settings|user|users|event|events|watch|search|stock|upgrade|for-hire|site_map|legal|tools|create|enterprise|customers|about|join|log_in)$/i.test(m[1])) return null;
+  if (/^(videos|collections|albums|following|followers|about|likes|channels|groups|appearances)$/i.test(m[2])) return null;
+  return `${m[1]}/${m[2]}`;
+}
 
 /** YouTube / Vimeo azonosító egy linkből (csak ezek a hivatalos beágyazható lejátszók). */
 export function videoFromUrl(url: string): FeaturedVideo | null {
@@ -36,8 +48,12 @@ export function videoFromUrl(url: string): FeaturedVideo | null {
   if (list && /^\/(playlist|embed\/videoseries)\/?$/.test(u.pathname) && /^(PL|UU|OL)[A-Za-z0-9_-]{8,60}$/.test(list))
     return { kind: 'youtube', id: list, list: true, src: `https://www.youtube-nocookie.com/embed/videoseries?list=${list}&autoplay=1&mute=1&playsinline=1&loop=1&controls=1&rel=0` };
   if (host === 'vimeo.com' || host === 'player.vimeo.com') {
-    const v = /\/(?:video\/)?(\d{6,12})(?:$|[/?#])/.exec(u.pathname)?.[1];
-    if (v) return { kind: 'vimeo', id: v, src: `https://player.vimeo.com/video/${v}?autoplay=1&muted=1&loop=1&playsinline=1` };
+    const m = /\/(?:video\/)?(\d{6,12})(?:\/([0-9a-f]{6,16}))?(?:$|\/)/.exec(u.pathname);
+    const hash = m?.[2] ?? (/^[0-9a-f]{6,16}$/.exec(u.searchParams.get('h') ?? '')?.[0] || null);
+    if (m) return { kind: 'vimeo', id: m[1], src: vimeoSrc(m[1], hash), page: `https://vimeo.com/${m[1]}${hash ? `/${hash}` : ''}` };
+    // névvel megadott videó (vimeo.com/user123/nev, Dani 2026-12-25): a számos azonosítót a worker kéri le (src/lib/vimeo.ts), addig link
+    const named = host === 'vimeo.com' ? vimeoNamed(u.pathname) : null;
+    if (named) return { kind: 'vimeo', id: named, src: '', page: `https://vimeo.com/${named}`, noEmbed: true };
   }
   return null;
 }
@@ -129,7 +145,7 @@ export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; a
      ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at'` : ''}
      ORDER BY x.prescreen = 'nem_ment_at', (x.score_min + x.score_max) DESC, x.score_min DESC, x.created_at DESC
      ${opts.limit ? `LIMIT ${Math.max(1, Math.floor(opts.limit))}` : 'LIMIT 300'}`);
-  return rows.map(toGame);
+  return (await withVimeo(rows.map(toGame))).map((g) => ({ ...g, video: g.videos[0] ?? null }));
 }
 
 /** Hány pontozott játék van összesen (az „Összes játék” kártyához) – ugyanaz a szűrés, mint a featuredGames-ben (all: a régebbiek is). */

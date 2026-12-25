@@ -1,6 +1,7 @@
 import { q } from './db';
 import { type FeaturedVideo, storeTrailer, videoFromUrl, videoKey } from './featured';
 import type { GameTrailer } from './game-cards';
+import { withVimeo } from './vimeo';
 
 /**
  * Amit a tesztelő a játékról lát – a Slack-főüzenetben és az appban ugyanabból az adatból (Dani 2026-12-23: „hasonló arculat jelenjen meg” mindenkinél).
@@ -38,7 +39,8 @@ export async function testerGames(gameIds: string[]): Promise<Map<string, Tester
     out.set(r.id, { name: r.name, genre: r.genre, description: r.description ? unescapeHtml(r.description) : null, image: https(r.image) ?? https(r.trailer?.poster), videos, mainStore: null,
       videoUrl: store ?? mailed[0]?.u ?? null, videoFrom: store ? 'bolt' : mailed.length ? 'fejleszto' : null });
   }
-  return out;
+  const ids = [...out.keys()], full = await withVimeo([...out.values()]);
+  return new Map(ids.map((id, i) => [id, full[i]] as const));
 }
 
 /** A bolti leírásban lévő HTML-jelölések visszaalakítása sima szöveggé. */
