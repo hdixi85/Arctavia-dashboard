@@ -137,7 +137,7 @@ export async function scoutForChat() {
   const todo = await scoutToScore(8);
   return {
     rubricVersion: base.rubricVersion, dimensions: base.dimensions, automationDimensions: base.automationDimensions, thresholds: base.thresholds,
-    scoutStage: { of: SCOUT_SCALE, recommend: SCOUT_RECOMMEND, note: 'A kártyán a felderítési szakasz pontja látszik: az első szűrés nyilvános adatból szerezhető részpontjai (válaszidő, előleg-igény, build, ütemterv nélkül, 70 pont) 60-ra arányosítva; a hiányzó részpont 0.' },
+    scoutStage: { of: SCOUT_SCALE, recommend: SCOUT_RECOMMEND, note: 'A kártyán a felderítési szakasz pontja látszik: az első szűrés nyilvános adatból szerezhető részpontjai (válaszidő, előleg-igény, build, ütemterv nélkül, 69 pont) 60-ra arányosítva; a hiányzó részpont 0.' },
     games: await Promise.all(todo.map(async (g) => { const ex = [...await excludedPeers(null, g.id)];
       return { gameId: g.id, name: g.name, basisKey: scoutBasis(g), context: contextOf(g), links: g.links, ...(ex.length ? { excludedPeers: ex } : {}) }; })),
     remaining: (await scoutDueIds()).length,

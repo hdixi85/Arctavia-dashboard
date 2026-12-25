@@ -622,3 +622,10 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 
 .kpi .kpi-line { display: block; font-size: inherit; line-height: 1.35; color: inherit; }
 [data-testid=overview] .kpi { align-content: start; }
+
+/* Alnézetek a fülek alatt */
+.subtabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.subtabs::-webkit-scrollbar { display: none; }
+.subtabs a { flex: 0 0 auto; display: flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--surface); color: var(--sub); text-decoration: none; font-size: 14px; }
+.subtabs a[aria-current="page"] { background: var(--soft); color: var(--brand); font-weight: 700; }
+.toptabs + .subtabs { margin-top: 10px; }

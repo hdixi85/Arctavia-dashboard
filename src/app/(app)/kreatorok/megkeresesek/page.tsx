@@ -1,5 +1,5 @@
 import { TopBar } from '@/components/TopBar';
-import { creatorTabs } from '@/components/HubTabs';
+import { mktTabs, creatorSubs } from '@/components/HubTabs';
 import { q } from '@/lib/db';
 import { listOutreach, outreachStats } from '@/lib/outreach';
 import { openRequestCount } from '@/lib/outreach-requests';
@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const items = s === 'gond' ? all.filter((d) => d.status === 'sikertelen' || d.status === 'ellenorizendo' || d.status === 'visszapattant') : all;
   return (
     <>
-      <TopBar title="Megkeresések" tabs={creatorTabs('megkeresesek')} />
+      <TopBar title="Creatorok" tabs={mktTabs('creatorok')} subs={creatorSubs('megkeresesek')} />
       <OutreachBoard items={JSON.parse(JSON.stringify(items))} games={games} stats={JSON.parse(JSON.stringify(stats))} from={cfg.fromAddress} filter={s} writing={writing} canSend={canSendMail(u)} />
     </>
   );

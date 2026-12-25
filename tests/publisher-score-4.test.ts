@@ -58,7 +58,7 @@ const peer = (id: string, reviews: number, ageYears: number, positivePct: number
 const ctx = (o: Partial<DeriveCtx> = {}): DeriveCtx => {
   const cal: Calibration = { steam: cal1(), quest: emptyCal() };
   return { model: 'premium', profile: 'premium', peers: [], game: null, claims: { priceUsd: null, wishlist: null, mau: null, payerPct: null, arppuMonthlyUsd: null }, cal,
-    anchors: { reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: null, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: null, f2pNet12mUsd: null, wishlist: null, profitHuf: null, profitPerHourHuf: null },
+    anchors: { peersPc: 1500, peersVr: 1500, reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: null, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: null, f2pNet12mUsd: null, wishlist: null, profitHuf: null, profitPerHourHuf: null },
     qa: null, finance: null, capacityHoursMonth: 2, ...o };
 };
 const steamSc = (o: Record<string, unknown> = {}): StoreCheck => ({ key: 'k', at: new Date().toISOString(), verdict: 'bizonytalan', reason: '', similar: [],
@@ -154,7 +154,7 @@ describe('levezetés részpontokra', () => {
 
   it('csapat: korábbi játékok a saját Steam-mércéhez (a legjobb); válaszidő; készültség: QA 10, ígért build 6; creatorok csak 20 aktív felett; a chat további részpontjai legfeljebb 7', () => {
     const r = derive(levelDims(null), ctx({ devGames: [{ name: 'A', id: '1', reviews: 300 }, { name: 'B', id: '2', reviews: 6000 }], reply: { hours: 30, n: 1 },
-      buildMentioned: true, creators: { total: 25, match: 6 }, platforms: { store: ['vr'], level: [], quote: '' },
+      build: 'van', creators: { total: 25, match: 6 }, platforms: { store: ['vr'], level: [], quote: '' },
       chatSubs: { utem: { rating: 9, quote: 'q', source: 'level', note: '' }, kozosseg: { rating: 4, quote: 'q', source: 'store', note: '' }, penzugyi_kockazat: { rating: null, quote: '', source: null, note: 'Nem derül ki.' } } }));
     expect(sub(r, 'korabbi_jatekok')).toMatchObject({ rating: ratioRating(6000, 1500), source: 'adat' });
     expect(sub(r, 'korabbi_jatekok').note).toContain('B');
@@ -164,11 +164,11 @@ describe('levezetés részpontokra', () => {
     expect(sub(r, 'utem')).toMatchObject({ rating: 7, capped: true });
     expect(sub(r, 'kozosseg')).toMatchObject({ rating: 4, source: 'store' });
     expect(sub(r, 'penzugyi_kockazat')).toMatchObject({ rating: null, note: 'Nem derül ki.' });
-    expect(sub(derive(levelDims(null), ctx({ buildMentioned: true, qa: { reports: 1, scoreMedian: 60, critical: 0 } })), 'build').rating).toBe(10);
+    expect(sub(derive(levelDims(null), ctx({ build: 'windows', qa: { reports: 1, scoreMedian: 60, critical: 0 } })), 'build').rating).toBe(10);
     expect(sub(derive(levelDims(null), ctx({ creators: { total: 19, match: 19 } })), 'creator_illeszkedes').rating).toBeNull();
     expect(sub(derive(levelDims(null), ctx({ devGames: [{ name: 'A', id: '1', reviews: 300 }], anchors: { ...ctx().anchors, reviewsSteam: null } })), 'korabbi_jatekok').rating).toBeNull();
-    // a szempont pontja a részpontok pontértékkel súlyozott átlaga: csapat = (8×5 + 7×3) / 8 → 8
-    expect(r.dims.csapat.rating).toBe(Math.round((ratioRating(6000, 1500)! * 5 + 7 * 3) / 8));
+    // a szempont pontja a részpontok pontértékkel súlyozott átlaga: csapat = (10×3 + 7×1) / 4 → 9
+    expect(r.dims.csapat.rating).toBe(Math.round((ratioRating(6000, 1500)! * 3 + 7 * 1) / 4));
   });
 });
 

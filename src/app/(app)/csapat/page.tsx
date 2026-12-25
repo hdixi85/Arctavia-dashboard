@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { maTabs } from "@/components/HubTabs";
 import { requirePageUser } from '@/lib/auth';
 import { teamView } from '@/lib/team';
 import { listInvitations } from '@/lib/users';
@@ -13,7 +14,7 @@ export default async function Page() {
   const [{ members, divisions }, invitations] = await Promise.all([teamView(), admin ? listInvitations() : []]);
   return (
     <>
-      <TopBar title="Csapat" back="/ma" />
+      <TopBar title="Csapat" tabs={maTabs('csapat')} />
       <TeamBoard members={members} divisions={divisions} invitations={JSON.parse(JSON.stringify(invitations))} me={user.id} admin={admin} mfaRequired={!!user.mfa_required} />
     </>
   );

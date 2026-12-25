@@ -1,5 +1,5 @@
 import { TopBar } from '@/components/TopBar';
-import { hubTabs } from '@/components/HubTabs';
+import { projectTabs, gameSubs, scoutSubs } from '@/components/HubTabs';
 import { currentUser } from '@/lib/auth';
 import { q, q1 } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const outreachWaiting = user?.role === 'admin' ? (await devOutreachCounts()).waiting : 0;
   return (
     <>
-      <TopBar title="Játékok" tabs={hubTabs('jatekok', !!user && hasArea(user, 'projektek'), !!user && hasArea(user, 'teszteles'))} />
+      <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs('talalat') : gameSubs('mind')} />
       {user && <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />}
       <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} outreachWaiting={outreachWaiting} />
     </>

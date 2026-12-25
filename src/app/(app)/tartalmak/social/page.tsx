@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
-import { marketingTabs } from '@/components/HubTabs';
+import { mktTabs } from '@/components/HubTabs';
 import { SocialItems, SocialManualAdd, SocialSyncButton } from '@/components/SocialInbox';
 import { requireArea } from '@/lib/auth';
 import { q } from '@/lib/db';
@@ -38,12 +38,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ];
   return (
     <>
-      <TopBar title="Social Inbox" tabs={marketingTabs('social', hasArea(u, 'kreatorok'), canSendMail(u))} />
+      <TopBar title="Social Inbox" tabs={mktTabs('social')} />
       <div className="stack" data-testid="social">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <Link href="/tartalmak" className="chip2">Lista</Link>
-          <Link href="/tartalmak/kimutatas" className="chip2">📊 Kimutatás</Link>
-          <span className="chip2 on" data-testid="social-tab">💬 Social Inbox</span>
           <Link href="/tartalmak/social/fiokok" className="chip2" data-testid="social-accounts-link">Fiókok ({accounts.length})</Link>
         </div>
         <div className="tiles" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 }} data-testid="social-tiles">

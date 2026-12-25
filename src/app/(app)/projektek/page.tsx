@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
+import { projectTabs, projectSubs } from '@/components/HubTabs';
 import { LinkReviewList } from '@/components/LinkReviewList';
 import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
 import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
@@ -17,15 +18,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const filter = (CHIPS.map((c) => c[0]) as string[]).includes(sp.f ?? '') ? (sp.f as ProjectFilter) : 'aktiv';
   const [items, counts, sugg] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions()]);
   const topicsView = sp.f === 'temak';
-  const tabs = [
-    { href: '/projektek', label: `Futó · ${counts.futo ?? 0}`, active: !topicsView, testid: 'tab-futo' },
-    { href: '/projektek?f=temak', label: `Új témák · ${sugg.length}`, active: topicsView, testid: 'tab-temak' },
-  ];
-  if (topicsView) return (<><TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(sugg))} /></>);
+  if (topicsView) return (<><TopBar title="Projektek" tabs={projectTabs('projektek')} subs={projectSubs(topicsView ? 'temak' : 'futo', { futo: counts.futo ?? 0, temak: sugg.length })}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(sugg))} /></>);
   const today = budapestDay(new Date());
   return (
     <>
-      <TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar>
+      <TopBar title="Projektek" tabs={projectTabs('projektek')} subs={projectSubs(topicsView ? 'temak' : 'futo', { futo: counts.futo ?? 0, temak: sugg.length })}><NewProjectButton kind="futo" /></TopBar>
       <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}

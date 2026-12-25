@@ -1,5 +1,5 @@
 import { TopBar } from '@/components/TopBar';
-import { creatorTabs } from '@/components/HubTabs';
+import { mktTabs, creatorSubs } from '@/components/HubTabs';
 import { listSearches } from '@/lib/influencers';
 import { youtubeKey } from '@/lib/creators/youtube';
 import { twitchConfigured } from '@/lib/creators/twitch';
@@ -22,7 +22,7 @@ export default async function Page() {
   const total = db.counts.reduce((a, c) => a + c.n, 0);
   return (
     <>
-      <TopBar title="Influencer-kereső" tabs={creatorTabs('kereses')} />
+      <TopBar title="Creatorok" tabs={mktTabs('creatorok')} subs={creatorSubs('kereses')} />
       <Link href="/kreatorok/kereses/adatbazis" className="card small dlink" data-testid="inf-db-link"><b>Influencer-adatbázis: {total} profil</b>
         <div className="tiny muted">Minden keresés és betöltés egy listában, piac-címkékkel (VR / PS VR2 / PC), ingyenes frissítéssel, Excel-letöltéssel ›</div></Link>
       {user?.role === 'admin' && <ImportForm />}

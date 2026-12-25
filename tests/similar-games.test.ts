@@ -58,7 +58,7 @@ const inQueue = async () => (await threadsToScore(500)).some((x) => x.threadId =
 
 describe('3 hasonló játék', () => {
   it('a szerver a boltból ellenőriz, 3-at tart meg; a szövegekből a szám kimarad; becsült eladás csak adminnak', async () => {
-    expect(RUBRIC_VERSION).toBe(6);
+    expect(RUBRIC_VERSION).toBe(7);
     await score(['101', '102', '103', '104']);
     const s = (await latestScore(thread))!;
     expect(s.facts.peers!.used.map((x) => [x.name, x.reviews])).toEqual([['Alpha', 1000], ['Beta', 2000], ['Gamma', 3000]]);

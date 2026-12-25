@@ -10,7 +10,7 @@ import type { StoreCheck } from './inbox';
 import type { MetaCheck } from './market/meta-page';
 import { financeDefaults } from './projects';
 import {
-  f2pRevenue12, loadRating, MIN_PEERS, PEER_COUNT, ownCalibration, premiumEstimate, QA_CRITICAL_CAP, ratioRating, SELF_CLAIM_CAP, storePeer, pickPeers, salesRatio, SALES_PER_REVIEW, median,
+  f2pRevenue12, loadRating, MIN_PEERS, PEER_ANCHOR, PEER_COUNT, ownCalibration, premiumEstimate, QA_CRITICAL_CAP, ratioRating, SELF_CLAIM_CAP, storePeer, pickPeers, salesRatio, SALES_PER_REVIEW, median,
   type Calibration, type PeerData, type Range, type SkippedPeer, type Store,
 } from './ps-data';
 import { excludedPeers } from './ps-peers';
@@ -19,7 +19,7 @@ import {
   computeStaged, creatorRating, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
   type PlatformTag, type Stage, type StoreState, type Sub, type ScoutPoints,
 } from './ps-subs';
-import { buildMentioned } from './build-detect';
+import { buildState, type BuildState } from './build-detect';
 
 /**
  * V1.8 9. – Publisher Score.
@@ -40,24 +40,28 @@ import { buildMentioned } from './build-detect';
  * minden szempont részpontokra bomlik (ps-subs.ts), új Platform szempont, háromlépcsős küszöb – az első szűrés csak a pitchből elérhető részpontokat nézi.
  * 5 (Dani 2026-12-20: „Eleg 3 hasonlo jatek … csak azok relevans jatekok legyenek”; 2026-12-22: becsült eladás az értékelésszámból):
  * pontosan a 3 leghasonlóbb játék látszik és számít (ps-data.ts pickPeers); „Nem hasonló” gomb; piaci esély / kockázat a chattől.
+ * 7 (Dani 2026-12-25, „1. Ok ird be te”): új súlyok (ps-subs.ts), rögzített piac-mérce külön PC-re (6000) és VR-re (100), arányos első szűrés, csak Windows-build = 0 pont.
+ * A chat bemenete nem változott, ezért a 6. verzióval pontozott szálakat az app maga számolja újra (a chat nem kapja meg őket még egyszer).
  */
-export const RUBRIC_VERSION = 6;
+export const RUBRIC_VERSION = 7;
+/** Ennél régebbi szabállyal adott chat-pontokat a chatnek újra meg kell adnia; ettől felfelé az app a mentett chat-bemenetből számol. */
+export const CHAT_INPUT_VERSION = 6;
 /**
  * Régi szabályverziójú pont, amelyet a chat még újraszámol (`t` = mail_threads). Amíg igaz, a rendszer a pontra nem alapoz magától elutasítást
  * vagy „Nem kell” döntést (2026-12-24: a Steam-hiba miatt a régi pontok egy része túl alacsony). Csak azt a szálat tartja vissza, amelyik tényleg sorra kerül (threadsToScore).
  */
 export const STALE_SCORE_SQL = `(t.is_pitch AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
   AND coalesce((SELECT rs.rubric_version < ${RUBRIC_VERSION} FROM publisher_scores rs WHERE rs.thread_id = t.id ORDER BY rs.created_at DESC LIMIT 1), false))`;
-/** Súlyok (Dani 2026-12-16: „Jó így”): a szempont súlya = a részpontjai összege (ps-subs.ts SUB_DEFS). */
+/** Súlyok (Dani 2026-12-24, 7. szabályverzió): a szempont súlya = a részpontjai összege (ps-subs.ts SUB_DEFS). */
 export const DIMS = [
-  { key: 'piac', label: 'Zsáner piaci potenciál', weight: 15, measures: 'hasonló játékok értékelésszáma és pozitív aránya, trend' },
-  { key: 'minoseg', label: 'Játékminőség és egyediség', weight: 20, measures: 'első benyomás; emberi QA (félúti ellenőrzéstől)' },
+  { key: 'piac', label: 'Zsáner piaci potenciál', weight: 25, measures: 'hasonló játékok értékelésszáma és pozitív aránya, trend' },
+  { key: 'minoseg', label: 'Játékminőség és egyediség', weight: 25, measures: 'első benyomás; emberi QA (félúti ellenőrzéstől)' },
   { key: 'wishlist', label: 'Wishlist és közönség', weight: 10, measures: 'közönség mérete, wishlist-ütem, közösség' },
-  { key: 'megterules', label: 'Várható megtérülés', weight: 15, measures: 'várható profit, pénzügyi kockázat, pesszimista forgatókönyv (végső kapu)' },
+  { key: 'megterules', label: 'Várható megtérülés', weight: 10, measures: 'várható profit, pénzügyi kockázat, pesszimista forgatókönyv (végső kapu)' },
   { key: 'platform', label: 'Platform', weight: 10, measures: 'VR (Quest / PC VR / PS VR2) 10, csak PC 6, csak mobil 3' },
-  { key: 'csapat', label: 'Fejlesztőcsapat', weight: 10, measures: 'korábbi játékaik a Steamen, válaszidő, tapasztalat' },
-  { key: 'keszultseg', label: 'Készültség', weight: 10, measures: 'build, bolti állapot, ütemterv' },
-  { key: 'marketing', label: 'Marketingpotenciál', weight: 10, measures: 'bolti anyagok, illő creatorok, hook' },
+  { key: 'csapat', label: 'Fejlesztőcsapat', weight: 5, measures: 'korábbi játékaik a Steamen, válaszidő, tapasztalat' },
+  { key: 'keszultseg', label: 'Készültség', weight: 10, measures: 'build (csak Windows-build = 0), bolti állapot, ütemterv' },
+  { key: 'marketing', label: 'Marketingpotenciál', weight: 5, measures: 'bolti anyagok, illő creatorok, hook' },
 ] as const;
 /** A chat ezekre a szempontokra ad (tartalék) pontot – mindegyik egy-egy részpontot tölt (lásd CHAT_SUB). A Platformot az app a boltból és a `platforms` mezőből számolja. */
 export const CHAT_DIM_KEYS = ['piac', 'minoseg', 'wishlist', 'csapat', 'keszultseg', 'megterules', 'marketing'] as const;
@@ -95,7 +99,8 @@ export type PublisherScore = {
 // ---------------------------------------------------------------------------------------------
 // Beállítások (admin): küszöbök + mércék. A mérce üresen = a saját adatokból számolt javaslat.
 // ---------------------------------------------------------------------------------------------
-export const ANCHOR_KEYS = ['reviewsSteam', 'reviewsQuest', 'netUsdSteam', 'netUsdQuest', 'f2pNet12mUsd', 'wishlist', 'profitHuf', 'profitPerHourHuf'] as const;
+/** peersPc / peersVr: a hasonló játékok értékelésszámának mércéje (Piac); reviewsSteam / reviewsQuest: a beküldött játék saját közönsége és a fejlesztő korábbi játékai. */
+export const ANCHOR_KEYS = ['peersPc', 'peersVr', 'reviewsSteam', 'reviewsQuest', 'netUsdSteam', 'netUsdQuest', 'f2pNet12mUsd', 'wishlist', 'profitHuf', 'profitPerHourHuf'] as const;
 export type AnchorKey = (typeof ANCHOR_KEYS)[number];
 /** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”; 2026-12-17: első szűrés 45 – „legyen 45 pont”, migráció 072): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu. */
 /**
@@ -160,7 +165,7 @@ export function effectiveAnchors(s: PsSettings, cal: Calibration) {
   return Object.fromEntries(ANCHOR_KEYS.map((k) => [k, s.anchors[k] ?? sug[k]])) as Record<AnchorKey, number | null>;
 }
 export function suggestedAnchors(cal: Calibration): Record<AnchorKey, number | null> {
-  return { reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: cal.quest.reviewsMedian, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: cal.quest.netUsdMedian,
+  return { peersPc: PEER_ANCHOR.pc, peersVr: PEER_ANCHOR.vr, reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: cal.quest.reviewsMedian, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: cal.quest.netUsdMedian,
     f2pNet12mUsd: null, wishlist: cal.steam.wishlistMedian ?? null, profitHuf: null, profitPerHourHuf: null };   // saját F2P- és profit-adat még nincs → csak admin adhatja meg
 }
 
@@ -294,8 +299,8 @@ export type DeriveCtx = {
   reply?: { hours: number | null; n: number };
   /** illő creatorok a saját adatbázisunkban (nem tiltott, nem törölt) */
   creators?: { total: number; match: number } | null;
-  /** a fejlesztő (a bejövő levelekben) buildet / demót / kulcsot küldött vagy ígért */
-  buildMentioned?: boolean;
+  /** a fejlesztő (a bejövő levelekben) buildet / demót / kulcsot küldött vagy ígért; „windows” = csak Windows-build van */
+  build?: BuildState;
   /** a chat további részpontjai (az app már ellenőrizte az idézetet) */
   chatSubs?: Partial<Record<'utem' | 'kozosseg' | 'penzugyi_kockazat', Dim>>;
 };
@@ -308,7 +313,7 @@ export type Facts = {
   megterules?: { stage: 'penzugy' | 'becsles' | 'f2p' | null; why: string; ratings?: { pesszimista: number | null; alap: number | null; optimista: number | null } };
   minoseg?: { qa: boolean; reports: number; critical: number; why: string };
   /** 4: a lépcső szerinti eredmény (első szűrés / félúti ellenőrzés) */
-  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number };
+  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null };
   /** BIZALMAS (csak admin látja): saját kalibráció és a becsült számok */
   own?: { store: Store | null; ownGames: number; ratioMin: number | null; ratioMed: number | null; ratioMax: number | null; anchors: Partial<Record<AnchorKey, number | null>>;
     /** becsült eladás hasonló játékonként (értékelésszám × arány) */
@@ -341,12 +346,12 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
   for (const defs of Object.values(SUB_DEFS)) for (const d of defs) S[d.key] = emptySub(d);
   const facts: Facts = { model: ctx.model, profile: ctx.profile };
   // a 3 leghasonlóbb játék (egy boltból, a hivatalos bolti adattal szűrve)
-  const { store, picked: same, skipped, swapped } = pickPeers(ctx.peers, ctx.model, { excluded: ctx.excludedPeers, vrGame: [...(ctx.platforms?.store ?? []), ...(ctx.platforms?.level ?? [])].includes('vr') });
+  const vrGame = [...(ctx.platforms?.store ?? []), ...(ctx.platforms?.level ?? [])].includes('vr');
+  const { store, picked: same, skipped, swapped } = pickPeers(ctx.peers, ctx.model, { excluded: ctx.excludedPeers, vrGame });
   facts.peers = { used: same.map((p) => ({ name: p.name, store: p.store, id: p.id, reviews: p.reviews, positivePct: p.positivePct, ageYears: p.ageYears, listUsd: p.listUsd, ...(p.why ? { why: p.why } : {}) })),
     skipped, store, ...(swapped ? { swapped } : {}) };
   const cal = store ? ctx.cal[store] : null;
-  const weak = (cal?.games.length ?? 0) === 1;
-  const revAnchor = store === 'steam' ? ctx.anchors.reviewsSteam : store === 'quest' ? ctx.anchors.reviewsQuest : null;
+  const weak = (cal?.games.length ?? 0) === 1;      // a korai megtérülés-becslés egyetlen saját játékból: gyengébb bizonyíték
   const storeName = store === 'steam' ? 'Steam' : 'Quest';
   facts.own = { store, ownGames: cal?.games.length ?? 0, ratioMin: cal?.ratioMin ?? null, ratioMed: cal?.ratioMed ?? null, ratioMax: cal?.ratioMax ?? null, anchors: {} };
   const assumed = store ? (ctx.salesPerReview ?? SALES_PER_REVIEW)[store] : null;
@@ -370,14 +375,16 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
 
   // ── Piac ──
   const peerMed = median(same.map((p) => p.reviews!));
-  const piacR = same.length >= MIN_PEERS ? ratioRating(peerMed, revAnchor) : null;
+  // VR-játéknál (és Quest-boltos hasonló játékoknál) a VR-mérce, minden másnál (ismeretlen platformnál is) a szigorúbb PC-mérce
+  const peerKind = vrGame || store === 'quest' ? ('peersVr' as const) : ('peersPc' as const), peerAnchor = ctx.anchors[peerKind];
+  const piacR = same.length >= MIN_PEERS ? ratioRating(peerMed, peerAnchor) : null;
   if (piacR !== null) {
-    S.hasonlok_ertekeles = data(S.hasonlok_ertekeles, piacR, `${same.length} hasonló játék hivatalos ${storeName}-értékelésszámának mediánja (${Math.round(peerMed!)}) a saját játékaink szintjéhez mérve.`, { weak });
-    facts.own.anchors![store === 'steam' ? 'reviewsSteam' : 'reviewsQuest'] = revAnchor;
+    S.hasonlok_ertekeles = data(S.hasonlok_ertekeles, piacR, `${same.length} hasonló játék hivatalos ${storeName}-értékelésszámának mediánja (${Math.round(peerMed!)}) a ${peerKind === 'peersVr' ? 'VR' : 'PC'}-mércéhez (${peerAnchor}) mérve.`);
+    facts.own.anchors![peerKind] = peerAnchor;
     facts.piac = { derived: true, peerMedianReviews: peerMed, why: '' };
   } else {
     facts.piac = { derived: false, peerMedianReviews: peerMed,
-      why: same.length < MIN_PEERS ? `Kevés használható összehasonlító játék (${same.length} / ${MIN_PEERS}).` : 'Nincs saját mérce ehhez a bolthoz (saját játék értékelésszáma) – állítsd be a Beállításokban.' };
+      why: same.length < MIN_PEERS ? `Kevés használható összehasonlító játék (${same.length} / ${MIN_PEERS}).` : 'Nincs beállított piac-mérce (Beállítások).' };
     S.hasonlok_ertekeles = fromChat(base.piac, S.hasonlok_ertekeles);
   }
   const pcts = same.map((p) => p.positivePct).filter((x): x is number => x !== null);
@@ -487,7 +494,8 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
 
   // ── Készültség ──
   if (ctx.qa && ctx.qa.reports > 0) S.build = data(S.build, 10, 'Van beküldött emberi teszt (a build kipróbálva).');
-  else if (ctx.buildMentioned) S.build = data(S.build, 6, 'A fejlesztő buildet / demót / kulcsot küldött vagy ígért – még nincs kipróbálva.', { source: 'level' });
+  else if (ctx.build === 'windows') S.build = data(S.build, 0, 'Csak Windows-build van – Steam- vagy Quest-build kell a kipróbáláshoz.', { source: 'level' });
+  else if (ctx.build === 'van') S.build = data(S.build, 6, 'A fejlesztő buildet / demót / kulcsot küldött vagy ígért – még nincs kipróbálva.', { source: 'level' });
   else S.build.note = 'Nem küldtek (vagy ígértek) buildet.';
   const ssr = storeStateRating(ctx.storeState ?? null);
   if (ssr !== null) {
@@ -702,10 +710,10 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   const level = chatPlatforms(it.platforms, all);
   const tags = [...new Set([...sf.platforms, ...level])];
   const [dev, reply, creators, buildM] = await Promise.all([verifiedDevGames(it, sf.developers, sf.steamAppId, all, opts.peerMode),
-    ids.thread ? replyDelay(ids.thread) : Promise.resolve({ hours: null, n: 0 }), creatorFit(tags), ids.thread ? buildMentioned(ids.thread) : Promise.resolve(false)]);
+    ids.thread ? replyDelay(ids.thread) : Promise.resolve({ hours: null, n: 0 }), creatorFit(tags), ids.thread ? buildState(ids.thread) : Promise.resolve(null)]);
   const der = derive(dims, { model, profile: info.ps_profile, peers, game: gameFromStore(info.store_check), claims, claimQuotes, cal, anchors: effectiveAnchors(s, cal), qa,
     finance: fin, capacityHoursMonth: s.capacityHoursMonth, platforms: { store: sf.platforms, level, quote: it.platforms?.quote.trim() ?? '' }, storeState: sf.storeState,
-    materials: sf.materials, devGames: dev.games, devWhy: dev.why, reply, creators, buildMentioned: buildM, chatSubs, excludedPeers: excluded,
+    materials: sf.materials, devGames: dev.games, devWhy: dev.why, reply, creators, build: buildM, chatSubs, excludedPeers: excluded,
     salesPerReview: { steam: { min: s.sprSteamMin, max: s.sprSteamMax }, quest: { min: s.sprQuestMin, max: s.sprQuestMax } } });
   // emberi felülbírálás (a minőség kivétel: azt csak emberi QA adja)
   for (const [k, o] of Object.entries(opts.overrides)) {
@@ -731,7 +739,7 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   const stage: Stage = qa && qa.reports > 0 ? 2 : 1;
   const st = computeStaged(der.dims, DIMS, stage, stage === 2 ? s.midpoint : s.prescreen);
   const sc = { scoreMin: st.scoreMin, scoreMax: st.scoreMax, complete: st.complete, prescreen: st.prescreen };
-  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold };
+  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop };
   const trust = computeTrust(der.dims, { storeAgeDays: info.store_days === null ? null : Number(info.store_days), mailAgeDays: info.mail_days === null ? null : Number(info.mail_days), conflicts: conflicts.length });
   const au = automation ? computeScore(automation, s.automationMin, AUTO_DIMS) : null;
   const allText = all.join('\n');
@@ -796,17 +804,18 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
   const it = ScoreItem.parse(last.ai_input);
   const b = await buildScore({ threadId }, it, { store: ctx.store ? [ctx.store] : [], mail: [ctx.emailText] }, { peerMode: 'cache', overrides: ov });
   if (!b) return { changed: false, reason: 'A szál nem olvasható.' };
-  const same = Number(last.score_min) === b.sc.scoreMin && Number(last.score_max) === b.sc.scoreMax && last.trust === b.trust && last.profile === b.profile
+  // a 6. verziótól a chat bemenete ugyanaz → a mentett bemenetből számolt pont már a mostani szabály szerinti; a régebbit a chat újra megkapja
+  const rubric = last.rubric_version >= CHAT_INPUT_VERSION ? RUBRIC_VERSION : last.rubric_version;
+  const same = rubric === last.rubric_version && Number(last.score_min) === b.sc.scoreMin && Number(last.score_max) === b.sc.scoreMax && last.trust === b.trust && last.profile === b.profile
     && (last.automation_min === null ? null : Number(last.automation_min)) === (b.au?.scoreMin ?? null)
     && DIMS.every((d) => last.dims[d.key]?.rating === b.dims[d.key].rating && last.dims[d.key]?.source === b.dims[d.key].source
       && JSON.stringify((last.dims[d.key]?.subs ?? []).map((x) => [x.rating, x.source])) === JSON.stringify((b.dims[d.key].subs ?? []).map((x) => [x.rating, x.source])))
-    && ['stage', 'stageMin', 'stageMax', 'threshold'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
+    && ['stage', 'stageMin', 'stageMax', 'threshold', 'prop'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
     && JSON.stringify((last.facts?.peers?.used ?? []).map((x) => x.id)) === JSON.stringify((b.facts.peers?.used ?? []).map((x) => x.id))
     && JSON.stringify(last.facts?.own?.peerSales ?? null) === JSON.stringify(b.facts.own?.peerSales ?? null)
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
   if (same) return { changed: false, id: last.id };
-  // az app újraszámolása a chat régi bemenetéből történik – a pontozási szabály verziója marad, így a chat a régi szabállyal adott pontokat újra megkapja
-  const id = await insertRow({ threadId }, last.basis_key, it, b, by, ov, last.rubric_version);
+  const id = await insertRow({ threadId }, last.basis_key, it, b, by, ov, rubric);
   return { changed: true, id };
 }
 
@@ -990,7 +999,7 @@ export async function threadsToScore(limit = 10) {
        FROM mail_threads t LEFT JOIN LATERAL (SELECT s.basis_key, s.rubric_version, CASE WHEN jsonb_typeof(s.facts->'peers'->'used') = 'array' THEN jsonb_array_length(s.facts->'peers'->'used') END AS n_peers FROM publisher_scores s WHERE s.thread_id = t.id ORDER BY s.created_at DESC LIMIT 1) ls ON true
       WHERE t.is_pitch AND t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal'
       ORDER BY (ls.basis_key IS NULL) DESC, t.last_message_at DESC LIMIT 500`);
-  return cands.filter((c) => c.need_peers || c.last_rubric !== RUBRIC_VERSION || basisKeyOf(c.last_message_id, c.store_check, c.decks) !== c.last_basis).slice(0, limit)
+  return cands.filter((c) => c.need_peers || c.last_rubric === null || c.last_rubric < CHAT_INPUT_VERSION || basisKeyOf(c.last_message_id, c.store_check, c.decks) !== c.last_basis).slice(0, limit)
     .map((c) => ({ threadId: c.id, providerThreadId: c.provider_thread_id, subject: c.subject }));
 }
 
@@ -1019,7 +1028,7 @@ export async function scoresForChat() {
     howTo: [
       'Minden szálnál (threads) olvasd el a context mezőt (levelek, pitch deck, store-adat a <data> részben, korábbi döntéseink), és add meg az alábbiakat.',
       '4. szabályverzió: minden szempont részpontokra bomlik (dimensions[].subs). A legtöbb részpontot az app ADATBÓL számolja (hivatalos bolti számok, saját adataink, emberi QA, a levelezésünk) – a te pontod csak ott számít, ahol adat nincs, és legfeljebb 7.',
-      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az eredményt az app számolja.',
+      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, és az ismert adatokból arányosan számol, ha legalább a felük megvan; a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az eredményt az app számolja.',
       'Skála: 0 = bizonyított súlyos negatívum, 2 = gyenge, 5 = összehasonlítható átlag, 8 = erős, 10 = kivételes és igazolt.',
       'Minden pontodhoz quote = SZÓ SZERINTI idézet a context-ből (levél, deck vagy a <data> store-sor) – az app ellenőrzi; ha nem találja, „nincs adat”. Ha nincs rá adat: rating = null (NEM 0). Ne becsülj adat nélkül.',
       'A te pontod (levél, deck vagy bolti leírás idézetével) legfeljebb 7 pontot ér – a bolti leírást is a fejlesztő írja; 8+ csak az app által adatból számolt részpontnál lehet. Ezt az app is érvényesíti.',

@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { projectTabs, scoutSubs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { devAutoSettings, devOutreachCounts, listDevOutreach, listUndeliverable } from '@/lib/dev-outreach';
 import { dailyLimit, outreachUsage } from '@/lib/outreach';
@@ -13,12 +14,12 @@ export const dynamic = 'force-dynamic';
 export default async function Page() {
   const u = await requirePageUser();
   if (u.role !== 'admin') {
-    return (<><TopBar title="Fejlesztő-megkeresések" back="/jatekok" /><div className="card small">Fejlesztő-megkeresést egyelőre csak admin kezel.</div></>);
+    return (<><TopBar title="Kereső" tabs={projectTabs('kereso')} subs={scoutSubs('megkereses')} /><div className="card small">Fejlesztő-megkeresést egyelőre csak admin kezel.</div></>);
   }
   const [items, bad, counts, used, auto] = await Promise.all([listDevOutreach(), listUndeliverable(), devOutreachCounts(), outreachUsage(), devAutoSettings()]);
   return (
     <>
-      <TopBar title="Fejlesztő-megkeresések" back="/jatekok" />
+      <TopBar title="Kereső" tabs={projectTabs('kereso')} subs={scoutSubs('megkereses')} />
       <div className="stack" style={{ gap: 10 }}>
         <div className="card small tiny muted" data-testid="devout-intro">
           A Projektkeresőben „Érdekel”-nek jelölt játéknál a „✉ Megkeresés” gombbal kéred, és a Claude megírja az első levelet a fejlesztő nyilvános üzleti címére (a cím forrását az app ellenőrzi).

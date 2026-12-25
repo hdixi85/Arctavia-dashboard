@@ -272,14 +272,14 @@ describe('felderítés: Meta Quest + SideQuest + Steam', () => {
 
 describe('pontszám: „szerzett / 60”', () => {
   const full = (r: number | null, skip: string[] = []) => Object.fromEntries(DIMS.map((d) => [d.key, { rating: null, subs: (SUB_DEFS[d.key] ?? []).map((s) => ({ ...s, rating: skip.includes(s.key) ? null : r, source: (r === null ? null : 'store') as 'store' | null, quote: '', note: '' })) }]));
-  it('csak a nyilvános adatból szerezhető első-szűrés részpontok (70) számítanak, 60-ra arányosítva; a hiányzó 0; 45-től ajánlott', () => {
-    expect(scoutPoints(full(10), DIMS)).toMatchObject({ max: 70, shown: 60, missingShown: 0, recommend: true });
-    expect(scoutPoints(full(null), DIMS)).toMatchObject({ max: 70, shown: 0, missingShown: 60, recommend: false });
+  it('csak a nyilvános adatból szerezhető első-szűrés részpontok (69) számítanak, 60-ra arányosítva; a hiányzó 0; 45-től ajánlott', () => {
+    expect(scoutPoints(full(10), DIMS)).toMatchObject({ max: 69, shown: 60, missingShown: 0, recommend: true });
+    expect(scoutPoints(full(null), DIMS)).toMatchObject({ max: 69, shown: 0, missingShown: 60, recommend: false });
     // a levelezésből jövő részpontok (válaszidő, előleg, build, ütemterv) és a QA nem számítanak bele
     const onlyMail = full(null);
     for (const d of Object.values(onlyMail) as { subs: { key: string; rating: number | null }[] }[]) for (const s of d.subs) if (['megbizhatosag', 'penzugyi_kockazat', 'build', 'utemterv', 'qa', 'lefele'].includes(s.key)) s.rating = 10;
     expect(scoutPoints(onlyMail, DIMS).shown).toBe(0);
-    // határ: 52,5 / 70 → 45 / 60 → ajánlott; 7,5 alatt nem
+    // határ: 51,75 / 69 → 45 / 60 → ajánlott; 7,5 alatt nem
     expect(scoutPoints(full(7.5), DIMS)).toMatchObject({ shown: 45, recommend: true });
     expect(scoutPoints(full(7.4), DIMS)).toMatchObject({ shown: 44, recommend: false });
   });

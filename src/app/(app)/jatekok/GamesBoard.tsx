@@ -74,12 +74,6 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
   return (
     <div className="stack" data-testid="games">
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
-      <div className="chips2 chiprow" role="tablist" aria-label="Nézet">
-        <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
-        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
-        <Link href="/jatekok/megjelenes" className="chip2" role="tab" aria-selected={false} data-testid="gview-release">Megjelenés után</Link>
-        {isAdmin && <Link href="/jatekok/megkeresesek" className="chip2" role="tab" aria-selected={false} data-testid="gview-outreach">Megkeresések{outreachWaiting ? ` (${outreachWaiting})` : ''}</Link>}
-      </div>
       {scoutView && <>
         <details className="infobox" data-testid="scout-intro"><summary>Mi ez a lista?</summary><div className="tiny muted" style={{ marginTop: 6 }}>
           Potenciális VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),

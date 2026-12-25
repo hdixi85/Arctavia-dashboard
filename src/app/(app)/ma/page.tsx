@@ -1,4 +1,5 @@
 import { TopBar } from '@/components/TopBar';
+import { maTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { overview } from '@/lib/overview';
 import { latestBriefing } from '@/lib/briefing';
@@ -54,7 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
-      <TopBar title={`Ma · ${day}`}>
+      <TopBar title={`Ma · ${day}`} tabs={maTabs('ma')}>
         {voice && <a href="/hang" className="btn ghost small" data-testid="ma-voice" aria-label="Hangasszisztens" title="Hangasszisztens: kérdezz szóban">🎙️</a>}
         {mk && mk.waiting + mk.due > 0 && <a href="/marketing" className="btn ghost small" data-testid="ma-marketing" title="Heti marketingcsomag: jóváhagyásra váró és most kiteendő posztok">📣 {mk.waiting + mk.due}{mk.due ? <span className="b-bad"> ({mk.due} kiteendő)</span> : null}</a>}
         {socialOpen > 0 && <a href="/tartalmak/social" className="btn ghost small" data-testid="ma-social" title="Social Inbox: válaszra váró kommentek / üzenetek">💬 {socialOpen}{social?.surgos ? <span className="b-bad"> ({social.surgos} sürgős)</span> : null}</a>}

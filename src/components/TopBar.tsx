@@ -18,6 +18,11 @@ function TopTabs({ tabs }: { tabs: Tab[] }) {
   );
 }
 
+/** Alnézetek a fül alatt (pl. Játékok: Összes / Megjelenés után). */
+function SubTabs({ tabs }: { tabs: Tab[] }) {
+  return <nav className="subtabs" aria-label="Alnézetek">{tabs.map((t) => <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} data-testid={t.testid}>{t.label}</Link>)}</nav>;
+}
+
 function HeaderIcons() {
   return (
     <>
@@ -32,8 +37,8 @@ function HeaderIcons() {
  * narancs ponttal, mögötte a napszakhoz illő illusztráció. Aloldalakon (`back`) kisebb fejléc vissza gombbal.
  * A kép és a színek az arculatból jönnek (src/theme) – itt nincs beégetett szín.
  */
-export function TopBar({ title, back, children, tabs }: {
-  title: string; back?: string; children?: React.ReactNode; tabs?: Tab[];
+export function TopBar({ title, back, children, tabs, subs }: {
+  title: string; back?: string; children?: React.ReactNode; tabs?: Tab[]; subs?: Tab[];
 }) {
   if (back === undefined) {
     const size = title.length > 22 ? 'xlong' : title.length > 13 ? 'long' : '';
@@ -54,6 +59,7 @@ export function TopBar({ title, back, children, tabs }: {
           </div>
         </header>
         {tabs && <TopTabs tabs={tabs} />}
+        {subs && <SubTabs tabs={subs} />}
       </>
     );
   }

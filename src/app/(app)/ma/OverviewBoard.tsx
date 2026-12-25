@@ -85,29 +85,10 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       </div>
       {/* második sor (Dani 2026-12-18): utolsó 7 nap – új talált játék, új talált creator, kiment tartalom */}
       {/* Dani 2026-12-23: a projekt-hír a kiment tartalom helyén (az a Tartalmak oldalon van); ha felül nincs feladat-csempe, marad a régi elrendezés */}
-      <div className="tiny muted" data-testid="kpis-news-title">Hírek és új találatok – tájékoztató számok, nem külön teendők</div>
-      <div className="kpis kpis-week" data-testid="kpis-week">
-        {NEWS_KINDS.map((kind) => (
-          <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
-        ))}
-        {data.week && WEEK_KINDS.filter((kind) => !(tasks && kind === 'tartalom')).map((kind) => (
-          <Link key={kind} href={`/ma/lista/${kind}`} className="kpi" data-testid={`kpi-${kind}`}><b>{data.week![kind]}</b><span>{WEEK_INFO[kind].label}<em className="kpi-per">{WEEK_INFO[kind].period}</em></span></Link>
-        ))}
-        {tasks && tile('projekt')}
-      </div>
       <div className="row" style={{ gap: 6 }}>{syncState && <SyncStatusLine s={syncState} />}<span className="spacer" />
         <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
-
-      <ExecBox data={data} />
-      {evening}
-      {finance}
-
-      {data.featured.length > 0 && <>
-        <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
-        <FeaturedGames items={data.featured} total={data.featuredTotal} />
-      </>}
 
       <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>
       {k.projectDecisions > 0 && <Link href="/ma/lista/dontes" className="card small row dlink" data-testid="ov-project-decisions"><span><b>{k.projectDecisions} projekt-döntés</b> <span className="muted">– a többi {k.decisions - k.projectDecisions} levél itt lent</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
@@ -122,9 +103,28 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       )}
       {mine.length === 0 && <p className="empty">{k.decisions > k.projectDecisions ? 'A levelek a Levelekben vannak.' : 'Most egy levél sem vár rád.'}</p>}
       {mine.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
-      {k.claude > 0 && <div className="sec" data-testid="ov-claude-title"><Link href="/ma/lista/claude" style={{ color: 'inherit' }}>A Claude intézi ({k.claude}) ›</Link> <span className="tiny muted">– nincs vele teendőd</span></div>}
-      {claudes.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+      {k.claude > 0 && <details className="card small" data-testid="ov-claude"><summary><b>A Claude intézi ({k.claude})</b> <span className="muted">– nincs vele teendőd</span></summary>
+        <div className="stack" style={{ marginTop: 8 }}>{claudes.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}</div></details>}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
+
+      {data.featured.length > 0 && <>
+        <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
+        <FeaturedGames items={data.featured} total={data.featuredTotal} />
+      </>}
+
+      <div className="sec">Hírek és összefoglalók</div>
+      <div className="kpis kpis-week" data-testid="kpis-week">
+        {NEWS_KINDS.map((kind) => (
+          <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>
+        ))}
+        {data.week && WEEK_KINDS.filter((kind) => !(tasks && kind === 'tartalom')).map((kind) => (
+          <Link key={kind} href={`/ma/lista/${kind}`} className="kpi" data-testid={`kpi-${kind}`}><b>{data.week![kind]}</b><span>{WEEK_INFO[kind].label}<em className="kpi-per">{WEEK_INFO[kind].period}</em></span></Link>
+        ))}
+        {tasks && tile('projekt')}
+      </div>
+      <ExecBox data={data} />
+      {evening}
+      {finance}
 
       <details className="card small" data-testid="ov-more-info" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><b>További infók</b>{more.length ? <span className="muted"> – {more.join(', ')}</span> : <span className="muted"> (összefoglaló-kártya, csapat-összefoglaló, olvasatlanok, a számok magyarázata)</span>}</summary>

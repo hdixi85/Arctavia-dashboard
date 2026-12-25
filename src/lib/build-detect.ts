@@ -29,6 +29,25 @@ export async function buildMentioned(threadId: string): Promise<boolean> {
   return rows.some((r) => mentionsBuild(r.text));
 }
 
+export type BuildState = 'van' | 'windows' | null;
+/** Mondat, amely kifejezetten Windows-buildről szól (Steam / Quest nélkül, nem tagadva). */
+const WIN_BUILD = /\bwindows\b[^.!?\n]{0,30}\b(?:build|demo|prototype|version|exe|executable)\b|\b(?:build|demo|prototype|version|executable)\b[^.!?\n]{0,30}\bwindows\b|\.(?:exe|msi)\b|\bpc[ -]build\b/i;
+export function windowsBuildSentence(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n/).some((s) => WIN_BUILD.test(s) && !/\b(?:steam|quest|meta|oculus|apk)\b/i.test(s) && !/\b(?:no|not|never|without|cannot)\b|n[’']t\b/i.test(s));
+}
+/**
+ * A „Build” részponthoz (Dani 2026-12-24: „ha csak windowzos build van az 0 pont”): „windows” = a levelekben Windows-build van, Steam- / Quest-buildet, kulcsot nem adtak;
+ * „van” = buildet / demót / kulcsot küldtek vagy ígértek; null = szó sem volt róla.
+ */
+export async function buildState(threadId: string): Promise<BuildState> {
+  if (!(await buildMentioned(threadId))) return null;
+  if ((await steamQuestBuildThreads([threadId])).size) return 'van';
+  const rows = await q<{ body: string; names: string }>(
+    `SELECT coalesce(m.body_text, '') AS body, coalesce((SELECT string_agg(a->>'name', E'\n') FROM jsonb_array_elements(m.attachments) a), '') AS names
+       FROM mail_messages m WHERE m.thread_id = $1 AND m.direction = 'in'`, [threadId]);
+  return rows.some((r) => windowsBuildSentence(`${stripQuoted(r.body)}\n${r.names}`)) ? 'windows' : 'van';
+}
+
 /** Azok a levelezések (a megadottak közül), ahol a fejlesztő buildet küldött / ígért, de a játékhoz még nincs emberi QA. */
 export async function buildUntested(threadIds: string[]): Promise<Set<string>> {
   if (!threadIds.length) return new Set();

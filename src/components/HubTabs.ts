@@ -1,22 +1,32 @@
-/** A „Játékok” fül alnézetei: Játékok, Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). A Tartalmak 2026-12-20 óta a Marketing alatt van (marketingTabs). */
-export const hubTabs = (active: 'jatekok' | 'tartalmak' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
-  { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
-  ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
-  ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
+/** Egy csoport = egy fülsor, minden oldalán ugyanaz. */
+export const projectTabs = (a: 'projektek' | 'jatekok' | 'kereso' | 'teszteles') => [
+  { href: '/projektek', label: 'Projektek', active: a === 'projektek', testid: 'tab-projektek' },
+  { href: '/jatekok', label: 'Játékok', active: a === 'jatekok', testid: 'tab-jatekok' },
+  { href: '/jatekok?nezet=uj', label: 'Kereső', active: a === 'kereso', testid: 'tab-kereso' },
+  { href: '/teszteles', label: 'Tesztelés', active: a === 'teszteles', testid: 'tab-teszteles' },
 ];
-/** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok. (A Kampányok helyét 2026-12-25 óta a Heti marketingcsomag vette át.) */
-export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok') => [
-  { href: '/kreatorok/kereses', label: 'Keresés', active: active === 'kereses', testid: 'tab-kereses' },
-  { href: '/kreatorok', label: 'Lista', active: active === 'kreatorok', testid: 'tab-kreatorok' },
-  { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
-  { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },
+export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', n?: { futo?: number; temak?: number }) => [
+  { href: '/projektek', label: `Futó${n?.futo !== undefined ? ` · ${n.futo}` : ''}`, active: a === 'futo', testid: 'tab-futo' },
+  { href: '/asztalon', label: 'Asztalon', active: a === 'asztalon', testid: 'tab-asztalon' },
+  { href: '/projektek?f=temak', label: `Új témák${n?.temak !== undefined ? ` · ${n.temak}` : ''}`, active: a === 'temak', testid: 'tab-temak' },
 ];
-
-/** A Marketing csoport alnézetei (Dani 2026-12-20): Creatorok (csak creator-joggal), Videó kreátor (a Tartalmak: kiment posztok / videók), Social Inbox, Számok (tartalmak kimutatás). */
-export const marketingTabs = (active: 'csomag' | 'tartalmak' | 'social' | 'kimutatas', creators = true, staff = false) => [
-  ...(creators ? [{ href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-mkt-kreatorok' }] : []),
-  ...(staff ? [{ href: '/marketing', label: 'Heti csomag', active: active === 'csomag', testid: 'tab-mkt-csomag' }] : []),
-  { href: '/tartalmak', label: 'Videó kreátor', active: active === 'tartalmak', testid: 'tab-tartalmak' },
-  { href: '/tartalmak/social', label: 'Social Inbox', active: active === 'social', testid: 'tab-social' },
-  { href: '/tartalmak/kimutatas', label: 'Számok', active: active === 'kimutatas', testid: 'tab-kimutatas' },
+export const gameSubs = (a: 'mind' | 'megjelenes') => [
+  { href: '/jatekok', label: 'Összes', active: a === 'mind' }, { href: '/jatekok/megjelenes', label: 'Megjelenés után', active: a === 'megjelenes' },
+];
+export const scoutSubs = (a: 'talalat' | 'megkereses') => [
+  { href: '/jatekok?nezet=uj', label: 'Találatok', active: a === 'talalat' }, { href: '/jatekok/megkeresesek', label: 'Fejlesztő-megkeresések', active: a === 'megkereses' },
+];
+export const mktTabs = (a: 'creatorok' | 'csomag' | 'tartalmak' | 'social') => [
+  { href: '/kreatorok', label: 'Creatorok', active: a === 'creatorok' }, { href: '/marketing', label: 'Heti csomag', active: a === 'csomag' },
+  { href: '/tartalmak', label: 'Tartalmak', active: a === 'tartalmak' }, { href: '/tartalmak/social', label: 'Social', active: a === 'social' },
+];
+export const creatorSubs = (a: 'lista' | 'kereses' | 'megkeresesek' | 'sablonok') => [
+  { href: '/kreatorok', label: 'Lista', active: a === 'lista' }, { href: '/kreatorok/kereses', label: 'Keresés', active: a === 'kereses' },
+  { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: a === 'megkeresesek' }, { href: '/kreatorok/sablonok', label: 'Sablonok', active: a === 'sablonok' },
+];
+export const contentSubs = (a: 'lista' | 'szamok') => [
+  { href: '/tartalmak', label: 'Kiment posztok', active: a === 'lista' }, { href: '/tartalmak/kimutatas', label: 'Számok', active: a === 'szamok' },
+];
+export const maTabs = (a: 'ma' | 'feladatok' | 'csapat') => [
+  { href: '/ma', label: 'Teendők', active: a === 'ma' }, { href: '/feladatok', label: 'Feladatok', active: a === 'feladatok' }, { href: '/csapat', label: 'Csapat', active: a === 'csapat' },
 ];
