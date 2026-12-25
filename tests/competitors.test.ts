@@ -4,7 +4,8 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame, listGames, mergeGames } from '@/lib/games';
 import { addCompetitor, competitorView, MAX_COMPETITORS, refreshCompetitors, refreshDueCompetitors, searchCandidates, updateCompetitor } from '@/lib/games/competitors';
 import { deltaOver, isStale, percentileOf, positivePct, quantile, stats } from '@/lib/games/competitor-util';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -79,7 +80,7 @@ describe('Versenytársak (7.1)', () => {
     const m = await q1<{ reviews_total: number; positive: number; negative: number; filter: string; source_url: string }>(`SELECT * FROM game_metrics WHERE game_id = $1 AND store = 'steam'`, [r.competitorId]);
     expect(m).toMatchObject({ reviews_total: 10000, positive: 9400, negative: 600 });
     expect(m!.filter).toContain('összes nyelv');
-    expect(m!.source_url).toContain('appreviews/1079800');
+    expect(m!.source_url).toContain('GetAppReviews'); expect(decodeURIComponent(m!.source_url!)).toContain('"appid":1079800');
     // a Játékok listán (leadek) alapból nem jelenik meg, szűrővel igen
     expect((await listGames({})).some((x) => x.id === r.competitorId)).toBe(false);
     expect((await listGames({ origin: 'versenytars' })).some((x) => x.id === r.competitorId)).toBe(true);

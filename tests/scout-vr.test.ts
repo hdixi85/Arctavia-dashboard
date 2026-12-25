@@ -7,8 +7,9 @@ import { listGames, mergeGames } from '@/lib/games';
 import { gameCards } from '@/lib/game-cards';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
 import { classifySq, parseSq, parseSqV2, setSideQuestFetchForTests, sqList, SQ_API_V2, SQ_UA, V2_NOTE_COMING, type SqData } from '@/lib/market/sidequest';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
-import { CHAT_DIM_KEYS, DIMS } from '@/lib/publisher-score';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
+import { CHAT_DIM_KEYS, DIMS, peersFeedback, storeFacts } from '@/lib/publisher-score';
 import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
 import { decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
 import { clearWebVerifyCache, privateIp, safeUrl, setWebVerifyForTests } from '@/lib/web-verify';
@@ -364,14 +365,49 @@ describe('pontozás és döntés', () => {
 
     const card = (await gameCards(await listGames({ scout: 'nyitott', stage: '' }), true)).find((c) => c.id === gid)!;
     expect(card.scout!.points).toMatchObject({ shown: row!.scout.shown, of: 60 });
-    // a kép sarkában a Projekt-pont (100; projektkereső): Meta-bolt 25 + saját kiadás 15; a Publisher Score „szerzett / 60” a kártyán marad (points)
-    expect([card.score, card.scoreOf]).toEqual([40, 100]);
+    // a kép sarkában a Projekt-pont (100; projektkereső): Meta-bolt 25 + saját kiadás 15 + készültség 6 (bolti oldal, dátum nélkül: 4 / 10 – 2026-12-23 óta olvassuk); a Publisher Score „szerzett / 60” a kártyán marad (points)
+    expect([card.score, card.scoreOf]).toEqual([46, 100]);
     expect(card.score).toBe(card.scout!.project.total);
     expect(card.scout!.devLine).toBe('Stúdió · Nova Forge Studio');
     expect(card.scout!.publisher).toBe('Nova Forge Studio');
     expect(card.scout!.potentialText).toBe('Erős VR-hook.');
     // a fő listán (aktív folyamatok) nem jelenik meg
     expect((await listGames({ stage: 'aktiv' })).some((x) => x.id === gid)).toBe(false);
+  });
+
+  it('a Meta-oldal és a SideQuest bolti adata számít: platform 10 (nem a 7-es plafon), bolti állapot és trailer is pontot ad (2026-12-23)', async () => {
+    const gid = await scouted();
+    await q(`UPDATE games SET meta_check = $2 WHERE id = $1`, [gid, JSON.stringify({ ok: true, metaId: '111000111', url: 'https://www.meta.com/experiences/111000111/', name: 'Orbit Dash', status: 'nem_kaphato', availability: null,
+      price: null, currency: null, devices: ['Quest 3'], category: 'Games', subCategories: ['Action'], publisher: 'Nova Forge Studio', creator: 'Nova Forge Studio', rating: null, ratingCount: null, fetchedAt: '2026-12-22T08:00:00.000Z' })]);
+    const g = (await scoutForChat()).games.find((x) => x.gameId === gid)!;
+    const r = await ingestScout({ games: [item(gid, g.basisKey, {}, { platforms: { list: ['quest'], quote: 'meta.store.devices=Quest 3' } })] }, keyId);
+    expect(r.results[0]).toMatchObject({ ok: true, peersUsed: 0, peersNeeded: 3 });
+    const row = await q1<{ dims: Record<string, { subs: { key: string; rating: number | null; source: string | null; capped?: boolean }[] }> }>(`SELECT dims FROM publisher_scores WHERE game_id = $1`, [gid]);
+    const sub = (d: string, k: string) => row!.dims[d].subs.find((x) => x.key === k)!;
+    expect(sub('platform', 'platform')).toMatchObject({ rating: 10, source: 'store' });
+    expect(sub('platform', 'platform').capped).toBeUndefined();
+    expect(sub('keszultseg', 'bolti_allapot').rating).toBe(4);   // dátum nélkül: a SideQuest-dátum sokszor helykitöltő
+    expect(sub('marketing', 'anyagok').rating).toBe(8);          // van trailer
+  });
+
+  it('storeFacts: Meta-állapot → SideQuest sorrend; a hiányos (v2) tételből nem állítunk semmit; Quest nélküli tétel nem számít', () => {
+    const sq = (h: HitIn) => parseSq(hit(h) as never)!;
+    const sc = (...x: SqData[]) => ({ key: 'k', at: '', items: x.map((y) => ({ store: 'x', url: y.url, status: 'ok', sq: y })) }) as never;
+    const soonM = sq({ id: '501', name: 'A', meta: '1234567', hw: QUEST, dev: ['Dev'], trailer: true });
+    expect(storeFacts(sc(soonM))).toMatchObject({ platforms: ['vr'], storeState: { released: false, comingSoon: true, dated: false }, materials: { trailer: true, screenshot: true }, developers: ['Dev'] });
+    const meta = (status: string) => ({ ok: true, metaId: '1', url: '', name: 'A', status, availability: null, fetchedAt: '2026-12-22' }) as never;
+    expect(storeFacts(sc(soonM), meta('megjelent')).storeState).toMatchObject({ released: true, comingSoon: false });
+    expect(storeFacts(null, meta('egyeb'))).toMatchObject({ platforms: ['vr'], storeState: null, materials: null });
+    expect(storeFacts(null, { ok: false, metaId: '1', url: '', reason: 'nincs_oldal', status: 404, fetchedAt: '2026-12-22' }).platforms).toEqual([]);
+    const v2 = parseSqV2({ apps_id: 7, name: 'V', supports_quest: true, image_url: 'https://cdn.sidequestvr.com/file/7/a.jpg' })!;
+    expect(storeFacts(sc(v2))).toMatchObject({ platforms: ['vr'], storeState: null, materials: { trailer: null, screenshot: true }, developers: null });
+    expect(storeFacts(sc(sq({ id: '9', name: 'P', native: true, hw: ['PICO (family)'] })))).toMatchObject({ platforms: [], storeState: null, materials: null });
+  });
+
+  it('visszajelzés a chatnek: a kiesett hasonló játékok okkal, amíg nincs meg a 3; ha megvan, csak a darabszám', () => {
+    const used = [1, 2, 3].map((id) => ({ name: 'P' + id, store: 'steam', id: String(id) }));
+    expect(peersFeedback({ peers: { used: used.slice(0, 2), skipped: [{ name: 'Régi', why: 'túl régi' }], store: 'steam' } } as never)).toEqual({ peersUsed: 2, peersNeeded: 3, peersSkipped: ['Régi: túl régi'] });
+    expect(peersFeedback({ peers: { used, skipped: [{ name: 'Régi', why: 'túl régi' }], store: 'steam' } } as never)).toEqual({ peersUsed: 3 });
   });
 
   it('Érdekel / Nem érdekel: módosítható, szűrhető, a története megmarad, frissítés után is; levelet, levéltervet, feladatot nem hoz létre', async () => {

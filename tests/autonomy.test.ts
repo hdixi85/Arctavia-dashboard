@@ -9,6 +9,8 @@ import { createRule, setRuleStatus, updateRule } from '@/lib/coach';
 import { categoriesForScopes } from '@/lib/autonomy-reset';
 import { createIngestKey, MONEY_DECISION_TASK, pendingForChat } from '@/lib/ingest';
 import { mentionsBuild } from '@/lib/build-detect';
+import { humanDecisions } from '@/lib/decisions';
+import { RUBRIC_VERSION } from '@/lib/publisher-score';
 import { approveAndSend, resetSendAsCache } from '@/lib/send';
 import { setStop } from '@/lib/stops';
 import { apiDenied } from '@/lib/permissions';
@@ -268,7 +270,7 @@ describe('Önálló küldés (worker)', () => {
     await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
     const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
     expect(await why()).toEqual(['nincs_elutasitasi_alap']);                       // nincs pont → ember dönt; a bejövő finanszírozási kérés itt nem akadály
-    const ps = async (prescreen: string) => q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 10, 40, 50, $2)`, [d.thread_id, prescreen]);
+    const ps = async (prescreen: string) => q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, rubric_version) VALUES ($1, 'k', '{}', 10, 40, 50, $2, $3)`, [d.thread_id, prescreen, RUBRIC_VERSION]);
     await ps('adat_kell');
     expect(await why()).toEqual(['nincs_elutasitasi_alap']);
     await new Promise((r) => setTimeout(r, 5));
@@ -284,13 +286,37 @@ describe('Önálló küldés (worker)', () => {
     expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
   });
 
+  it('régi szabályverziójú pont (2026-12-24): amíg a chat újra nem pontozza, az elutasítás nem megy ki magától, de nem is emberi döntés', async () => {
+    const d = await ready('Lantern', 'elutasitas');
+    await q(`UPDATE mail_messages SET body_text = 'Here is our pitch deck.', attachments = '[]' WHERE thread_id = $1 AND direction = 'in'`, [d.thread_id]);
+    await q(`UPDATE drafts SET body = 'Hi,\n\nThank you for sending us your game. It is not a fit for our portfolio right now. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);
+    await activateCategory('elutasitas', dani);
+    await setDryRun('elutasitas', true, dani);
+    await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
+    const ps = (rubric: number) => q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, rubric_version, created_at) VALUES ($1, 'k', '{}', 10, 40, 50, 'nem_ment_at', $2, clock_timestamp())`, [d.thread_id, rubric]);
+    const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
+    await ps(RUBRIC_VERSION - 1);
+    expect(await why()).toEqual(['pont_regi']);
+    expect((await humanDecisions()).has(d.thread_id)).toBe(false);
+    expect(await autoSendTick()).toMatchObject({ dry: 0, sent: 0 });
+    await q(`UPDATE drafts SET auto_category = 'koszono' WHERE id = $1`, [d.id]);
+    expect(await why()).not.toContain('pont_regi');                                  // más témát nem tart vissza
+    await q(`UPDATE drafts SET auto_category = 'elutasitas' WHERE id = $1`, [d.id]);
+    await q(`UPDATE mail_threads SET is_pitch = false WHERE id = $1`, [d.thread_id]);
+    expect(await why()).not.toContain('pont_regi');                                  // amit a chat nem pontoz újra, az nem ragad be
+    await q(`UPDATE mail_threads SET is_pitch = true WHERE id = $1`, [d.thread_id]);
+    await ps(RUBRIC_VERSION);
+    expect(await why()).toEqual([]);
+    expect(await autoSendTick()).toMatchObject({ dry: 1, sent: 0 });
+  });
+
   it('kipróbálatlan build (Dani 2026-12-16): ha a fejlesztő buildet küldött / ígért, és nincs beküldött QA, az elutasítás nem megy ki magától', async () => {
     const d = await ready('Lantern', 'elutasitas');
     await q(`UPDATE drafts SET body = 'Hi,\n\nThank you for sending us your game. It is not a fit for our portfolio right now. We wish you the best of luck.\n\nBest regards,\nThe Arctavia Team' WHERE id = $1`, [d.id]);
     await activateCategory('elutasitas', dani);
     await setDryRun('elutasitas', true, dani);
     await setThresholds({ minCases: 20, minAcceptPct: 90, samplePct: 10, dailyLimit: 10, graceMinutes: 10 }, dani);
-    await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen) VALUES ($1, 'k', '{}', 10, 40, 50, 'nem_ment_at')`, [d.thread_id]);
+    await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, rubric_version) VALUES ($1, 'k', '{}', 10, 40, 50, 'nem_ment_at', $2)`, [d.thread_id, RUBRIC_VERSION]);
     const why = async () => (await autoWaiting()).find((w) => w.threadId === d.thread_id)!.reasons.map((r) => r.code);
     const inbound = (await q1<{ id: string }>(`SELECT last_inbound_id AS id FROM mail_threads WHERE id = $1`, [d.thread_id]))!.id;
     await q(`UPDATE mail_messages SET body_text = 'Here is our pitch deck.' WHERE thread_id = $1 AND direction = 'in'`, [d.thread_id]);

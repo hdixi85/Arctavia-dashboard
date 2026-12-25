@@ -10,6 +10,7 @@ import {
 } from '@/lib/marketing-plan-shared';
 import type { EventRow, GameMarketing, ItemView, PackageView } from '@/lib/marketing-plan';
 import { METRIC_LABEL } from '@/lib/content/shared';
+import { VERDICTS } from '@/lib/marketing-video-shared';
 import { budapestParts, fromBudapest } from '@/lib/tz';
 
 /** Heti marketingcsomag (V1.8 12., 12.1). Az app SEMMIT nem publikál: jóváhagyás után ember másolja ki és teszi ki a posztot. */
@@ -22,7 +23,7 @@ const toLocal = (iso: string) => { const p = budapestParts(new Date(iso)); retur
 const fromLocal = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s); return m ? fromBudapest(+m[1], +m[2], +m[3], +m[4], +m[5]).toISOString() : ''; };
 type Msg = { t: 'ok' | 'warn' | 'bad'; m: string } | null;
 
-function useAct() {
+export function useAct() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -37,7 +38,7 @@ function useAct() {
   };
   return { busy, msg, setMsg, act };
 }
-const Note = ({ msg, id }: { msg: Msg; id: string }) => (msg ? <div className={`alert ${msg.t} small`} role="status" data-testid={id}>{msg.m}</div> : null);
+export const Note = ({ msg, id }: { msg: Msg; id: string }) => (msg ? <div className={`alert ${msg.t} small`} role="status" data-testid={id}>{msg.m}</div> : null);
 
 // ---------------------------------------------------------------------------------------------
 // Új játék
@@ -116,6 +117,7 @@ function Item({ i, m, over }: { i: ItemView; m: GameMarketing; over: boolean }) 
       {i.problems.length > 0 && <div className="alert bad small" data-testid="mk-item-problems">{i.status === 'jovahagyva' ? 'Ne tedd ki, amíg ezt nem rendezitek: ' : 'Így nem mehet: '}{i.problems.map((p) => p.text).join('; ')}.</div>}
       {i.video && <ThreadVideo m={{ name: i.asset?.title ?? i.title, image: null, videos: [i.video], mainStore: null }} />}
       {i.asset && !i.video && <a href={i.asset.url} target="_blank" rel="noopener noreferrer" className="small" data-testid="mk-item-asset">{i.asset.kind === 'video' ? '🎬' : '🖼️'} {i.asset.title} ↗</a>}
+      {i.review && i.status !== 'kiteve' && <Link href={`/marketing/${m.profile.game_id}?n=videok`} className={`small ${i.review.verdict === 'mehet' ? 'b-ok' : 'b-warn'}`} data-testid="mk-item-review">🎬 {i.review.verdict ? `${VERDICTS[i.review.verdict]} – ${i.review.score} pont` : i.review.status === 'hiba' ? 'A videót nem sikerült megnézni' : 'A Claude még nézi a videót'} ›</Link>}
       {!i.asset && i.asset_brief && <div className="small" data-testid="mk-item-brief"><b>Ilyen anyag kellene:</b> {i.asset_brief}</div>}
       {mode !== 'edit' && (
         <details className="box" open={i.status === 'tervezet' || due} data-testid="mk-item-text">
