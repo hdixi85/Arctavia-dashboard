@@ -1451,10 +1451,10 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Pontozási statisztika (2026-12-24): `GET /api/ingest/scores?stat=1` (`src/lib/ps-stats.ts`; csak admin kulcsával, csak olvas; név, azonosító és bizalmas mérce nélkül): részpontonként hány pont ismeretlen / 0. Ezzel ellenőrizhetők Dani új súlyai (2026-12-24) és a határ valódi adaton, mielőtt véglegesek.
 - Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score).
 
-## 104. A levélben lévő videó- és Meta-linkek felismerése – munkaágon, még nem élesítve (2026-12-25)
+## 104. A levélben lévő videó- és Meta-linkek felismerése – élesben, PR #133 (2026-12-25)
 - Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
-- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`.
+- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`; vitest 1216/1216, e2e 903/903; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új „Linkek a levélben” szabály).
