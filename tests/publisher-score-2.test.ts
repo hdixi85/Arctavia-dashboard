@@ -66,7 +66,7 @@ const peer = (id: string, reviews: number | null, o: Partial<PeerData> = {}): Pe
 const ctx = (o: Partial<DeriveCtx> = {}): DeriveCtx => {
   const cal: Calibration = { steam: cal1(), quest: emptyCal() };
   return { model: 'premium', profile: 'premium', peers: [], game: null, claims: { priceUsd: null, wishlist: null, mau: null, payerPct: null, arppuMonthlyUsd: null }, cal,
-    anchors: { reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: null, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: null, f2pNet12mUsd: null, wishlist: null, profitHuf: null, profitPerHourHuf: null },
+    anchors: { peersPc: 1500, peersVr: 1500, reviewsSteam: cal.steam.reviewsMedian, reviewsQuest: null, netUsdSteam: cal.steam.netUsdMedian, netUsdQuest: null, f2pNet12mUsd: null, wishlist: null, profitHuf: null, profitPerHourHuf: null },
     qa: null, finance: null, capacityHoursMonth: 2, ...o };
 };
 
@@ -134,14 +134,14 @@ describe('számítás (tiszta függvények)', () => {
 
 describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', () => {
   it('piac adatból: 3+ használható összehasonlító játék értékelésszám-mediánja a saját mércéhez; régi és ingyenes kimarad', () => {
-    const r = derive(levelDims(9), ctx({ peers: [peer('1', 1000), peer('2', 3000), peer('3', 6000), peer('4', 99999, { ageYears: 9 }), peer('5', 80000, { free: true })] }));
+    const r = derive(levelDims(9), ctx({ anchors: { ...ctx().anchors, reviewsSteam: 1777 }, peers: [peer('1', 1000), peer('2', 3000), peer('3', 6000), peer('4', 99999, { ageYears: 9 }), peer('5', 80000, { free: true })] }));
     expect(sub(r, 'hasonlok_ertekeles')).toMatchObject({ rating: ratioRating(3000, 1500), source: 'adat' });
     expect(r.dims.piac).toMatchObject({ source: 'adat', derived: true });
     expect(r.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '3']);
     expect(r.facts.peers!.skipped.map((p) => p.why)).toEqual([expect.stringContaining('régebbi'), expect.stringContaining('ingyenes')]);
     expect(r.facts.piac!.derived).toBe(true);
-    // a jegyzetben nincs saját (bizalmas) szám
-    expect(JSON.stringify(r.dims.piac)).not.toContain('1500');
+    // a jegyzetben nincs saját (bizalmas) szám – a piaci mérce (peersPc) nem az
+    expect(JSON.stringify(r.dims.piac)).not.toContain('1777');
   });
 
   it('hasonló játékok (5. verzió): az első 3 leghasonlóbb számít, a többi tartalék; ha mind siker, a harmadik helyére gyengébb kerül', () => {
@@ -217,7 +217,7 @@ describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', 
   it('minőség kizárólag emberi QA-ból (a chat 10-ese nem számít); kritikus hiba → legfeljebb 4', () => {
     const r = derive(levelDims(10), ctx({ qa: { reports: 2, scoreMedian: 85, critical: 0 } }));
     expect(sub(r, 'qa')).toMatchObject({ rating: 9, source: 'adat', stage: 2 });   // 85/100 → 8,5 → 9
-    expect(r.dims.minoseg).toMatchObject({ rating: Math.round((9 * 14 + 7 * 6) / 20), source: 'adat' });   // a QA (14) és az első benyomás (6, legfeljebb 7) súlyozva
+    expect(r.dims.minoseg).toMatchObject({ rating: Math.round((9 * 19 + 7 * 6) / 25), source: 'adat' });   // a QA (19) és az első benyomás (6, legfeljebb 7) súlyozva
     expect(sub(derive(levelDims(2), ctx({ qa: { reports: 1, scoreMedian: 85, critical: 1 } })), 'qa').rating).toBe(4);
     expect(derive(levelDims(10), ctx()).dims.minoseg.rating).toBe(7);
     expect(sub(derive(levelDims(10), ctx()), 'qa').rating).toBeNull();
@@ -307,7 +307,8 @@ describe('adatbázissal: saját kalibráció, a chat összehasonlító játékai
     expect(calls.some((u) => u.includes('appreviews/9002'))).toBe(true);
     const s = (await latestScore(t.threadId))!;
     expect(s.rubricVersion).toBe(RUBRIC_VERSION);
-    expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: ratioRating(2000, 500), source: 'adat', weak: true });   // egyetlen saját játék → gyengébb bizonyíték
+    expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: ratioRating(2000, 6000), source: 'adat' });   // nem VR → PC-mérce (6000)
+    expect(s.facts.own!.anchors).toMatchObject({ peersPc: 6000 });
     expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_arany')).toMatchObject({ rating: 7, source: 'adat' });     // 90% pozitív (Steam „nagyon pozitív” sáv)
     expect(s.facts.peers!.skipped.map((x) => x.name)).toEqual(['Old Classic VR']);
     expect(s.facts.megterules!.stage).toBe('becsles');
@@ -370,7 +371,7 @@ describe('adatbázissal: saját kalibráció, a chat összehasonlító játékai
     const t = await rust();
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: aiDims(5) }] }, keyId);
     const b = (await psBriefs([t.threadId])).get(t.threadId)!;
-    expect(b).toMatchObject({ scoreMin: 18, scoreMax: 82, prescreen: 'adat_kell', threadId: t.threadId });
+    expect(b).toMatchObject({ scoreMin: 16.5, scoreMax: 83.5, prescreen: 'adat_kell', threadId: t.threadId });
     expect((await psBriefs([])).size).toBe(0);
     const g = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Rustwood Tactics', 'rustwood tactics') RETURNING id`))!.id;
     await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [t.threadId, g]);
@@ -379,11 +380,11 @@ describe('adatbázissal: saját kalibráció, a chat összehasonlító játékai
     await q(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source) VALUES ($1, 'x', '', '{}', 72, 90, 70, 'atment', 'app')`, [other]);
     expect((await psBriefsForGames([g])).get(g)).toMatchObject({ scoreMin: 72, threadId: other });     // a játék legjobb szála
     await q(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1`, [other]);
-    expect((await psBriefsForGames([g])).get(g)).toMatchObject({ scoreMin: 18, threadId: t.threadId });   // rejtett levelezés nem számít
+    expect((await psBriefsForGames([g])).get(g)).toMatchObject({ scoreMin: 16.5, threadId: t.threadId });   // rejtett levelezés nem számít
     const p = (await q1<{ id: string }>(`INSERT INTO projects (name, kind) VALUES ('Rust', 'asztalon') RETURNING id`))!.id;
     expect(await psBriefForProject(p)).toBeNull();
     await q(`UPDATE mail_threads SET project_id = $2 WHERE id = $1`, [t.threadId, p]);
-    expect(await psBriefForProject(p)).toMatchObject({ scoreMin: 18, threadId: t.threadId });
+    expect(await psBriefForProject(p)).toMatchObject({ scoreMin: 16.5, threadId: t.threadId });
   });
 
   it('a régi (1. lépés szerinti) pontot újra kéri a chattől', async () => {
@@ -419,7 +420,7 @@ describe('végső kapu, döntési kártya, felülbírálás, újraszámolás', (
     const s = (await latestScore(t.threadId))!;
     const g = await gateFor(t.threadId, s);
     expect(g.status).toBe('QA');
-    expect(g.items.find((i) => i.key === 'benchmark')!.ok).toBe(false);          // saját mérce nélkül nincs benchmark-pont
+    expect(g.items.find((i) => i.key === 'benchmark')!.ok).toBe(true);           // 3 hasonló játék + rögzített piac-mérce (7. szabályverzió) → adatból számolt piac
     await expect(decide(t.threadId, 'kell', 'Nagyon tetszik.', uid)).rejects.toMatchObject({ code: 'QA_GATE' });
     expect((await decide(t.threadId, 'tovabbi_adat', '', uid)).gate).toBe('QA');
     await decide(t.threadId, 'nem_kell', '', uid);
@@ -472,14 +473,14 @@ describe('végső kapu, döntési kártya, felülbírálás, újraszámolás', (
     expect(s.source).toBe('app');
     expect(subOf(s, 'qa')).toMatchObject({ rating: 9, source: 'adat' });
     expect(subOf(s, 'build')).toMatchObject({ rating: 10, source: 'adat' });                           // kipróbált build
-    // kézzel: piac 10×0,7 + 7×0,4 = 9,8; minőség 9×1,4 + 9×0,6 = 18; közönség 10×0,6 + 7×0,2 + 7×0,2 = 8,8; megtérülés (korai becslés 10) 9 + 7×0,3 = 11,1;
-    // platform 10; csapat 9×0,3 + 7×0,2 = 4,1; készültség 10×0,4 + 10×0,3 + 7×0,3 = 9,1; marketing 8×0,4 + 9×0,3 + 7×0,3 = 8 → 78,9; nyitott: trend 4, korábbi játékok 5, pesszimista 3
-    expect(s).toMatchObject({ scoreMin: 78.9, scoreMax: 90.9 });
-    expect(s.facts.stage).toEqual({ stage: 2, stageMin: 78.9, stageMax: 87.9, available: 97, threshold: 60 });
+    // kézzel: piac (VR-mérce 100: 10) 12 + 7×0,7 = 16,9; minőség 9×1,9 + 9×0,6 = 22,5; közönség 10×0,6 + 7×0,2 + 7×0,2 = 8,8; megtérülés (korai becslés 10) 6 + 7×0,2 = 7,4;
+    // platform 10; csapat 9×0,1 + 7×0,1 = 1,6; készültség 10×0,6 + 10×0,3 + 7×0,1 = 9,7; marketing 8×0,2 + 9×0,2 + 7×0,1 = 4,1 → 81; nyitott: trend 6, korábbi játékok 3, pesszimista 2
+    expect(s).toMatchObject({ scoreMin: 81, scoreMax: 92 });
+    expect(s.facts.stage).toEqual({ stage: 2, stageMin: 81, stageMax: 90, available: 98, threshold: 60, prop: null });
     expect(s.prescreen).toBe('atment');
     let g = await gateFor(t.threadId, s);
     expect(g.status).toBe('NEEDS_DATA');
-    expect(g.missing).toEqual(expect.arrayContaining(['Három pénzügyi forgatókönyv', 'Jogok és szerződéses kockázatok tisztázva (elvi szinten)', 'Publisher Score legalább 80']));
+    expect(g.missing).toEqual(expect.arrayContaining(['Három pénzügyi forgatókönyv', 'Jogok és szerződéses kockázatok tisztázva (elvi szinten)']));
     expect(g.items.find((i) => i.key === 'complete')!.ok).toBe(true);                // minden szempontra van legalább egy részpont
     await expect(decide(t.threadId, 'kell', '', uid)).rejects.toMatchObject({ code: 'REASON_REQUIRED' });
     const d = await decide(t.threadId, 'kell', 'Stratégiai cím, a pénzügyet utólag pótoljuk.', uid);
@@ -498,10 +499,10 @@ describe('végső kapu, döntési kártya, felülbírálás, újraszámolás', (
     expect(subOf(s, 'lefele')).toMatchObject({ rating: ratioRating(fin.pesszimista, 1_000_000), stage: 3 });
     g = await gateFor(t.threadId, s);
     expect(g.items.filter((i) => !i.ok).map((i) => i.key)).not.toContain('finance');
-    // profit és pesszimista is ≫ 1 000 000 Ft → 10 / 10: 78,9 + 3 = 81,9 (a hiányzó trend és korábbi játékok 0-nak számít a végleges pontban)
+    // profit és pesszimista is ≫ 1 000 000 Ft → 10 / 10: 81 + 2 = 83 (a hiányzó trend és korábbi játékok 0-nak számít a végleges pontban)
     expect([subOf(s, 'profit').rating, subOf(s, 'lefele').rating]).toEqual([10, 10]);
-    // adatbizalom (részpontonként): ismert 91 pont → 36,4; minőség 35 × 78,35 / 91 = 30,1; friss bolti adat 25 → 91,5 → 92
-    expect(s).toMatchObject({ scoreMin: 81.9, scoreMax: 90.9, trust: 92 });
+    // adatbizalom (részpontonként): ismert 91 pont → 36,4; minőség 35 × 83,05 / 91 = 31,9; friss bolti adat 25 → 93,3 → 93
+    expect(s).toMatchObject({ scoreMin: 83, scoreMax: 92, trust: 93 });
     expect(g.status).toBe('DONTESRE_KESZ');
     expect(g.missing).toEqual([]);
     expect((await decide(t.threadId, 'kell', '', uid)).against).toBe(false);
@@ -520,9 +521,9 @@ describe('végső kapu, döntési kártya, felülbírálás, újraszámolás', (
     await qaReport(gid, 2);
     await rescoreDue(10);
     const s = (await latestScore(t.threadId))!;
-    // chat 36 pont × 0,2 = 7,2; QA 2 × 1,4 = 2,8; build (kipróbálva) 4; a hasonló játékok 90%-os pozitív aránya 7 × 0,4 = 2,8 → 16,8;
-    // a félúti lépcsőben nyitott 97 − 36 − 14 − 4 − 4 = 39 → legjobb eset 55,8 < 60
-    expect(s.facts.stage).toEqual({ stage: 2, stageMin: 16.8, stageMax: 55.8, available: 97, threshold: 60 });
+    // chat 21 pont × 0,2 = 4,2; hasonló játékok 2000 értékeléssel a 6000-es PC-mércéhez 1 × 1,2; QA 2 × 1,9 = 3,8; build (kipróbálva) 6; 90%-os pozitív arány 7 × 0,7 = 4,9 → 20,1;
+    // a félúti lépcsőben nyitott 98 − 21 − 12 − 19 − 6 − 7 = 33 → legjobb eset 53,1 < 60
+    expect(s.facts.stage).toEqual({ stage: 2, stageMin: 20.1, stageMax: 53.1, available: 98, threshold: 60, prop: null });
     expect(s.prescreen).toBe('nem_ment_at');
   });
 
