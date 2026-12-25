@@ -1499,4 +1499,4 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - `rescoreScoutDue` (worker): a 6-os verziójú pontot és a beállítás-változást az app Claude nélkül számolja újra, csak változatlan bolti adatnál, és csak ha egyetlen korábban ismert részpont sem veszne el; különben a Claude pontozza újra.
 - A Claude a válaszban látja az eredményt (`screen`, `screenText`); a régi 45 / 60 ajánlás helyett. A sorrendező (`scout-rank.ts`) nem változott.
 - A megjelenítés a UI-szálon készül (alapnézet: átmentek; külön „Még elemzés alatt”); addig a képernyőn semmi nem változik. Migráció nincs.
-- Teszt: `tests/scout-vr.test.ts` (5 új).
+- Teszt: `tests/scout-vr.test.ts` (5 új); vitest 1253/1253, e2e 901/901; mutáció 7/8 (a 8. nem hiány: ugyanazt a verzió-feltételt a `rescoreGame` is ellenőrzi).
