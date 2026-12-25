@@ -19,7 +19,7 @@ export default async function Page() {
   const v = JSON.parse(JSON.stringify(await releaseOverview(admin))) as Awaited<ReturnType<typeof releaseOverview>>;
   return (
     <>
-      <TopBar title="Játékok" tabs={projectTabs('jatekok')} subs={gameSubs('megjelenes')} />
+      <TopBar title="Játékok" tabs={projectTabs(u, 'jatekok')} subs={gameSubs('megjelenes')} />
       <div className="stack" style={{ gap: 10 }}>
         <div className="card small tiny muted">
           A saját és a tárgyalt (levelezésben, projektben vagy Publisher Score-ral szereplő) játékok, amelyeknek van bolti linkje és ismert a megjelenési napja.

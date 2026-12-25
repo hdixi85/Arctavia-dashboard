@@ -1,5 +1,5 @@
 import { TopBar } from '@/components/TopBar';
-import { maTabs } from "@/components/HubTabs";
+import { maTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { canEdit, hasArea } from '@/lib/permissions';
 import { assignees, flowCounts, FLOWS, listFlow, maskMailTask, type TaskFlow } from '@/lib/tasks';
@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   const tabs = FLOWS.map((f) => ({ href: `/feladatok?n=${f}`, label: `${TAB[f]} · ${counts[f]}`, active: view === f, testid: `tab-${f}` }));
   return (
     <>
-      <TopBar title="Feladatok" tabs={maTabs('feladatok')} subs={tabs} />
+      <TopBar title="Feladatok" tabs={maTabs(user, 'feladatok')} subs={tabs} />
       <TasksBoard key={view} view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
         me={user.id} canEdit={canEdit(user)} mayAssign={mayAssign} />
       {suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}

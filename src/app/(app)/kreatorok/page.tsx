@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Cre
   ]);
   return (
     <>
-      <TopBar title="Creatorok" tabs={mktTabs('creatorok')} subs={creatorSubs('lista')} />
+      <TopBar title="Creatorok" tabs={mktTabs(u, 'creatorok')} subs={creatorSubs('lista')} />
       <CreatorMonthlyCard reports={JSON.parse(JSON.stringify(monthly))} open={sp.havi === '1'} />
       <CreatorsBoard canRefresh={canSendMail(u)} sp={sp} data={JSON.parse(JSON.stringify(r))} games={games} youtube={!!youtubeKey()} templates={templates.map((t) => ({ id: t.id, name: t.name }))}
         refresh={{ lastSuccessAt: refresh.lastSuccessAt, pending: refresh.pending, requested: !!refresh.requestedAt }} />

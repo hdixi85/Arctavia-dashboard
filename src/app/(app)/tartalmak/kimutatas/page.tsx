@@ -20,7 +20,7 @@ export default async function Page() {
   const maxWeek = Math.max(1, ...a.weeks.map((w) => w.views ?? 0));
   return (
     <>
-      <TopBar title="Tartalmak" tabs={mktTabs('tartalmak')} subs={contentSubs('szamok')} />
+      <TopBar title="Tartalmak" tabs={mktTabs(u, 'tartalmak')} subs={contentSubs('szamok')} />
       <div className="stack" data-testid="content-stats">
         <div className="tiny muted">Minden szám a mentett mérésekből (a platform hivatalos adata vagy kézi beírás). Amit nem mértünk, az „—”, nem nulla; becslés nincs.</div>
 

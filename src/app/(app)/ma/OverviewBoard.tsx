@@ -32,23 +32,23 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
   const [msg, setMsg] = useState('');
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
-  // „További infók”: alapból becsukva; „Van új?” után kinyílik, hogy a friss összefoglaló-táblázat látszódjon
+  // „További infók”: alapból becsukva; a „Frissítés most” után (API-mód) kinyílik, hogy a friss összefoglaló-táblázat látszódjon
   const [moreOpen, setMoreOpen] = useState(false);
   const k = data.kpis;
   // „OK mindegyik”: minden válaszra váró levelezés kész, kockázat nélküli tervezete (a szerver számolja, nem csak a látható 20 kártyából)
   const ready = data.ready ?? { ids: [], total: 0 };
   const ub = data.unread;
 
-  // „Van új?”: szinkron + összefoglaló az új levelekről (erősebb AI, a teljes előzményből) – csak erre a gombra fut
+  // „Frissítés most”: szinkron + a Claude indítása (külső mód) vagy összefoglaló az új levelekről (API-mód) – az oldal egyetlen frissítés-gombja
   const sync = async () => {
-    setSyncing(true); setMsg('Átnézem az új leveleket a teljes előzménnyel… (kb. 20–60 mp)');
-    const r = await api<{ error?: string; items?: unknown[]; skipped?: number; aiPaused?: string; syncError?: string; external?: boolean }>('/api/briefing', 'POST', {});
+    setSyncing(true); setMsg('Átnézem az új leveleket…');
+    const r = await api<{ error?: string; newMessages?: number; busy?: boolean; skipped?: number; aiPaused?: string; syncError?: string; external?: boolean; chat?: { text: string } }>('/api/briefing', 'POST', {});
     setSyncing(false);
-    if (r.ok) setMoreOpen(true);
-    setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.')
-      : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : '',
-         r.data.aiPaused ? `A táblázat a postafiók szerint frissült, de AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
-         r.data.external ? 'A postafiók frissült. Az összefoglalót és a választerveket a chat (Claude) írja: hétköznap 7:40 és 17:40 között kétóránként magától, vagy azonnal, ha a chatben azt írod: „Van új?”.' : '',
+    if (r.ok && !r.data.external) setMoreOpen(true);
+    setMsg(!r.ok ? (r.data?.error ?? 'Nem sikerült a frissítés.')
+      : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : r.data.busy ? 'Épp fut egy szinkron – pár másodperc múlva frissül.' : `Kész${r.data.newMessages ? `: ${r.data.newMessages} új levél` : ', nincs új levél'}.`,
+         r.data.chat?.text ?? '',
+         r.data.aiPaused ? `AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
          r.data.skipped ? `${r.data.skipped} további levél a Levelekben.` : ''].filter(Boolean).join(' '));
     router.refresh();
   };
@@ -70,7 +70,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
   const nrTotal = nr.reduce((x, r) => x + r.n, 0);
   const more = [data.negatives.length ? `${data.negatives.length} negatív fejlemény` : '', (data.competitorAlerts?.length ?? 0) ? `${data.competitorAlerts!.length} versenytárs-változás` : ''].filter(Boolean);
 
-  // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
+  // Dani 2026-12-25 (menü 2. lépés): csempék → frissítés → rád vár („Minden OK” felül) → a Claude intézi (becsukva) → kiemelt lehetőségek → hírek és összefoglalók
   return (
     <div className="stack" data-testid="overview">
       <div className="kpis" data-testid="kpis">
@@ -83,10 +83,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
           ? <Link href="/feladatok?n=ember" className={`kpi ${tasks.overdue ? 'r' : tasks.mine ? 'o' : ''}`} data-testid="ma-tasks"><b>{tasks.mine}</b><span>saját feladat{tasks.overdue > 0 && <em className="kpi-per b-bad" data-testid="ma-tasks-overdue">{tasks.overdue} lejárt</em>}</span></Link>
           : tile('projekt')}
       </div>
-      {/* második sor (Dani 2026-12-18): utolsó 7 nap – új talált játék, új talált creator, kiment tartalom */}
-      {/* Dani 2026-12-23: a projekt-hír a kiment tartalom helyén (az a Tartalmak oldalon van); ha felül nincs feladat-csempe, marad a régi elrendezés */}
-      <div className="row" style={{ gap: 6 }}>{syncState && <SyncStatusLine s={syncState} />}<span className="spacer" />
-        <button className="btn primary small" disabled={syncing} onClick={sync} data-testid="ov-sync">{syncing ? "Átnézem…" : "Van új?"}</button></div>
+      {syncState && <SyncStatusLine s={syncState} busy={syncing} onRefresh={sync} />}
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
@@ -104,7 +101,8 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       {mine.length === 0 && <p className="empty">{k.decisions > k.projectDecisions ? 'A levelek a Levelekben vannak.' : 'Most egy levél sem vár rád.'}</p>}
       {mine.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {k.claude > 0 && <details className="card small" data-testid="ov-claude"><summary><b>A Claude intézi ({k.claude})</b> <span className="muted">– nincs vele teendőd</span></summary>
-        <div className="stack" style={{ marginTop: 8 }}>{claudes.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}</div></details>}
+        <div className="stack" style={{ marginTop: 8 }}>{claudes.map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
+          <Link href="/ma/lista/claude" className="lnk small" data-testid="ov-claude-list">Mind a {k.claude} levél ›</Link></div></details>}
       {(data.itemsTotal ?? 0) > data.items.length && <Link href="/levelek?f=dontes" className="lnk small" data-testid="ov-more-items">További {(data.itemsTotal ?? 0) - data.items.length} a Levelekben ›</Link>}
 
       {data.featured.length > 0 && <>
@@ -112,7 +110,8 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
         <FeaturedGames items={data.featured} total={data.featuredTotal} />
       </>}
 
-      <div className="sec">Hírek és összefoglalók</div>
+      <div className="sec" data-testid="kpis-news-title">Hírek és összefoglalók <span className="tiny muted">(tájékoztatás, nem külön teendők)</span></div>
+      {/* Dani 2026-12-23: a projekt-hír a kiment tartalom helyén (az a Tartalmak oldalon van); ha felül nincs feladat-csempe, marad a régi elrendezés */}
       <div className="kpis kpis-week" data-testid="kpis-week">
         {NEWS_KINDS.map((kind) => (
           <Link key={kind} href={`/ma/lista/${kind}`} className={`kpi ${KN[kind][1]}`} data-testid={`kpi-${kind}`}><b>{KN[kind][0]}</b><span>{KPI_INFO[kind].label}{KPI_INFO[kind].period && <em className="kpi-per">{KPI_INFO[kind].period}</em>}</span></Link>

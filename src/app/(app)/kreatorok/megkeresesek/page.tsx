@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const items = s === 'gond' ? all.filter((d) => d.status === 'sikertelen' || d.status === 'ellenorizendo' || d.status === 'visszapattant') : all;
   return (
     <>
-      <TopBar title="Creatorok" tabs={mktTabs('creatorok')} subs={creatorSubs('megkeresesek')} />
+      <TopBar title="Creatorok" tabs={mktTabs(u, 'creatorok')} subs={creatorSubs('megkeresesek')} />
       <OutreachBoard items={JSON.parse(JSON.stringify(items))} games={games} stats={JSON.parse(JSON.stringify(stats))} from={cfg.fromAddress} filter={s} writing={writing} canSend={canSendMail(u)} />
     </>
   );

@@ -58,8 +58,8 @@ export function TopBar({ title, back, children, tabs, subs }: {
             {Children.toArray(children).length > 0 && <div className="hero-actions">{children}</div>}
           </div>
         </header>
-        {tabs && <TopTabs tabs={tabs} />}
-        {subs && <SubTabs tabs={subs} />}
+        {tabs && tabs.length > 1 && <TopTabs tabs={tabs} />}
+        {subs && subs.length > 1 && <SubTabs tabs={subs} />}
       </>
     );
   }

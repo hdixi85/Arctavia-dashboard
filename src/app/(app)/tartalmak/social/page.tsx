@@ -38,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ];
   return (
     <>
-      <TopBar title="Social Inbox" tabs={mktTabs('social')} />
+      <TopBar title="Social" tabs={mktTabs(u, 'social')} />
       <div className="stack" data-testid="social">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <Link href="/tartalmak/social/fiokok" className="chip2" data-testid="social-accounts-link">Fiókok ({accounts.length})</Link>

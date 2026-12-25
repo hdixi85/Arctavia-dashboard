@@ -205,9 +205,10 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
 
 
 /** „Van új?”: előbb szinkron, aztán az olvasatlan, válaszra váró szálak (legfeljebb 12) – párhuzamosan, 3-asával. */
-export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string; external?: boolean }> {
+export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string; external?: boolean; newMessages?: number; busy?: boolean }> {
   let syncError: string | undefined;
-  try { await syncInbox(); } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
+  let sync: { newMessages?: number; busy?: boolean } = {};
+  try { const r = await syncInbox(); sync = { newMessages: r.newMessages, busy: r.busy }; } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
   const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.unread AND t.state = 'valaszra_var' AND NOT t.internal
     ORDER BY t.last_message_at DESC LIMIT $1`, [MAX_ITEMS + 1]);
   const ids = rows.slice(0, MAX_ITEMS).map((r) => r.id);
@@ -216,13 +217,13 @@ export async function buildBriefing(userId: string): Promise<{ id: string; items
   if (externalActive()) {
     // külső AI mód: az összefoglalót a chat írja (reggel magától, vagy ha a chatben szólsz) – itt csak a postafiók frissül
     const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'Postafiók frissítve', ids]);
-    return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), external: true, syncError };
+    return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), external: true, syncError, ...sync };
   }
   if (aiProvider().name !== 'demo') {
     const gate = await aiGate('van_uj');
     if (!gate.ok) {
       const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'AI nélkül frissítve', ids]);
-      return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), aiPaused: gate.message, syncError };
+      return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), aiPaused: gate.message, syncError, ...sync };
     }
   }
   const items: BriefItem[] = [];
@@ -236,7 +237,7 @@ export async function buildBriefing(userId: string): Promise<{ id: string; items
   const headline = items.length ? `${items.length} új olvasatlan levél, ${projects} projektről.` : 'Nincs új, válaszra váró olvasatlan levél.';
   const b = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, headline, items.map((x) => x.threadId)]);
   await audit({ userId, action: 'briefing_built', entityType: 'briefing', entityId: b!.id, details: { items: items.length } });
-  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS), syncError };
+  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS), syncError, ...sync };
 }
 
 /** A Ma oldal „Van új?” táblázata – ÉLŐ, a postafiók aktuális állapota szerint (nem csak a gombnyomáskori pillanatkép):

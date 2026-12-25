@@ -19,7 +19,7 @@ export function BriefingCard({ b }: { b: { id: string; created_at: string; headl
               <td><Link className="lnk" href={x.gameId ? `/jatekok/${x.gameId}` : `/levelek/${x.threadId}`}>{x.gameName ?? x.subject}</Link></td>
               <td style={{ color: PRIO[x.priority][1], fontWeight: 600 }}>{PRIO[x.priority][0]}</td>
               <td>{x.waitingFor === 'Elküldve' ? <b className="b-ok">Megválaszolva / továbbítva</b> : x.needsReply ? x.suggestedAction : <span className="muted">{x.waitingFor || 'Most nem kell válasz.'}</span>}
-                {x.stale && <div className="tiny b-warn">Közben új levél jött – nyomd meg újra a „Van új?”-at.</div>}
+                {x.stale && <div className="tiny b-warn">Közben új levél jött – nyomd meg a „Frissítés most” gombot.</div>}
                 {x.draftEdited && <div className="tiny muted">A kézzel szerkesztett tervezeted maradt meg.</div>}</td>
             </tr>))}</tbody></table></div>}
       {b.items.filter((x) => x.isNewGame || x.metrics.length || x.warnings.length).map((x) => (

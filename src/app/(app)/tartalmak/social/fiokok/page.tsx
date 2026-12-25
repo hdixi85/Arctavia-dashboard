@@ -21,9 +21,9 @@ export default async function Page() {
   ]);
   return (
     <>
-      <TopBar title="Social Inbox – fiókok" back="/tartalmak/social" tabs={mktTabs('social')} />
+      <TopBar title="Social – fiókok" back="/tartalmak/social" tabs={mktTabs(u, 'social')} />
       <div className="stack" data-testid="social-accounts">
-        <div className="row" style={{ gap: 6 }}><Link href="/tartalmak/social" className="chip2">← Social Inbox</Link></div>
+        <div className="row" style={{ gap: 6 }}><Link href="/tartalmak/social" className="chip2">← Social</Link></div>
         <SocialAccounts accounts={JSON.parse(JSON.stringify(accounts.map((a) => ({ ...a, caps: accountCaps(a) }))))} admin={isAdmin(u)} games={games}
           people={people.map((p) => ({ id: p.id, name: p.name }))} hasYoutubeKey={socialHasYoutubeKey()} />
       </div>

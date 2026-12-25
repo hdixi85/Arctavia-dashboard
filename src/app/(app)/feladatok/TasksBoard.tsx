@@ -16,7 +16,7 @@ type Ev = { id: number; kind: string; from_value: string | null; to_value: strin
 const STATUS: [string, string][] = [['uj', 'Új'], ['folyamatban', 'Folyamatban'], ['review', 'Átnézésre'], ['blokkolt', 'Elakadt'], ['kesz', 'Kész'], ['elutasitott', 'Elutasítva']];
 const PRIO: [string, string][] = [['magas', 'Magas'], ['kozepes', 'Közepes'], ['alacsony', 'Alacsony']];
 const KIND: [string, string][] = [['feladat', 'Feladat'], ['adatbekeres', 'Adatbekérés'], ['qa', 'QA'], ['bug', 'Hiba (bug)'], ['fejlesztesi_javaslat', 'Fejlesztési javaslat'], ['dontes_elokeszites', 'Döntés-előkészítés']];
-const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat', social: 'Social Inbox', hang: 'hangasszisztens' };
+const SRC: Record<string, string> = { kezi: 'kézi', level: 'levél', projekt: 'projekt', versenytars: 'versenytárs-elemzés', qa: 'QA', chat: 'chat', social: 'Social', hang: 'hangasszisztens' };
 const EV: Record<string, string> = { letrehozva: 'Létrehozva', statusz: 'Státusz', felelos: 'Felelős', hatarido: 'Határidő', prioritas: 'Prioritás', megjegyzes: 'Megjegyzés',
   ora: 'Tényleges óra', becsles: 'Becsült óra', fugges: 'Függés', cim: 'Cím', indok: 'Indok módosítva', tipus: 'Típus', elakadas: 'Elakadás oka', torolve: 'Törölve', divizio: 'Divízió' };
 const lbl = (list: [string, string][], v: string | null) => list.find((x) => x[0] === v)?.[1] ?? v ?? '—';

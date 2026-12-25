@@ -60,7 +60,7 @@ table { overflow-wrap: normal; }   /* a táblázat inkább görgessen, mint hogy
 .mailcard .sugg { background: var(--bg); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.45; }
 .field { display: grid; gap: 4px; }
 .field label, .lbl { font-size: 13px; color: var(--muted); }
-input[type=text], input[type=email], input[type=password], input[type=datetime-local], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=url], input[type=search], input[type=tel], input[type=month], input[type=datetime-local], select, textarea {
   width: 100%; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
 textarea { min-height: 220px; line-height: 1.5; resize: vertical; }
 .msg { border-left: 3px solid var(--line); padding: 4px 0 4px 10px; }
@@ -624,8 +624,15 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 [data-testid=overview] .kpi { align-content: start; }
 
 /* Alnézetek a fülek alatt */
-.subtabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.subtabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; margin-bottom: 8px; }
 .subtabs::-webkit-scrollbar { display: none; }
 .subtabs a { flex: 0 0 auto; display: flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--surface); color: var(--sub); text-decoration: none; font-size: 14px; }
 .subtabs a[aria-current="page"] { background: var(--soft); color: var(--brand); font-weight: 700; }
 .toptabs + .subtabs { margin-top: 10px; }
+
+/* Beállítások: összecsukható szakaszok (2026-12-25) */
+.set-sec > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }
+.set-sec > summary::-webkit-details-marker { display: none; }
+.set-sec > summary::after { content: '›'; margin-left: auto; font-size: 22px; line-height: 1; color: var(--sub); transform: rotate(90deg); transition: transform .15s; }
+.set-sec[open] > summary::after { transform: rotate(-90deg); }
+.set-sec > summary .section-title { margin: 0; }

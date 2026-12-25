@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import type { Area, Role } from '@/lib/permissions';
@@ -32,16 +32,18 @@ export function MenuButton({ withName = false }: { withName?: boolean }) {
 export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
+  const view = useSearchParams().get('nezet');
   useEffect(() => {
     const show = () => setOpen(true);
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener(OPEN_EVENT, show); window.addEventListener('keydown', esc);
     return () => { window.removeEventListener(OPEN_EVENT, show); window.removeEventListener('keydown', esc); };
   }, []);
-  useEffect(() => { setOpen(false); }, [path]);
+  useEffect(() => { setOpen(false); }, [path, view]);
   if (!open) return null;
   const groups = groupsFor(areas, role);
-  const isOn = (href: string) => path === href;
+  // a Kereső a Játékok oldal egyik nézete (?nezet=uj) – a kettő közül csak az egyik lehet aktív
+  const isOn = (href: string) => (path === '/jatekok' && view === 'uj' ? href === '/jatekok?nezet=uj' : path === href);
   return (
     <div className="sheet-bg appmenu-bg" onClick={() => setOpen(false)}>
       <nav className="appmenu" role="dialog" aria-modal="true" aria-label="Menü" data-testid="app-menu" onClick={(e) => e.stopPropagation()}>

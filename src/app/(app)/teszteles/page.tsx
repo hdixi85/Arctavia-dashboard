@@ -58,7 +58,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     : 'éles – kiosztáskor (kulcsnál a kiadáskor) a főüzenet a beállított csatornába megy, és a tesztelőt @-tal megjelölöm.';
   return (
     <>
-      <TopBar title="Tesztelés" tabs={projectTabs('teszteles')} />
+      <TopBar title="Tesztelés" tabs={projectTabs(u, 'teszteles')} />
       <div className="stack">
       <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />
       <QaBoard inbox={JSON.parse(JSON.stringify(inbox))} testers={testers} games={games} keys={JSON.parse(JSON.stringify(keys))} admin={isAdmin(u)}

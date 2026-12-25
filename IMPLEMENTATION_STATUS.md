@@ -1481,3 +1481,13 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - **Becslés a valódi 72 játékon:** a Windows-szabály nélkül 18 menne át; azzal kb. 15 (10–18 között, mert a statisztikából nem látszik, melyik játéknál van csak Windows-build). Legrosszabb esetben 4 játék esne ki biztosan; ezek elutasítása sem megy ki magától (`build_kiprobalatlan`).
 - **VR elöl, nem VR magasabb határral** (Dani 2026-12-25, az állapotlista-szálon át: „1. Minden VR szamit 2. Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”): a PC-s VR is VR; nem VR-játékot ezért nem utasítunk el. A magasabb határ száma még nincs eldöntve, **nincs beépítve**. Mérés a 72 levélből jött játékon (52 nem VR, 7 VR, 13 ismeretlen platform; Windows-szabály nélkül – mindenhol csak Windows-build): nem VR átjutna 45-nél 15–8, 48-nál 8–4, 50-nél 7–3, 52-nél 4–1, 55-nél 3–1, 60-nál 0. A Platform szempont (nem VR 6, VR 10) már ad kb. 7–8 pont hátrányt az arányos pontban.
 - Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9. vitest 1236/1236, e2e 901/901 (a main PR #136-tal együtt).
+
+## 107. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
+- Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
+- **Fülek** (`src/components/HubTabs.ts`): Ma = Teendők · Feladatok · Csapat; Projektek = Projektek · Játékok · Kereső · Tesztelés; Marketing = Creatorok · Heti csomag · Tartalmak · Social. Alattuk alnézetek. Egy csoport minden oldalán ugyanaz a sor, a cím = a fül neve, ahol fülsor van, ott nincs vissza nyíl. Csak az látszik, amihez a szerepnek joga van.
+- **Lenyíló menü** (`nav.ts`): ugyanazok az oldalak ugyanazzal a névvel; az alnézetek a segédszövegben. Az alsó menü nem változott.
+- **Ma oldal**: csempék → egy „Frissítés most” gomb (a „Van új?” megszűnt; a `/api/briefing` most a Claude-ot is indítja) → „Rád vár” → „A Claude intézi” becsukva → kiemelt lehetőségek → hírek és összefoglalók.
+- **Levél oldal**: egy törlés (További műveletek) és egy lezárás („Nincs válasz” az alsó sávban).
+- **Beállítások**: a hosszú szakaszok összecsukva (`Sec.tsx`); a rájuk mutató link kinyitja őket; hibánál a „Háttérfolyamatok állapota” magától nyitva.
+- Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
+- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal).

@@ -17,7 +17,7 @@ export default async function Page() {
     isAdmin(u) ? q<{ id: string; name: string }>(`SELECT g.id, g.name FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars' AND NOT EXISTS (SELECT 1 FROM marketing_profiles p WHERE p.game_id = g.id) ORDER BY g.name LIMIT 500`) : []]);
   return (
     <>
-      <TopBar title="Heti csomag" tabs={mktTabs('csomag')} />
+      <TopBar title="Heti csomag" tabs={mktTabs(u, 'csomag')} />
       <div className="stack" data-testid="marketing">
         {rows.length === 0 && <div className="card muted" data-testid="mk-empty">Még nincs játék a marketingben.{isAdmin(u) ? ' Vedd fel lent az elsőt.' : ''}</div>}
         {rows.map((r) => (

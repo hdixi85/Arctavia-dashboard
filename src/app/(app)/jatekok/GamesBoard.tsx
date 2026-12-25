@@ -55,7 +55,7 @@ function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; r
   );
 }
 
-export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, outreachWaiting = 0 }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts; outreachWaiting?: number;
+export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
   excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
   sources: Source[]; projSettings?: ProjSettings | null }) {
   const router = useRouter();
@@ -139,7 +139,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           ))}
         </section>
       ) : <>
-        <div className="section-title">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
+        <div className="section-title">{scoutView ? 'Kereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
         {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
         <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} canOutreach={isAdmin} />
         {cards.length > TOP_N && (

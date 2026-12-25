@@ -1,6 +1,6 @@
 import { TopBar } from '@/components/TopBar';
 import { projectTabs, gameSubs, scoutSubs } from '@/components/HubTabs';
-import { currentUser } from '@/lib/auth';
+import { requirePageUser } from '@/lib/auth';
 import { q, q1 } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
 import { listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutFilter, type WatchFilter } from '@/lib/games';
@@ -29,7 +29,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     openMergeSuggestions(),
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
       `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`),
-    currentUser(),
+    requirePageUser(),
     q1<{ nyitott: number; erdekel: number; nem_erdekel: number; kizart: number }>(`SELECT
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('nyitott')}) AS nyitott,
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('erdekel')}) AS erdekel,
@@ -39,20 +39,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       ? q<{ source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string }>(`SELECT source, ext_id, name, url, reason, detail, seen_at FROM scout_excluded ORDER BY seen_at DESC, name LIMIT 200`)
       : Promise.resolve([]),
   ]);
-  const cards0 = await gameCards(games, !!user && hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
+  const cards0 = await gameCards(games, hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
   // Projektkereső: alapból a Projekt-pont szerint (a legjobb elöl); a kifejezetten kért rendezés (legújabb stb.) marad
   const cards = scoutView && !sp.sort ? [...cards0].sort((a, b) => (b.scout?.project.total ?? -1) - (a.scout?.project.total ?? -1)) : cards0;
-  const projSettings = scoutView && user?.role === 'admin' ? await getProjSettings() : null;
+  const projSettings = scoutView && user.role === 'admin' ? await getProjSettings() : null;
   // mentett szűrők (V1.8 2.): a mostani szűrő-paraméterek, személyenként
   const current = cleanQuery('jatekok', sp);
-  const saved = user ? await listSaved(user.id, 'jatekok') : [];
+  const saved = await listSaved(user.id, 'jatekok');
   // proaktív fejlesztő-megkeresés: jóváhagyásra váró levelek száma (csak admin)
-  const outreachWaiting = user?.role === 'admin' ? (await devOutreachCounts()).waiting : 0;
+  const outreachWaiting = scoutView && user.role === 'admin' ? (await devOutreachCounts()).waiting : 0;
   return (
     <>
-      <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs('talalat') : gameSubs('mind')} />
-      {user && <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />}
-      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user?.role === 'admin'} canDecide={!!user && (user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} outreachWaiting={outreachWaiting} />
+      <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(user, scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs(user, 'talalatok', { talalatok: counts?.nyitott, varo: outreachWaiting }) : gameSubs('osszes')} />
+      <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />
+      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { nyitott: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
     </>
   );
 }
