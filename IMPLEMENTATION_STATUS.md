@@ -1481,3 +1481,12 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - **Becslés a valódi 72 játékon:** a Windows-szabály nélkül 18 menne át; azzal kb. 15 (10–18 között, mert a statisztikából nem látszik, melyik játéknál van csak Windows-build). Legrosszabb esetben 4 játék esne ki biztosan; ezek elutasítása sem megy ki magától (`build_kiprobalatlan`).
 - **VR elöl, nem VR magasabb határral** (Dani 2026-12-25, az állapotlista-szálon át: „1. Minden VR szamit 2. Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”): a PC-s VR is VR; nem VR-játékot ezért nem utasítunk el. A magasabb határ száma még nincs eldöntve, **nincs beépítve**. Mérés a 72 levélből jött játékon (52 nem VR, 7 VR, 13 ismeretlen platform; Windows-szabály nélkül – mindenhol csak Windows-build): nem VR átjutna 45-nél 15–8, 48-nál 8–4, 50-nél 7–3, 52-nél 4–1, 55-nél 3–1, 60-nál 0. A Platform szempont (nem VR 6, VR 10) már ad kb. 7–8 pont hátrányt az arányos pontban.
 - Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9. vitest 1236/1236, e2e 901/901 (a main PR #136-tal együtt).
+
+## 107. Első szűrés: nem VR-játéknak 50 a határ, VR-nek marad 45 – munkaágon, még nem élesítve (2026-12-25)
+Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”, majd „Igen” az 50-es határra.
+- Csak az első szűrésnél. VR = bármilyen VR (Quest, PC-s VR, PS VR2); nem VR és ismeretlen platform = 50. Ha kiderül, hogy VR, az app magától 45-re vált. Ha az admin felülbírálta a Platform pontját, az dönt (7 vagy több = VR).
+- Elutasítás továbbra is csak akkor, ha a legjobb eset sem éri el a közös 45-öt. 45 és 50 között „adat kell”, nem elutasítás.
+- Beállítások → Projektek → Publisher Score: „Első szűrés küszöbe – nem VR- és ismeretlen platformú játék” (csak admin). Sorrend: VR ≤ nem VR ≤ félúti ≤ végső.
+- Migráció 121: az app magától újraszámol, a Claude nem kap új munkát, levél nem megy ki tőle.
+- Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
+- Teszt: `tests/publisher-score-7.test.ts`.
