@@ -22,7 +22,7 @@ export function ExternalAi({ mode, keys }: { mode: 'kulso' | 'api'; keys: Key[] 
     <div className="stack small" data-testid="external-ai">
       <div><b>AI-mód: {mode === 'kulso' ? 'Külső (chat) – az app nem hív API-t' : 'Az app hívja az API-t (költségkerettel)'}</b></div>
       <div className="tiny muted">Külső módban az összefoglalót, a választerveket és a creator-keresést a chat (Claude) készíti a Claude-előfizetésed keretéből, és a betöltési kulccsal tölti be ide.
-        Az app ilyenkor szabályalapon sorolja be a leveleket; API-költség nincs. Levelet a chat nem küld – kiküldeni továbbra is csak itt, jóváhagyással lehet.</div>
+        Az app ilyenkor szabályalapon sorolja be a leveleket; API-költség nincs. Levelet a chat nem küld – az app küldi: a bekapcsolt önálló témákban magától, minden mást a te jóváhagyásoddal.</div>
       <div className="row" style={{ gap: 6 }}>
         {mode === 'api'
           ? <button className="btn small" onClick={() => call({ mode: 'kulso' }, 'Külső mód bekapcsolva – az app nem hív AI-t.')} data-testid="mode-kulso">Átváltás külső (chat) módra</button>

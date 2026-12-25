@@ -15,7 +15,7 @@ export const ROLES: Role[] = ['admin', 'csapattag', 'kozremukodo', 'olvaso', 'te
 export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', csapattag: 'Csapattag', kozremukodo: 'Közreműködő', olvaso: 'Olvasó', tesztelo: 'Tesztelő' };
 export const ROLE_DESC: Record<Role, string> = {
   admin: 'mindent lát és csinál, beállítások és felhasználók is',
-  csapattag: 'levelek, projektek, játékok, creatorok; válaszol és küld; beállítást és tesztkulcsot nem lát',
+  csapattag: 'levelek, projektek, játékok, creatorok; válaszol és küld; tesztkulcsot kezel (csak az utolsó 4 karaktert látja); felhasználót és bizalmas eladási adatot nem lát',
   kozremukodo: 'csak Játékok és Creatorok; szerkeszt, piszkozatot ír; e-mailt nem küld, leveleket nem lát',
   olvaso: 'csak a kiválasztott füleket látja; semmit nem módosít',
   tesztelo: 'csak a neki kiosztott játéktesztet látja (brief, build, kulcs, értékelő űrlap); levelet, pénzügyet nem',
@@ -59,7 +59,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', voice: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    qa: 'teszteles', games: 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', campaigns: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', 'similar-games': 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
     'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi
@@ -83,6 +83,8 @@ export function apiDenied(u: Who, method: string, pathname: string): string | nu
   if (method === 'POST' && /^\/api\/influencers\/results\/[^/]+\/ok\/?$/.test(pathname) && !canSendMail(u)) return 'Megkeresést csak Admin vagy Csapattag kérhet.';
   // a creatorlista kézi frissítése (a közös YouTube-kvótát használja): csak Admin és Csapattag
   if (method === 'POST' && /^\/api\/creators\/refresh\/?$/.test(pathname) && !canSendMail(u)) return 'A creatorlistát csak Admin vagy Csapattag frissítheti.';
+  // „Nem hasonló” (hasonló játékok): Admin és Csapattag
+  if (/^\/api\/similar-games\/?$/.test(pathname) && !canSendMail(u)) return 'Ehhez Admin vagy Csapattag jogosultság kell.';
   // marketingbüdzsé (V1.8 10.): csak Admin és Csapattag (olvasni is); keretet és túlkeretet csak admin – ezt a lib ellenőrzi
   if (/^\/api\/games\/[^/]+\/marketing(\/|$)/.test(pathname) && !canSendMail(u)) return 'A marketingbüdzsé csak Adminnak és Csapattagnak érhető el.';
   // fizetett creator-együttműködések (V1.8 11.): költséget mutat → csak Admin és Csapattag (olvasni is)

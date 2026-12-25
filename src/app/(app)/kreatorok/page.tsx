@@ -5,6 +5,8 @@ import { youtubeKey } from '@/lib/creators/youtube';
 import { parseCreatorFilter, type CreatorSP } from '@/lib/creators/filter';
 import { q } from '@/lib/db';
 import { listTemplates } from '@/lib/outreach';
+import { requireArea } from '@/lib/auth';
+import { canSendMail } from '@/lib/permissions';
 import { CreatorsBoard } from './CreatorsBoard';
 import { recentCreatorMonthly } from '@/lib/creator-monthly';
 import { CreatorMonthlyCard } from '@/components/CreatorMonthlyCard';
@@ -13,6 +15,7 @@ export const dynamic = 'force-dynamic';
 
 /** Creator Network: keresés, mérés formátumonként, kampány-fit és nyers rendezés. */
 export default async function Page({ searchParams }: { searchParams: Promise<CreatorSP & { havi?: string }> }) {
+  const u = await requireArea('kreatorok');
   const sp = await searchParams;
   const [r, games, templates, refresh, monthly] = await Promise.all([
     listCreators(parseCreatorFilter(sp)),
@@ -25,7 +28,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Cre
     <>
       <TopBar title="Creatorok" tabs={creatorTabs('kreatorok')} />
       <CreatorMonthlyCard reports={JSON.parse(JSON.stringify(monthly))} open={sp.havi === '1'} />
-      <CreatorsBoard sp={sp} data={JSON.parse(JSON.stringify(r))} games={games} youtube={!!youtubeKey()} templates={templates.map((t) => ({ id: t.id, name: t.name }))}
+      <CreatorsBoard canRefresh={canSendMail(u)} sp={sp} data={JSON.parse(JSON.stringify(r))} games={games} youtube={!!youtubeKey()} templates={templates.map((t) => ({ id: t.id, name: t.name }))}
         refresh={{ lastSuccessAt: refresh.lastSuccessAt, pending: refresh.pending, requested: !!refresh.requestedAt }} />
     </>
   );

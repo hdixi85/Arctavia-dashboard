@@ -4,6 +4,8 @@ import { q } from '@/lib/db';
 import { listOutreach, outreachStats } from '@/lib/outreach';
 import { openRequestCount } from '@/lib/outreach-requests';
 import { getSendConfig } from '@/lib/settings';
+import { requireArea } from '@/lib/auth';
+import { canSendMail } from '@/lib/permissions';
 import { OutreachBoard } from './OutreachBoard';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +13,7 @@ const ALLOWED = ['piszkozat', 'jovahagyva', 'sorban', 'elkuldve', 'valaszolt', '
 
 /** Megkeresések: piszkozat → jóváhagyás → küldés (e-mail: sorban, napi limittel; más csatorna: kézzel) → válasz. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
+  const u = await requireArea('kreatorok');
   const sp = await searchParams;
   const s = ALLOWED.includes(sp.s ?? '') ? sp.s! : '';
   const [all, stats, cfg, games, writing] = await Promise.all([listOutreach(s && s !== 'gond' ? { status: s } : {}), outreachStats(), getSendConfig(),
@@ -19,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   return (
     <>
       <TopBar title="Megkeresések" tabs={creatorTabs('megkeresesek')} />
-      <OutreachBoard items={JSON.parse(JSON.stringify(items))} games={games} stats={JSON.parse(JSON.stringify(stats))} from={cfg.fromAddress} filter={s} writing={writing} />
+      <OutreachBoard items={JSON.parse(JSON.stringify(items))} games={games} stats={JSON.parse(JSON.stringify(stats))} from={cfg.fromAddress} filter={s} writing={writing} canSend={canSendMail(u)} />
     </>
   );
 }

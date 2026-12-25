@@ -1451,10 +1451,21 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Pontozási statisztika (2026-12-24): `GET /api/ingest/scores?stat=1` (`src/lib/ps-stats.ts`; csak admin kulcsával, csak olvas; név, azonosító és bizalmas mérce nélkül): részpontonként hány pont ismeretlen / 0. Ezzel ellenőrizhetők Dani új súlyai (2026-12-24) és a határ valódi adaton, mielőtt véglegesek.
 - Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score). **Pontosítás (2026-12-25, éles statisztika a javítás előtti pontokon):** a 72 levélből jött játékból 70-nél a hasonló játékok értékelésszáma hiányzott, 0 pontot egy sem kapott – a mostani alacsony pontok fő oka tehát a hiányzó adat; a mérce hatása csak az újrapontozás után látszik.
 
-## 104. A levélben lévő videó- és Meta-linkek felismerése – munkaágon, még nem élesítve (2026-12-25)
+## 104. A levélben lévő videó- és Meta-linkek felismerése – élesben, PR #133 (2026-12-25)
 - Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
-- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`.
+- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`; vitest 1216/1216, e2e 903/903; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új „Linkek a levélben” szabály).
+
+## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – munkaágon, még nem élesítve (2026-12-25)
+- Dani 2026-12-25: „Van e ellentmondas valami 2x van e beepitve es eleg logikus e a UI”; „Igen, kezdd a javításokat, a Kampányok megszűnhet külön oldalként”.
+- Tesztelés után a „folytatjuk” levél nem megy ki magától, ha az app „Nem kell”-t javasol vagy az a döntés (`qa_nem_kell`).
+- Szolgáltatói ajánlatra nem válaszolunk (a 2026-12-19-i döntés); az ellentmondó régi szabály inaktív, a tervezetek egyszer újra a Claude-hoz kerülnek (migráció 119).
+- Jogosultság: a Csapattag „Nem hasonló” gombja működik; a Közreműködő nem lát olyan gombot (e-mail küldés, creatorlista-frissítés), amit az API elutasít. Teszt őrzi, hogy új API-végpont ne maradjon ki a listából.
+- Egy szám mindenhol: a „rád vár” (Ma, Önállóság, napi összefoglaló, Claude-csatlakozó) a `humanDecisions`-ból jön; az elhallgatott worker határa 5 perc; az okok szövege egy helyen (`BLOCK_SHORT`).
+- Elavult szövegek javítva (12 órás megkeresés, önálló küldés, javaslatból feladat, futási idők, szerepleírás, creator-emlékeztető 12 nap).
+- Kampányok: nincs a menüben és a füleken; a régiek csak olvashatók a Heti marketingcsomag aljáról. A létrehozó / szerkesztő API megszűnt (a `marketing.ts` régi függvényeit a 3. lépés takarítja ki).
+- Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
+- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`.

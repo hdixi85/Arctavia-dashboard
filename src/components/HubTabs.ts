@@ -4,13 +4,12 @@ export const hubTabs = (active: 'jatekok' | 'tartalmak' | 'asztalon' | 'tesztele
   ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
   ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
 ];
-/** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok, Kampányok. */
-export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok' | 'kampanyok') => [
+/** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok. (A Kampányok helyét 2026-12-25 óta a Heti marketingcsomag vette át.) */
+export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok') => [
   { href: '/kreatorok/kereses', label: 'Keresés', active: active === 'kereses', testid: 'tab-kereses' },
   { href: '/kreatorok', label: 'Lista', active: active === 'kreatorok', testid: 'tab-kreatorok' },
   { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
   { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },
-  { href: '/kampanyok', label: 'Kampányok', active: active === 'kampanyok', testid: 'tab-kampanyok' },
 ];
 
 /** A Marketing csoport alnézetei (Dani 2026-12-20): Creatorok (csak creator-joggal), Videó kreátor (a Tartalmak: kiment posztok / videók), Social Inbox, Számok (tartalmak kimutatás). */
