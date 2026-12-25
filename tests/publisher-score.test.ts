@@ -102,7 +102,7 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     expect(s.dims.piac).toMatchObject({ rating: 6, source: 'level' });
     expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: 6, source: 'level', quote: QUOTE });
     expect(JSON.stringify(s.dims.piac)).not.toContain('25000');
-    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 7.2, stageMax: 79 - 12 + 7.2, available: 79, threshold: 45, prop: null });
+    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 7.2, stageMax: 79 - 12 + 7.2, available: 79, threshold: 50, limit: 'ismeretlen', prop: null });
     expect(s.dims.marketing.rating).toBeNull();
     expect(s.final).toBe(false);
     expect(await outCount()).toBe(out0);                                                           // levél nem megy ki
@@ -142,7 +142,7 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     expect(th).toBeTruthy();                                                                         // a régi (anyagbekérő) tervezet újraírásra visszakerül
     // kézzel: chat 39 pont × 0,1 = 3,9; platform PC 6; bolti állapot (dátum nélkül) 4 × 0,3 = 1,2; anyagok (semmi) 2 × 0,2 = 0,4 → 11,5.
     // Az első lépcsőben nyitott: arány 7 + trend 6 + korábbi játékok 3 + válaszidő 1 + build 6 + creatorok 2 = 25 → legjobb eset 36,5 < 45 (Dani 2026-12-17: első szűrés 45).
-    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 11.5, stage: 1, stageMin: 11.5, stageMax: 36.5, threshold: 45 });
+    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 11.5, stage: 1, stageMin: 11.5, stageMax: 36.5, threshold: 50 });
     expect((await latestScore(t.threadId))!.dims.platform).toMatchObject({ rating: 6, source: 'store' });
     expect(p.rules.some((r) => /UDVARIAS ELUTASÍTÁS/.test(r))).toBe(true);
     const out0 = await outCount();

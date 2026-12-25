@@ -16,7 +16,7 @@ import {
 import { excludedPeers } from './ps-peers';
 import { quoteFound } from './tracking';
 import {
-  computeStaged, creatorRating, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
+  computeStaged, creatorRating, type LimitKind, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
   type PlatformTag, type Stage, type StoreState, type Sub, type ScoutPoints,
 } from './ps-subs';
 import { buildState, type BuildState } from './build-detect';
@@ -102,18 +102,19 @@ export type PublisherScore = {
 /** peersPc / peersVr: a hasonló játékok értékelésszámának mércéje (Piac); reviewsSteam / reviewsQuest: a beküldött játék saját közönsége és a fejlesztő korábbi játékai. */
 export const ANCHOR_KEYS = ['peersPc', 'peersVr', 'reviewsSteam', 'reviewsQuest', 'netUsdSteam', 'netUsdQuest', 'f2pNet12mUsd', 'wishlist', 'profitHuf', 'profitPerHourHuf'] as const;
 export type AnchorKey = (typeof ANCHOR_KEYS)[number];
-/** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”; 2026-12-17: első szűrés 45 – „legyen 45 pont”, migráció 072): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu. */
+/** Lépcsők (Dani 2026-12-16: „40 / 60 / 80”; 2026-12-17: első szűrés 45 – „legyen 45 pont”, migráció 072): prescreen = első szűrés, midpoint = félúti ellenőrzés (emberi QA után), final = végső kapu.
+ * prescreenNonVr (Dani 2026-12-25: „Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”, 50): az első szűrés határa a nem VR- és az ismeretlen platformú játékoknál; elutasítani csak a prescreen alatt lehet. */
 /**
  * premiumUsd / bandPct (V1.8 1. és 9.; Dani 2026-12-21): prémium = legalább 30 000 USD Arctavia-profit az első teljes 12 hónapban (reális forgatókönyv);
  * a küszöb ±bandPct%-os sávjában „határon” → nincs automatikus besorolás és 24 órás döntés, Dani dönt.
  */
-export type PsSettings = { prescreen: number; midpoint: number; final: number; trustMin: number; automationMin: number; capacityHoursMonth: number; premiumUsd: number; bandPct: number;
+export type PsSettings = { prescreen: number; prescreenNonVr: number; midpoint: number; final: number; trustMin: number; automationMin: number; capacityHoursMonth: number; premiumUsd: number; bandPct: number;
   /** becsült eladás: hány eladott darab jut egy értékelésre, ha saját arányunk nincs (Dani 2026-12-22) */
   sprSteamMin: number; sprSteamMax: number; sprQuestMin: number; sprQuestMax: number; anchors: Record<AnchorKey, number | null> };
-export const DEFAULT_SETTINGS: PsSettings = { prescreen: 45, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2, premiumUsd: 30000, bandPct: 10,
+export const DEFAULT_SETTINGS: PsSettings = { prescreen: 45, prescreenNonVr: 50, midpoint: 60, final: 80, trustMin: 75, automationMin: 85, capacityHoursMonth: 2, premiumUsd: 30000, bandPct: 10,
   sprSteamMin: SALES_PER_REVIEW.steam.min, sprSteamMax: SALES_PER_REVIEW.steam.max, sprQuestMin: SALES_PER_REVIEW.quest.min, sprQuestMax: SALES_PER_REVIEW.quest.max,
   anchors: Object.fromEntries(ANCHOR_KEYS.map((k) => [k, null])) as Record<AnchorKey, number | null> };
-export const DEFAULT_THRESHOLDS = { prescreen: DEFAULT_SETTINGS.prescreen, midpoint: DEFAULT_SETTINGS.midpoint, final: DEFAULT_SETTINGS.final };
+export const DEFAULT_THRESHOLDS = { prescreen: DEFAULT_SETTINGS.prescreen, prescreenNonVr: DEFAULT_SETTINGS.prescreenNonVr, midpoint: DEFAULT_SETTINGS.midpoint, final: DEFAULT_SETTINGS.final };
 export type Thresholds = typeof DEFAULT_THRESHOLDS;
 const TH_KEY = 'publisher_score.thresholds';      // 1. lépés (régi kulcs, visszafelé kompatibilis)
 const SET_KEY = 'publisher_score.settings';
@@ -125,8 +126,10 @@ export async function getPsSettings(): Promise<PsSettings> {
     q1<{ value: Partial<PsSettings> }>(`SELECT value FROM app_settings WHERE key = $1`, [SET_KEY]),
   ]);
   const v = cur?.value ?? {};
+  const prescreen = numOr(v.prescreen, numOr(old?.value?.prescreen, DEFAULT_SETTINGS.prescreen))!;
   return {
-    prescreen: numOr(v.prescreen, numOr(old?.value?.prescreen, DEFAULT_SETTINGS.prescreen))!,
+    prescreen,
+    prescreenNonVr: numOr(v.prescreenNonVr, Math.max(prescreen, DEFAULT_SETTINGS.prescreenNonVr))!,   // régi mentésben még nincs: 50, de a VR-határnál nem alacsonyabb
     midpoint: numOr(v.midpoint, numOr(old?.value?.midpoint, DEFAULT_SETTINGS.midpoint))!,
     final: numOr(v.final, numOr(old?.value?.final, DEFAULT_SETTINGS.final))!,
     trustMin: numOr(v.trustMin, DEFAULT_SETTINGS.trustMin)!,
@@ -141,16 +144,21 @@ export async function getPsSettings(): Promise<PsSettings> {
 }
 export async function getThresholds(): Promise<Thresholds> {
   const s = await getPsSettings();
-  return { prescreen: s.prescreen, midpoint: s.midpoint, final: s.final };
+  return { prescreen: s.prescreen, prescreenNonVr: s.prescreenNonVr, midpoint: s.midpoint, final: s.final };
+}
+/** VR-e a játék az első szűrés határához: bármilyen VR számít (a PC-s is – Dani 2026-12-25); ha az admin felülbírálta a Platform pontját, az dönt (VR = 7 vagy több). */
+export function limitOf(tags: readonly PlatformTag[], platform?: Pick<Dim, 'rating' | 'overridden'>): LimitKind {
+  if (platform?.overridden && platform.rating !== null) return platform.rating >= 7 ? 'vr' : 'nem_vr';
+  return tags.includes('vr') ? 'vr' : tags.length ? 'nem_vr' : 'ismeretlen';
 }
 const Spr = (d: number) => z.number().min(1).max(1000).default(d);
 export const SettingsIn = z.object({
-  prescreen: z.number().int().min(0).max(100), midpoint: z.number().int().min(0).max(100), final: z.number().int().min(0).max(100), trustMin: z.number().int().min(0).max(100),
+  prescreen: z.number().int().min(0).max(100), prescreenNonVr: z.number().int().min(0).max(100).default(DEFAULT_SETTINGS.prescreenNonVr), midpoint: z.number().int().min(0).max(100), final: z.number().int().min(0).max(100), trustMin: z.number().int().min(0).max(100),
   automationMin: z.number().int().min(0).max(100), capacityHoursMonth: z.number().min(0.5).max(200),
   premiumUsd: z.number().int().min(1000).max(10_000_000).default(DEFAULT_SETTINGS.premiumUsd), bandPct: z.number().min(0).max(50).default(DEFAULT_SETTINGS.bandPct),
   sprSteamMin: Spr(DEFAULT_SETTINGS.sprSteamMin), sprSteamMax: Spr(DEFAULT_SETTINGS.sprSteamMax), sprQuestMin: Spr(DEFAULT_SETTINGS.sprQuestMin), sprQuestMax: Spr(DEFAULT_SETTINGS.sprQuestMax),
   anchors: z.object(Object.fromEntries(ANCHOR_KEYS.map((k) => [k, z.number().positive().max(1e12).nullable()])) as Record<AnchorKey, z.ZodNullable<z.ZodNumber>>),
-}).refine((s) => s.prescreen <= s.midpoint && s.midpoint <= s.final, { message: 'A küszöbök sorrendje: első szűrés ≤ félúti ellenőrzés ≤ végleges.' })
+}).refine((s) => s.prescreen <= s.prescreenNonVr && s.prescreenNonVr <= s.midpoint && s.midpoint <= s.final, { message: 'A küszöbök sorrendje: első szűrés (VR) ≤ első szűrés (nem VR) ≤ félúti ellenőrzés ≤ végleges.' })
   .refine((s) => s.sprSteamMin <= s.sprSteamMax && s.sprQuestMin <= s.sprQuestMax, { message: 'Becsült eladás: az alsó szám nem lehet nagyobb a felsőnél.' });
 export async function savePsSettings(s: z.infer<typeof SettingsIn>, userId: string) {
   const before = await getPsSettings();
@@ -313,7 +321,7 @@ export type Facts = {
   megterules?: { stage: 'penzugy' | 'becsles' | 'f2p' | null; why: string; ratings?: { pesszimista: number | null; alap: number | null; optimista: number | null } };
   minoseg?: { qa: boolean; reports: number; critical: number; why: string };
   /** 4: a lépcső szerinti eredmény (első szűrés / félúti ellenőrzés) */
-  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null };
+  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind };
   /** BIZALMAS (csak admin látja): saját kalibráció és a becsült számok */
   own?: { store: Store | null; ownGames: number; ratioMin: number | null; ratioMed: number | null; ratioMax: number | null; anchors: Partial<Record<AnchorKey, number | null>>;
     /** becsült eladás hasonló játékonként (értékelésszám × arány) */
@@ -737,9 +745,11 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   const conflicts = it.conflicts.filter((c) => quoteFound(c.quote, all)).map((c) => stripNumbers(c.text, c.quote));
   // lépcső (Dani 2026-12-16: „40 / 60 / 80”): emberi teszt után a félúti ellenőrzés küszöbe érvényes, előtte az első szűrésé; a végső kapu a gateFor-ban
   const stage: Stage = qa && qa.reports > 0 ? 2 : 1;
-  const st = computeStaged(der.dims, DIMS, stage, stage === 2 ? s.midpoint : s.prescreen);
+  // első szűrés: VR-játék 45, nem VR- és ismeretlen platformú játék 50 (Dani 2026-12-25); az elutasítás határa mindenkinél a közös (45)
+  const limit = limitOf(tags, der.dims.platform);
+  const st = stage === 2 ? computeStaged(der.dims, DIMS, 2, s.midpoint) : computeStaged(der.dims, DIMS, 1, limit === 'vr' ? s.prescreen : s.prescreenNonVr, s.prescreen);
   const sc = { scoreMin: st.scoreMin, scoreMax: st.scoreMax, complete: st.complete, prescreen: st.prescreen };
-  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop };
+  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop, ...(stage === 1 ? { limit } : {}) };
   const trust = computeTrust(der.dims, { storeAgeDays: info.store_days === null ? null : Number(info.store_days), mailAgeDays: info.mail_days === null ? null : Number(info.mail_days), conflicts: conflicts.length });
   const au = automation ? computeScore(automation, s.automationMin, AUTO_DIMS) : null;
   const allText = all.join('\n');
@@ -810,7 +820,7 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
     && (last.automation_min === null ? null : Number(last.automation_min)) === (b.au?.scoreMin ?? null)
     && DIMS.every((d) => last.dims[d.key]?.rating === b.dims[d.key].rating && last.dims[d.key]?.source === b.dims[d.key].source
       && JSON.stringify((last.dims[d.key]?.subs ?? []).map((x) => [x.rating, x.source])) === JSON.stringify((b.dims[d.key].subs ?? []).map((x) => [x.rating, x.source])))
-    && ['stage', 'stageMin', 'stageMax', 'threshold', 'prop'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
+    && ['stage', 'stageMin', 'stageMax', 'threshold', 'prop', 'limit'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
     && JSON.stringify((last.facts?.peers?.used ?? []).map((x) => x.id)) === JSON.stringify((b.facts.peers?.used ?? []).map((x) => x.id))
     && JSON.stringify(last.facts?.own?.peerSales ?? null) === JSON.stringify(b.facts.own?.peerSales ?? null)
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
@@ -1028,7 +1038,7 @@ export async function scoresForChat() {
     howTo: [
       'Minden szálnál (threads) olvasd el a context mezőt (levelek, pitch deck, store-adat a <data> részben, korábbi döntéseink), és add meg az alábbiakat.',
       '4. szabályverzió: minden szempont részpontokra bomlik (dimensions[].subs). A legtöbb részpontot az app ADATBÓL számolja (hivatalos bolti számok, saját adataink, emberi QA, a levelezésünk) – a te pontod csak ott számít, ahol adat nincs, és legfeljebb 7.',
-      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, és az ismert adatokból arányosan számol, ha legalább a felük megvan; a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az eredményt az app számolja.',
+      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, és az ismert adatokból arányosan számol, ha legalább a felük megvan (nem VR- és ismeretlen platformú játéknál a prescreenNonVr a határ – ezért a platforms mező fontos); a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az eredményt az app számolja.',
       'Skála: 0 = bizonyított súlyos negatívum, 2 = gyenge, 5 = összehasonlítható átlag, 8 = erős, 10 = kivételes és igazolt.',
       'Minden pontodhoz quote = SZÓ SZERINTI idézet a context-ből (levél, deck vagy a <data> store-sor) – az app ellenőrzi; ha nem találja, „nincs adat”. Ha nincs rá adat: rating = null (NEM 0). Ne becsülj adat nélkül.',
       'A te pontod (levél, deck vagy bolti leírás idézetével) legfeljebb 7 pontot ér – a bolti leírást is a fejlesztő írja; 8+ csak az app által adatból számolt részpontnál lehet. Ezt az app is érvényesíti.',
@@ -1082,7 +1092,8 @@ const scoutOf = (x: unknown): ScoutPoints | null => {
 const stageOf = (x: unknown): StageBrief | null => {
   const o = x as Partial<StageBrief> | null;
   return o && typeof o.stageMin === 'number' && typeof o.stageMax === 'number' && typeof o.available === 'number' && typeof o.threshold === 'number' && typeof o.stage === 'number'
-    ? { stage: o.stage, stageMin: o.stageMin, stageMax: o.stageMax, available: o.available, threshold: o.threshold } : null;
+    ? { stage: o.stage, stageMin: o.stageMin, stageMax: o.stageMax, available: o.available, threshold: o.threshold,
+      ...(o.prop !== undefined ? { prop: o.prop } : {}), ...(o.limit ? { limit: o.limit } : {}) } : null;   // prop nélkül a kártyák a várható pontot mutatták, nem azt, ami dönt (2026-12-25)
 };
 export async function psBriefs(threadIds: string[]): Promise<Map<string, PsBriefRow>> {
   if (!threadIds.length) return new Map();
