@@ -239,6 +239,16 @@ describe('Többi szóbeli művelet', () => {
 });
 
 describe('Csak admin hajthat végre', () => {
+  it('a javaslattal egy ezredmásodpercbe eső korábbi mondat nem veti el a javaslatot; a későbbi igen', async () => {
+    const uid = (await q1<{ id: string }>(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`))!.id;
+    const conv = (await q1<{ id: string }>(`INSERT INTO voice_conversations (user_id) VALUES ($1) RETURNING id`, [uid]))!.id;
+    const turn = (us: number) => q(`INSERT INTO voice_turns (conversation_id, role, text, at) VALUES ($1, 'user', 'x', date_trunc('milliseconds', now()) + make_interval(secs => $2 / 1000000.0))`, [conv, us]);
+    await turn(100);
+    await q(`INSERT INTO voice_actions (conversation_id, user_id, kind, payload, readback, created_at) VALUES ($1, $2, 'szabaly', '{}', 'x', date_trunc('milliseconds', (SELECT at FROM voice_turns WHERE conversation_id = $1)) + interval '900 microseconds')`, [conv, uid]);
+    expect(await pendingFor(conv)).not.toBeNull();
+    await q(`INSERT INTO voice_turns (conversation_id, role, text, at) SELECT $1, 'user', 'más', created_at + interval '1 second' FROM voice_actions WHERE conversation_id = $1`, [conv]);
+    expect(await pendingFor(conv)).toBeNull();
+  });
   it('Csapattag nem kapja meg a javaslat-eszközöket, és a szerver sem enged neki javaslatot / jóváhagyást', async () => {
     fakeApi(text('Ezt az appban lehet.'));
     await voiceTurn(mark, 'Küldd el a Rustwood választ');
