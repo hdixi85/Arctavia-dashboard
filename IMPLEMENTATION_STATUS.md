@@ -1490,3 +1490,13 @@ Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehess
 - Migráció 121: az app magától újraszámol, a Claude nem kap új munkát, levél nem megy ki tőle.
 - Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
 - Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
+
+## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – munkaágon, még nem élesítve (2026-12-25)
+Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, majd „1ok 2. Maradjon a mostani3. Ok” (közös első szűrés; napi 12 marad).
+- `src/lib/scout-filter.ts`: `SCOUT_PASSED_SQL` (átment = a legutóbbi, levelezés nélküli pont a 7. szabályverziótól „átment”) és `scoutScreen` (a kártya szövege). A régi szabályú pont nem számít átmentnek.
+- VR-listáról jött játékra mindig a VR-határ (45) érvényes, akkor is, ha a bolti adatból a platform nem derül ki.
+- Aki nem ment át, „Még elemzés alatt” marad: nem tűnik el, döntést az app nem állít.
+- `rescoreScoutDue` (worker): a 6-os verziójú pontot és a beállítás-változást az app Claude nélkül számolja újra, csak változatlan bolti adatnál, és csak ha egyetlen korábban ismert részpont sem veszne el; különben a Claude pontozza újra.
+- A Claude a válaszban látja az eredményt (`screen`, `screenText`); a régi 45 / 60 ajánlás helyett. A sorrendező (`scout-rank.ts`) nem változott.
+- A megjelenítés a UI-szálon készül (alapnézet: átmentek; külön „Még elemzés alatt”); addig a képernyőn semmi nem változik. Migráció nincs.
+- Teszt: `tests/scout-vr.test.ts` (5 új).
