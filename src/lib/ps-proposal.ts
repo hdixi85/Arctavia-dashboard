@@ -3,7 +3,7 @@ import { audit } from './audit';
 import { legalTerms, moneyOffer } from './draft-tags';
 import { currentFx, hufToUsd, fmtUsd, type Fx } from './fx';
 import {
-  decide, gateFor, getPsSettings, latestScore, qaFor, rescore,
+  decide, gateFor, getPsSettings, latestScore, qaFor, rescore, STALE_SCORE_SQL,
   type Decision, type GateItem, type GateStatus, type Profile, type PsSettings,
 } from './publisher-score';
 import { notifyAdmins } from './rule-conflicts';
@@ -184,7 +184,9 @@ export async function refreshProposals(limit = 30): Promise<{ created: number; u
 export async function executeDueProposals(limit = 10): Promise<{ done: number; dropped: number }> {
   const res = { done: 0, dropped: 0 };
   const due = await q<{ id: string; thread_id: string; proposal: Decision; key: string }>(
-    `SELECT id, thread_id, proposal, key FROM publisher_proposals WHERE status = 'nyitott' AND due_at IS NOT NULL AND due_at <= now() ORDER BY due_at LIMIT $1`, [limit]);
+    `SELECT p.id, p.thread_id, p.proposal, p.key FROM publisher_proposals p JOIN mail_threads t ON t.id = p.thread_id
+      WHERE p.status = 'nyitott' AND p.due_at IS NOT NULL AND p.due_at <= now() AND NOT ${STALE_SCORE_SQL}   -- régi pontra nem dönt magától (2026-12-24)
+      ORDER BY p.due_at LIMIT $1`, [limit]);
   for (const p of due) {
     const ctx = await proposalContext(p.thread_id);
     const c = ctx?.calc;

@@ -1414,14 +1414,24 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Most „A játékról”: a saját bolti oldal hivatalos leírása (egyező bolti azonosítóval); ha nincs, a sor kimarad (nem találunk ki). A kiosztó saját szövege „Mire figyelj”; az általános szöveg kimarad. Trailer nélkül: „nincs bolti trailer”.
 - Nyitott, Dani dönt: a fejlesztő levelében kapott videólink kikerülhet-e a csatornába (lehet nem listázott).
 
-## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – munkaágon, még nem élesítve (2026-12-22)
+## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – élesben, PR #129 (2026-12-23)
 - Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.
 - **Az app semmit nem publikál** (Dani 2026-12-22: „ott még emberi jóváhagyásokkal” → „Csak a marketingre”): a csomagot az admin vagy a felelős marketinges hagyja jóvá, a posztot ember teszi ki, és a linkkel jelzi. A korábban megbeszélt automatikus kitétel nincs megépítve.
 - Játékonként profil (célközönség, hangnem, csatornák, elfogadott állítások, embargó, jog, felelős), naptár, anyagok. A COVR profilját a worker egyszer, a hivatalos Steam-oldalról hozza létre, vázlatként; admin aktiválja.
 - A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
 - A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
 - Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
-- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 883/883 (a main PR #127-tel együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Valódi, ütemezett Claude-futással csak élesítés után próbálható.
+- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 888/888 (a main PR #128-cal együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Élesítés ellenőrizve (web + worker success, `/api/health` 200, `/marketing`, `/ma` 307 (8 bájt), `POST /api/marketing/games` belépés nélkül 401, a COVR profilja létrejött és a pendingben `marketingPackages` open 1).
+
+## 101. Videók 1. szakasz: tanulás a régiekből, heti videóötlet, pontozás kiposztolás előtt (V1.8 13., 14.1) – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „en elso korben azt szeretnem ha mi toltenenk fel a videokat te a regiekbol is tanulva tanulnad hogy milyen videot lenne jo vagni”; terv jóváhagyva („Igen”). Az app nem vág és nem publikál; próbavágás csak kérésre, éles gépi vágás csak külön engedéllyel.
+- Marketing → Heti csomag → játék → „Videók”. Migráció 115, `src/lib/marketing-video*.ts`, `src/components/MarketingVideos.tsx`, `/api/ingest/videos`, pendingben `marketingVideos`, worker `videoTick`; leírás `docs/VIDEOK.md`.
+- A videófájl Dropbox / Drive linkkel jön (posztlink nem jó); a Claude az ütemezett futásban nézi meg, futásonként legfeljebb 2-t. Az összeget és a döntést (80 / 60) az app számolja, a mért hiba visszavágja a túl jó pontot.
+- A pont a heti csomag posztja mellett is látszik, de nem tilt. A tanulság (platformonkénti középérték 5 videótól, összehasonlítás 3–3-tól) és a komment-témák a heti csomag írójához is eljutnak.
+- Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
+- Korlát: a videók Dropbox-linkje a Claude futásából nyilvánosan megnyitható kell legyen. A nézés lépései kipróbálva a COVR nyilvános Steam-trailerén (a lejátszási lista letöltése és a villanást vágásnak vevő kereső miatt az utasítás javítva); saját videóval és ütemezett Claude-futással még nincs kipróbálva.
+- Ellenőrzés: `tests/marketing-video.test.ts` 14, mutáció 7/7, vitest 1192/1192, e2e 900/900; képernyőképek `kepernyokepek-34/` (mintaadatokkal).
+- Külön vár Dani engedélyére: hangasszisztens – a szóbeli „igen” ellenőrzése ezredmásodpercre kerekített időt hasonlít (`pendingFor`). A javítás kész (`63c66a9`, `src/lib/voice/actions.ts` + teszt), ebből a kiadásból kimaradt, mert az engedély csak a pontozásra és a videókra szólt.
 
 ## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – élesben, PR #131 (2026-12-24)
 - Dani 2026-12-23: „Igen mind a ketto. A tamasnal (es jovoben mindenkinel hasonlo arculat jelenjen meg)”. Közös forrás: `src/lib/qa-game.ts` (leírás és kép csak a saját bolti oldalról; videó: bolti trailer, ennek híján a fejlesztő YouTube / Vimeo linkje).
@@ -1429,7 +1439,19 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Slack: „trailer” vagy „a fejlesztő videója”; csak HLS-es Steam-trailernél a bolti oldal linkje (korábban ilyenkor nem volt videó).
 - Migráció 116: a már kiment, nyitott feladatok Slack-üzenetét egyszer átírja az új formára (új üzenet nem megy).
 
-## 103. A levélben lévő videó- és Meta-linkek felismerése – munkaágon, még nem élesítve (2026-12-25)
+## 103. Pontozás javítása: Steam-értékelésszám és Meta- / SideQuest-adat – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „nagyon keves jatek kap megfelelo pontszamot ezen modosits”. Mérés: a 14:40-es (UTC) futás 12 felderített játéka mind 7–9 / 60 pontot kapott (ajánlott 45-től).
+- 1. ok: a Steam kivezette a régi értékelés-címet (`store.steampowered.com/appreviews`, 302 a főoldalra) → nem jött értékelésszám. Javítva: hivatalos utód, `IUserReviewsService/GetAppReviews` (`steamReviewsUrl` a `market/sources.ts`-ben), kulcs nélkül. Érinti a versenytársakat, a megjelenés utáni mérést, a véleményelemzést és a levélben érkező pitchek pontját is. Migráció 117: az üres gyorsítótár-sorok törlése.
+- 2. ok: a pontozás nem olvasta a felderített játékok Meta- és SideQuest-adatát (`storeFacts`) → a platform 7-es plafont kapott, a bolti állapot és a trailer 0-t. Javítva; a SideQuest-dátum továbbra sem számít megerősített dátumnak.
+- 3. ok: a Claude 6 évnél régebbi hasonló játékokat adott meg, ezeket az app kidobta, de nem szólt. Most az utasítás kimondja a határt, és a POST válasza megadja a kiesés okát (`peersUsed`, `peersNeeded`, `peersSkipped`).
+- `RUBRIC_VERSION` 6: minden pontot újra kell számolni. **A szabály, a súlyok és a küszöbök (45 / 60 / 80) nem változtak.**
+- Nyitott, Dani dönt: a felderített játék hiányzó adata most 0 pont, ezért javítás után is kb. 41 / 60 a legjobb (számított példa). Javaslat: az ismert részből arányosan, ha a pontok legalább fele ismert; a 45 marad.
+- Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1204/1204, e2e 901/901 (a main PR #130-cal együtt).
+- Védelem (2026-12-24): amíg egy levelezés pontja régi szabályverziójú, elutasítás és tesztelés utáni visszajelzés nem megy ki magától (`pont_regi`), és a 24 órás javaslat sem dönt; az újrapontozás után folytatódik. Emberi döntésnek nem számít. Teszt: `tests/autonomy.test.ts`, `tests/decision-usd.test.ts`. teszteredmény: lásd a PR-ban (a main PR #131-gyel együtt).
+- Pontozási statisztika (2026-12-24): `GET /api/ingest/scores?stat=1` (`src/lib/ps-stats.ts`; csak admin kulcsával, csak olvas; név, azonosító és bizalmas mérce nélkül): részpontonként hány pont ismeretlen / 0. Ezzel ellenőrizhetők Dani új súlyai (2026-12-24) és a határ valódi adaton, mielőtt véglegesek.
+- Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score).
+
+## 104. A levélben lévő videó- és Meta-linkek felismerése – munkaágon, még nem élesítve (2026-12-25)
 - Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;

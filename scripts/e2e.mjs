@@ -1290,10 +1290,80 @@ try {
     await wait('[data-testid=mk-item][data-channel=youtube][data-status=kiteve]');
     const cp = await one(`SELECT p.id, p.game_id, i.status FROM marketing_items i JOIN content_posts p ON p.id = i.post_id WHERE i.package_id = $1`, [pk.id]);
     check('Marketing: „Kitettem” → a poszt a Tartalmakba került a játékhoz, mérési napokkal', cp?.status === 'kiteve' && cp.game_id === grId && (await tx('[data-testid=mk-item-post]')).includes('30 nap'), JSON.stringify(cp));
+    // Videók (V1.8 13., Dani 2026-12-23): ötlet kérése → Claude → „Felvesszük” → új videó pontozása kiposztolás előtt → régi videó + tanulás
+    await page.click('[data-testid=mk-view-videok]');
+    await page.waitForSelector('[data-testid=mk-videos]');
+    check('Videók: üresen kiírja, mi kell a tanuláshoz, és hogy az app nem vág, nem tesz ki semmit', (await tx('[data-testid=mv-no-old]')).includes('legalább 5 videót') && (await tx('[data-testid=mk-videos]')).includes('nem vág videót és nem tesz ki semmit'));
+    await page.click('[data-testid=mv-idea-ask]');
+    await wait('[data-testid=mv-idea][data-status=claude_irja]');
+    await page.click('[data-testid=mv-new-form] > summary');
+    await page.fill('[data-testid=mv-new-title]', 'Ajtóbetörés v1');
+    await page.selectOption('[data-testid=mv-new-channel]', 'tiktok');
+    await page.fill('[data-testid=mv-new-file]', 'https://www.tiktok.com/@arctavia/video/7300000000000000001');
+    await page.click('[data-testid=mv-new-save]');
+    await wait('[data-testid=mv-msg]:has-text("Dropbox")');
+    check('Videók: posztlink nem jó videófájlnak, kiírja, mi kell', (await one(`SELECT count(*)::int AS n FROM marketing_videos`)).n === 0 && (await tx('[data-testid=mv-msg]')).includes('Dropbox'), await tx('[data-testid=mv-msg]'));
+    await page.fill('[data-testid=mv-new-file]', 'https://www.dropbox.com/scl/fi/abc123/ajto.mp4?rlkey=kulcs&dl=0');
+    await page.click('[data-testid=mv-new-save]');
+    await wait('[data-testid=mv-video][data-status=claude_nezi]');
+    const vGet = await (await page.request.get(BASE + '/api/ingest/videos', { headers: mAuth })).json();
+    check('chat: az átnézésre váró videó letöltési linkkel és a kért ötlet lekérhető', vGet.videos?.length === 1 && vGet.videos[0].downloadUrl.endsWith('dl=1') && vGet.ideas?.length === 1, JSON.stringify(vGet.videos?.[0]?.downloadUrl ?? vGet));
+    const max = { hook: 15, usp: 15, vagas: 15, bizonyitek: 15, olvashato: 10, hang: 10, erzelem: 10, platform: 10 };
+    const pts = (o = {}) => Object.fromEntries(Object.entries(max).map(([k, m]) => [k, { points: o[k] ?? m, why: 'A képkockákon ez látszott.' }]));
+    const review = (id, o = {}) => ({ id, measures: { durationS: 24, width: 1080, height: 1920, fps: 60, cuts: 9, longestShotS: 4, firstActionS: 1.2, hasSubtitles: true, hasAudio: true, lufs: -14 }, scores: pts({ hook: 8, vagas: 8, olvashato: 5, platform: 5 }), hookType: 'akcio', tags: ['harc', 'tarsas'],
+      diagnosis: 'Az ajtóbetörés erős, de a közepe leül, és a felirat a gombok alá csúszik.', fixes: [{ from: 9.5, to: 13, problem: 'nem történik semmi', fix: 'Vágjátok ki ezt a részt.', severity: 'kozepes' }], hooks: [{ what: 'A betörés pillanatával kezdjétek.', overlay: 'Wrong door.' }], title: 'Wrong door', caption: 'When your squad goes the wrong way.', ...o });
+    const vSend = (data) => page.request.post(BASE + '/api/ingest/videos', { headers: mAuth, data }).then((r) => r.json());
+    const vr0 = await vSend({ videos: [review(vGet.videos[0].id, { fixes: [{ from: 40, to: 41, problem: 'nincs ott', fix: 'Vágjátok ki.', severity: 'kicsi' }] })] });
+    check('chat: a videón kívüli időkód → az átnézés visszadobva', vr0.saved?.videos === 0 && vr0.rejected?.length === 1, JSON.stringify(vr0));
+    const vr1 = await vSend({ videos: [review(vGet.videos[0].id)], ideas: [{ id: vGet.ideas[0].id, title: 'Rossz ajtó, jó csapat', channel: 'tiktok', lengthS: 24, hook: 'Négyen állnak az ajtó előtt, valaki rosszat rúg be.', overlay: 'Wrong door.', shots: [{ what: 'Négyen az ajtónál, berúgás', seconds: 4 }, { what: 'Káosz bent, mindenki egyszerre lő', seconds: 20 }], record: 'Egy négyfős kör felvétele: rossz ajtó, utána mindenki egyszerre reagál.', why: 'Általános elv: az emberi hiba gyorsan érthető, még nincs elég saját számunk.' }] });
+    check('chat: szabályos átnézés és ötlet mentve', vr1.saved?.videos === 1 && vr1.saved.ideas === 1 && vr1.rejected.length === 0, JSON.stringify(vr1));
+    await page.reload();
+    await page.waitForSelector('[data-testid=mv-video][data-status=kesz]');
+    check('Videók: pont és döntés, időkódos javítással', (await tx('[data-testid=mv-verdict]')).includes('Javítás után mehet · 76 pont') && (await tx('[data-testid=mv-fixes]')).includes('0:09,5–0:13'), `${await tx('[data-testid=mv-verdict]')} | ${await tx('[data-testid=mv-fixes]')}`);
+    check('Videóötlet: kiírja, hogy még nem saját adatra épül', (await tx('[data-testid=mv-idea-basis]')).includes('Még nincs elég mért saját videó'));
+    await page.click('[data-testid=mv-details] > summary');
+    check('Videók: mobilon nincs vízszintes túlcsordulás (pontozás)', await noOverflow());
+    await shot('p34-videok-pontozas');
+    await page.click('[data-testid=mv-idea-record]');
+    await wait('[data-testid=mv-idea][data-status=felvesszuk]');
+    await page.click('[data-testid=mv-fixed]');
+    await page.waitForSelector('[data-testid=mv-new-form][open]');
+    await page.fill('[data-testid=mv-new-file]', 'https://www.dropbox.com/scl/fi/abc124/ajto2.mp4?rlkey=kulcs&dl=0');
+    await page.click('[data-testid=mv-new-save]');
+    await wait('[data-testid=mv-video][data-status=claude_nezi]');
+    const v2 = await one(`SELECT id, prev_id FROM marketing_videos WHERE status = 'claude_nezi'`);
+    check('Videók: „Kész a javított változat” → az előzőhöz kötve, a régi helyén csak az új látszik', v2?.prev_id === vGet.videos[0].id && (await page.locator('[data-testid=mv-video]').count()) === 1, JSON.stringify(v2));
+    await vSend({ videos: [review(v2.id, { scores: pts(), fixes: [], changes: 'Kikerült az üres rész.' })] });
+    // régi videó az űrlapról, további négy közvetlenül az adatbázisba (a tanulási küszöbhöz)
+    await page.click('[data-testid=mv-old-form] > summary');
+    await page.fill('[data-testid=mv-old-title]', 'Régi klip 1');
+    await page.fill('[data-testid=mv-old-file]', 'https://www.dropbox.com/scl/fi/regi1/regi.mp4?rlkey=kulcs&dl=0');
+    await page.fill('[data-testid=mv-old-post]', 'https://www.tiktok.com/@arctavia/video/7300000000000000101');
+    await page.fill('[data-testid=mv-old-date]', '2026-02-10');
+    await page.fill('[data-testid=mv-old-views]', '12 400');
+    await page.click('[data-testid=mv-old-save]');
+    await wait('[data-testid=mv-old-form]:not([open])');   // mentés után csukódik (az előző „Felvéve” üzenet még kint lehet)
+    const ov = await one(`SELECT v.id, v.kind, p.platform, p.game_id FROM marketing_videos v JOIN content_posts p ON p.id = v.post_id WHERE v.title = 'Régi klip 1'`);
+    check('Régi videó: a poszt a Tartalmakba is bekerült a játékhoz', ov?.kind === 'regi' && ov.platform === 'tiktok' && ov.game_id === grId, JSON.stringify(ov));
+    for (const [k, views, fa] of [[2, 9800, 1], [3, 15000, 0.5], [4, 3100, 5], [5, 2600, 6], [6, 4000, 4]]) {
+      const pid = (await one(`INSERT INTO content_posts (platform, url, external_id, title, published_at, game_id) VALUES ('tiktok', $1, $2, $3, '2026-02-10', $4) RETURNING id`, [`https://www.tiktok.com/@arctavia/video/730000000000000010${k}`, `730000000000000010${k}`, `Régi klip ${k}`, grId])).id;
+      await db.query(`INSERT INTO content_metrics (post_id, source, views, measured_on) VALUES ($1, 'kezi', $2, current_date)`, [pid, views]);
+      await db.query(`INSERT INTO marketing_videos (game_id, kind, title, channel, file_url, post_id, status, measures, scores, score, verdict, result) SELECT game_id, 'regi', $2, channel, file_url, $3, 'kesz', measures || $4::jsonb, scores, score, verdict, result FROM marketing_videos WHERE id = $1`, [v2.id, `Régi klip ${k}`, pid, JSON.stringify({ firstActionS: fa })]);
+    }
+    await vSend({ videos: [review(ov.id, { fixes: [] })] });
+    await page.reload();
+    await page.waitForSelector('[data-testid=mv-learning]');
+    check('Tanulás: 6 videóból középérték, az akció-kezdés összehasonlítva, „együttjárás, nem bizonyíték”', /középső videó 6\s?900 nézést/.test(await tx('[data-testid=mv-learning]')) && (await tx('[data-testid=mv-learning]')).includes('akció az első 2 mp-ben – 12') && (await tx('[data-testid=mv-learning]')).includes('nem bizonyíték'), await tx('[data-testid=mv-learning]'));
+    check('Videók: mobilon nincs vízszintes túlcsordulás (tanulás)', await noOverflow());
+    await page.locator('[data-testid=mv-learning]').screenshot({ path: `${SHOTS}/p34-videok-tanulas.png` });
+    await db.query(`DELETE FROM marketing_videos WHERE game_id = $1`, [grId]);
+    await db.query(`DELETE FROM marketing_video_ideas WHERE game_id = $1`, [grId]);
+    await db.query(`DELETE FROM content_posts WHERE title LIKE 'Régi klip %'`);
     check('Marketing: az app semmit nem küldött', (await one(`SELECT count(*)::int AS n FROM send_jobs`)).n === sj0);
     const anon = await (await browser.newContext()).newPage();
     check('Marketing API és oldal belépés nélkül zárt; ingest kulcs nélkül 401', (await anon.request.post(BASE + '/api/marketing/packages/' + pk.id, { data: {} })).status() === 401
-      && (await anon.request.get(BASE + '/marketing', { maxRedirects: 0 })).status() === 307 && (await anon.request.get(BASE + '/api/ingest/marketing')).status() === 401);
+      && (await anon.request.get(BASE + '/marketing', { maxRedirects: 0 })).status() === 307 && (await anon.request.get(BASE + '/api/ingest/marketing')).status() === 401
+      && (await anon.request.get(BASE + '/api/ingest/videos')).status() === 401 && (await anon.request.post(BASE + '/api/marketing/games/' + grId + '/videos', { data: {} })).status() === 401);
     await anon.context().close();
     // a többi rész számait ne zavarja
     await db.query(`DELETE FROM marketing_packages WHERE id = $1`, [pk.id]);
@@ -3571,7 +3641,7 @@ try {
     check('Publisher Score: levél nem ment ki', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
 
     // 33b. Publisher Score 2 (V1.8 9.): végső kapu, döntési kártya (csak admin), felülbírálás indokkal, küszöbök és mércék a Beállításokban
-    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 5 && g.automationDimensions?.length === 6
+    check('PS2: a chat a 2. lépés szerinti mezőket kapja (összehasonlító játékok, állítások, Automation Score)', g.rubricVersion === 6 && g.automationDimensions?.length === 6
       && g.howTo?.some((x) => /peers/.test(x)) && g.howTo?.some((x) => /legfeljebb 7/.test(x)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-gate]');

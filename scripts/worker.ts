@@ -9,6 +9,7 @@ import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
 import { marketingTick, pilotTick } from '../src/lib/marketing-plan';
+import { videoTick } from '../src/lib/marketing-video';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { importState, importStep, startImport } from '../src/lib/history-import';
@@ -281,6 +282,8 @@ async function reminders() {
     if (await pilotTick()) console.log(new Date().toISOString(), 'marketing: a pilot-játék profilja létrejött');
     const mk = await marketingTick();
     if (mk.requested || mk.due || mk.missed || mk.reminded) console.log(new Date().toISOString(), 'marketing:', JSON.stringify(mk));
+    const mv = await videoTick();
+    if (mv.ideas || mv.purged) console.log(new Date().toISOString(), 'videók:', JSON.stringify(mv));
   } catch (e) { jobError('marketing hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');

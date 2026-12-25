@@ -9,7 +9,8 @@ import { summarizePending, summarizeThread } from '@/lib/thread-summary';
 import { checkThread, storeFeedback, storeLinks } from '@/lib/storecheck';
 import { recentDecisions } from '@/lib/learning';
 import { createProject } from '@/lib/projects';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 

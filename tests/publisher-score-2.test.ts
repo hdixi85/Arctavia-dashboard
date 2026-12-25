@@ -4,7 +4,8 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { setAiMode, setAIProviderForTests } from '@/lib/ai';
 import { createIngestKey } from '@/lib/ingest';
 import { getThread } from '@/lib/inbox';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import {
   claimOk, decide, derive, DIMS, gateFor, ingestScores, latestScore, numbersIn, overrideDim, publicScore, rescore, rescoreDue, savePsSettings, scoresForChat,
   psBriefForProject, psBriefs, psBriefsForGames, RUBRIC_VERSION, suggestedAnchors,

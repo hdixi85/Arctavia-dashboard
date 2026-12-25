@@ -101,6 +101,20 @@ export type CheckItem = ItemText & { scheduledAt: Date; asset: { kind: 'video' |
 /** kod: „anyag” = csak ember tudja megoldani (hiányzó anyag / jog) – ezért a Claude csomagját nem dobjuk vissza. */
 export type Problem = { code: 'szoveg' | 'teny' | 'embargo' | 'jog' | 'anyag' | 'ido' | 'profil'; text: string };
 
+/** Nyilvánosan megjelenő szöveg tényei: forrás nélküli szám / dátum, ígéret, tiltott téma. */
+export function claimProblems(all: string, c: Pick<CheckCtx, 'confirmed' | 'store' | 'avoidTerms'>): Problem[] {
+  const p: Problem[] = [];
+  const un = unsourced(all, c.confirmed, c.store);
+  if (un.length) p.push({ code: 'teny', text: `nincs elfogadott forrása: ${un.slice(0, 5).map((x) => `„${x}”`).join(', ')}` });
+  const lowConf = c.confirmed.join('\n').toLowerCase();
+  const pr = [...new Set([...all.matchAll(PROMISE)].map((m) => m[0].toLowerCase()))].filter((x) => !lowConf.includes(x));
+  if (pr.length) p.push({ code: 'teny', text: `ígéret vagy ajánlat elfogadott állítás nélkül: ${pr.slice(0, 3).map((x) => `„${x}”`).join(', ')}` });
+  const low = all.toLowerCase();
+  const bad = c.avoidTerms.filter((t) => t.trim() && low.includes(t.trim().toLowerCase()));
+  if (bad.length) p.push({ code: 'embargo', text: `tiltott téma: ${bad.slice(0, 3).map((x) => `„${x}”`).join(', ')}` });
+  return p;
+}
+
 export function itemProblems(i: CheckItem, c: CheckCtx): Problem[] {
   const r = CHANNEL_RULES[i.channel];
   const p: Problem[] = [];
@@ -118,14 +132,7 @@ export function itemProblems(i: CheckItem, c: CheckCtx): Problem[] {
   if (i.link && !/^https:\/\//.test(i.link)) add('szoveg', 'a link csak https lehet');
   if (!c.channels.includes(i.channel)) add('profil', `a(z) ${CHANNEL_LABEL[i.channel]} nincs a profil csatornái között`);
   if (!c.languages.includes(i.language)) add('profil', `a(z) „${i.language}” nyelv nincs a profilban`);
-  const un = unsourced(all, c.confirmed, c.store);
-  if (un.length) add('teny', `nincs elfogadott forrása: ${un.slice(0, 5).map((x) => `„${x}”`).join(', ')}`);
-  const lowConf = c.confirmed.join('\n').toLowerCase();
-  const pr = [...new Set([...all.matchAll(PROMISE)].map((m) => m[0].toLowerCase()))].filter((x) => !lowConf.includes(x));
-  if (pr.length) add('teny', `ígéret vagy ajánlat elfogadott állítás nélkül: ${pr.slice(0, 3).map((x) => `„${x}”`).join(', ')}`);
-  const low = all.toLowerCase();
-  const bad = c.avoidTerms.filter((t) => t.trim() && low.includes(t.trim().toLowerCase()));
-  if (bad.length) add('embargo', `tiltott téma: ${bad.slice(0, 3).map((x) => `„${x}”`).join(', ')}`);
+  p.push(...claimProblems(all, c));
   if (c.embargoUntil && i.scheduledAt < new Date(c.embargoUntil)) add('embargo', 'az embargó lejárta előttre van időzítve');
   if (!c.rightsOk) add('jog', 'a játék publikálási joga nincs rögzítve');
   if (c.profileStatus !== 'aktiv') add('profil', 'a játék marketingprofilja nem aktív');

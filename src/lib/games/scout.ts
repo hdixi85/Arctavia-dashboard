@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { StoreCheck } from '../inbox';
 import { classifySq, sqList, type SqData } from '../market/sidequest';
 import { fetchMetaPage, metaStatusLine, type MetaCheck } from '../market/meta-page';
-import { getJson, metaIdFromUrl, questData, steamAppIdFromUrl, steamData, type SteamData } from '../market/sources';
+import { getJson, metaIdFromUrl, questData, steamAppIdFromUrl, steamData, steamReviewsUrl, type SteamData } from '../market/sources';
 import { addEvent, addFact, addLink, createGame, findGameByLink, recordMetrics, SCOUT_BASE_SQL, scoreGame, suggestMerge } from './index';
 import { normName, normUrl } from './util';
 import { daysSince, WATCH_DAYS, WATCH_LABEL, type WatchKind } from '../release-watch-util';
@@ -34,7 +34,7 @@ export async function storeSteamFacts(gameId: string, sd: SteamData) {
   const pd = sd.priceDetail ?? null;
   if (sd.reviews) await recordMetrics(gameId, 'steam', { reviews_total: sd.reviews.total, positive_pct: sd.reviews.pct, positive: sd.reviews.positive, negative: sd.reviews.negative,
     list_price: pd?.list ?? null, final_price: pd?.final ?? null, discount_pct: pd?.discountPct ?? null }, sd.fetchedAt,
-  { filter: sd.reviews.scope, sourceUrl: `https://store.steampowered.com/appreviews/${sd.appId}?json=1&num_per_page=0&language=all&purchase_type=all`, currency: pd?.currency ?? null });
+  { filter: sd.reviews.scope, sourceUrl: steamReviewsUrl(sd.appId), currency: pd?.currency ?? null });
 }
 
 /** Steam „új” és „hamarosan” listák – futásonként legfeljebb `limit` új játék (a Steam terhelését kímélve). */
