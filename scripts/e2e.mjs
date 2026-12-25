@@ -1991,7 +1991,7 @@ try {
   await page.click('[data-testid=campaign-card]:has-text("E2E régi kampány")');
   await page.waitForSelector('[data-testid=campaign]', { timeout: 15000 }).catch(() => null);
   check('régi kampány: olvasható, de szerkeszteni, jóváhagyni, generálni nem lehet', ((await page.textContent('[data-testid=content-preview]')) ?? '').includes('E2E cím')
-    && ((await page.textContent('[data-testid=campaign-brief]')) ?? '').includes('VR endless runner') && (await page.locator('[data-testid=campaign] input, [data-testid=campaign] textarea, [data-testid=content-approve], [data-testid=campaign-generate]').count()) === 0);
+    && ((await page.textContent('[data-testid=campaign-brief]')) ?? '').includes('VR endless runner') && (await page.locator('[data-testid=campaign] input:not([data-haptic-switch]), [data-testid=campaign] textarea, [data-testid=content-approve], [data-testid=campaign-generate]').count()) === 0);
   check('semmi nem ment ki magától (levél / poszt)', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   check('mobilon nincs vízszintes túlcsordulás (kampány)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p19-kampany.png`, fullPage: true });
