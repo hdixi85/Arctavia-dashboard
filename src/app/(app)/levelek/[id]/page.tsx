@@ -17,6 +17,7 @@ import { q1 } from '@/lib/db';
 import { listGames } from '@/lib/games';
 import { gameCards } from '@/lib/game-cards';
 import { hasArea } from '@/lib/permissions';
+import { mediaInLetter } from '@/lib/thread-media';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +37,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // Dani 2026-12-18 (A-vázlat): a játék kártyája (videóval) a levelezés tetején
   const gameRow = meta?.game_id ? (await listGames({ id: meta.game_id, limit: 1 }))[0] : undefined;
   const game = gameRow ? (await gameCards([gameRow], hasArea(u, 'levelek')))[0] ?? null : null;
+  const letterMedia = game ? null : await mediaInLetter(id);
   const pendingNote = t.card.ai_pending ? await aiPendingNote() : '';
   // kézi újrapróbálás csak API módban értelmes (külső módban a chat írja meg)
   const canRetry = t.card.ai_pending && (process.env.AI_PROVIDER ?? 'demo').toLowerCase() === 'anthropic' && (await refreshAiMode()) === 'api';
@@ -45,7 +47,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <OptoutBanner suggestion={oo.suggestion && { id: oo.suggestion.id, pattern: oo.suggestion.pattern, excerpt: oo.suggestion.excerpt }} active={oo.active} />
       {lr && <LinkReviewActions threadId={id} projectName={lr.project_name} domain={lr.domain} />}
       {t.card.recap && <div className="card"><RecapLine c={t.card} /></div>}
-      <ThreadView key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} game={game ? JSON.parse(JSON.stringify(game)) : null}
+      <ThreadView letterMedia={letterMedia} key={`${t.card.draft_id ?? 'x'}-${t.card.draft_version ?? 0}-${t.card.state}`} data={JSON.parse(JSON.stringify(t))} ourAddress={cfg.fromAddress} demo={(process.env.MAIL_PROVIDER ?? 'demo') === 'demo'} pendingNote={pendingNote} canRetry={canRetry} copyMode={cfg.copyMode} game={game ? JSON.parse(JSON.stringify(game)) : null}
         coach={<CoachBox threadId={id} items={JSON.parse(JSON.stringify(coach.items))} suggestions={coach.suggestions} history={JSON.parse(JSON.stringify(history))} quick={QUICK_ASKS} admin={u.role === 'admin'} canAsk={canAsk} />} />
     </>
   );

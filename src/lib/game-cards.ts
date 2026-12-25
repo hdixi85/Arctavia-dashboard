@@ -1,5 +1,6 @@
 import { q } from './db';
 import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
+import { withVimeo } from './vimeo';
 import { psBriefsForGames } from './publisher-score';
 import { shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
@@ -117,7 +118,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
   const ex = new Map(extra.map((e) => [e.id, e]));
-  return games.map((g) => {
+  return withVimeo(games.map((g) => {
     const ts = byGame.get(g.id) ?? [];
     const ps = briefs.get(g.id) ?? null;
     // a legjobb pontú levelezés elöl (annak a videója indul), utána a többi a legutóbbi szerint
@@ -160,7 +161,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       } : null,
       qaSuggested: qaSugg.has(g.id),
     };
-  });
+  }));
 }
 
 const SQ_URL = /sidequestvr\.com\/app\//i;

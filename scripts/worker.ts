@@ -17,7 +17,8 @@ import { fillMissingTopics } from '../src/lib/topics';
 import { failStale, runNextMarketJob } from '../src/lib/market';
 import { trackPending, trackingBackfillV1 } from '../src/lib/tracking';
 import { summarizePending } from '../src/lib/thread-summary';
-import { storeCheckPending } from '../src/lib/storecheck';
+import { fillMissingQuest, refillVideoLinks, storeCheckPending } from '../src/lib/storecheck';
+import { checkVimeoLinks } from '../src/lib/vimeo';
 import { scanSpam } from '../src/lib/spam';
 import { evaluatePending } from '../src/lib/evaluation';
 import { decksPending } from '../src/lib/decks';
@@ -168,6 +169,12 @@ async function tick() {
     const n = await fillMissingTrailers(4);
     if (n) console.log(new Date().toISOString(), 'kiemelt játék trailere pótolva:', n);
   } catch (e) { jobError('trailer-pótlás hiba', e); }
+  try {
+    // Levélben kapott Meta Quest- és Vimeo-linkek (Dani 2026-12-25): a hiányzó bolti adat / trailer az azonosítóból, a Vimeo-videó borítóképe és beágyazhatósága
+    const l = await refillVideoLinks();
+    const m = await fillMissingQuest(3), v = await checkVimeoLinks(4);
+    if (l || m || v) console.log(new Date().toISOString(), 'levél-linkek pótolva:', JSON.stringify({ link: l, quest: m, vimeo: v }));
+  } catch (e) { jobError('levél-link pótlás hiba', e); }
   try {
     // Játékok fül: a levelezés nélküli (pl. Steam-listáról felderített) játékok bolti trailere (legfeljebb 3 / kör, hetente újranézve)
     const n = await fillGameTrailers(3);

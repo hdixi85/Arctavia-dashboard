@@ -46,10 +46,10 @@ function playable(v: FeaturedVideo): Src | null {
 }
 
 /** A videó lejátszó oldala: link, ha a beágyazott lejátszás nem megy. */
-function watchUrl(v: FeaturedVideo): { href: string; label: string } {
+export function watchUrl(v: FeaturedVideo): { href: string; label: string } {
   if (v.kind === 'store') return { href: v.page, label: v.store === 'quest' ? 'a Meta Quest oldalon' : v.store === 'sidequest' ? 'a SideQuest-adatlapon' : 'a Steamen' };
   if (v.kind === 'youtube') return { href: v.list ? `https://www.youtube.com/playlist?list=${v.id}` : `https://www.youtube.com/watch?v=${v.id}`, label: 'a YouTube-on' };
-  return { href: `https://vimeo.com/${v.id}`, label: 'a Vimeón' };
+  return { href: v.page ?? `https://vimeo.com/${v.id}`, label: 'a Vimeón' };
 }
 
 /** Bolti trailer hang nélkül; ha a böngésző nem engedi az automatikus indítást (pl. iPhone energiatakarékos módban), egy ▶ gombbal indítható. */
@@ -144,6 +144,7 @@ export function Media({ g }: { g: MediaGame }) {
   useEffect(() => {
     for (const v of g.videos) {
       if (failed.includes(vidKey(v))) continue;
+      if (v.kind !== 'store' && v.noEmbed) continue;      // a tulajdonos nem engedi a beágyazást → borítókép + link
       if (v.kind !== 'store') { setPick({ v, src: null }); return; }
       const src = playable(v);
       if (src) { setPick({ v, src }); return; }
@@ -152,7 +153,8 @@ export function Media({ g }: { g: MediaGame }) {
   }, [g.videos, failed]);
   const failPick = () => { if (pick) setFailed((f) => (f.includes(vidKey(pick.v)) ? f : [...f, vidKey(pick.v)])); };
   const yt = g.videos.find((v): v is Extract<FeaturedVideo, { kind: 'youtube' | 'vimeo' }> => v.kind === 'youtube' && !v.list);
-  const img = g.image ?? (yt ? `https://i.ytimg.com/vi/${yt.id}/hqdefault.jpg` : null);
+  const cover = g.videos.find((v) => v.kind === 'vimeo' && v.poster) as { poster?: string | null } | undefined;
+  const img = g.image ?? cover?.poster ?? (yt ? `https://i.ytimg.com/vi/${yt.id}/hqdefault.jpg` : null);
   const bg = img ? { backgroundImage: `url("${img.replace(/"/g, '')}")` } : undefined;
   const first = g.videos[0];
   const link = !pick && first ? watchUrl(first) : null;

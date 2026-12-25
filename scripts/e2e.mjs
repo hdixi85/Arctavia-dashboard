@@ -772,6 +772,18 @@ try {
       check(`${path}: játékos levélnél kiírja, hogy nincs videó; nem játékosnál és videósnál nem`, lab.join() === '1,0,0' && ((await label(nvRows[0].id).textContent()) ?? '').includes('Nincs videó a projekthez'), lab.join());
       await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
     }
+    {
+      // Dani 2026-12-25 (Body Mind Games): névvel megadott Vimeo-link; a tulajdonos letiltotta a beágyazást → borítókép + link, nem hibás lejátszó
+      const vm = 'https://vimeo.com/user5328146/bmg-pitch';
+      await db.query(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [nvRows[0].id, JSON.stringify([{ label: 'Videó', url: vm }])]);
+      await db.query(`INSERT INTO vimeo_videos (url, video_id, title, embeddable) VALUES ($1, '1257244448', 'E2E Pitch-videó', false) ON CONFLICT (url) DO NOTHING`, [vm]);
+      await page.goto(`${BASE}/levelek/${nvRows[0].id}`);
+      const box = page.locator('[data-testid=letter-videos]');
+      await box.waitFor({ timeout: 10000 }).catch(() => null);
+      const link = box.locator('[data-testid=thread-video-links] a');
+      check('levél: a névvel megadott Vimeo-videó címmel, linkként látszik; hibás lejátszó nincs', (await link.count()) === 1 && (await link.getAttribute('href')) === vm
+        && ((await link.textContent()) ?? '').includes('E2E Pitch-videó') && (await box.locator('iframe').count()) === 0 && await noOverflow());
+    }
     for (const r of nvRows) await db.query(`UPDATE mail_threads SET is_pitch = $2, game_id = $3, links = $4, store_check = $5, last_message_at = $6 WHERE id = $1`, [r.id, r.is_pitch, r.game_id, JSON.stringify(r.links ?? []), r.store_check === null ? null : JSON.stringify(r.store_check), r.last_message_at]);
     await db.query(`UPDATE mail_threads SET state = $2, category = $3, is_pitch = $4, last_message_at = $5 WHERE id = $1`, [evThread.id, tvState.state, tvState.category, tvState.is_pitch, tvState.last_message_at]);
     await page.goto(BASE + '/ma');
