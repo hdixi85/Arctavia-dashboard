@@ -13,8 +13,10 @@ const TH = [
 /** Becsült eladás: eladott darab egy értékelésre (Dani 2026-12-22); csak ha saját arány nincs. */
 const SPR = [['sprSteamMin', 'Steam – legalább'], ['sprSteamMax', 'Steam – legfeljebb'], ['sprQuestMin', 'Meta Quest – legalább'], ['sprQuestMax', 'Meta Quest – legfeljebb']] as const;
 const AN: [AnchorKey, string, string][] = [
-  ['reviewsSteam', 'Piac / közönség mérce – Steam-értékelésszám', 'saját játékaink mediánja'],
-  ['reviewsQuest', 'Piac / közönség mérce – Quest-értékelésszám', 'saját játékaink mediánja'],
+  ['peersPc', 'Piac mérce – PC-s hasonló játékok értékelésszáma', 'a te döntésed, 2026-12-25'],
+  ['peersVr', 'Piac mérce – VR hasonló játékok értékelésszáma', 'a te döntésed, 2026-12-25; induló érték, még kevés az adat'],
+  ['reviewsSteam', 'Saját közönség és korábbi játékok mérce – Steam-értékelésszám', 'saját játékaink mediánja'],
+  ['reviewsQuest', 'Saját közönség mérce – Quest-értékelésszám', 'saját játékaink mediánja'],
   ['netUsdSteam', 'Megtérülés korai becslés mérce – Steam nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
   ['netUsdQuest', 'Megtérülés korai becslés mérce – Quest nettó (USD)', 'saját játékaink eddigi nettójának mediánja'],
   ['f2pNet12mUsd', 'F2P mérce – 12 havi bevétel (USD)', 'saját F2P játék még nincs – te adod meg'],
@@ -43,7 +45,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
   };
   return (
     <div className="stack" data-testid="ps-settings">
-      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80 – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
+      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80. Az első szűrés az ismert adatokból arányosan számol, ha legalább a pontok fele ismert (2026-12-25) – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
@@ -55,7 +57,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>
       ))}
       <div className="lbl">Mércék (a 2× szint = 7,5 pont, a mércével egyező = 5, a fele = 2,5)</div>
-      <div className="small muted">Üresen hagyva a saját eladási adatainkból számolt javaslatot használja (bizalmas – csak admin látja). Saját játékok: Steam {ownGames.steam} (ebből arányra alkalmas {ownGames.ratiosSteam}), Quest {ownGames.quest} (alkalmas {ownGames.ratiosQuest}). Arányra alkalmas: van eladási adat és legalább 50 értékelés.</div>
+      <div className="small muted">A két piac mérce üresen hagyva 6000 (PC) és 100 (VR). A többi üresen hagyva a saját eladási adatainkból számolt javaslatot használja (bizalmas – csak admin látja). Saját játékok: Steam {ownGames.steam} (ebből arányra alkalmas {ownGames.ratiosSteam}), Quest {ownGames.quest} (alkalmas {ownGames.ratiosQuest}). Arányra alkalmas: van eladási adat és legalább 50 értékelés.</div>
       {AN.map(([k, l, hint]) => (
         <div key={k} className="field"><label htmlFor={'psa-' + k}>{l}</label>
           <input id={'psa-' + k} type="text" inputMode="decimal" value={a[k]} placeholder={`javaslat: ${big(suggested[k])} (${hint})`} onChange={(e) => setA({ ...a, [k]: e.target.value })} data-testid={'ps-anchor-' + k} /></div>

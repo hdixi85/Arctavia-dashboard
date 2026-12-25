@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
-import { expectedScore, shownScore } from '@/lib/ps-subs';
+import { shownScore, stageShown } from '@/lib/ps-subs';
 import type { CardExtras } from '@/lib/ps-proposal';
 import { similarView } from '@/lib/similar-view';
 import { Media } from './FeaturedGames';
@@ -18,7 +18,7 @@ export type PublisherScoreView = PublisherScore & {
 };
 
 const PRESCREEN: Record<PublisherScore['prescreen'], { t: string; cls: string; help: string }> = {
-  atment: { t: 'Előszűrés: átment', cls: 'b-ok', help: 'A legrosszabb esetben is eléri az aktuális lépcső küszöbét – mehet tovább.' },
+  atment: { t: 'Előszűrés: átment', cls: 'b-ok', help: 'Eléri az aktuális lépcső küszöbét – mehet tovább. Az első szűrésnél az ismert adatokból arányosan számolunk, ha legalább a pontok fele ismert.' },
   nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad', help: 'A legjobb esetben sem éri el az aktuális lépcső küszöbét – udvarias elutasító választerv készül (bekapcsolt „Pitch elutasítása” témánál magától kimegy).' },
   adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn', help: 'A hiányzó adatoktól függ – a válasz bekéri a hiányzó anyagot.' },
 };
@@ -52,6 +52,7 @@ function SubRows({ d }: { d: Dim }) {
   );
 }
 const DEC_LABEL: Record<Decision, string> = { kell: 'Kell (elvi jóváhagyás)', nem_kell: 'Nem kell', tovabbi_adat: 'További adat kell' };
+const knownPct = (s: { available: number; stageMin: number; stageMax: number }) => Math.floor((1 - (s.stageMax - s.stageMin) / s.available) * 100);
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
 const big = (n: number | null | undefined) => (n === null || n === undefined ? '–' : Math.round(n).toLocaleString('hu-HU'));
 
@@ -167,8 +168,10 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         <div className="tiny muted">{p.help} Küszöbök: első szűrés {s.thresholds.prescreen}{s.thresholds.midpoint !== undefined ? `, félúti ellenőrzés ${s.thresholds.midpoint}` : ''}, végleges {s.thresholds.final}.
           {!s.complete && ' A pont előzetes: néhány részpontra még nincs adat – ezek átlagosnak (5/10) számítanak, amíg meg nem jön az adat.'}</div>
         {f.stage && (
-          <div className="tiny" data-testid="ps-stage"><b>{STAGE_NAME[f.stage.stage]}:</b> {fmt(expectedScore(f.stage.stageMin, f.stage.stageMax))} pont a most elérhető {fmt(f.stage.available)}-ból, küszöb {f.stage.threshold}
-            <span className="muted"> – {f.stage.stage === 1 ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.' : 'az emberi teszt után magasabb a küszöb.'}</span></div>
+          <div className="tiny" data-testid="ps-stage"><b>{STAGE_NAME[f.stage.stage]}:</b> {stageShown(f.stage)} / {fmt(f.stage.available)} pont, küszöb {f.stage.threshold}
+            <span className="muted"> – {f.stage.stage !== 1 ? 'az emberi teszt után magasabb a küszöb.'
+              : f.stage.prop === undefined ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.'
+              : `a pontok ${knownPct(f.stage)}%-ára van adat${f.stage.prop === null ? ' – ez kevesebb, mint a fele, ezért még több adat kell.' : ', ezekből arányosan számolva.'}`}</span></div>
         )}
         <div className="tiny" data-testid="ps-trust"><b>Adatbizalom:</b> {s.trust}/100 <span className="muted">(mennyire megbízható az adat – nem azonos a pontszámmal)</span></div>
 
@@ -274,6 +277,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
   );
 }
 const ANCHOR_LABEL: Record<string, string> = {
+  peersPc: 'PC-s hasonló játékok értékelésszáma', peersVr: 'VR hasonló játékok értékelésszáma',
   reviewsSteam: 'saját játékok Steam-értékelésszáma', reviewsQuest: 'saját játékok Quest-értékelésszáma', netUsdSteam: 'saját játékok Steam-nettója, USD', netUsdQuest: 'saját játékok Quest-nettója, USD',
   f2pNet12mUsd: 'F2P 12 havi bevétel, USD', wishlist: 'wishlist', profitHuf: 'Arctavia-profit, Ft', profitPerHourHuf: 'profit / emberóra, Ft',
 };

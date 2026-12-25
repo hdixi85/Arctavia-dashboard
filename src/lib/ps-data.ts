@@ -20,6 +20,11 @@ export const PEER_COUNT = 3;
 export type Range = { min: number; max: number };
 /** Eladott darab egy értékelésre – Dani 2026-12-22: „a Steam legyen 30–60” (előtte 75–100), „a metan … kb 50-75”. Az admin a Beállításokban átírhatja. */
 export const SALES_PER_REVIEW: Record<Store, Range> = { steam: { min: 30, max: 60 }, quest: { min: 50, max: 75 } };
+/**
+ * Piac-mérce: a hasonló játékok értékelésszámának az a szintje, amely 5 pontot ér (Dani 2026-12-25: „PC-mérce 6000, VR-mérce 100”).
+ * A valódi beküldött játékok hasonló játékaiból mérve; a VR-szám induló érték (kevés adat). Az admin a Beállításokban átírhatja.
+ */
+export const PEER_ANCHOR = { pc: 6000, vr: 100 } as const;
 export const SELF_CLAIM_CAP = 7;            // a fejlesztő igazolatlan állítása legfeljebb 7 pont
 export const QA_CRITICAL_CAP = 4;           // kritikus QA-hiba mellett a minőség legfeljebb 4 (induló szabály)
 const STORE_TTL_DAYS = 7;

@@ -50,25 +50,25 @@ async function rust() {
 }
 
 describe('Publisher Score – számítás (determinisztikus)', () => {
-  it('súlyok (Dani 2026-12-16: „Jó így”) = a részpontok összege; Σ(pont/10 × pontérték); hiányzó részpont nem nulla, hanem sáv', () => {
+  it('súlyok (Dani 2026-12-24, 7. szabályverzió) = a részpontok összege; Σ(pont/10 × pontérték); hiányzó részpont nem nulla, hanem sáv', () => {
     expect(DIMS.reduce((a, d) => a + d.weight, 0)).toBe(100);
-    expect(Object.fromEntries(DIMS.map((d) => [d.key, d.weight]))).toEqual({ piac: 15, minoseg: 20, wishlist: 10, megterules: 15, platform: 10, csapat: 10, keszultseg: 10, marketing: 10 });
+    expect(Object.fromEntries(DIMS.map((d) => [d.key, d.weight]))).toEqual({ piac: 25, minoseg: 25, wishlist: 10, megterules: 10, platform: 10, csapat: 5, keszultseg: 10, marketing: 5 });
     for (const d of DIMS) expect(SUB_DEFS[d.key].reduce((a, x) => a + x.points, 0)).toBe(d.weight);
-    // az első szűrésben elérhető pont: minden, kivéve az emberi tesztet (14) és a pesszimista forgatókönyvet (3)
-    expect(computeStaged(subDims({}), DIMS, 1, 40)).toMatchObject({ scoreMin: 0, scoreMax: 100, stageMin: 0, stageMax: 83, available: 83, complete: false, prescreen: 'adat_kell' });
-    expect(computeStaged(subDims({}), DIMS, 2, 60)).toMatchObject({ stageMax: 97, available: 97 });
-    expect(computeStaged(subDims(allSubs(10)), DIMS, 1, 40)).toMatchObject({ scoreMin: 100, scoreMax: 100, stageMin: 83, complete: true, prescreen: 'atment' });
-    const half = computeStaged(subDims(allSubs(5)), DIMS, 1, 40);
-    expect(half).toMatchObject({ scoreMin: 50, stageMin: 41.5, stageMax: 41.5, prescreen: 'atment' });
-    expect(computeStaged(subDims(allSubs(5)), DIMS, 2, 60).prescreen).toBe('nem_ment_at');      // 48,5 a 97-ből < 60
+    // az első szűrésben elérhető pont: minden, kivéve az emberi tesztet (19) és a pesszimista forgatókönyvet (2)
+    expect(computeStaged(subDims({}), DIMS, 1, 40)).toMatchObject({ scoreMin: 0, scoreMax: 100, stageMin: 0, stageMax: 79, available: 79, complete: false, prop: null, prescreen: 'adat_kell' });
+    expect(computeStaged(subDims({}), DIMS, 2, 60)).toMatchObject({ stageMax: 98, available: 98, prop: null });
+    expect(computeStaged(subDims(allSubs(10)), DIMS, 1, 40)).toMatchObject({ scoreMin: 100, scoreMax: 100, stageMin: 79, prop: 79, complete: true, prescreen: 'atment' });
+    const half = computeStaged(subDims(allSubs(5)), DIMS, 1, 39);
+    expect(half).toMatchObject({ scoreMin: 50, stageMin: 39.5, stageMax: 39.5, prescreen: 'atment' });
+    expect(computeStaged(subDims(allSubs(5)), DIMS, 2, 60).prescreen).toBe('nem_ment_at');      // 49 a 98-ból < 60
     // a legjobb eset is a küszöb alatt → nem ment át, akkor is, ha hiányzik részpont
-    const low = { ...allSubs(0), platform: null, trend: null };                              // 14 pont nyitott az első lépcsőben
-    expect(computeStaged(subDims(low), DIMS, 1, 40)).toMatchObject({ stageMin: 0, stageMax: 14, prescreen: 'nem_ment_at' });
-    expect(computeStaged(subDims(low), DIMS, 1, 14).prescreen).toBe('adat_kell');
+    const low = { ...allSubs(0), platform: null, trend: null };                              // 16 pont nyitott az első lépcsőben
+    expect(computeStaged(subDims(low), DIMS, 1, 40)).toMatchObject({ stageMin: 0, stageMax: 16, prescreen: 'nem_ment_at' });
+    expect(computeStaged(subDims(low), DIMS, 1, 16).prescreen).toBe('adat_kell');
     // felülbírált szempont egészében számít (minden lépcsőben)
     const ov = subDims({});
     ov.minoseg = { ...ov.minoseg, rating: 10, overridden: { from: null, reason: 'x', by: 'u', at: '' } };
-    expect(computeStaged(ov, DIMS, 1, 40)).toMatchObject({ stageMin: 20, available: 83 - 6 + 20 });
+    expect(computeStaged(ov, DIMS, 1, 40)).toMatchObject({ stageMin: 25, available: 79 - 6 + 25 });
     // általános számítás (Automation Score): Σ(pont/10 × súly), sáv
     const list = [{ key: 'a', weight: 60 }, { key: 'b', weight: 40 }];
     expect(computeScore({ a: { rating: 5 }, b: { rating: null } }, 50, list)).toEqual({ scoreMin: 30, scoreMax: 70, complete: false, prescreen: 'adat_kell' });
@@ -96,13 +96,13 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     dims.marketing = { rating: 9, quote: 'the best VR game of the year', note: '' };               // nincs ilyen mondat a levélben → nincs adat
     const out0 = await outCount();
     const r = await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: 'Rustwood Tactics', dims, pros: [], risks: [], conflicts: [] }] }, keyId);
-    // 4: a chat piac-pontja a „hasonló játékok szintje” részpontot tölti (7 pont): 6/10 × 7 = 4,2; minden más részpont nyitott
-    expect(r.results[0]).toMatchObject({ ok: true, scoreMin: 4.2, scoreMax: 97.2, prescreen: 'adat_kell', dropped: 1 });
+    // 4: a chat piac-pontja a „hasonló játékok szintje” részpontot tölti (12 pont): 6/10 × 12 = 7,2; minden más részpont nyitott
+    expect(r.results[0]).toMatchObject({ ok: true, scoreMin: 7.2, scoreMax: 95.2, prescreen: 'adat_kell', dropped: 1 });
     const s = (await latestScore(t.threadId))!;
     expect(s.dims.piac).toMatchObject({ rating: 6, source: 'level' });
     expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: 6, source: 'level', quote: QUOTE });
     expect(JSON.stringify(s.dims.piac)).not.toContain('25000');
-    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 4.2, stageMax: 83 - 7 + 4.2, available: 83, threshold: 45 });
+    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 7.2, stageMax: 79 - 12 + 7.2, available: 79, threshold: 45, prop: null });
     expect(s.dims.marketing.rating).toBeNull();
     expect(s.final).toBe(false);
     expect(await outCount()).toBe(out0);                                                           // levél nem megy ki
@@ -116,8 +116,8 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: all(5), pros: [], risks: [], conflicts: [] }] }, keyId);
     await ingestScores({ scores: [{ providerThreadId: t.providerThreadId, basisKey: t.basisKey, gameName: '', dims: all(9), pros: [], risks: [], conflicts: [] }] }, keyId);
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM publisher_scores WHERE thread_id = $1`, [t.threadId]))!.n).toBe(2);
-    // a fejlesztő állítása (levél) független igazolás nélkül legfeljebb 7 pont → 9 helyett 7; a chat 7 részpontot tölt (36 pont): 0,7 × 36 = 25,2
-    expect((await latestScore(t.threadId))!).toMatchObject({ scoreMin: 25.2, scoreMax: 25.2 + 64, complete: false, prescreen: 'adat_kell' });
+    // a fejlesztő állítása (levél) független igazolás nélkül legfeljebb 7 pont → 9 helyett 7; a chat 7 részpontot tölt (33 pont): 0,7 × 33 = 23,1
+    expect((await latestScore(t.threadId))!).toMatchObject({ scoreMin: 23.1, scoreMax: 23.1 + 67, complete: false, prescreen: 'adat_kell' });
     expect((await latestScore(t.threadId))!.dims.csapat).toMatchObject({ rating: 7, capped: true });
     expect((await latestScore(t.threadId))!.dims.csapat.subs!.find((x) => x.key === 'tapasztalat')).toMatchObject({ rating: 7, capped: true, source: 'level' });
   });
@@ -140,9 +140,9 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     const p = await pendingForChat();
     const th = p.threads.find((x) => x.providerThreadId === t.providerThreadId);
     expect(th).toBeTruthy();                                                                         // a régi (anyagbekérő) tervezet újraírásra visszakerül
-    // kézzel: chat 43 pont × 0,1 = 4,3; platform PC 6; bolti állapot (dátum nélkül) 4 × 0,3 = 1,2; anyagok (semmi) 2 × 0,4 = 0,8 → 12,3.
-    // Az első lépcsőben nyitott: arány 4 + trend 4 + korábbi játékok 5 + válaszidő 3 + build 4 + creatorok 3 = 23 → legjobb eset 35,3 < 45 (Dani 2026-12-17: első szűrés 45).
-    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 12.3, stage: 1, stageMin: 12.3, stageMax: 35.3, threshold: 45 });
+    // kézzel: chat 39 pont × 0,1 = 3,9; platform PC 6; bolti állapot (dátum nélkül) 4 × 0,3 = 1,2; anyagok (semmi) 2 × 0,2 = 0,4 → 11,5.
+    // Az első lépcsőben nyitott: arány 7 + trend 6 + korábbi játékok 3 + válaszidő 1 + build 6 + creatorok 2 = 25 → legjobb eset 36,5 < 45 (Dani 2026-12-17: első szűrés 45).
+    expect(th!.publisherScore).toMatchObject({ prescreen: 'nem_ment_at', scoreMin: 11.5, stage: 1, stageMin: 11.5, stageMax: 36.5, threshold: 45 });
     expect((await latestScore(t.threadId))!.dims.platform).toMatchObject({ rating: 6, source: 'store' });
     expect(p.rules.some((r) => /UDVARIAS ELUTASÍTÁS/.test(r))).toBe(true);
     const out0 = await outCount();

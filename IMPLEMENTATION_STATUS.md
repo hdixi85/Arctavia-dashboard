@@ -1458,3 +1458,15 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
 - A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`.
+
+## 105. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – munkaágon, még nem élesítve (2026-12-25)
+- Dani 2026-12-25 (az állapotlista-szálon át, szó szerint: „1. Ok ird be te”) erre: „Mehet a pontozási javaslat: PC-mérce 6000, VR-mérce 100, az új súlyaim, a 25-ből 19 az emberi teszt és 6 az első benyomás, arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”
+- **Súlyok** (`SUB_DEFS`, `DIMS`): piac 25 (12 / 7 / 6), minőség 25 (QA 19, első benyomás 6), közönség 10, megtérülés 10 (6 / 2 / 2), platform 10, csapat 5 (3 / 1 / 1), készültség 10 (build 6, bolti állapot 3, ütemterv 1), marketing 5 (2 / 2 / 1). Elérhető: első szűrés 79, félút 98. A piac, a megtérülés, a csapat és a marketing belső felosztása az én bontásom.
+- **Mérce:** új `peersPc` (6000) és `peersVr` (100) csak a hasonló játékok értékelésszámához; Beállítások → Projektek → Publisher Score alatt admin átírhatja. A saját közönség és a korábbi játékok mércéje változatlan (saját játékaink mediánja; élesben még hiányzik, ezért ott nincs pont).
+- **Arányos első szűrés** (`prop` a `computeStaged`-ben): ha a 79 pont legalább fele ismert, az ismert rész arányosan számít; 45-től átment. Aki nem éri el: „adat kell”. „Nem ment át” továbbra is csak akkor, ha a legjobb eset sem éri el a 45-öt. A félúti és a végső kapu nem arányos.
+- **Csak Windows-build = 0 pont** (`buildState`, `windowsBuildSentence`): Steam- / Quest-kulcs, -build vagy .apk esetén nem számít Windows-onlynak. Kipróbálva 103 valódi régi levelezésen (csak olvasás).
+- **Újraszámolás:** a Claude bemenete nem változott (`CHAT_INPUT_VERSION` 6), ezért a levelek pontját az app számolja újra (migráció 119), Claude-keret nélkül. A felderített VR-játékokat a Claude a szokásos reggeli sorban pontozza újra.
+- **Kihagyva a javaslatból:** a Claude utasításának szigorítása (hasonló méretű játékok). A 6000-es mérce a mostani kiválasztáshoz van mérve; a kettő együtt lefelé húzná a pontokat. Ha kell, utána, új méréssel.
+- **Becslés a valódi 72 játékon:** a Windows-szabály nélkül 18 menne át; azzal kb. 15 (10–18 között, mert a statisztikából nem látszik, melyik játéknál van csak Windows-build). Legrosszabb esetben 4 játék esne ki biztosan; ezek elutasítása sem megy ki magától (`build_kiprobalatlan`).
+- **„Csak VR”** (Dani 2026-12-25): a következményei (PC-s beküldések, platform-pont, PC VR) még nincsenek eldöntve, nincs beépítve.
+- Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9.
