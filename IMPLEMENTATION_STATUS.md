@@ -1369,7 +1369,7 @@ Dani 2026-12-22: „threadben kerdesek. O valaszol a slackben es az agent beolva
 - Sorszám nélküli szöveg: `GET/POST /api/ingest/qa-threads` (a pendingben `qaThreads`), migráció 111; csak szó szerinti idézettel, név nélkül, kulcs kitakarva. Az ütemezett Claude a pending `rules` listájából kapja az utasítást (a 96. résszel élesedik; a feladat promptja nem változik).
 - Ellenőrzés: `tests/qa-thread.test.ts` (12), vitest 1104/1104, e2e 842/842 (a main PR #122–123-mal), mutáció 3/3; képernyőképek `kepernyokepek-31/`. Valódi Slackkel még nincs kipróbálva.
 
-## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – munkaágon, még nem élesítve (2026-12-22)
+## 96. Üzleti kérdés Steam- / Quest-build nélkül → magától megy az udvarias válasz; Windows-build nem elég – élesben, PR #125 (2026-12-22)
 
 Dani 2026-12-22: „itt menjen automatikusan a levelezes mert addig nem targyalunk ilyenekrol ameg nincs steam vagy meta build video stb… ezeket kulturaltan meg is irhatjuk”; „Nem szeretnek windows buildet kiprobalni”.
 TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bejövő levélben → ember dönt), csak ebben az új témában.
@@ -1381,7 +1381,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - A 112 a várakozó tervezeteket egyszer újra a Claude-hoz küldi besorolásra. Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
 - Ellenőrzés: `tests/build-elobb.test.ts` 31, vitest 1135/1135 (egy elavult témaszámláló javítva, az a fájl újrafuttatva), e2e 842/842, mutáció 4/4 (egy először átcsúszott, teszt pótolva); képernyőkép `kepernyokepek-32/`. Valódi levéllel csak élesítés után próbálható.
 
-## 97. Feladatok kiosztása a divízióknak (Levelezés · Projektek / Játékok · Marketing) – munkaágon, még nem élesítve (2026-12-23)
+## 97. Feladatok kiosztása a divízióknak (Levelezés · Projektek / Játékok · Marketing) – élesben, PR #127 (2026-12-23)
 - Dani 2026-12-22: „en feladatom az legyen h kiosztom a divizioknak … vagy hanott megakad … ott valakire kerul”; a terv jóváhagyva: „1. igen 2 ok 3ok” (kész eredmény jóváhagyás nélkül rögtön „Kész”).
 - Migráció 113. `src/lib/divisions.ts`, `src/lib/division-util.ts`, `POST /api/tasks/assign` (Admin / Csapattag), `/api/ingest/division-tasks` (betöltési kulcs), pendingben `divisionTasks`.
 - Feladatok oldal: Kiosztásra vár · Divízióknál · Emberre vár · Kész (30 nap). A nézetet a `FLOW` kifejezés számolja a meglévő mezőkből (nincs külön állapotmező). A régi `?n=nekem|elakadt|csapat` linkek átirányulnak.
@@ -1392,13 +1392,61 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Adatvédelem: levélből jött feladatnál az eredmény és az ok levél-jog nélkül nem látszik; Social Inbox-feladatból csak a cím megy át a Claude-nak.
 - Ellenőrzés: vitest 1150/1150, e2e 853/853. Határ: valódi Claude-dal csak élesítés után próbálható.
 
-## 98. Csapat oldal (kinek mi a feladata, felvétel, eltávolítás, jogosultság) – munkaágon, még nem élesítve (2026-12-23)
+## 98. Csapat oldal (kinek mi a feladata, felvétel, eltávolítás, jogosultság) – élesben, PR #127 (2026-12-23)
 - Dani 2026-12-23: „az arctavia legorduloben hogy csapat es ott lennek ki van benne kinek mi a feladata”; a mostani öt szerep marad („1ok 2ok”).
 - Menü → Ma → Csapat (`/csapat`, `src/lib/team.ts`): emberek a nyitott feladataikkal és játéktesztjeikkel, a három divízió, Tesztelőnél a hiányzó Slack-azonosító / profil.
 - Admin: meghívás, jogosultság (szerep), új jelszó, 2FA, eltávolítás / visszavétel. Csapattag csak látja; a többi szerep nem éri el.
 - A felhasználókezelés a Beállításokból ide költözött (ott csak link maradt).
 - Eltávolításkor azonnal kilép, és a nyitott feladatai újra kiosztásra várnak. A nála lévő játékteszt nála marad (a megerősítő ablak szól), azt a Tesztelés oldalon kell visszavonni. Migráció nincs.
 
-## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – munkaágon, még nem élesítve (2026-12-23)
+## 99. Hibajavítás: Slack „Csatorna ellenőrzése” → invalid_arguments – élesben, PR #127 (2026-12-23)
 - Ok: a `conversations.info` és a `chat.getPermalink` a Slack leírása szerint csak űrlap-formátumot fogad, az app JSON-t küldött, így a csatorna-azonosító nem ért oda. Emiatt az éles küldést sem lehetett bekapcsolni.
 - Javítva: `src/lib/slack/client.ts` (`FORM_METHODS`); az üzenetküldés JSON maradt. Teszt a valódi kérés formátumára: `tests/slack-client.test.ts`.
+
+## 100. Tesztfeladat azonnal a Slackbe, a kérdésekkel – élesben, PR #130 (2026-12-23)
+- Dani 2026-12-23: „keruljon a slack csatornaba instant a kerdesekkel”. Kézi kiosztáskor a főüzenet és a threadben a 17 kérdés azonnal kimegy (`src/lib/qa-instant.ts`), nem vár a kulcskiadásra és a workerre.
+- Ha Admin oszt ki, és van megfelelő szabad kulcs, a kiosztás egyben a kiadás jóváhagyása. Csapattagnál a kulcs az Adminra (vagy a 12 órás automatikára) vár.
+- A később kiadott kulcsnál a meglévő üzenet frissül a „Kulcs / build lekérése” gombbal, új üzenet nem megy. A nyers kulcs továbbra sem kerül a csatornába.
+- Slack-hibánál a kiosztás megmarad, a worker újrapróbálja. Az automatikus kiosztás (alapból KI) nem változott. Migráció nincs.
+
+## 101. Slack-főüzenet: a játék leírása és a videó – élesben, PR #130 (2026-12-23)
+- Az első valódi tesztfeladatnál (Padel Panic) a „Rövid leírás” a feladat általános szövege volt, és nem látszott, hogy nincs videó.
+- Most „A játékról”: a saját bolti oldal hivatalos leírása (egyező bolti azonosítóval); ha nincs, a sor kimarad (nem találunk ki). A kiosztó saját szövege „Mire figyelj”; az általános szöveg kimarad. Trailer nélkül: „nincs bolti trailer”.
+- Nyitott, Dani dönt: a fejlesztő levelében kapott videólink kikerülhet-e a csatornába (lehet nem listázott).
+
+## 100. Heti marketingcsomag (V1.8 12., 12.1; Dani 5. része, pilot: COVR) – élesben, PR #129 (2026-12-23)
+- Marketing → „Heti csomag” (`/marketing`, `/marketing/[id]`; Admin és Csapattag), migráció 114, `src/lib/marketing-plan.ts`, `src/lib/marketing-plan-shared.ts`, `/api/marketing/*`, `/api/ingest/marketing`, leírás `docs/MARKETING.md`.
+- **Az app semmit nem publikál** (Dani 2026-12-22: „ott még emberi jóváhagyásokkal” → „Csak a marketingre”): a csomagot az admin vagy a felelős marketinges hagyja jóvá, a posztot ember teszi ki, és a linkkel jelzi. A korábban megbeszélt automatikus kitétel nincs megépítve.
+- Játékonként profil (célközönség, hangnem, csatornák, elfogadott állítások, embargó, jog, felelős), naptár, anyagok. A COVR profilját a worker egyszer, a hivatalos Steam-oldalról hozza létre, vázlatként; admin aktiválja.
+- A Claude csomagját az app ellenőrzi (szám / dátum forrás, ígéret, embargó, jog, hossz, darabszám, ismétlés); hibánál az egész csomag visszamegy az okokkal. Jóváhagyás = változtathatatlan jegyzék; az utóbb változott poszt új jóváhagyást kér, a többié megmarad.
+- A kitett poszt a Tartalmak naplójába kerül; a mért számok visszamennek a Claude-nak. Saját eladási adatot nem kap.
+- Nem része: fizetett hirdetés, videógyártás (7. rész), automatikus kitétel. Az állítások tartalmi igazságát (nem szám / dátum) csak ember tudja ellenőrizni.
+- Ellenőrzés: `tests/marketing-plan.test.ts` 21, vitest 1177/1177, e2e 888/888 (a main PR #128-cal együtt), mutáció 6/6 (kettő először átcsúszott, teszt pótolva); próba a COVR valódi Steam-adataival helyben (az elavult „Coming in 2026” állítást az app kiszűrte); képernyőképek `kepernyokepek-33/` (a posztszövegek MINTÁK). Élesítés ellenőrizve (web + worker success, `/api/health` 200, `/marketing`, `/ma` 307 (8 bájt), `POST /api/marketing/games` belépés nélkül 401, a COVR profilja létrejött és a pendingben `marketingPackages` open 1).
+
+## 101. Videók 1. szakasz: tanulás a régiekből, heti videóötlet, pontozás kiposztolás előtt (V1.8 13., 14.1) – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „en elso korben azt szeretnem ha mi toltenenk fel a videokat te a regiekbol is tanulva tanulnad hogy milyen videot lenne jo vagni”; terv jóváhagyva („Igen”). Az app nem vág és nem publikál; próbavágás csak kérésre, éles gépi vágás csak külön engedéllyel.
+- Marketing → Heti csomag → játék → „Videók”. Migráció 115, `src/lib/marketing-video*.ts`, `src/components/MarketingVideos.tsx`, `/api/ingest/videos`, pendingben `marketingVideos`, worker `videoTick`; leírás `docs/VIDEOK.md`.
+- A videófájl Dropbox / Drive linkkel jön (posztlink nem jó); a Claude az ütemezett futásban nézi meg, futásonként legfeljebb 2-t. Az összeget és a döntést (80 / 60) az app számolja, a mért hiba visszavágja a túl jó pontot.
+- A pont a heti csomag posztja mellett is látszik, de nem tilt. A tanulság (platformonkénti középérték 5 videótól, összehasonlítás 3–3-tól) és a komment-témák a heti csomag írójához is eljutnak.
+- Az ütemezett Claude a pending `rules` listájából kapja az utasítást, a feladat promptját nem kell átírni.
+- Korlát: a videók Dropbox-linkje a Claude futásából nyilvánosan megnyitható kell legyen. A nézés lépései kipróbálva a COVR nyilvános Steam-trailerén (a lejátszási lista letöltése és a villanást vágásnak vevő kereső miatt az utasítás javítva); saját videóval és ütemezett Claude-futással még nincs kipróbálva.
+- Ellenőrzés: `tests/marketing-video.test.ts` 14, mutáció 7/7, vitest 1192/1192, e2e 900/900; képernyőképek `kepernyokepek-34/` (mintaadatokkal).
+- Külön vár Dani engedélyére: hangasszisztens – a szóbeli „igen” ellenőrzése ezredmásodpercre kerekített időt hasonlít (`pendingFor`). A javítás kész (`63c66a9`, `src/lib/voice/actions.ts` + teszt), ebből a kiadásból kimaradt, mert az engedély csak a pontozásra és a videókra szólt.
+
+## 102. Tesztelő: egységes játékkártya az appban és a Slackben, a fejlesztő videójával – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „Igen mind a ketto. A tamasnal (es jovoben mindenkinel hasonlo arculat jelenjen meg)”. Közös forrás: `src/lib/qa-game.ts` (leírás és kép csak a saját bolti oldalról; videó: bolti trailer, ennek híján a fejlesztő YouTube / Vimeo linkje).
+- Tesztelő az appban: a feladat tetején és a saját listában ugyanaz a videós kártya, mint a többi oldalon (`GameIntro`).
+- Slack: „trailer” vagy „a fejlesztő videója”; csak HLS-es Steam-trailernél a bolti oldal linkje (korábban ilyenkor nem volt videó).
+- Migráció 116: a már kiment, nyitott feladatok Slack-üzenetét egyszer átírja az új formára (új üzenet nem megy).
+
+## 103. Pontozás javítása: Steam-értékelésszám és Meta- / SideQuest-adat – munkaágon, még nem élesítve (2026-12-23)
+- Dani 2026-12-23: „nagyon keves jatek kap megfelelo pontszamot ezen modosits”. Mérés: a 14:40-es (UTC) futás 12 felderített játéka mind 7–9 / 60 pontot kapott (ajánlott 45-től).
+- 1. ok: a Steam kivezette a régi értékelés-címet (`store.steampowered.com/appreviews`, 302 a főoldalra) → nem jött értékelésszám. Javítva: hivatalos utód, `IUserReviewsService/GetAppReviews` (`steamReviewsUrl` a `market/sources.ts`-ben), kulcs nélkül. Érinti a versenytársakat, a megjelenés utáni mérést, a véleményelemzést és a levélben érkező pitchek pontját is. Migráció 117: az üres gyorsítótár-sorok törlése.
+- 2. ok: a pontozás nem olvasta a felderített játékok Meta- és SideQuest-adatát (`storeFacts`) → a platform 7-es plafont kapott, a bolti állapot és a trailer 0-t. Javítva; a SideQuest-dátum továbbra sem számít megerősített dátumnak.
+- 3. ok: a Claude 6 évnél régebbi hasonló játékokat adott meg, ezeket az app kidobta, de nem szólt. Most az utasítás kimondja a határt, és a POST válasza megadja a kiesés okát (`peersUsed`, `peersNeeded`, `peersSkipped`).
+- `RUBRIC_VERSION` 6: minden pontot újra kell számolni. **A szabály, a súlyok és a küszöbök (45 / 60 / 80) nem változtak.**
+- Nyitott, Dani dönt: a felderített játék hiányzó adata most 0 pont, ezért javítás után is kb. 41 / 60 a legjobb (számított példa). Javaslat: az ismert részből arányosan, ha a pontok legalább fele ismert; a 45 marad.
+- Teszt: `tests/steam-reviews-api.test.ts`, `tests/scout-vr.test.ts`; az élő Steam-címmel is kipróbálva (két játék). vitest 1204/1204, e2e 901/901 (a main PR #130-cal együtt).
+- Védelem (2026-12-24): amíg egy levelezés pontja régi szabályverziójú, elutasítás és tesztelés utáni visszajelzés nem megy ki magától (`pont_regi`), és a 24 órás javaslat sem dönt; az újrapontozás után folytatódik. Emberi döntésnek nem számít. Teszt: `tests/autonomy.test.ts`, `tests/decision-usd.test.ts`. teszteredmény: lásd a PR-ban (a main PR #131-gyel együtt).
+- Pontozási statisztika (2026-12-24): `GET /api/ingest/scores?stat=1` (`src/lib/ps-stats.ts`; csak admin kulcsával, csak olvas; név, azonosító és bizalmas mérce nélkül): részpontonként hány pont ismeretlen / 0. Ezzel ellenőrizhetők Dani új súlyai (2026-12-24) és a határ valódi adaton, mielőtt véglegesek.
+- Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score).

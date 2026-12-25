@@ -6,7 +6,7 @@ import { ConflictError } from './errors';
 import { storeLinesOf } from './evaluation';
 import { addEvent, SCOUT_BASE_SQL } from './games';
 import { excludedPeers } from './ps-peers';
-import { DIMS, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
+import { peersFeedback, DIMS, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
 import { quoteFound } from './tracking';
 import type { PubCheck } from './release-watch-util';
@@ -222,7 +222,7 @@ export async function verifyProfile(p: Omit<ProfileIn, 'publisherCheck'> & Parti
 
 export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: string) {
   const input = ScoutIngest.parse(raw);
-  const results: { gameId: string; ok: boolean; reason?: string; scout?: string; recommend?: boolean; dropped?: number; profileDropped?: number }[] = [];
+  const results: { gameId: string; ok: boolean; reason?: string; scout?: string; recommend?: boolean; dropped?: number; profileDropped?: number; peersUsed?: number; peersNeeded?: number; peersSkipped?: string[] }[] = [];
   for (const it of input.games) {
     const g = await q1<{ id: string; open: boolean }>(`SELECT g.id, (${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel') AS open FROM games g
       WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [it.gameId]);
@@ -241,7 +241,7 @@ export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: strin
     const prof = await verifyProfile(profile, storeText);
     await q(`UPDATE games SET scout_profile = $2, scout_profile_at = now(), developer = CASE WHEN developer = '' AND $3 <> '' THEN $3 ELSE developer END, updated_at = now() WHERE id = $1`,
       [it.gameId, JSON.stringify(prof), prof.developerName]);
-    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, recommend: pts.recommend, dropped: sc.dropped, profileDropped: prof.dropped });
+    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, recommend: pts.recommend, dropped: sc.dropped, profileDropped: prof.dropped, ...peersFeedback(sc.facts) });
   }
   await audit({ action: 'ingest_scout', entityType: 'ingest_key', entityId: keyId, details: { ok: results.filter((r) => r.ok).length, skipped: results.filter((r) => !r.ok).length } });
   return { results };

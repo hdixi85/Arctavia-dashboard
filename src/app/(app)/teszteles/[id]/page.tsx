@@ -7,6 +7,8 @@ import { budapestDay } from '@/lib/time';
 import { listFiles } from '@/lib/qa-files';
 import { AssignmentDetail } from './AssignmentDetail';
 import { QaFiles } from './QaFiles';
+import { GameIntro } from '../GameIntro';
+import { testerGames } from '@/lib/qa-game';
 import { QaSummaryCard } from '@/components/QaSummaryCard';
 import { latestQaFeedback, latestQaSummary } from '@/lib/qa-feedback';
 import { canSendMail } from '@/lib/permissions';
@@ -20,6 +22,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const u = await requirePageUser();
   const v = await assignmentView(id, u);
   if (!v) notFound();   // más tesztelő feladata: nem létezőként kezeljük
+  const game = (await testerGames([v.gameId])).get(v.gameId);
   const files = (await listFiles(id, u)) ?? [];
   // a tesztek Claude-összefoglalója és a fejlesztői visszajelzés állapota – csak Admin / Csapattag
   const [qs, qf] = isQaManager(u) ? await Promise.all([latestQaSummary(v.gameId), latestQaFeedback(v.gameId)]) : [null, null];
@@ -29,6 +32,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     <>
       <TopBar title={v.gameName} back="/teszteles" />
       {kp && <div className="card small" style={{ marginBottom: 8 }} data-testid="qa-key-proposal-note">🔑 Ha nem állítod le, a kulcsot magától kiadom a tesztelőnek: {new Date(kp.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. <a href="/teszteles#kulcskiadas">Leállítás / kiadás most</a></div>}
+      {game && <GameIntro g={game} />}
       <AssignmentDetail v={JSON.parse(JSON.stringify(v))} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
         freeKeys={freeKeys.map((k) => ({ id: k.id, label: `${k.hint} · ${k.platform}${k.build ? ` · ${k.build}` : ''}${k.expires_on ? ` · lejár: ${k.expires_on}` : ''}` }))} />
       <div style={{ marginTop: 12 }}>

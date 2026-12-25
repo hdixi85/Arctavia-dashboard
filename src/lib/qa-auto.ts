@@ -3,6 +3,7 @@ import { mentionsBuild, windowsOnlyBuild } from './build-detect';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
+import { AUTO_BRIEF } from './qa-dims';
 import { insertAssignment, notifyManagers } from './qa';
 import { importedCount, importedNote } from './qa-key-import';
 import { enqueue } from './slack/outbox';
@@ -215,7 +216,7 @@ export async function openSuggestions(u: Who, gameId?: string | null): Promise<Q
   });
 }
 
-export const AUTO_BRIEF = 'Próbáld ki a játékot, és töltsd ki az értékelő űrlapot (7 szempont, 1–10 pont, szöveges értékelés). Ha valami nem indul vagy hiányzik a hozzáférés, írd meg a feladatnál.';
+export { AUTO_BRIEF };
 
 async function assignFromSuggestion(s: { id: string; game_id: string; access: Access; build_url: string }, testerId: string, device: string, byId: string | null, reasons: string[]) {
   const r = await insertAssignment({ gameId: s.game_id, testerId, platform: device ? DEVICE_LABEL[device] ?? device : '', buildUrl: s.build_url, brief: AUTO_BRIEF }, byId,

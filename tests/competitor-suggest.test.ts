@@ -5,7 +5,8 @@ import { addLink, createGame } from '@/lib/games';
 import { addCompetitor } from '@/lib/games/competitors';
 import { decideSuggestion, ingestSuggestions, openSuggestRequests, requestSuggestions, storeKey, suggestView } from '@/lib/games/competitor-suggest';
 import { pendingForChat } from '@/lib/ingest';
-import { setMarketFetchForTests, setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketGapForTests } from '@/lib/market/sources';
+import { setMarketFetchForTests } from './_steam-reviews';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 

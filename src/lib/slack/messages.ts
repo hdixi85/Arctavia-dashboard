@@ -1,11 +1,11 @@
-import { DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
+import { AUTO_BRIEF, DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
 import { QUESTIONS } from '../qa-thread-parse';
 
 /**
  * Slack-üzenetek és -űrlapok (Block Kit) – tiszta függvények.
  * A QA-csatornába NEM kerül: nyers kulcs, pénzügyi adat, tárgyalás, privát e-mail, Publisher Score, build/demó link
  * (az lehet bizalmas – a kijelölt tesztelő a „Kulcs / build lekérése” gombbal privátban, ill. az appban, belépve látja).
- * Csak ellenőrzött bolti link és a bolt nyilvános trailere mehet (2026-12-20, QA 2. rész).
+ * Csak ellenőrzött bolti link és a játék videója mehet: a bolt trailere, ennek híján a fejlesztő YouTube / Vimeo linkje (Dani 2026-12-23).
  */
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const STATUS: Record<string, string> = { assigned: 'tesztelésre vár', in_progress: 'tesztelés folyamatban', submitted: 'értékelés beküldve – átnézésre vár', reviewed: 'átnézve', retest_required: 'újrateszt kell', cancelled: 'visszavonva' };
@@ -14,12 +14,14 @@ const mention = (slackUser: string | null, name: string) => (slackUser && /^[UW]
 
 export type MainData = { assignmentId: string; gameName: string; storeUrl: string | null; platform: string; build: string; genre: string; dueOn: string; status: string;
   testerName: string; testerSlack: string | null; appUrl: string; retest: boolean;
-  /** a kiosztó rövid leírása a játékról / a feladatról (1–3 mondat; a levelezésből semmi nem kerül ide) */
+  /** a játék hivatalos bolti leírása (a levelezésből semmi nem kerül ide) */
+  description?: string | null;
+  /** a kiosztó saját szavai: mit nézzen a tesztelő (1–3 mondat); az általános szöveg kimarad */
   blurb?: string;
   /** hol tart a fejlesztés (a játék adatlapjáról: megjelent / hamarosan / early access / prototípus, demó) */
   devStage?: string;
-  /** a bolt nyilvános trailere (Steam / Meta CDN) – privát (pl. nem listázott) videó nem */
-  videoUrl?: string | null;
+  /** a bolti trailer, ennek híján a fejlesztő levelében kapott YouTube / Vimeo link (Dani 2026-12-23) */
+  videoUrl?: string | null; videoFrom?: 'bolt' | 'fejleszto' | null;
   /** van-e lekérhető kulcs vagy build-link (a gomb csak ekkor jelenik meg) */
   hasAccess?: boolean };
 
@@ -34,17 +36,19 @@ export function shortBlurb(s: string): string {
 const safeUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s<>|]+$/.test(u) ? u : null);
 
 export function mainMessage(d: MainData) {
-  const blurb = shortBlurb(d.blurb ?? '');
+  const blurb = d.blurb?.trim() === AUTO_BRIEF ? '' : shortBlurb(d.blurb ?? '');
+  const about = shortBlurb(d.description ?? '');
   const video = safeUrl(d.videoUrl);
   const lines = [
     [d.platform && `Platform: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
     d.genre ? `Műfaj: ${esc(d.genre)}` : '',
-    blurb ? `Rövid leírás: ${esc(blurb)}` : '',
+    about ? `A játékról: ${esc(about)}` : '',
+    blurb ? `Mire figyelj: ${esc(blurb)}` : '',
     d.devStage ? `Hol tart a fejlesztés: ${esc(d.devStage)}` : '',
     d.storeUrl ? `Bolti oldal: <${d.storeUrl}|${esc(d.gameName)}>` : '',
-    video ? `Videó: <${video}|trailer>` : '',
+    video ? `Videó: <${video}|${d.videoFrom === 'fejleszto' ? 'a fejlesztő videója' : 'trailer'}>` : 'Videó: nincs videó a játékhoz.',
     d.hasAccess ? `Hozzáférés (build / kulcs): a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le – csak ő látja, és nem marad meg a csatornában. Az appban is elérhető.`
-      : `Hozzáférés (build / kulcs): biztonságosan az Arctavia appban, a kijelölt tesztelőnek.`,
+      : `Hozzáférés (build / kulcs): még nincs kiadva – amint megvan, itt megjelenik a „Kulcs / build lekérése” gomb (csak a kijelölt tesztelő látja a kulcsot), és az appban is elérhető.`,
     `Tesztelő: ${mention(d.testerSlack, d.testerName)} | Határidő: ${day(d.dueOn)} | Státusz: *${STATUS[d.status] ?? d.status}*`,
   ].filter(Boolean);
   const title = `${d.retest ? 'Újrateszt' : 'Új játék tesztelésre'}: ${d.gameName}`;

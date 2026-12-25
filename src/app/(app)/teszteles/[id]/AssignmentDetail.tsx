@@ -85,7 +85,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         {(v.platform || v.build) && <div className="small">{v.platform && <>Platform / eszköz: <b>{v.platform}</b></>}{v.platform && v.build ? ' · ' : ''}{v.build && <>Build: <b>{v.build}</b></>}</div>}
         {v.buildUrl && <div className="small">Link: <a className="lnk" href={v.buildUrl} target="_blank" rel="noopener noreferrer nofollow" data-testid="qa-build-link">{v.buildUrl}</a></div>}
         <div className="tiny muted">Buildet csak ebből a megbízható forrásból tölts le; levélmellékletet ne futtass.</div>
-        {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Brief:</b> {v.brief}</div>}
+        {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Mire figyelj:</b> {v.brief}</div>}
         {v.reviewNote && <div className="alert info small" data-testid="qa-review-note">Átnéző megjegyzése: {v.reviewNote}</div>}
         {v.slackPermalink && <a className="lnk small" href={v.slackPermalink} target="_blank" rel="noopener noreferrer" data-testid="qa-slack-link">Slack-szál megnyitása ›</a>}
       </div>
@@ -212,7 +212,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             {v.keyState === 'jovahagyasra_var' && v.admin && (
               <button className="btn primary" disabled={busy} onClick={() => confirm(`Jóváhagyod, hogy ${v.testerName} megkapja a kulcsot?`) && post({ action: 'approve_key' }, 'Jóváhagyva – a tesztelő értesítést kapott, és most már látja a kulcsot.' + (v.slack?.inUse ? ' A feladat a Slack-csatornába is sorba került.' : ''))} data-testid="qa-approve-key">Kulcs kiadásának jóváhagyása</button>
             )}
-            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás küldi a feladatot a QA Slack-csatornába is (kulcs nélkül).' : ''}</div>
+            <div className="tiny muted">A tesztelő csak a jóváhagyás után látja a kulcsot.{v.slack?.inUse ? ' A jóváhagyás után a Slack-üzenetben is megjelenik a „Kulcs / build lekérése” gomb (a kulcsot csak ő látja).' : ''}</div>
           </div>
         </>
       )}

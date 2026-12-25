@@ -265,6 +265,8 @@ export async function releaseKey(assignmentId: string, byId: string | null, opts
     await notifyUsers([out.tester_id], 'A tesztkulcsod elérhető', `${g?.name ?? 'Játék'} – nyisd meg a feladatot az appban.`, `/teszteles/${assignmentId}`);
     // 8.1 (Dani döntése): a kulcskiadás jóváhagyása indítja a Slack-főüzenetet – feladatonként pontosan egyet (a nyers kulcs nem megy ki)
     slack = await enqueue('qa_main', assignmentId, `qa_main:${assignmentId}`, byId);
+    // ha a főüzenet már a kiosztáskor kiment (2026-12-23), frissül: megjelenik rajta a „Kulcs / build lekérése” gomb
+    if (!slack) await enqueueStatus(assignmentId, 'kulcs');
   }
   return { approved: !!out, slack };
 }
@@ -457,8 +459,8 @@ export type AssignmentView = NonNullable<Awaited<ReturnType<typeof assignmentVie
 
 /** A tesztelő saját feladatai (üzleti adat nélkül). */
 export async function myAssignments(u: Actor) {
-  return q<{ id: string; game_name: string; status: QaStatus; due_on: string; overdue: boolean; platform: string; build: string; key_ready: boolean }>(
-    `SELECT a.id, g.name AS game_name, a.status, a.due_on, (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build,
+  return q<{ id: string; game_id: string; game_name: string; status: QaStatus; due_on: string; overdue: boolean; platform: string; build: string; key_ready: boolean }>(
+    `SELECT a.id, a.game_id, g.name AS game_name, a.status, a.due_on, (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build,
        (a.key_approved_at IS NOT NULL AND k.status IN ('kiadva','bevaltva')) AS key_ready
      FROM qa_assignments a JOIN games g ON g.id = a.game_id LEFT JOIN game_keys k ON k.id = a.key_id
      WHERE a.tester_id = $1 AND a.status <> 'cancelled'

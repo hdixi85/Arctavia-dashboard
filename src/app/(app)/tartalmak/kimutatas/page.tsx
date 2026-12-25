@@ -20,7 +20,7 @@ export default async function Page() {
   const maxWeek = Math.max(1, ...a.weeks.map((w) => w.views ?? 0));
   return (
     <>
-      <TopBar title="Tartalmak – kimutatás" tabs={marketingTabs('kimutatas', hasArea(u, 'kreatorok'))} />
+      <TopBar title="Tartalmak – kimutatás" tabs={marketingTabs('kimutatas', hasArea(u, 'kreatorok'), canSendMail(u))} />
       <div className="stack" data-testid="content-stats">
         <div className="row" style={{ gap: 6 }}>
           <Link href="/tartalmak" className="chip2" data-testid="content-view-list">Lista</Link>

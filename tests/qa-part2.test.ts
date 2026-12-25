@@ -18,6 +18,7 @@ import { createFollowUps } from '@/lib/followup';
 import { preview } from '@/lib/send';
 import { closeQaFeedback, latestQaSummary, prepareQaFeedback, qaSummariesPending } from '@/lib/qa-feedback';
 import { autoBlockNow } from '@/lib/autonomy';
+import { RUBRIC_VERSION } from '@/lib/publisher-score';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
 import { POST as qaSumPOST } from '@/app/api/ingest/qa-summaries/route';
 import { POST as briefPOST } from '@/app/api/ingest/briefing/route';
@@ -442,8 +443,8 @@ async function report(gameId: string, who: A, o: { critical?: boolean; status?: 
   return { assignmentId: a, reportId: r };
 }
 async function stageScore(threadId: string, prescreen: 'atment' | 'nem_ment_at' | 'adat_kell', stage = 2) {
-  await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, facts) VALUES ($1, 'k', '{}', 50, 70, 50, $2, $3)`,
-    [threadId, prescreen, JSON.stringify({ stage: { stage, stageMin: 50, stageMax: 70, available: 97, threshold: 60 } })]);
+  await q(`INSERT INTO publisher_scores (thread_id, basis_key, dims, score_min, score_max, trust, prescreen, facts, rubric_version) VALUES ($1, 'k', '{}', 50, 70, 50, $2, $3, $4)`,
+    [threadId, prescreen, JSON.stringify({ stage: { stage, stageMin: 50, stageMax: 70, available: 97, threshold: 60 } }), RUBRIC_VERSION]);
 }
 const fbRow = (threadId: string) => q1<{ verdict: string; blocks: string[]; status: string }>(`SELECT verdict, blocks, status FROM qa_feedback WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [threadId]);
 

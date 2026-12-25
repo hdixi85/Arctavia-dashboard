@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sc = canSendMail(u) ? await socialCounts() : null;
   return (
     <>
-      <TopBar title="Tartalmak" tabs={marketingTabs('tartalmak', hasArea(u, 'kreatorok'))} />
+      <TopBar title="Tartalmak" tabs={marketingTabs('tartalmak', hasArea(u, 'kreatorok'), canSendMail(u))} />
       <ContentBoard posts={JSON.parse(JSON.stringify(posts))} status={JSON.parse(JSON.stringify(status))} games={games} filter={{ game, platform }} edit={canEdit(u)} admin={isAdmin(u)} social={sc ? sc.uj + sc.valaszra_var : null} />
     </>
   );

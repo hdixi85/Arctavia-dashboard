@@ -37,6 +37,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   build_elobb_feltetel: 'Van Steam- / Quest-build, vagy már kétszer kértük – te döntesz',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
+  pont_regi: 'Újrapontozásra vár',
   visszanyitva: 'Kézzel visszanyitott levelezés',
   qa_feltetel: 'Tesztelés utáni visszajelzés – kritikus hiba, eltérés, jogi / pénz vagy „Kell”',
   proaktiv: 'Emlékeztető a megkeresésünkre – te küldöd el',
@@ -46,7 +47,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   varakozas: 'Hamarosan magától kimegy',
 };
 /** Ezek nem emberi döntést jelentenek: a tervezet magától kimegy / épp megy / a Claude még dolgozik rajta. */
-const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var', 'pont_var']);
+const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var', 'pont_var', 'pont_regi']);
 /** Ezek nem „miért te” okok, csak a kép teljességéhez – a rövid indoklásból kimaradnak, ha van más ok. */
 const MINOR = new Set<AutoBlock>(['tema_ki', 'mar_megprobalta']);
 
@@ -132,6 +133,7 @@ async function autoNotesRaw(now = new Date()): Promise<Map<string, AutoNote>> {
     if (codes.has('kuldes_folyamatban')) why = 'Nem kell döntened – épp most megy ki.';
     else if (codes.has('ai_var')) why = 'Még nem kell döntened – a Claude még dolgozik rajta.';
     else if (codes.has('pont_var')) why = 'Még nem kell döntened – a Claude előbb pontozza a játékot, utána dől el, kimehet-e magától.';
+    else if (codes.has('pont_regi')) why = 'Még nem kell döntened – a Claude előbb újraszámolja a játék pontját, utána dől el, kimehet-e magától.';
     else {
       const min = w.sendAt ? Math.ceil((new Date(w.sendAt).getTime() - now.getTime()) / 60_000) : 0;
       why = min > 0 ? `Nem kell döntened – kb. ${min} perc múlva magától kimegy${cat}.` : `Nem kell döntened – hamarosan magától kimegy${cat}.`;
