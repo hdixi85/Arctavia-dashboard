@@ -169,7 +169,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
   return (
     <div className="gfeat" data-testid="game-cards">
       {cards.map((g) => (
-        <SwipeDecide key={g.id} gameId={g.id} name={g.name} decision={g.scout?.decision ?? null} enabled={!!g.scout && canDecide && !g.scout.outreach}>
+        <SwipeDecide key={g.id} gameId={g.id} name={g.name} decision={g.scout?.decision ?? null} enabled={!!g.scout && canDecide && !g.scout.outreach} letter={canOutreach}>
         <article className="fcard gfcard gcard" data-testid="game-card">
           <div className="rbox"><Media g={g} />{g.scout && <span className={`rstate ${g.scout.state.kind}`} data-testid="release-state">{g.scout.state.label}</span>}</div>
           <div className="gbody">

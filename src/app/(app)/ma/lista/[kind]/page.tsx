@@ -30,14 +30,14 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
       <TopBar title={info.title} back="/ma" />
       <div className="stack" data-testid="kpi-list" data-kind={kind}>
         <div className="card small"><b data-testid="kpi-list-count">{rows.length}</b> db · <span className="muted">{info.explain}</span></div>
-        {games && canDecide && rows.length > 0 && <div className="tiny muted" data-testid="swipe-hint">Húzd jobbra: Érdekel · balra: Nem érdekel. Levél nem megy ki, és visszavonható.</div>}
+        {games && canDecide && rows.length > 0 && <div className="tiny muted" data-testid="swipe-hint">{user?.role === 'admin' ? 'Húzd jobbra: Érdekel, és a Claude megírja a megkereső levelet · balra: Nem érdekel. Visszavonható.' : 'Húzd jobbra: Érdekel · balra: Nem érdekel. Visszavonható.'}</div>}
         {rows.length === 0 && <p className="empty">Most nincs ilyen.</p>}
         {rows.map((r) => {
           const key = `${r.type}-${r.id}`;
           const media = 'media' in r ? r.media ?? null : null;
           const ng = games?.get(r.id);
           if (ng) return (
-            <SwipeDecide key={key} gameId={r.id} name={r.title} decision={ng.decision} enabled={canDecide && !ng.locked} buttons>
+            <SwipeDecide key={key} gameId={r.id} name={r.title} decision={ng.decision} enabled={canDecide && !ng.locked} letter={user?.role === 'admin'} buttons>
               <article className="card small stack" style={{ gap: 8 }} data-testid="kpi-row">
                 <div className="rbox">
                   {ng.media ? <ThreadVideo m={ng.media} /> : <div className="tvid" />}

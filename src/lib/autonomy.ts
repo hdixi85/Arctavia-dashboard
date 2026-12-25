@@ -438,6 +438,8 @@ export const AUTO_BLOCK_LABEL = {
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   kuldes_sikertelen: 'Ennek a változatnak a jóváhagyott küldése nem sikerült – a levélnél „Újrapróbálás”.',
+  huzas_tovabb: 'A Kiemelt lehetőségeknél a továbbvitelt választottad – elutasítás vagy lezárás ezért nem megy ki magától.',
+  huzas_elutasit: 'A Kiemelt lehetőségeknél az elutasítást választottad – a levél a te döntésed szerint megy ki (addig visszavonható).',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
 } as const;
 export type AutoBlock = keyof typeof AUTO_BLOCK_LABEL;
@@ -468,7 +470,9 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** általunk kezdeményezett fejlesztő-megkeresés levelezése, amelyre még nem jött válasz (Dani 2026-12-20: utánkövetés az 5. és 12. napon – csak jóváhagyással) */
   dev_cold?: boolean;
   /** QA 2. rész (2026-12-20): a nyitott tesztelés utáni visszajelzés ítélete (ha van), van-e tiltó oka, és van-e nyitott / újrateszt tesztfeladat */
-  qa_fb_verdict?: string | null; qa_fb_blocked?: boolean; qa_open?: boolean; nem_kell?: boolean };
+  qa_fb_verdict?: string | null; qa_fb_blocked?: boolean; qa_open?: boolean; nem_kell?: boolean;
+  /** a Kiemelt lehetőségek húzásos döntése (2026-12-25) – élő választás */
+  lead_choice?: 'tovabb' | 'elutasit' | null };
 
 async function candidates(onlyDraft?: string): Promise<Candidate[]> {
   return q<Candidate>(
@@ -498,7 +502,8 @@ async function candidates(onlyDraft?: string): Promise<Candidate[]> {
             (SELECT f.verdict FROM qa_feedback f WHERE f.thread_id = t.id AND f.status = 'var' ORDER BY f.created_at DESC LIMIT 1) AS qa_fb_verdict,
             coalesce((SELECT cardinality(f.blocks) > 0 FROM qa_feedback f WHERE f.thread_id = t.id AND f.status = 'var' ORDER BY f.created_at DESC LIMIT 1), false) AS qa_fb_blocked,
             (EXISTS (SELECT 1 FROM qa_assignments x WHERE x.game_id = t.game_id AND x.status IN ('assigned', 'in_progress'))
-              OR coalesce((SELECT x.status FROM qa_assignments x WHERE x.game_id = t.game_id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1), '') = 'retest_required') AS qa_open
+              OR coalesce((SELECT x.status FROM qa_assignments x WHERE x.game_id = t.game_id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1), '') = 'retest_required') AS qa_open,
+            (SELECT l.choice FROM lead_choices l WHERE l.thread_id = t.id AND (l.choice = 'tovabb' AND l.status = 'kesz' OR l.choice = 'elutasit' AND l.status IN ('level_keszul', 'varakozik', 'kuldes')) LIMIT 1) AS lead_choice
        FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
        LEFT JOIN auto_sends s ON s.draft_id = d.id AND s.draft_version = d.version
       WHERE ${SCOPE} AND ($1::uuid IS NULL OR d.id = $1) ORDER BY d.ready_at`, [onlyDraft ?? null]).then(async (rows) => {
@@ -548,6 +553,8 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // 2026-12-24: elutasítás / tesztelés utáni visszajelzés csak a mostani szabályverzió szerinti pont alapján mehet ki magától
   if (d.stale_score && (d.cat === 'elutasitas' || d.cat === 'qa_visszajelzes')) r.push('pont_regi');
   if (d.reopened) r.push('visszanyitva');
+  if (d.lead_choice === 'elutasit') r.push('huzas_elutasit');
+  if (d.lead_choice === 'tovabb' && (d.cat === 'elutasitas' || d.cat === 'lezaras')) r.push('huzas_tovabb');
   // proaktív fejlesztő-megkeresés: amíg nem válaszolt, az emlékeztető is megkeresés – soha nem megy ki magától (CLAUDE.md: megkeresés soha nem automatikus)
   if (d.dev_cold) r.push('proaktiv');
   // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt

@@ -1481,3 +1481,12 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - **Becslés a valódi 72 játékon:** a Windows-szabály nélkül 18 menne át; azzal kb. 15 (10–18 között, mert a statisztikából nem látszik, melyik játéknál van csak Windows-build). Legrosszabb esetben 4 játék esne ki biztosan; ezek elutasítása sem megy ki magától (`build_kiprobalatlan`).
 - **VR elöl, nem VR magasabb határral** (Dani 2026-12-25, az állapotlista-szálon át: „1. Minden VR szamit 2. Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”): a PC-s VR is VR; nem VR-játékot ezért nem utasítunk el. A magasabb határ száma még nincs eldöntve, **nincs beépítve**. Mérés a 72 levélből jött játékon (52 nem VR, 7 VR, 13 ismeretlen platform; Windows-szabály nélkül – mindenhol csak Windows-build): nem VR átjutna 45-nél 15–8, 48-nál 8–4, 50-nél 7–3, 52-nél 4–1, 55-nél 3–1, 60-nál 0. A Platform szempont (nem VR 6, VR 10) már ad kb. 7–8 pont hátrányt az arányos pontban.
 - Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9. vitest 1236/1236, e2e 901/901 (a main PR #136-tal együtt).
+
+## 109. Új játékok és Kiemelt lehetőségek húzással – munkaágon (`claude/ui`), még nem élesítve (2026-12-25)
+- **Új talált játékok:** videó, megjelenési állapot, húzás jobbra / balra, Visszavonás. Jobbra húzva (csak admin) a Claude megírja a megkeresést; a kiküldés szabálya változatlan.
+- **Kiemelt lehetőségek:** PC / VR címke (`platformOf`, `src/lib/featured.ts`); adminnak egyszerre egy kártya, lapozóval; húzás a `src/lib/lead-choice.ts` szerint (migráció 122).
+  Jobbra: Asztalon-projekt, „Kell” nélkül; visszavonva a létrehozott projekt a kukába kerül. Balra: elutasító levél 10 perc várakozással; a „Nem kell” csak a levél kimenetelekor rögzül.
+- **Nem megy ki:** nincs kész elutasító levél (előbb a Claude megírja, értesítés); pénzügyi vagy jogi szó a levélben; közben új levél jött vagy átírták a tervezetet; vészleállítás; „Kell” döntés után nem indítható. Már megválaszolt levelezésnél csak a döntés rögzül.
+- **Önálló küldés:** továbbvitt játéknak elutasítás / lezárás nem megy magától; elutasított játék levelét csak a húzás útvonala küldi, és a „Rád vár” nem kérdezi újra.
+- Javítva: a Játékok keresője hibaoldalra futott.
+- vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.

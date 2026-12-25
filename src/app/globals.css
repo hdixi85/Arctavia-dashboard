@@ -631,8 +631,10 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 .swcard { touch-action: pan-y; transition: transform .18s ease; }
 @media (pointer: coarse) { .swcard { -webkit-user-select: none; user-select: none; } }
 .swbg { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 18px; border-radius: 16px; color: #fff; font-weight: 700; font-size: 17px; }
-.swbg.erdekel { background: #15803D; justify-content: flex-start; } .swbg.nem_erdekel { background: #6B7280; justify-content: flex-end; }
+.swbg.right { background: #15803D; justify-content: flex-start; } .swbg.left { background: #6B7280; justify-content: flex-end; text-align: right; } .swbg span { max-width: 100px; }
 .swbtns { display: flex; justify-content: flex-end; gap: 14px; padding: 0 4px; }
 .swdone { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-radius: 16px; background: var(--surface); font-size: 14px; }
-.swdone > .ellipsis { flex: 1; min-width: 0; } .swdone.erdekel b { color: var(--ok); }
+.swdone > .ellipsis { flex: 1; min-width: 0; } .swdone.right b { color: var(--ok); }
 @media (prefers-reduced-motion: reduce) { .swcard { transition: none; } }
+.rstate.ptf-vr::before, .rstate.ptf-pcvr::before { background: #C084FC; } .rstate.ptf-pc::before { background: #60A5FA; } .rstate.ptf-mobil::before { background: #22C55E; }
+.fdeck .fcard { max-width: none; } .fdeck .fimg { height: 200px; }
