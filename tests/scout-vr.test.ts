@@ -9,9 +9,10 @@ import { createIngestKey, pendingForChat } from '@/lib/ingest';
 import { classifySq, parseSq, parseSqV2, setSideQuestFetchForTests, sqList, SQ_API_V2, SQ_UA, V2_NOTE_COMING, type SqData } from '@/lib/market/sidequest';
 import { setMarketGapForTests } from '@/lib/market/sources';
 import { setMarketFetchForTests } from './_steam-reviews';
-import { CHAT_DIM_KEYS, DIMS, peersFeedback, storeFacts } from '@/lib/publisher-score';
+import { CHAT_DIM_KEYS, DIMS, peersFeedback, psBriefsForGames, storeFacts } from '@/lib/publisher-score';
 import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
-import { scoutWindowOpen, decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
+import { scoutScreen, SCOUT_PASSED_SQL } from '@/lib/scout-filter';
+import { rescoreScoutDue, scoutWindowOpen, decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
 import { clearWebVerifyCache, privateIp, safeUrl, setWebVerifyForTests } from '@/lib/web-verify';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -346,7 +347,7 @@ describe('pontozás és döntés', () => {
     const g = forChat.games.find((x) => x.gameId === gid)!;
     expect(g.context).toMatch(/Meta Quest store \+ SideQuest/);
     expect(g.context).toMatch(/Publisher on record \(store\): Nova Forge Studio/);
-    expect(forChat.scoutStage).toMatchObject({ of: 60, recommend: 45 });
+    expect(forChat.scoutStage).toMatchObject({ threshold: 45, minKnownPct: 50 });   // Dani 2026-12-25: a levelekkel közös első szűrés
     expect(JSON.stringify(forChat.howTo)).toMatch(/Levelet ne írj/);
     // Dani 2026-12-25: csak reggel (7:40-es futás) vagy a „Frissítés most” gomb után 15 percig
     expect(await scoutWindowOpen(new Date('2026-12-28T06:40:00Z'))).toBe(true);     // 7:40 Budapest (tél)
@@ -398,6 +399,95 @@ describe('pontozás és döntés', () => {
     expect(sub('platform', 'platform').capped).toBeUndefined();
     expect(sub('keszultseg', 'bolti_allapot').rating).toBe(4);   // dátum nélkül: a SideQuest-dátum sokszor helykitöltő
     expect(sub('marketing', 'anyagok').rating).toBe(8);          // van trailer
+  });
+
+  describe('szűrő: ugyanaz az első szűrés, mint a levélben kapott játékoknál (Dani 2026-12-25)', () => {
+    const Q = 'is a virtual reality game where you play with your own hands';
+    const passed = async (gid: string) => (await q1<{ p: boolean }>(`SELECT ${SCOUT_PASSED_SQL} AS p FROM games g WHERE g.id = $1`, [gid]))!.p;
+    const send = async (gid: string, extra: Record<string, unknown> = {}) => {
+      const g = (await scoutForChat()).games.find((x) => x.gameId === gid)!;
+      return (await ingestScout({ games: [item(gid, g.basisKey, {}, extra)] }, keyId)).results[0];
+    };
+    const good = { dims: dims(7, Q), subs: { utem: { rating: 7, quote: Q, note: '' }, kozosseg: { rating: 7, quote: Q, note: '' }, penzugyi_kockazat: { rating: 7, quote: Q, note: '' } },
+      platforms: { list: ['quest'], quote: Q } };
+    const screenOf = async (gid: string) => scoutScreen((await psBriefsForGames([gid])).get(gid));
+
+    it('aki átment, átmegy; akiről kevés az adat, „Még elemzés alatt” – döntést egyik sem kap, és egyik sem tűnik el', async () => {
+      const gid = await scouted();
+      expect(await passed(gid)).toBe(false);                                                    // pont nélkül nem jön elő
+      expect(await screenOf(gid)).toEqual({ state: 'elemzes', text: 'Még elemzés alatt – a pontozásra vár' });
+      expect(await send(gid, good)).toMatchObject({ ok: true, dropped: 0, screen: 'atment', screenText: 'Első szűrés: 59 / 79, küszöb 45 – átment' });
+      expect(await passed(gid)).toBe(true);
+      expect(await screenOf(gid)).toMatchObject({ state: 'atment' });
+      await q(`DELETE FROM publisher_scores`);
+      expect(await send(gid)).toMatchObject({ ok: true, screen: 'elemzes', screenText: 'Még elemzés alatt – kevés a nyilvános adat' });
+      expect(await passed(gid)).toBe(false);
+      await q(`DELETE FROM publisher_scores`);
+      const low = { ...good, dims: dims(3, Q), subs: Object.fromEntries(Object.entries(good.subs).map(([k, v]) => [k, { ...v, rating: 3 }])) };
+      const r = await send(gid, low);
+      expect(r.screen).not.toBe('atment');
+      expect(await passed(gid)).toBe(false);
+      expect((await gameByName('Orbit Dash'))[0].scout_decision).toBeNull();
+      expect((await listGames({ scout: 'nyitott', stage: '' })).some((x) => x.id === gid)).toBe(true);
+    });
+
+    it('a VR-listáról jött játékra a VR-határ (45) érvényes akkor is, ha a bolti adatból a platform nem derül ki', async () => {
+      const gid = await scouted();
+      await q(`UPDATE games SET store_check = NULL WHERE id = $1`, [gid]);
+      await send(gid);
+      expect((await q1<{ s: unknown }>(`SELECT facts->'stage' AS s FROM publisher_scores WHERE game_id = $1`, [gid]))!.s).toMatchObject({ threshold: 45, limit: 'vr' });
+    });
+
+    it('a régi szabályú pont nem számít átmentnek; a 6-os verziót az app Claude nélkül újraszámolja, a régebbit nem', async () => {
+      const gid = await scouted();
+      await send(gid, good);
+      const asOld = (v: number) => q(`UPDATE publisher_scores SET rubric_version = $1, rescored_at = NULL`, [v]);
+      const due = async () => (await scoutToScore(50)).some((x) => x.id === gid);
+      expect(await rescoreScoutDue(10)).toBe(0);                                                // friss pont: nincs mit tenni
+      await asOld(5);
+      expect(await passed(gid)).toBe(false);
+      expect(await screenOf(gid)).toMatchObject({ state: 'elemzes' });
+      expect(await rescoreScoutDue(10)).toBe(0);
+      expect(await due()).toBe(true);                                                           // a chat pontozza újra
+      await asOld(6);
+      expect(await rescoreScoutDue(10)).toBe(1);
+      expect(await rescoreScoutDue(10)).toBe(0);
+      expect(await passed(gid)).toBe(true);
+      expect(await due()).toBe(false);                                                          // nem kerül még egyszer a Claude elé
+      const rows = await q<{ source: string; rubric_version: number; scout: unknown; b: string }>(`SELECT source, rubric_version, facts->'scout' AS scout, basis_key AS b FROM publisher_scores ORDER BY created_at`);
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toMatchObject({ source: 'app', rubric_version: 7, scout: rows[0].scout, b: rows[0].b });
+    });
+
+    it('beállítás-változás után újraszámol; ha egy weboldalról igazolt adat elveszne, vagy a bolti adat változott, marad a Claude-nál', async () => {
+      const gid = await scouted();
+      await send(gid, good);
+      await q(`INSERT INTO app_settings (key, value) VALUES ('publisher_score.settings', '{"prescreen": 60, "prescreenNonVr": 60, "midpoint": 60, "final": 80}') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`);
+      expect(await rescoreScoutDue(10)).toBe(1);
+      expect(await passed(gid)).toBe(false);                                                    // 58,7 pont, a határ most 60
+      expect(await screenOf(gid)).toMatchObject({ state: 'elemzes', text: 'Még elemzés alatt – első szűrés: 59 / 79, küszöb 60, még nem érte el' });
+      // változott bolti adat: a régi bemenetből nem számolunk
+      await q(`UPDATE publisher_scores SET rubric_version = 6, rescored_at = NULL`);
+      await q(`UPDATE games SET store_check = jsonb_set(store_check, '{at}', '"2026-12-25T10:00:00.000Z"') WHERE id = $1`, [gid]);
+      expect(await rescoreScoutDue(10)).toBe(0);
+      expect((await scoutToScore(50)).some((x) => x.id === gid)).toBe(true);
+    });
+
+    it('az igazolt idézet a mentett értékelésből is elég (a weboldal szövegét nem mentjük); elveszett részpontnál nincs felülírás', async () => {
+      const gid = await scouted();
+      const g = (await scoutForChat()).games.find((x) => x.gameId === gid)!;
+      const web = 'Nova Forge Studio is a team of 6 developers';
+      const d = { ...dims(7, Q), csapat: { rating: 7, quote: web, note: '' } };
+      expect((await ingestScout({ games: [{ ...item(gid, g.basisKey, {}, { ...good, dims: d }), sources: ['https://novaforge.example/about'] }] }, keyId)).results[0]).toMatchObject({ ok: true, dropped: 0 });
+      await q(`UPDATE publisher_scores SET rubric_version = 6`);
+      expect(await rescoreScoutDue(10)).toBe(1);
+      const n = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM publisher_scores`))!.n;
+      expect(await n()).toBe(2);
+      // a mentett bemenetben olyan idézet, amely sehol nincs → a részpont elveszne → az app nem nyúl hozzá
+      await q(`UPDATE publisher_scores SET rubric_version = 6, rescored_at = NULL, ai_input = jsonb_set(ai_input, '{dims,csapat,quote}', '"this sentence is nowhere to be found"')`);
+      expect(await rescoreScoutDue(10)).toBe(0);
+      expect(await n()).toBe(2);
+    });
   });
 
   it('storeFacts: Meta-állapot → SideQuest sorrend; a hiányos (v2) tételből nem állítunk semmit; Quest nélküli tétel nem számít', () => {

@@ -539,12 +539,12 @@ export function derive(base: Record<ChatDimKey, Dim>, ctx: DeriveCtx): { dims: R
 // ---------------------------------------------------------------------------------------------
 // Tárolás
 // ---------------------------------------------------------------------------------------------
-type ThreadInfo = { game_id: string | null; store_check: StoreCheck | null; meta_check?: MetaCheck | null; ps_profile: Profile; store_days: number | null; mail_days: number | null };
+type ThreadInfo = { game_id: string | null; store_check: StoreCheck | null; meta_check?: MetaCheck | null; listed_vr?: boolean; ps_profile: Profile; store_days: number | null; mail_days: number | null };
 /** A pont tárgya: levelezés (szál), vagy levelezés nélküli játék (felderített VR-játék, Dani 2026-12-17). */
 export type ScoreTarget = { threadId: string } | { gameId: string };
 const targetIds = (t: ScoreTarget) => ('threadId' in t ? { thread: t.threadId, game: null } : { thread: null, game: t.gameId });
 async function gameInfo(gameId: string) {
-  return q1<ThreadInfo>(`SELECT id AS game_id, store_check, meta_check, 'premium' AS ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
+  return q1<ThreadInfo>(`SELECT id AS game_id, store_check, meta_check, platform_group = 'vr' AS listed_vr, 'premium' AS ps_profile, extract(epoch FROM now() - (store_check->>'at')::timestamptz) / 86400 AS store_days,
       NULL::float AS mail_days FROM games WHERE id = $1 AND merged_into IS NULL AND deleted_at IS NULL`, [gameId]);
 }
 async function threadInfo(threadId: string) {
@@ -746,7 +746,8 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   // lépcső (Dani 2026-12-16: „40 / 60 / 80”): emberi teszt után a félúti ellenőrzés küszöbe érvényes, előtte az első szűrésé; a végső kapu a gateFor-ban
   const stage: Stage = qa && qa.reports > 0 ? 2 : 1;
   // első szűrés: VR-játék 45, nem VR- és ismeretlen platformú játék 50 (Dani 2026-12-25); az elutasítás határa mindenkinél a közös (45)
-  const limit = limitOf(tags, der.dims.platform);
+  // a felderített játék eleve VR-listáról jön (platform_group = 'vr'): ott a VR-határ érvényes akkor is, ha a bolti adat még hiányzik
+  const limit = limitOf(info.listed_vr ? [...tags, 'vr'] : tags, der.dims.platform);
   const st = stage === 2 ? computeStaged(der.dims, DIMS, 2, s.midpoint) : computeStaged(der.dims, DIMS, 1, limit === 'vr' ? s.prescreen : s.prescreenNonVr, s.prescreen);
   const sc = { scoreMin: st.scoreMin, scoreMax: st.scoreMax, complete: st.complete, prescreen: st.prescreen };
   der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop, ...(stage === 1 ? { limit } : {}) };
@@ -816,7 +817,14 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
   if (!b) return { changed: false, reason: 'A szál nem olvasható.' };
   // a 6. verziótól a chat bemenete ugyanaz → a mentett bemenetből számolt pont már a mostani szabály szerinti; a régebbit a chat újra megkapja
   const rubric = last.rubric_version >= CHAT_INPUT_VERSION ? RUBRIC_VERSION : last.rubric_version;
-  const same = rubric === last.rubric_version && Number(last.score_min) === b.sc.scoreMin && Number(last.score_max) === b.sc.scoreMax && last.trust === b.trust && last.profile === b.profile
+  if (sameScore(last, b, rubric, ov)) return { changed: false, id: last.id };
+  const id = await insertRow({ threadId }, last.basis_key, it, b, by, ov, rubric);
+  return { changed: true, id };
+}
+type LastScore = { rubric_version: number; overrides: Record<string, unknown>; dims: Record<DimKey, Dim>; score_min: string; score_max: string; trust: number; automation_min: string | null; profile: Profile; facts: Facts | null };
+/** Változott-e bármi a mentett értékeléshez képest (pont, sáv, adatbizalom, részpontok, lépés, hasonló játékok, felülbírálás). */
+function sameScore(last: LastScore, b: NonNullable<Awaited<ReturnType<typeof buildScore>>>, rubric: number, ov: Record<string, unknown>): boolean {
+  return rubric === last.rubric_version && Number(last.score_min) === b.sc.scoreMin && Number(last.score_max) === b.sc.scoreMax && last.trust === b.trust && last.profile === b.profile
     && (last.automation_min === null ? null : Number(last.automation_min)) === (b.au?.scoreMin ?? null)
     && DIMS.every((d) => last.dims[d.key]?.rating === b.dims[d.key].rating && last.dims[d.key]?.source === b.dims[d.key].source
       && JSON.stringify((last.dims[d.key]?.subs ?? []).map((x) => [x.rating, x.source])) === JSON.stringify((b.dims[d.key].subs ?? []).map((x) => [x.rating, x.source])))
@@ -824,9 +832,32 @@ export async function rescore(threadId: string, by: { source: 'app' | 'ember'; u
     && JSON.stringify((last.facts?.peers?.used ?? []).map((x) => x.id)) === JSON.stringify((b.facts.peers?.used ?? []).map((x) => x.id))
     && JSON.stringify(last.facts?.own?.peerSales ?? null) === JSON.stringify(b.facts.own?.peerSales ?? null)
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
-  if (same) return { changed: false, id: last.id };
-  const id = await insertRow({ threadId }, last.basis_key, it, b, by, ov, rubric);
-  return { changed: true, id };
+}
+
+/** Minden `quote` mező egy mentett értékelésből – ezeket az app a mentéskor már szó szerint megtalálta a forrásban. */
+function savedQuotes(x: unknown, out: string[] = []): string[] {
+  if (Array.isArray(x)) for (const y of x) savedQuotes(y, out);
+  else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (k === 'quote' && typeof v === 'string' && v) out.push(v); else savedQuotes(v, out); }
+  return out;
+}
+/**
+ * Felderített (levelezés nélküli) játék újraszámolása a chat mentett bemenetéből, Claude nélkül. A weboldalak szövegét nem mentjük, ezért a már igazolt idézetek
+ * számítanak forrásnak; ha így is elveszne egy korábban ismert részpont, nem írjuk felül – azt a játékot a chat pontozza újra.
+ */
+export async function rescoreGame(gameId: string, storeText: string, basisKey: string, reason: string) {
+  const last = await q1<LastScore & { id: string; basis_key: string; ai_input: unknown }>(
+    `SELECT * FROM publisher_scores WHERE game_id = $1 AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
+  if (!last?.ai_input || last.rubric_version < CHAT_INPUT_VERSION || last.basis_key !== basisKey) return { changed: false as const, why: 'chat' as const };
+  const it = ScoreItem.omit({ providerThreadId: true }).parse(last.ai_input);
+  const ov = (last.overrides ?? {}) as Record<string, Dim['overridden'] & { rating: number }>;
+  const b = await buildScore({ gameId }, it, { store: [storeText, ...savedQuotes(last.dims)].filter(Boolean), mail: [] }, { peerMode: 'cache', overrides: ov });
+  if (!b) return { changed: false as const, why: 'chat' as const };
+  const known = (dims: Record<DimKey, Dim>) => new Set(DIMS.flatMap((d) => (dims[d.key]?.subs ?? []).filter((x) => x.rating !== null).map((x) => `${d.key}.${x.key}`)));
+  const now = known(b.dims);
+  if ([...known(last.dims)].some((k) => !now.has(k))) return { changed: false as const, why: 'chat' as const };
+  if (sameScore(last, b, RUBRIC_VERSION, ov)) return { changed: false as const, why: 'azonos' as const };
+  const id = await insertRow({ gameId }, basisKey, it, b, { source: 'app', reason }, ov);
+  return { changed: true as const, id, dims: b.dims };
 }
 
 /** Worker: azok a pontozott szálak, ahol a QA, a pénzügyi számítás (a marketingnapló is) vagy a beállítás frissebb az utolsó értékelésnél. */
@@ -1084,7 +1115,7 @@ export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.score
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
 type PsBriefRow = { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string; stage: StageBrief | null };
 /** scout: a felderítési szakasz pontja („szerzett / 60”, Dani 2026-12-17) – csak a levelezés nélküli, játékhoz kötött pontnál. */
-export type GamePsBrief = Omit<PsBriefRow, 'threadId'> & { threadId: string | null; scout?: ScoutPoints | null };
+export type GamePsBrief = Omit<PsBriefRow, 'threadId'> & { threadId: string | null; scout?: ScoutPoints | null; /** szabályverzió – csak a felderített játéknál (scout-filter.ts) */ rubric?: number };
 const scoutOf = (x: unknown): ScoutPoints | null => {
   const o = x as Partial<ScoutPoints> | null;
   return o && typeof o.shown === 'number' && typeof o.of === 'number' && typeof o.max === 'number' && typeof o.missingShown === 'number' ? o as ScoutPoints : null;
@@ -1114,9 +1145,9 @@ export async function psBriefsForGames(gameIds: string[]): Promise<Map<string, G
   // levelezés nélküli játék: a játékhoz kötött (felderítési) pont – csak ha nincs levelezésből származó
   const rest = gameIds.filter((g) => !out.has(g));
   if (rest.length) {
-    const g = await q<{ game_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown; scout: unknown }>(
-      `SELECT DISTINCT ON (game_id) game_id, score_min, score_max, prescreen, trust, facts->'stage' AS stage, facts->'scout' AS scout FROM publisher_scores WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [rest]);
-    for (const r of g) out.set(r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: null, stage: stageOf(r.stage), scout: scoutOf(r.scout) });
+    const g = await q<{ game_id: string; score_min: string; score_max: string; prescreen: Prescreen; trust: number; stage: unknown; scout: unknown; rubric_version: number }>(
+      `SELECT DISTINCT ON (game_id) game_id, score_min, score_max, prescreen, trust, rubric_version, facts->'stage' AS stage, facts->'scout' AS scout FROM publisher_scores WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [rest]);
+    for (const r of g) out.set(r.game_id, { scoreMin: Number(r.score_min), scoreMax: Number(r.score_max), prescreen: r.prescreen, trust: r.trust, threadId: null, stage: stageOf(r.stage), scout: scoutOf(r.scout), rubric: r.rubric_version });
   }
   return out;
 }
