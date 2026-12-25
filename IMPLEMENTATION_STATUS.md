@@ -1490,4 +1490,4 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - **Levél oldal**: egy törlés (További műveletek) és egy lezárás („Nincs válasz” az alsó sávban).
 - **Beállítások**: a hosszú szakaszok összecsukva (`Sec.tsx`); a rájuk mutató link kinyitja őket; hibánál a „Háttérfolyamatok állapota” magától nyitva.
 - Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
-- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal).
+- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); vitest 1248/1248, e2e 909/909, a rezgésréteggel is 909/909 (a main PR #138-cal együtt).
