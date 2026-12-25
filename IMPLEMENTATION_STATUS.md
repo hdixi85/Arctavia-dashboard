@@ -1470,7 +1470,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
 - Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`.
 
-## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – munkaágon, még nem élesítve (2026-12-25)
+## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – élesben, PR #137 (2026-12-25)
 - Dani 2026-12-25 (az állapotlista-szálon át, szó szerint: „1. Ok ird be te”) erre: „Mehet a pontozási javaslat: PC-mérce 6000, VR-mérce 100, az új súlyaim, a 25-ből 19 az emberi teszt és 6 az első benyomás, arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”
 - **Súlyok** (`SUB_DEFS`, `DIMS`): piac 25 (12 / 7 / 6), minőség 25 (QA 19, első benyomás 6), közönség 10, megtérülés 10 (6 / 2 / 2), platform 10, csapat 5 (3 / 1 / 1), készültség 10 (build 6, bolti állapot 3, ütemterv 1), marketing 5 (2 / 2 / 1). Elérhető: első szűrés 79, félút 98. A piac, a megtérülés, a csapat és a marketing belső felosztása az én bontásom.
 - **Mérce:** új `peersPc` (6000) és `peersVr` (100) csak a hasonló játékok értékelésszámához; Beállítások → Projektek → Publisher Score alatt admin átírhatja. A saját közönség és a korábbi játékok mércéje változatlan (saját játékaink mediánja; élesben még hiányzik, ezért ott nincs pont).
