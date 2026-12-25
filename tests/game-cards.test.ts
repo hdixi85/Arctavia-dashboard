@@ -138,5 +138,9 @@ describe('videókérés a válaszban (a chat utasítása)', () => {
     await q(`UPDATE mail_threads SET links = '[{"label":"Videó","url":"https://vimeo.com/123456789"}]' WHERE id = $1`, [t.id]);
     expect((await get())?.hasVideo).toBe(true);
     expect((await pendingForChat()).rules.join('\n')).toMatch(/hasVideo = false/);
+    // Dani 2026-12-25: névvel megadott Vimeo-link is videó, ezt nem kérjük újra
+    await q(`UPDATE mail_threads SET links = '[{"label":"Videó","url":"https://vimeo.com/user5328146/bmg-pitch"}]' WHERE id = $1`, [t.id]);
+    expect((await get())?.hasVideo).toBe(true);
+    expect((await pendingForChat()).rules.join('\n')).toMatch(/SOHA ne kérd újra/);
   });
 });

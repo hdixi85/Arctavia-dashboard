@@ -6,6 +6,7 @@ import { audit } from './audit';
 import type { StoreCheck } from './inbox';
 import { decisionLine, recentDecisions, recordDecision } from './learning';
 import { reviewStrength } from './review-strength';
+import { extractLinks } from './topics-util';
 import { metaIdFromUrl, questData, steamAppIdFromUrl, steamCharts, steamData } from './market/sources';
 
 /**
@@ -102,8 +103,8 @@ export async function checkThread(threadId: string, links?: { store: string; url
       const id = steamAppIdFromUrl(l.url);
       // a link a levélből jön, ezért az azonosító a mérvadó (nem kell címegyezés)
       if (id) { const s = await steamData(id, null); it.steam = s.data; if (s.data) (it as { charts?: unknown }).charts = await steamCharts(id); }
-    } else if (l.store === 'Meta Quest' && t.topic) {
-      it.quest = (await questData(t.topic, metaIdFromUrl(l.url))).data;
+    } else if (l.store === 'Meta Quest' && (metaIdFromUrl(l.url) || t.topic)) {
+      it.quest = (await questData(t.topic ?? '', metaIdFromUrl(l.url))).data;
     }
     items.push(it);
   }
@@ -137,6 +138,48 @@ export async function checkThread(threadId: string, links?: { store: string; url
   };
   await q(`UPDATE mail_threads SET store_check = $2 WHERE id = $1`, [threadId, JSON.stringify(check)]);
   return check;
+}
+
+/**
+ * A régebben beérkezett, sok linket tartalmazó levelek: eddig csak az első 6 link maradt meg, a videó kieshetett (Dani 2026-12-25) → a linkek újraolvasása.
+ * Csak ahol betelt a 6 hely, nincs köztük videó, de a levélben van YouTube- / Vimeo-link.
+ */
+export async function refillVideoLinks(limit = 20): Promise<number> {
+  const rows = await q<{ id: string; links: unknown; text: string }>(`SELECT t.id, t.links, string_agg(m.body_text, E'\\n' ORDER BY m.sent_at DESC) AS text
+      FROM mail_threads t JOIN mail_messages m ON m.thread_id = t.id AND m.direction = 'in'
+     WHERE t.hidden_at IS NULL AND t.last_message_at > now() - interval '90 days' AND jsonb_typeof(t.links) = 'array' AND jsonb_array_length(t.links) = 6
+       AND NOT t.links @> '[{"label":"Videó"}]' AND EXISTS (SELECT 1 FROM mail_messages v WHERE v.thread_id = t.id AND v.direction = 'in' AND v.body_text ~* '(youtube\\.com|youtu\\.be|vimeo\\.com)/')
+     GROUP BY t.id LIMIT $1`, [limit]);
+  let n = 0;
+  for (const r of rows) {
+    const links = extractLinks(r.text);
+    if (!links.some((l) => l.label === 'Videó')) continue;
+    await q(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [r.id, JSON.stringify(links)]);
+    n++;
+  }
+  return n;
+}
+
+/**
+ * A levélben Meta Quest-link van, de a bolti adat hiányzik (Dani 2026-12-25: a játékot eddig a levél témája szerint kerestük) → pótlás az azonosítóból.
+ * A worker 5 percenként hívja; amit a forrás nem ismer, azt hetente nézi újra. Csak a `quest` mező változik, AI-hívás nincs.
+ */
+export async function fillMissingQuest(limit = 3): Promise<number> {
+  const rows = await q<{ id: string; idx: number; url: string; topic: string | null }>(`SELECT t.id, (i.ord - 1)::int AS idx, i.item->>'url' AS url, t.topic
+      FROM mail_threads t CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(t.store_check->'items') = 'array' THEN t.store_check->'items' ELSE '[]'::jsonb END) WITH ORDINALITY AS i(item, ord)
+     WHERE t.hidden_at IS NULL AND i.item->>'store' = 'Meta Quest' AND coalesce(jsonb_typeof(i.item->'quest'), 'null') = 'null'
+       AND i.item->>'url' ~ 'experiences/([a-z0-9-]+/)?[0-9]{6,}'
+       AND coalesce(i.item->>'questAt', '') < to_char((now() - interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')
+     ORDER BY coalesce(i.item->>'questAt', ''), t.last_message_at DESC LIMIT $1`, [Math.max(1, Math.floor(limit))]);
+  let n = 0;
+  for (const r of rows) {
+    const d = (await questData(r.topic ?? '', metaIdFromUrl(r.url))).data;
+    // csak ha a tétel közben nem változott (új levélnél a teljes ellenőrzés újraírja)
+    const done = await q(`UPDATE mail_threads SET store_check = jsonb_set(jsonb_set(store_check, ARRAY['items', $2::text, 'quest'], $3::jsonb), ARRAY['items', $2::text, 'questAt'], to_jsonb($4::text))
+       WHERE id = $1 AND store_check->'items'->$2::int->>'url' = $5 RETURNING id`, [r.id, String(r.idx), JSON.stringify(d), new Date().toISOString(), r.url]);
+    if (d && done.length) n++;
+  }
+  return n;
 }
 
 /** Visszajelzés: „Érdekel minket” / „Nem nekünk való” – ebből tanul a következő ajánlás. */

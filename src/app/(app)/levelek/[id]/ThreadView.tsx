@@ -15,7 +15,8 @@ import { fmtDate, fmtDateTime } from '@/lib/time';
 import { placeholders } from '@/lib/placeholders';
 import { isFreeMailDomain } from '@/lib/email';
 import type { GameCard } from '@/lib/game-cards';
-import { GameHero } from './GameHero';
+import { GameHero, LetterVideos } from './GameHero';
+import type { ThreadMedia } from '@/lib/thread-media';
 
 type Data = {
   card: Card; messages: MessageRow[]; projects: { id: string; name: string }[];
@@ -37,7 +38,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 let lastMsg: { id: string; msg: { t: string; k: string }; at: number } | null = null;
 
-export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc', coach, game = null }: { game?: GameCard | null; data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc'; coach?: React.ReactNode }) {
+export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry = false, copyMode = 'cc', coach, game = null, letterMedia = null }: { game?: GameCard | null; letterMedia?: ThreadMedia | null; data: Data; ourAddress: string; demo: boolean; pendingNote?: string; canRetry?: boolean; copyMode?: 'cc' | 'bcc'; coach?: React.ReactNode }) {
   const router = useRouter();
   const { card: c, messages } = data;
   const replyMsg = messages.find((m) => m.id === c.draft_reply_to_message_id) ?? [...messages].reverse().find((m) => m.direction === 'in');
@@ -121,6 +122,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
   return (
     <div className="stack">
       {game && <GameHero g={game} />}
+      {!game && letterMedia && <LetterVideos m={letterMedia} />}
       <div className="card stack">
         <h2 style={{ margin: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{c.subject}</h2>
         <GameFacts c={c} />
