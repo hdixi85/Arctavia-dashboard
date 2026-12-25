@@ -1,6 +1,7 @@
 import { audit } from '../audit';
 import { q, q1 } from '../db';
 import { maskKeys } from '../keys';
+import { humanDecisions } from '../decisions';
 import { kpis } from '../overview';
 import { DIVISION_LABEL } from '../division-util';
 import { listTasks, PRIORITY_LABEL, STATUS_LABEL } from '../tasks';
@@ -49,13 +50,14 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: 'dontesre_varo_levelek', title: 'Döntésre váró levelek',
-    description: 'A válaszra váró levelezések listája (legfontosabb elöl): téma, partner, játék, prioritás, rövid összefoglaló, javasolt teendő, van-e kész választerv. A részletekhez: levelezes (id).',
+    name: 'dontesre_varo_levelek', title: 'Válaszra váró levelek',
+    description: 'A válaszra váró levelezések listája (legfontosabb elöl). A rad_var = true, amiben embernek kell döntenie; a többit a Claude intézi: téma, partner, játék, prioritás, rövid összefoglaló, javasolt teendő, van-e kész választerv. A részletekhez: levelezes (id).',
     inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25, description: 'Hány levelezés (alap: 10)' } }, additionalProperties: false },
     run: async (a) => {
       const rows = await q<W>(`${waitingSql} ORDER BY ${PRIO_ORDER}, t.unread DESC, t.last_message_at DESC NULLS LAST LIMIT $1`, [int(a.limit, 10, 1, 25)]);
       const total = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM (${waitingSql}) x`);
-      return { osszesen: total?.n ?? rows.length, levelezesek: rows.map(waitingRow), megjegyzes: NOTE };
+      const human = await humanDecisions();
+      return { osszesen: total?.n ?? rows.length, emberi_dontesre_var: human.size, levelezesek: rows.map((r) => ({ ...waitingRow(r), rad_var: human.has(r.id) })), megjegyzes: NOTE };
     },
   },
   {

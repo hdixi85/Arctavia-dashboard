@@ -1,5 +1,5 @@
 'use client';
-import { GOAL_LABEL } from '@/lib/outreach-goals';
+import { FOLLOWUP_DAYS, GOAL_LABEL } from '@/lib/outreach-goals';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -19,7 +19,7 @@ const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszol
 const MISSING = '[[HIÁNYZIK: ';
 const dt = (s: string | null) => (s ? new Date(s).toLocaleString('hu-HU', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
-function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft; games: { id: string; name: string }[]; from: string; selected: boolean; onSelect: (v: boolean) => void }) {
+function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend: boolean; d: OutreachDraft; games: { id: string; name: string }[]; from: string; selected: boolean; onSelect: (v: boolean) => void }) {
   const router = useRouter();
   const [subject, setSubject] = useState(d.subject);
   const [body, setBody] = useState(d.body);
@@ -40,14 +40,14 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
     router.refresh();
   };
   const [label, cls] = STATUS[d.status] ?? [d.status, 'b-info'];
-  const canSelect = !locked && d.channel === 'email' && (d.status === 'piszkozat' || d.status === 'jovahagyva' || d.status === 'sikertelen');
+  const canSelect = canSend && !locked && d.channel === 'email' && (d.status === 'piszkozat' || d.status === 'jovahagyva' || d.status === 'sikertelen');
   return (
     <article className="card stack" style={{ gap: 6 }} data-testid="outreach-card">
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {canSelect && <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`${d.creator_name} kijelölése küldéshez`} data-testid="ob-select" />}
         <Link href={`/kreatorok/${d.creator_id}`} style={{ flex: 1, overflowWrap: 'anywhere' }}><b>{d.creator_name}</b></Link>
         <span className={`badge ${cls}`} data-testid="outreach-status">{label}</span>
-        {d.reminder_due && <span className="badge b-warn" data-testid="reminder-due">7 napja nincs válasz</span>}
+        {d.reminder_due && <span className="badge b-warn" data-testid="reminder-due">{FOLLOWUP_DAYS[0]} napja nincs válasz</span>}
         <span className="tiny muted">v{d.version}</span>
       </div>
       <div className="tiny muted">{CH[d.channel] ?? d.channel} · {GOAL[d.goal]} · {BRAND[d.brand]} · {d.mode === 'sablon' ? 'sablonból, szó szerint' : d.mode === 'sablon_ai' ? 'sablonból, AI-val személyre szabva' : 'AI-tervezet'}
@@ -78,11 +78,11 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
       {msg && <div className="tiny" role="status">{msg}</div>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {!locked && dirty && <button className="btn" disabled={busy} onClick={() => call(`/api/outreach/${d.id}`, 'PUT', { expectedVersion: d.version, subject, body, keyNote, cc: cc.split(/[,;\s]+/).filter(Boolean) }, 'Mentve új verzióként – a jóváhagyás elvész.')} data-testid="outreach-save">Mentés</button>}
-        {!dirty && d.status === 'piszkozat' && !missing && d.channel === 'email' && d.to_email && <button className="btn" disabled={busy} data-testid="outreach-send-now"
+        {canSend && !dirty && d.status === 'piszkozat' && !missing && d.channel === 'email' && d.to_email && <button className="btn" disabled={busy} data-testid="outreach-send-now"
           onClick={() => confirm(`Elküldöm ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nEzzel jóváhagyod ezt a verziót (v${d.version}); sorba kerül, és a napi limit szerint megy ki.`)
             && sendNow()}>Elküldöm</button>}
         {!dirty && d.status === 'piszkozat' && !missing && <button className={d.channel === 'email' && d.to_email ? 'btn ghost small' : 'btn'} disabled={busy} onClick={() => confirm(`Jóváhagyod ezt a verziót (v${d.version})? Ezzel még nem megy ki.`) && call(`/api/outreach/${d.id}/approve`, 'POST', { version: d.version }, 'Jóváhagyva. Még nem ment ki.')} data-testid="outreach-approve">Jóváhagyás (v{d.version})</button>}
-        {!dirty && d.channel === 'email' && (d.status === 'jovahagyva' || d.status === 'sikertelen') && d.approved_version === d.version && <button className="btn" disabled={busy} data-testid="outreach-send"
+        {canSend && !dirty && d.channel === 'email' && (d.status === 'jovahagyva' || d.status === 'sikertelen') && d.approved_version === d.version && <button className="btn" disabled={busy} data-testid="outreach-send"
           onClick={() => confirm(`Elküldöd ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nSorba kerül, és a napi limit szerint megy ki.`)
             && call('/api/outreach/queue', 'POST', { items: [{ id: d.id, version: d.version }], confirm: true }, 'Sorba állítva – hamarosan kimegy.')}>{d.status === 'sikertelen' ? 'Újra sorba' : 'Küldés'}</button>}
         {d.status === 'sorban' && <button className="btn ghost small" disabled={busy} onClick={() => call(`/api/outreach/${d.id}/unqueue`, 'POST', {}, 'Kivéve a sorból.')} data-testid="outreach-unqueue">Kivétel a sorból</button>}
@@ -100,7 +100,7 @@ function OutreachCard({ d, games, from, selected, onSelect }: { d: OutreachDraft
   );
 }
 
-export function OutreachBoard({ items, games, stats, from, filter, writing = 0 }: { items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
+export function OutreachBoard({ items, games, stats, from, filter, writing = 0, canSend }: { canSend: boolean; items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
   stats: { sent24: number; queued: number; limit: number; last: string | null }; writing?: number }) {
   const router = useRouter();
   const [sel, setSel] = useState<string[]>([]);
@@ -127,7 +127,8 @@ export function OutreachBoard({ items, games, stats, from, filter, writing = 0 }
         {FILTERS.map(([k, l]) => <Link key={k} href={k ? `/kreatorok/megkeresesek?s=${k}` : '/kreatorok/megkeresesek'} className={`chip2 ${filter === k ? 'on' : ''}`} data-testid={`of-${k || 'mind'}`}>{l}</Link>)}
       </nav>
       {msg && <div className="card small" role="status" data-testid="outreach-msg">{msg}</div>}
-      {sendable.length > 0 && (
+      {!canSend && sendable.length > 0 && <div className="tiny muted" data-testid="outreach-nosend">E-mailt csak Admin vagy Csapattag küldhet – te a piszkozatot írhatod és javíthatod.</div>}
+      {canSend && sendable.length > 0 && (
         <div className="card small row" style={{ gap: 8, flexWrap: 'wrap' }} data-testid="outreach-bulk">
           <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={sendable.every((d) => sel.includes(d.id))} onChange={(e) => setSel(e.target.checked ? sendable.map((d) => d.id) : [])} data-testid="ob-all" />
             Mind ({sendable.length} küldhető e-mail)</label>
@@ -135,7 +136,7 @@ export function OutreachBoard({ items, games, stats, from, filter, writing = 0 }
         </div>
       )}
       {items.length === 0 && <p className="empty">Nincs ilyen megkeresés. A Lista fülön szűrj, jelöld ki a creatorokat, és készíts piszkozatot.</p>}
-      {items.map((d) => <OutreachCard key={`${d.id}-${d.version}-${d.status}`} d={d} games={games} from={from} selected={sel.includes(d.id)} onSelect={(v) => setSel(v ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />)}
+      {items.map((d) => <OutreachCard key={`${d.id}-${d.version}-${d.status}`} canSend={canSend} d={d} games={games} from={from} selected={sel.includes(d.id)} onSelect={(v) => setSel(v ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />)}
     </div>
   );
 }

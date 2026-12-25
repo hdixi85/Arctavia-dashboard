@@ -125,7 +125,7 @@ export async function requestDevOutreach(gameId: string, userId: string): Promis
   if (sent) throw new ConflictError('ALREADY_SENT', `Ezt a fejlesztőt már megkerestük (${new Date(sent.sent_at).toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' })}).`);
   const r = await q1<{ id: string }>(`INSERT INTO dev_outreach (game_id, requested_by) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`, [gameId, userId]);
   if (!r) throw new ConflictError('OPEN_EXISTS', 'Ehhez a játékhoz már van megkeresés.');
-  await addEvent(gameId, { at: new Date(), kind: 'allapot', sourceType: 'kezi', text: 'Megkeresés kérve – a Claude megírja az első levelet (jóváhagyás nélkül nem megy ki).' });
+  await addEvent(gameId, { at: new Date(), kind: 'allapot', sourceType: 'kezi', text: 'Megkeresés kérve – a Claude megírja az első levelet (átnézed és elküldöd, vagy ha az automatikus küldés be van kapcsolva, 12 óra után magától kimegy).' });
   await audit({ userId, action: 'dev_outreach_requested', entityType: 'game', entityId: gameId, details: { id: r.id } });
   return { id: r.id };
 }
@@ -160,7 +160,7 @@ export async function devOutreachForChat() {
   return {
     requests, remaining: await openDevRequestCount(), signature: DEV_SIGNATURE,
     howTo: [
-      'Proaktív első megkeresés egy VR-fejlesztőnek, akinek a játékát Dani „Érdekel”-nek jelölte, és ő kérte a megkeresést. A levél PISZKOZAT lesz: Dani átnézi, és ő küldi el az „Elküldöm” gombbal. Te semmit nem küldesz.',
+      'Proaktív első megkeresés egy VR-fejlesztőnek, akinek a játékát Dani „Érdekel”-nek jelölte, és ő kérte a megkeresést. A levél PISZKOZAT lesz: Dani átnézi és elküldi; ha 12 óráig nem nyúl hozzá, és az automatikus küldés be van kapcsolva, az app küldi el – ezért csak teljes, azonnal küldhető levelet adj. Te semmit nem küldesz.',
       'Nyelv: angol. Rövid (kb. 90–170 szó), személyes, udvarias; a tárgy rövid (max. 140 karakter), a játék nevével.',
       'Tartalom: ki vagyunk (Arctavia – VR-játékokra fókuszáló kiadó), melyik játékuk keltette fel az érdeklődésünket és miért (1–2 konkrét dolog a context <data> részéből vagy a research mezőből – csak ami ott szerepel), és a kérdés: nyitottak-e egy rövid beszélgetésre a játék kiadásáról, és hol tart most a fejlesztés (van-e játszható build / demó). Ennyi.',
       'TILOS: ár, díj, összeg; ígéret vagy üzleti feltétel (szerződés, bevételmegosztás, előleg, finanszírozás, garancia, kizárólagosság, marketingbüdzsé); részletes adatkérés (wishlist-szám, eladás, bevétel – az az előszűrés után külön levél, V1.8 6.1); kitalált tény vagy szám. Szám, dátum CSAK a context / research szövegéből, szó szerint.',
