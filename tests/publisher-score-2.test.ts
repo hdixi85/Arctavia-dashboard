@@ -134,14 +134,14 @@ describe('számítás (tiszta függvények)', () => {
 
 describe('levezetés: tények adatból, a fejlesztő állítása legfeljebb 7', () => {
   it('piac adatból: 3+ használható összehasonlító játék értékelésszám-mediánja a saját mércéhez; régi és ingyenes kimarad', () => {
-    const r = derive(levelDims(9), ctx({ peers: [peer('1', 1000), peer('2', 3000), peer('3', 6000), peer('4', 99999, { ageYears: 9 }), peer('5', 80000, { free: true })] }));
+    const r = derive(levelDims(9), ctx({ anchors: { ...ctx().anchors, reviewsSteam: 1777 }, peers: [peer('1', 1000), peer('2', 3000), peer('3', 6000), peer('4', 99999, { ageYears: 9 }), peer('5', 80000, { free: true })] }));
     expect(sub(r, 'hasonlok_ertekeles')).toMatchObject({ rating: ratioRating(3000, 1500), source: 'adat' });
     expect(r.dims.piac).toMatchObject({ source: 'adat', derived: true });
     expect(r.facts.peers!.used.map((p) => p.id)).toEqual(['1', '2', '3']);
     expect(r.facts.peers!.skipped.map((p) => p.why)).toEqual([expect.stringContaining('régebbi'), expect.stringContaining('ingyenes')]);
     expect(r.facts.piac!.derived).toBe(true);
-    // a jegyzetben nincs saját (bizalmas) szám
-    expect(JSON.stringify(r.dims.piac)).not.toContain('1500');
+    // a jegyzetben nincs saját (bizalmas) szám – a piaci mérce (peersPc) nem az
+    expect(JSON.stringify(r.dims.piac)).not.toContain('1777');
   });
 
   it('hasonló játékok (5. verzió): az első 3 leghasonlóbb számít, a többi tartalék; ha mind siker, a harmadik helyére gyengébb kerül', () => {
