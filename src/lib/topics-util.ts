@@ -25,7 +25,8 @@ const LABELS: [RegExp, string][] = [
   [/(pitch|deck|presentation|\.pdf)/i, 'Deck'], [/(build|\.apk|\.zip|testflight|download)/i, 'Build'],
   [/discord\.(gg|com)/i, 'Discord'], [/twitter\.com|x\.com/i, 'X'], [/linkedin\.com/i, 'LinkedIn'],
 ];
-/** URL-ek kigyűjtése a levélszövegből; leiratkozó és követő linkek nélkül, legfeljebb 6. */
+const KEEP = /^(Videó|Steam|Quest store)$/;
+/** URL-ek kigyűjtése a levélszövegből; leiratkozó és követő linkek nélkül, legfeljebb 6 – ha több van, a videó és a bolti oldal előnyt kap (Dani 2026-12-25). */
 export function extractLinks(text: string): { label: string; url: string }[] {
   const out: { label: string; url: string }[] = [];
   const seen = new Set<string>();
@@ -37,7 +38,9 @@ export function extractLinks(text: string): { label: string; url: string }[] {
     seen.add(key);
     let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { continue; }
     out.push({ label: LABELS.find(([re]) => re.test(url))?.[1] ?? host, url });
-    if (out.length >= 6) break;
+    if (out.length >= 40) break;
   }
-  return out;
+  if (out.length <= 6) return out;
+  const keep = new Set([...out.filter((l) => KEEP.test(l.label)), ...out.filter((l) => !KEEP.test(l.label))].slice(0, 6));
+  return out.filter((l) => keep.has(l));
 }

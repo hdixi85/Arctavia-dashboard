@@ -335,7 +335,24 @@ export async function questTrailerFor(vrdbUrl: string): Promise<{ trailer: { mp4
   return p.ok ? { trailer: vrdbTrailer(p.text) } : null;
 }
 
+/** A vrdb játékoldala a Meta-azonosítóból (a vrdb a név helyén bármit elfogad, és a helyes oldalra irányít) – a játék nevét nem kell tudni. null = nincs meg / nem az. */
+async function vrdbById(metaId: string): Promise<{ path: string; text: string } | null> {
+  if (!/^\d{6,20}$/.test(metaId)) return null;
+  const p = await get(`https://vrdb.app/game/x/${metaId}`, 'text/html');
+  if (!p.ok) return null;
+  const path = new RegExp(`https://vrdb\\.app(/game/[a-z0-9-]+/${metaId})"`, 'i').exec(p.text)?.[1];
+  return path ? { path, text: p.text } : null;
+}
+
 export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {
+  // Dani 2026-12-25 (Body Mind Games): ha a linkben ott az azonosító, az a mérvadó – a levél témája sokszor nem a játék neve, és a névkeresés ilyenkor nem találta meg
+  const direct = metaId ? await vrdbById(metaId) : null;
+  if (direct && metaId) {
+    const v = parseVrdbGame(direct.text);
+    // értékelés nélküli (friss) játéknál is kell a kép és a trailer; az azonosító egyezik, ezért ez biztosan a linkelt játék
+    if (v.rating !== null || v.ratingCount !== null || v.trailer || v.image)
+      return { data: { metaId, vrdbUrl: `https://vrdb.app${direct.path}`, metaUrl: `https://www.meta.com/experiences/${metaId}/`, fetchedAt: new Date().toISOString(), ...v } };
+  }
   const s = await get(`https://vrdb.app/search?q=${encodeURIComponent(title)}`, 'text/html');
   if (!s.ok) return { data: null, note: 'A vrdb.app nem volt elérhető.' };
   const g = findVrdbGame(s.text, title, metaId);
