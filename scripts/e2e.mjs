@@ -3565,6 +3565,59 @@ try {
         }
       }
       check('Ma: a 3 új csempe kattintható, a lista hossza = a csempe száma, és benne az új tétel', ok, det.join(' · '));
+      // új talált játék lista (Dani 2026-12-25): videó, állapot, húzás jobbra = Érdekel / balra = Nem érdekel, visszavonással; levél nem indul
+      {
+        const sq = (id, o) => ({ store: 'sidequest', url: `https://sidequestvr.com/app/${id}`, sq: { appsId: String(id), name: 'x', url: `https://sidequestvr.com/app/${id}`, native: false, meta: true, comingSoon: true, releaseStatus: 'COMING_SOON', releaseDate: null, earlyAccess: false, genres: [], developers: [], publishers: [], trailer: null, image: null, quest: true, hardware: [], ...o } });
+        const mk = async (name, item, i) => (await one(`INSERT INTO games (name, norm_name, platform_group, origin, stage, platforms, store_check, created_at) VALUES ($1, lower($1), 'vr', 'scout', 'felderitve', '{Quest}', $2::jsonb, now() + make_interval(secs => $3)) RETURNING id`,
+          [name, JSON.stringify({ key: name, at: '2026-12-25', verdict: 'bizonytalan', reason: '', similar: [], items: [item] }), i])).id;
+        const idA = await mk('E2E Swipe Alfa', sq(880001, { releaseDate: '2027-03-01', trailer: { mp4: 'https://cdn.sidequestvr.com/file/1/dash_h264.mpd', poster: null } }), 3);
+        const idB = await mk('E2E Swipe Beta', sq(880002, { comingSoon: false, releaseStatus: 'RELEASED', genres: ['early access'] }), 2);
+        const idC = await mk('E2E Swipe Gamma', sq(880003, { comingSoon: false, releaseStatus: 'RELEASED' }), 1);
+        const outN = async () => (await one(`SELECT (SELECT count(*) FROM dev_outreach)::int + (SELECT count(*) FROM drafts)::int + (SELECT count(*) FROM todos)::int AS n`)).n;
+        const before = await outN();
+        const dec = async (id) => (await one(`SELECT scout_decision AS d FROM games WHERE id = $1`, [id])).d;
+        await page.goto(BASE + '/ma/lista/ujjatek');
+        await page.waitForSelector('[data-testid=swipe-hint]');
+        const card = (n) => page.locator(`[data-testid=swipe]:has-text("${n}")`);
+        const st = async (n) => ((await card(n).locator('[data-testid=release-state]').textContent()) ?? '').trim();
+        check('Új játékok lista: állapot a kártya tetején (Hamarosan / Early Access / Megjelent)', await st('E2E Swipe Alfa') === 'Hamarosan' && await st('E2E Swipe Beta') === 'Early Access' && await st('E2E Swipe Gamma') === 'Megjelent',
+          [await st('E2E Swipe Alfa'), await st('E2E Swipe Beta'), await st('E2E Swipe Gamma')].join(' | '));
+        await card('E2E Swipe Alfa').locator('[data-testid=featured-media]').waitFor({ timeout: 8000 }).catch(() => null);
+        check('Új játékok lista: videó a játéknál, ahol nincs, ott kiírja', await card('E2E Swipe Alfa').locator('[data-testid=featured-media][data-video=sidequest]').count() === 1
+          && await card('E2E Swipe Alfa').locator('[data-testid=no-video]').count() === 0 && await card('E2E Swipe Beta').locator('[data-testid=no-video]').count() === 1);
+        const cdp2 = await page.context().newCDPSession(page);
+        const drag = async (n, dx, dy = 0, fromX = null, hold = null) => {
+          await card(n).scrollIntoViewIfNeeded(); await page.waitForTimeout(150);
+          const b = await card(n).boundingBox(); const x0 = fromX ?? b.x + b.width / 2, y0 = b.y + b.height - 90;
+          await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+          for (let i = 1; i <= 12; i++) { await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (dx * i) / 12, y: y0 + (dy * i) / 12 }] }); await page.waitForTimeout(12); }
+          if (hold) await hold();
+          await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(500);
+        };
+        const url0 = page.url();
+        await drag('E2E Swipe Gamma', 60); await drag('E2E Swipe Gamma', 20, -160); await drag('E2E Swipe Gamma', 200, 0, 10);
+        check('Húzás: a rövid, a függőleges és a képernyő széléről induló mozdulat nem dönt', (await dec(idC)) === null && page.url() === url0);
+        let side = null;
+        await drag('E2E Swipe Alfa', 170, 0, null, async () => { side = await card('E2E Swipe Alfa').getAttribute('data-side'); await page.screenshot({ path: `${SHOTS}/uj-jatek-huzas.png` }).catch(() => null); });
+        check('Húzás jobbra: Érdekel, elmentve; a kártya helyén Visszavonás', side === 'erdekel' && (await dec(idA)) === 'erdekel' && await page.locator('[data-testid=swipe-done]:has-text("E2E Swipe Alfa") [data-testid=swipe-undo]').isVisible(), `${side} / ${await dec(idA)}`);
+        await page.locator('[data-testid=swipe-done]:has-text("E2E Swipe Alfa") [data-testid=swipe-undo]').click(); await card('E2E Swipe Alfa').waitFor({ timeout: 8000 }).catch(() => null);
+        check('Húzás: a Visszavonás visszaállítja', (await dec(idA)) === null && await card('E2E Swipe Alfa').isVisible());
+        await drag('E2E Swipe Beta', -170);
+        check('Húzás balra: Nem érdekel', (await dec(idB)) === 'nem_erdekel');
+        await card('E2E Swipe Gamma').locator('[data-testid=swipe-yes]').click(); await page.locator('[data-testid=swipe-done]:has-text("E2E Swipe Gamma")').waitFor({ timeout: 8000 }).catch(() => null);
+        check('Gombbal is lehet dönteni; levél, megkeresés, feladat egyikből sem indul', (await dec(idC)) === 'erdekel' && (await outN()) === before);
+        check('Új játékok lista: nincs vízszintes túlcsordulás', await noOverflow());
+        await page.goto(BASE + '/jatekok?nezet=uj&q=E2E%20Swipe%20Alfa');
+        await card('E2E Swipe Alfa').waitFor({ timeout: 8000 }).catch(() => null);
+        check('Projektkereső: a kártyán is ott az állapot, és húzható', await st('E2E Swipe Alfa') === 'Hamarosan');
+        const cardTop = await card('E2E Swipe Alfa').boundingBox();
+        await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: cardTop.y + 60 }] });
+        for (let i = 1; i <= 12; i++) { await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200 - i * 14, y: cardTop.y + 60 }] }); await page.waitForTimeout(12); }
+        await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(600);
+        check('Projektkereső: húzás balra = Nem érdekel', (await dec(idA)) === 'nem_erdekel');
+        await cdp2.detach().catch(() => null);
+        await one(`DELETE FROM games WHERE id = ANY($1) RETURNING id`, [[idA, idB, idC]]).catch(() => null);
+      }
     }
     // YouTuber-felkutatás → megkeresés (Dani 2026-12-18: „ha leokézom, felveszi a listára és ír nekik”, „Elküldöm gombbal legyen”)
     {
