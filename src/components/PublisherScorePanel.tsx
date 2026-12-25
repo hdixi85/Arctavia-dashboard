@@ -10,7 +10,7 @@ import { SimilarGames } from './SimilarGames';
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
-  thresholds: { prescreen: number; midpoint?: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
+  thresholds: { prescreen: number; prescreenNonVr?: number; midpoint?: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
   gate: { status: GateStatus; items: GateItem[] }; canDecide: boolean; rightsOk: boolean; businessNa: string;
   decisions: { id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null; auto?: boolean }[];
   /** 3. rész (Dani 2026-12-21): USD, 30k ±10%, javaslat + 24 óra, QA, versenytársak, videó – csak admin */
@@ -165,13 +165,13 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         <span className={`badge ${g.cls}`} data-testid="ps-gate-status">{g.t}</span>
       </summary>
       <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-        <div className="tiny muted">{p.help} Küszöbök: első szűrés {s.thresholds.prescreen}{s.thresholds.midpoint !== undefined ? `, félúti ellenőrzés ${s.thresholds.midpoint}` : ''}, végleges {s.thresholds.final}.
+        <div className="tiny muted">{p.help} Küszöbök: első szűrés {s.thresholds.prescreen}{s.thresholds.prescreenNonVr !== undefined ? ` (nem VR: ${s.thresholds.prescreenNonVr})` : ''}{s.thresholds.midpoint !== undefined ? `, félúti ellenőrzés ${s.thresholds.midpoint}` : ''}, végleges {s.thresholds.final}.
           {!s.complete && ' A pont előzetes: néhány részpontra még nincs adat – ezek átlagosnak (5/10) számítanak, amíg meg nem jön az adat.'}</div>
         {f.stage && (
           <div className="tiny" data-testid="ps-stage"><b>{STAGE_NAME[f.stage.stage]}:</b> {stageShown(f.stage)} / {fmt(f.stage.available)} pont, küszöb {f.stage.threshold}
             <span className="muted"> – {f.stage.stage !== 1 ? 'az emberi teszt után magasabb a küszöb.'
               : f.stage.prop === undefined ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.'
-              : `a pontok ${knownPct(f.stage)}%-ára van adat${f.stage.prop === null ? ' – ez kevesebb, mint a fele, ezért még több adat kell.' : ', ezekből arányosan számolva.'}`}</span></div>
+              : `a pontok ${knownPct(f.stage)}%-ára van adat${f.stage.prop === null ? ' – ez kevesebb, mint a fele, ezért még több adat kell.' : ', ezekből arányosan számolva.'}`}{f.stage.limit === 'nem_vr' ? ` Nem VR-játék: ezért ${f.stage.threshold} a küszöb.` : f.stage.limit === 'ismeretlen' ? ` Még nem tudjuk, VR-játék-e: addig ${f.stage.threshold} a küszöb.` : ''}</span></div>
         )}
         <div className="tiny" data-testid="ps-trust"><b>Adatbizalom:</b> {s.trust}/100 <span className="muted">(mennyire megbízható az adat – nem azonos a pontszámmal)</span></div>
 

@@ -3698,7 +3698,7 @@ try {
     const g = await (await page.request.get(BASE + '/api/ingest/scores', { headers: auth })).json();
     const t = (g.threads ?? []).find((x) => x.threadId === th?.id);
     check('Publisher Score: a játékbeküldés a chatnek megy, 8 szempont részpontokkal, küszöb 45 / 60 / 80 (Dani: első szűrés 45)', !!t && g.dimensions?.length === 8 && g.dimensions.every((d) => d.subs?.length > 0)
-      && g.thresholds?.prescreen === 45 && g.thresholds?.midpoint === 60 && g.thresholds?.final === 80);
+      && g.thresholds?.prescreen === 45 && g.thresholds?.prescreenNonVr === 50 && g.thresholds?.midpoint === 60 && g.thresholds?.final === 80);
     const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
     const quote = 'a turn-based tactics game for PC';
     const one1 = { rating: 1, quote, note: 'Általános taktikai játék, VR nélkül.' };
@@ -3712,7 +3712,7 @@ try {
     check('levél oldala: egy szám (11,4–58,4 → 35, egyszer kerekítve), előzetes, „Előszűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '35/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
       && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 8);
     check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Fejlesztőcsapat") :text("nincs adat")'));
-    check('PS4: lépcső-sor egy számmal (első szűrés: 53 pont ismert a 79-ből, 11,4 / 53 × 79 = 17, küszöb 45) és részpontok (a platform a bolti adatból)', /Első szűrés: 17 \/ 79 pont, küszöb 45.*67%-ára van adat, ezekből arányosan/.test(await page.textContent('[data-testid=ps-stage]')) && !/11,4–/.test(await page.textContent('[data-testid=ps-stage]'))
+    check('PS4: lépcső-sor egy számmal (első szűrés: 53 pont ismert a 79-ből, 11,4 / 53 × 79 = 17, nem VR-játék: küszöb 50) és részpontok (a platform a bolti adatból)', /Első szűrés: 17 \/ 79 pont, küszöb 50.*67%-ára van adat, ezekből arányosan.*Nem VR-játék: ezért 50 a küszöb/.test(await page.textContent('[data-testid=ps-stage]')) && !/11,4–/.test(await page.textContent('[data-testid=ps-stage]'))
       && /6\/10.*bolti adat/.test(await page.textContent('[data-testid=ps-dim]:has-text("Platform")')) && (await page.locator('[data-testid=ps-sub]').count()) >= 20
       && /–/.test(await page.textContent('[data-testid=ps-sub][data-key=trend]')));
     check('Publisher Score: nincs vízszintes túlcsordulás', await noOverflow());
@@ -3756,7 +3756,7 @@ try {
     check('PS2: döntés API belépés nélkül 401', (await fetch(BASE + `/api/threads/${th.id}/publisher`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"rights","ok":true}' })).status === 401);
     await page.goto(BASE + '/beallitasok?f=projektek#publisher-score');   // UI 8. szakasz: a Beállítások fülekre bontva
     await page.waitForSelector('[data-testid=ps-settings]');
-    check('PS2: Beállítások – küszöbök (45 / 60 / 80 / 75 / 85 / 2) és mércék', await page.inputValue('[data-testid=ps-set-prescreen]') === '45' && await page.inputValue('[data-testid=ps-set-midpoint]') === '60' && await page.inputValue('[data-testid=ps-set-final]') === '80'
+    check('PS2: Beállítások – küszöbök (45, nem VR: 50 / 60 / 80 / 75 / 85 / 2) és mércék', await page.inputValue('[data-testid=ps-set-prescreenNonVr]') === '50' && await page.inputValue('[data-testid=ps-set-prescreen]') === '45' && await page.inputValue('[data-testid=ps-set-midpoint]') === '60' && await page.inputValue('[data-testid=ps-set-final]') === '80'
       && await page.inputValue('[data-testid=ps-set-trustMin]') === '75' && await page.inputValue('[data-testid=ps-set-automationMin]') === '85' && await page.inputValue('[data-testid=ps-set-capacityHoursMonth]') === '2'
       && (await page.locator('[data-testid^=ps-anchor-]').count()) === 10);
     await page.fill('[data-testid=ps-set-prescreen]', '90');

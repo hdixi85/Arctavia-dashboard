@@ -6,7 +6,7 @@ import type { AnchorKey, PsSettings } from '@/lib/publisher-score';
 
 /** V1.8 9. Publisher Score küszöbök és mércék (csak admin). Üres mérce = a saját adatokból számolt javaslat. */
 const TH = [
-  ['prescreen', 'Első szűrés küszöbe (0–100)'], ['midpoint', 'Félúti ellenőrzés küszöbe – emberi teszt után (0–100)'], ['final', 'Végső kapu küszöbe (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
+  ['prescreen', 'Első szűrés küszöbe – VR-játék (0–100)'], ['prescreenNonVr', 'Első szűrés küszöbe – nem VR- és ismeretlen platformú játék (0–100)'], ['midpoint', 'Félúti ellenőrzés küszöbe – emberi teszt után (0–100)'], ['final', 'Végső kapu küszöbe (0–100)'], ['trustMin', 'Minimális adatbizalom (0–100)'],
   ['automationMin', 'Automation Score küszöb (0–100)'], ['capacityHoursMonth', 'Automatizált játék: max. emberóra / hó'],
   ['premiumUsd', 'Prémium-határ: az Arctaviára jutó profit az első 12 hónapban (USD)'], ['bandPct', 'Sáv a határ körül (±%) – ebben mindig te döntesz'],
 ] as const;
@@ -45,7 +45,7 @@ export function PublisherScoreForm({ s, suggested, ownGames, stats, proposals }:
   };
   return (
     <div className="stack" data-testid="ps-settings">
-      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45, félúti ellenőrzés 60, végső kapu 80. Az első szűrés az ismert adatokból arányosan számol, ha legalább a pontok fele ismert (2026-12-25) – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
+      <div className="small muted">Lépcsők (a te döntéseid, 2026-12-16 és 12-17): első szűrés 45 (nem VR-játéknál 50, 2026-12-25; emiatt nincs elutasítás, elutasítani csak a VR-játékok küszöbe alatt lehet), félúti ellenőrzés 60, végső kapu 80. Az első szűrés az ismert adatokból arányosan számol, ha legalább a pontok fele ismert (2026-12-25) – a leírás (V1.8 9.) egy előszűrést (60) és a végső kaput (80) írja elő. Adatbizalom 75, Automation Score 85, 2 emberóra / hó. Prémium-határ 30 000 USD ±10% (a te döntésed, 2026-12-21). A pilot eredményei alapján érdemes állítani.</div>
       {TH.map(([k, l]) => (
         <div key={k} className="field"><label htmlFor={'ps-' + k}>{l}</label>
           <input id={'ps-' + k} type="text" inputMode="decimal" value={t[k]} onChange={(e) => setT({ ...t, [k]: e.target.value })} data-testid={'ps-set-' + k} /></div>

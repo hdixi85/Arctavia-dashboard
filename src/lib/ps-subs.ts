@@ -134,9 +134,10 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
  * Első szűrés (7. szabályverzió, Dani 2026-12-25: „arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”): ha a most elérhető
  * pontok legalább felére van adat, az ismert pontok arányosan felszorozva is elérhetik a küszöböt → átment. A „nem ment át” feltétele változatlan (a legjobb eset sem éri el);
  * aki arányosan nem éri el, az „adat kell” – nem elutasítás.
+ * rejectBelow: az elutasítás határa, ha alacsonyabb a küszöbnél (nem VR-játék: küszöb 50, de elutasítás továbbra is csak 45 alatt – Dani 2026-12-25: „Ne utasítsuk el”).
  * Emberi felülbírálásnál a szempont egésze az új ponttal számít (minden lépcsőben).
  */
-export function computeStaged(dims: Record<string, DimLike | undefined>, list: readonly { key: string; weight: number }[], stage: Stage, threshold: number): StagedResult {
+export function computeStaged(dims: Record<string, DimLike | undefined>, list: readonly { key: string; weight: number }[], stage: Stage, threshold: number, rejectBelow = threshold): StagedResult {
   let known = 0, missing = 0, sKnown = 0, sMissing = 0, available = 0;
   for (const m of list) {
     const d = dims[m.key];
@@ -159,7 +160,7 @@ export function computeStaged(dims: Record<string, DimLike | undefined>, list: r
   return {
     scoreMin: round1(known), scoreMax: round1(known + missing), complete: missing === 0,
     stage, stageMin, stageMax, available: round1(available), threshold, prop,
-    prescreen: stageMin >= threshold || (prop !== null && prop >= threshold) ? 'atment' : stageMax < threshold ? 'nem_ment_at' : 'adat_kell',
+    prescreen: stageMin >= threshold || (prop !== null && prop >= threshold) ? 'atment' : stageMax < Math.min(threshold, rejectBelow) ? 'nem_ment_at' : 'adat_kell',
   };
 }
 
@@ -177,7 +178,9 @@ export function shownScore(min: number, max: number): number {
 }
 
 /** Lépés-adat a mentett pontból (facts.stage) – a kijelzéshez. */
-export type StageBrief = { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null };
+export type StageBrief = { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind };
+/** Melyik határ érvényes az első szűrésnél: VR-játék, nem VR-játék, vagy még nem tudjuk a platformot (ilyenkor a nem VR-határ). */
+export type LimitKind = 'vr' | 'nem_vr' | 'ismeretlen';
 /**
  * A lépés kijelzett pontja: az első szűrésnél az arányos pont (ha van – ez dönt), különben a várható pont. Az egészre kerekítés nem mutathat
  * küszöbön felüli számot annál, aki még nem érte el (44,6 → 44, nem 45).

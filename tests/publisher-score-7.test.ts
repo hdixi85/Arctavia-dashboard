@@ -5,7 +5,7 @@ import { setAiMode } from '@/lib/ai';
 import { createIngestKey } from '@/lib/ingest';
 import { buildState, windowsBuildSentence } from '@/lib/build-detect';
 import {
-  CHAT_DIM_KEYS, CHAT_INPUT_VERSION, derive, effectiveAnchors, DEFAULT_SETTINGS, ingestScores, latestScore, rescoreDue, RUBRIC_VERSION, scoresForChat,
+  CHAT_DIM_KEYS, CHAT_INPUT_VERSION, derive, effectiveAnchors, DEFAULT_SETTINGS, ingestScores, latestScore, limitOf, psBriefs, rescoreDue, SettingsIn, RUBRIC_VERSION, scoresForChat,
   type ChatDimKey, type DeriveCtx, type Dim,
 } from '@/lib/publisher-score';
 import { finishCal, type PeerData, type StoreCalibration } from '@/lib/ps-data';
@@ -74,6 +74,34 @@ describe('arányos első szűrés', () => {
   });
 });
 
+describe('nem VR-játék: első szűrés 50, elutasítás továbbra is csak 45 alatt (Dani 2026-12-25)', () => {
+  const known = (r: number) => ({ platform: r, hasonlok_ertekeles: r, hasonlok_arany: r, trend: r, elso_benyomas: r });
+  it('45 és 50 között: VR-nek elég, nem VR-nek „adat kell” – nem elutasítás', () => {
+    expect(computeStaged(dimsOf(known(6)), DIMS, 1, 45, 45)).toMatchObject({ prop: 47.4, prescreen: 'atment' });
+    expect(computeStaged(dimsOf(known(6)), DIMS, 1, 50, 45)).toMatchObject({ prop: 47.4, threshold: 50, prescreen: 'adat_kell' });
+    expect(computeStaged(dimsOf(known(7)), DIMS, 1, 50, 45)).toMatchObject({ prop: 55.3, prescreen: 'atment' });
+  });
+  it('a legjobb eset 45 és 50 között: nem elutasítás; 45 alatt igen', () => {
+    expect(computeStaged(dimsOf(known(2)), DIMS, 1, 50, 45)).toMatchObject({ stageMax: 46.2, prescreen: 'adat_kell' });
+    expect(computeStaged(dimsOf(known(1)), DIMS, 1, 50, 45)).toMatchObject({ stageMax: 42.1, prescreen: 'nem_ment_at' });
+  });
+  it('minden VR számít (a PC-s is); ismeretlen platform külön; az admin felülbírálása dönt', () => {
+    expect(limitOf(['pc', 'vr'])).toBe('vr');
+    expect(limitOf(['pc'])).toBe('nem_vr');
+    expect(limitOf([])).toBe('ismeretlen');
+    const ov = { from: null, reason: 'x', by: 'x', at: 'x' } as unknown as Dim['overridden'];
+    expect(limitOf([], { rating: 10, overridden: ov })).toBe('vr');
+    expect(limitOf(['vr'], { rating: 6, overridden: ov })).toBe('nem_vr');
+    expect(limitOf(['pc'], { rating: 10 })).toBe('nem_vr');                               // felülbírálás nélkül a platform-adat dönt
+  });
+  it('beállítás: alapból 50, nem lehet alacsonyabb a VR-határnál és magasabb a félúti ellenőrzésnél', () => {
+    expect(DEFAULT_SETTINGS.prescreenNonVr).toBe(50);
+    expect(SettingsIn.safeParse({ ...DEFAULT_SETTINGS, prescreenNonVr: 44 }).success).toBe(false);
+    expect(SettingsIn.safeParse({ ...DEFAULT_SETTINGS, prescreenNonVr: 61 }).success).toBe(false);
+    expect(SettingsIn.safeParse({ ...DEFAULT_SETTINGS, prescreenNonVr: 45 }).success).toBe(true);
+  });
+});
+
 describe('build: csak Windows-build = 0 pont', () => {
   it('pontozás', () => {
     expect(sub(derive(none, ctx({ build: 'windows' })), 'build')).toMatchObject({ rating: 0, points: 6, source: 'level' });
@@ -114,6 +142,37 @@ describe('adatbázissal', () => {
     expect(await buildState(id)).toBe('windows');
     await inbound(id, 'b3', 'Here is the headset version.', [{ name: 'game.apk' }]);
     expect(await buildState(id)).toBe('van');
+  });
+
+  it('a mentett pontban a platform szerinti küszöb van; a listák az arányos (döntő) pontot kapják; a 121-es migráció után az app magától újraszámol', async () => {
+    const t = await rust();
+    const dims = Object.fromEntries(CHAT_DIM_KEYS.map((k) => [k, { rating: 6, quote: QUOTE, note: '' }]));
+    const send = async (platforms: unknown) => { const x = await rust() ?? t;
+      await ingestScores({ scores: [{ providerThreadId: x.providerThreadId, basisKey: x.basisKey, gameName: '', dims, platforms } as never] }, keyId);
+      return (await latestScore(t.threadId))!; };
+    await q(`UPDATE mail_threads SET store_check = NULL WHERE id = $1`, [t.threadId]);
+    await q(`UPDATE mail_messages SET body_text = body_text || ' It is a VR game for Meta Quest.' WHERE thread_id = $1 AND direction = 'in'`, [t.threadId]);
+    expect((await send(null)).facts?.stage).toMatchObject({ stage: 1, threshold: 50, limit: 'ismeretlen' });
+    const st = (await latestScore(t.threadId))!.facts!.stage!;
+    expect(st.prop).not.toBeUndefined();
+    expect((await psBriefs([t.threadId])).get(t.threadId)!.stage).toMatchObject({ threshold: 50, limit: 'ismeretlen', prop: st.prop });
+    // régi (közös 45-ös) pont → a migráció jelzése után új sor, 50-es küszöbbel, a chat nélkül
+    await q(`UPDATE app_settings SET updated_at = now() - interval '2 hours'`);
+    await q(`UPDATE publisher_scores SET facts = jsonb_set(facts #- '{stage,limit}', '{stage,threshold}', '45'), created_at = now() - interval '1 hour', rescored_at = NULL WHERE thread_id = $1`, [t.threadId]);
+    expect(await rescoreDue(10)).toBe(0);
+    const fs = await import('node:fs');
+    await q(fs.readFileSync('db/migrations/121_ps_nonvr_limit.sql', 'utf8'));
+    expect(await rescoreDue(10)).toBe(1);
+    expect((await latestScore(t.threadId))!.facts?.stage).toMatchObject({ threshold: 50, limit: 'ismeretlen' });
+    expect(await rescoreDue(10)).toBe(0);
+    // a mentésnél is a közös 45 az elutasítás határa: elérhetetlenül magas nem VR-határnál (95 > 79) sem lesz elutasítás
+    await q(`INSERT INTO app_settings (key, value) VALUES ('publisher_score.settings', $1)`, [JSON.stringify({ prescreen: 45, prescreenNonVr: 95, midpoint: 95, final: 95 })]);
+    expect(await rescoreDue(10)).toBe(1);
+    expect(await latestScore(t.threadId)).toMatchObject({ prescreen: 'adat_kell', facts: { stage: { threshold: 95 } } });
+    await q(`DELETE FROM app_settings WHERE key = 'publisher_score.settings'`);
+    // VR-játék: marad 45
+    await q(`DELETE FROM publisher_scores WHERE thread_id = $1`, [t.threadId]);
+    expect((await send({ list: ['quest'], quote: 'It is a VR game for Meta Quest.' })).facts?.stage).toMatchObject({ threshold: 45, limit: 'vr' });
   });
 
   it('a 6. verziós pontot az app maga számolja újra a 7. szabály szerint – a chat nem kapja meg még egyszer; az 5.-et igen', async () => {
