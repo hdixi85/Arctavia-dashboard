@@ -1459,7 +1459,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
 - A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`; vitest 1216/1216, e2e 903/903; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új „Linkek a levélben” szabály).
 
-## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – munkaágon, még nem élesítve (2026-12-25)
+## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – élesben, PR #136 (2026-12-25)
 - Dani 2026-12-25: „Van e ellentmondas valami 2x van e beepitve es eleg logikus e a UI”; „Igen, kezdd a javításokat, a Kampányok megszűnhet külön oldalként”.
 - Tesztelés után a „folytatjuk” levél nem megy ki magától, ha az app „Nem kell”-t javasol vagy az a döntés (`qa_nem_kell`).
 - Szolgáltatói ajánlatra nem válaszolunk (a 2026-12-19-i döntés); az ellentmondó régi szabály inaktív, a tervezetek egyszer újra a Claude-hoz kerülnek (migráció 119).
@@ -1468,4 +1468,4 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Elavult szövegek javítva (12 órás megkeresés, önálló küldés, javaslatból feladat, futási idők, szerepleírás, creator-emlékeztető 12 nap).
 - Kampányok: nincs a menüben és a füleken; a régiek csak olvashatók a Heti marketingcsomag aljáról. A létrehozó / szerkesztő API megszűnt (a `marketing.ts` régi függvényeit a 3. lépés takarítja ki).
 - Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
-- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`.
+- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`; vitest 1226/1226, e2e 901/901; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új utasítás, a régi szabály nincs benne).
