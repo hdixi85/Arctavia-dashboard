@@ -43,7 +43,7 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
     setBusy(false);
     if (!r.ok) { setMsg((r.data as { error?: string })?.error ?? 'Nem sikerült.'); return; }
     const run = (r.data as { run?: string | null })?.run;
-    setMsg(`Kérve: a Claude megírja az első levelet${run ? ` (${run})` : ''}. Jóváhagyás nélkül nem megy ki – a Fejlesztő-megkeresések között látod.`);
+    setMsg(`Kérve: a Claude megírja az első levelet${run ? ` (${run})` : ''}. A Fejlesztő-megkeresések között látod: ott küldöd el, vagy – ha az be van kapcsolva – 12 óra után magától kimegy.`);
     router.refresh();
   };
   const p = s.points;

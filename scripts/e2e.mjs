@@ -1819,7 +1819,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('nav.tabbar a[href="/kreatorok"]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=creators]');
-  check('Creatorok fül: Lista / Megkeresések / Sablonok / Kampányok', await page.isVisible('[data-testid=tab-megkeresesek]') && await page.isVisible('[data-testid=tab-sablonok]') && await page.isVisible('[data-testid=tab-kampanyok]'));
+  check('Creatorok fül: Lista / Megkeresések / Sablonok; Kampányok fül már nincs', await page.isVisible('[data-testid=tab-megkeresesek]') && await page.isVisible('[data-testid=tab-sablonok]') && (await page.locator('[data-testid=tab-kampanyok], a[href="/kampanyok"]').count()) === 0);
   const addC = async (url, name, followers, focus) => {
     await page.fill('[data-testid=c-url]', url); await page.fill('[data-testid=c-name]', name); await page.fill('[data-testid=c-followers]', followers); await page.fill('[data-testid=c-focus]', focus);
     await page.press('[data-testid=c-focus]', 'Enter'); await page.waitForSelector('[data-testid=creators-msg]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(600);
@@ -1973,20 +1973,16 @@ try {
   check('napi számláló látszik (x / 25)', ((await page.textContent('[data-testid=outreach-stats]')) ?? '').includes('/ 25'));
   check('mobilon nincs vízszintes túlcsordulás (megkeresések)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p18-megkeresesek.png`, fullPage: true });
+  // Dani 2026-12-25: a Kampányok külön oldalként megszűnt – a régiek csak olvashatók, a Heti marketingcsomagból érhetők el
+  const campId = (await one(`INSERT INTO campaigns (game_id, name, brief, calendar) VALUES ($1, 'E2E régi kampány', '{"usp":"VR endless runner on ice"}', '[{"day":1,"channel":"discord","task":"Teaser","owner":"Dani","done":true}]') RETURNING id`, [grId])).id;
+  await db.query(`INSERT INTO campaign_contents (campaign_id, channel, content, status) VALUES ($1, 'discord', '{"title":"E2E cím","body":"Szöveg","feedbackQuestion":"?"}', 'jovahagyva')`, [campId]);
+  await page.goto(BASE + '/marketing');
+  check('Heti marketingcsomag: link a régi kampányokhoz', (await page.locator('[data-testid=mk-old-campaigns]').getAttribute('href')) === '/kampanyok');
   await page.goto(BASE + '/kampanyok');
-  await page.selectOption('[data-testid=camp-game]', grId);
-  await page.fill('[data-testid=camp-usp]', 'VR endless runner on ice');
-  await page.fill('[data-testid=camp-cta]', 'Wishlist now');
-  await page.locator('[data-testid=camp-create]').dispatchEvent('click');
+  await page.click('[data-testid=campaign-card]:has-text("E2E régi kampány")');
   await page.waitForSelector('[data-testid=campaign]', { timeout: 15000 }).catch(() => null);
-  check('kampány: kéthetes naptár felelősökkel', (await page.locator('[data-testid=campaign-calendar] input[aria-label="Felelős"]').count()) >= 10);
-  await page.locator('[data-testid=campaign-generate]').dispatchEvent('click');
-  await page.waitForSelector('[data-testid=campaign-content]', { timeout: 15000 }).catch(() => null);
-  check('öt csatorna tartalomtervezete előnézettel', (await page.locator('[data-testid=campaign-content]').count()) === 5 && (await page.locator('[data-testid=content-preview]').count()) === 5);
-  check('integrációs állapot látszik (nincs összekötve → kézi export)', ((await page.textContent('[data-testid=campaign-content] >> nth=0')) ?? '').includes('kézi export'));
-  await page.locator('[data-testid=content-approve] >> nth=0').dispatchEvent('click');
-  await page.waitForTimeout(1000);
-  check('csatornatartalom jóváhagyható', !!(await one(`SELECT 1 AS x FROM campaign_contents WHERE status = 'jovahagyva'`)));
+  check('régi kampány: olvasható, de szerkeszteni, jóváhagyni, generálni nem lehet', ((await page.textContent('[data-testid=content-preview]')) ?? '').includes('E2E cím')
+    && ((await page.textContent('[data-testid=campaign-brief]')) ?? '').includes('VR endless runner') && (await page.locator('[data-testid=campaign] input, [data-testid=campaign] textarea, [data-testid=content-approve], [data-testid=campaign-generate]').count()) === 0);
   check('semmi nem ment ki magától (levél / poszt)', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outBefore);
   check('mobilon nincs vízszintes túlcsordulás (kampány)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p19-kampany.png`, fullPage: true });

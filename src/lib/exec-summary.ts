@@ -1,7 +1,7 @@
 import { q, q1 } from './db';
 import { shownScore } from './ps-subs';
-import { autoWaiting, CAT_LABEL, type Category } from './autonomy';
-import { humanDecisions } from './decisions';
+import { type AutoBlock, autoWaiting, CAT_LABEL, type Category } from './autonomy';
+import { BLOCK_SHORT, humanDecisions } from './decisions';
 
 /**
  * Vezetői összefoglaló a Ma oldal tetején (Dani 2026-12-16: „legyen up to date és jobb, ne csak 1 játékot ajánljon, hanem írja le, mi volt tegnap,
@@ -68,13 +68,7 @@ export function execText(s: Omit<ExecSummary, 'text'>): string {
 export const band = (g: { score: number }) => `${g.score}`;
 
 /** Rövid ok a „miért vár rád” listához (a „Miért nem ment ki magától?” kódjaiból). */
-const SHORT: Record<string, string> = {
-  nincs_tema: 'nem rutin – te döntesz', tema_ki: 'a téma nincs önállóra kapcsolva', kockazat: 'kockázati jelölés', penzugy: 'pénzügy',
-  hatarido: 'döntési határidő', ai_hiba: 'tartalék szöveg', kezi: 'kézi tervezet', nem_kell_valasz: '„nem igényel választ” javaslat', ai_var: 'AI-feldolgozásra vár',
-  futo_projekt: 'futó projekt (tárgyalás)', coach: 'nyitott „Mit változtassak?” kérés', spam_gyanu: 'spam-gyanú', szabaly_utkozes: 'két szabály ütközik', mar_megprobalta: 'a küldés nem sikerült',
-  nincs_elutasitasi_alap: 'elutasítás, de nem biztos az előszűrés', jogi: 'szerződés / NDA / kizárólagosság', build_kiprobalatlan: 'kipróbálatlan build', lezaras_feltetel: 'lezárás, de a feltételei nem teljesülnek',
-  qa_feltetel: 'tesztelés utáni visszajelzés, de ember dönt',
-};
+const SHORT = (c: string) => { const t = BLOCK_SHORT[c as AutoBlock]; return !t ? 'te döntesz' : /^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
 
 /** negatives: a Ma oldal „negatív fejlemény” csempéjének száma (ugyanaz a lekérdezés, az overview adja át). */
 export async function execSummary(opts: { negatives: number; projectDecisions?: number }): Promise<ExecSummary> {
@@ -96,9 +90,9 @@ export async function execSummary(opts: { negatives: number; projectDecisions?: 
     }
     const real = codes.filter((c) => c !== 'varakozas' && c !== 'ai_var' && c !== 'pont_var' && c !== 'pont_regi');
     const main = real.find((c) => c !== 'tema_ki') ?? real[0] ?? codes[0];
-    const label = SHORT[main] ?? main;
+    const label = SHORT(main);
     counts.set(label, (counts.get(label) ?? 0) + 1);
-    lines.push({ threadId: t.id, title: t.title, note: real.map((c) => SHORT[c] ?? c).join(', '), kind: 'human' });
+    lines.push({ threadId: t.id, title: t.title, note: real.map((c) => SHORT(c)).join(', '), kind: 'human' });
   }
   const autoSent = (await q<{ thread_id: string; title: string; category: Category; created_at: string }>(`SELECT s.thread_id, coalesce(nullif(t.topic, ''), t.subject) AS title, s.category, s.created_at
       FROM auto_sends s JOIN mail_threads t ON t.id = s.thread_id

@@ -1451,22 +1451,33 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Pontozási statisztika (2026-12-24): `GET /api/ingest/scores?stat=1` (`src/lib/ps-stats.ts`; csak admin kulcsával, csak olvas; név, azonosító és bizalmas mérce nélkül): részpontonként hány pont ismeretlen / 0. Ezzel ellenőrizhetők Dani új súlyai (2026-12-24) és a határ valódi adaton, mielőtt véglegesek.
 - Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score). **Pontosítás (2026-12-25, éles statisztika a javítás előtti pontokon):** a 72 levélből jött játékból 70-nél a hasonló játékok értékelésszáma hiányzott, 0 pontot egy sem kapott – a mostani alacsony pontok fő oka tehát a hiányzó adat; a mérce hatása csak az újrapontozás után látszik. **Újrapontozás után (2026-12-25):** a Steam-mérce élesben hiányzik (57 ismert értékelésszámból csak 1 adott pontot), valószínűleg mert nincs saját eladási adat, amelyhez a kalibráció kötné; mind a 72 játék „adat kell”. Részletek: `CLAUDE.md`, „Új súlyok”.
 
-## 104. A levélben lévő videó- és Meta-linkek felismerése – munkaágon, még nem élesítve (2026-12-25)
+## 104. A levélben lévő videó- és Meta-linkek felismerése – élesben, PR #133 (2026-12-25)
 - Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
-- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`.
+- A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`; vitest 1216/1216, e2e 903/903; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új „Linkek a levélben” szabály).
 
-## 105. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – munkaágon, még nem élesítve (2026-12-25)
+## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – munkaágon, még nem élesítve (2026-12-25)
+- Dani 2026-12-25: „Van e ellentmondas valami 2x van e beepitve es eleg logikus e a UI”; „Igen, kezdd a javításokat, a Kampányok megszűnhet külön oldalként”.
+- Tesztelés után a „folytatjuk” levél nem megy ki magától, ha az app „Nem kell”-t javasol vagy az a döntés (`qa_nem_kell`).
+- Szolgáltatói ajánlatra nem válaszolunk (a 2026-12-19-i döntés); az ellentmondó régi szabály inaktív, a tervezetek egyszer újra a Claude-hoz kerülnek (migráció 119).
+- Jogosultság: a Csapattag „Nem hasonló” gombja működik; a Közreműködő nem lát olyan gombot (e-mail küldés, creatorlista-frissítés), amit az API elutasít. Teszt őrzi, hogy új API-végpont ne maradjon ki a listából.
+- Egy szám mindenhol: a „rád vár” (Ma, Önállóság, napi összefoglaló, Claude-csatlakozó) a `humanDecisions`-ból jön; az elhallgatott worker határa 5 perc; az okok szövege egy helyen (`BLOCK_SHORT`).
+- Elavult szövegek javítva (12 órás megkeresés, önálló küldés, javaslatból feladat, futási idők, szerepleírás, creator-emlékeztető 12 nap).
+- Kampányok: nincs a menüben és a füleken; a régiek csak olvashatók a Heti marketingcsomag aljáról. A létrehozó / szerkesztő API megszűnt (a `marketing.ts` régi függvényeit a 3. lépés takarítja ki).
+- Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
+- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`.
+
+## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – munkaágon, még nem élesítve (2026-12-25)
 - Dani 2026-12-25 (az állapotlista-szálon át, szó szerint: „1. Ok ird be te”) erre: „Mehet a pontozási javaslat: PC-mérce 6000, VR-mérce 100, az új súlyaim, a 25-ből 19 az emberi teszt és 6 az első benyomás, arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”
 - **Súlyok** (`SUB_DEFS`, `DIMS`): piac 25 (12 / 7 / 6), minőség 25 (QA 19, első benyomás 6), közönség 10, megtérülés 10 (6 / 2 / 2), platform 10, csapat 5 (3 / 1 / 1), készültség 10 (build 6, bolti állapot 3, ütemterv 1), marketing 5 (2 / 2 / 1). Elérhető: első szűrés 79, félút 98. A piac, a megtérülés, a csapat és a marketing belső felosztása az én bontásom.
 - **Mérce:** új `peersPc` (6000) és `peersVr` (100) csak a hasonló játékok értékelésszámához; Beállítások → Projektek → Publisher Score alatt admin átírhatja. A saját közönség és a korábbi játékok mércéje változatlan (saját játékaink mediánja; élesben még hiányzik, ezért ott nincs pont).
 - **Arányos első szűrés** (`prop` a `computeStaged`-ben): ha a 79 pont legalább fele ismert, az ismert rész arányosan számít; 45-től átment. Aki nem éri el: „adat kell”. „Nem ment át” továbbra is csak akkor, ha a legjobb eset sem éri el a 45-öt. A félúti és a végső kapu nem arányos.
 - **Csak Windows-build = 0 pont** (`buildState`, `windowsBuildSentence`): Steam- / Quest-kulcs, -build vagy .apk esetén nem számít Windows-onlynak. Kipróbálva 103 valódi régi levelezésen (csak olvasás).
-- **Újraszámolás:** a Claude bemenete nem változott (`CHAT_INPUT_VERSION` 6), ezért a levelek pontját az app számolja újra (migráció 119), Claude-keret nélkül. A felderített VR-játékokat a Claude a szokásos reggeli sorban pontozza újra.
+- **Újraszámolás:** a Claude bemenete nem változott (`CHAT_INPUT_VERSION` 6), ezért a levelek pontját az app számolja újra (migráció 120), Claude-keret nélkül. A felderített VR-játékokat a Claude a szokásos reggeli sorban pontozza újra.
 - **Kihagyva a javaslatból:** a Claude utasításának szigorítása (hasonló méretű játékok). A 6000-es mérce a mostani kiválasztáshoz van mérve; a kettő együtt lefelé húzná a pontokat. Ha kell, utána, új méréssel.
 - **Becslés a valódi 72 játékon:** a Windows-szabály nélkül 18 menne át; azzal kb. 15 (10–18 között, mert a statisztikából nem látszik, melyik játéknál van csak Windows-build). Legrosszabb esetben 4 játék esne ki biztosan; ezek elutasítása sem megy ki magától (`build_kiprobalatlan`).
-- **„Csak VR”** (Dani 2026-12-25): a következményei (PC-s beküldések, platform-pont, PC VR) még nincsenek eldöntve, nincs beépítve.
+- **VR elöl, nem VR magasabb határral** (Dani 2026-12-25, az állapotlista-szálon át: „1. Minden VR szamit 2. Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”): a PC-s VR is VR; nem VR-játékot ezért nem utasítunk el. A magasabb határ száma még nincs eldöntve, **nincs beépítve**. Mérés a 72 levélből jött játékon (52 nem VR, 7 VR, 13 ismeretlen platform; Windows-szabály nélkül – mindenhol csak Windows-build): nem VR átjutna 45-nél 15–8, 48-nál 8–4, 50-nél 7–3, 52-nél 4–1, 55-nél 3–1, 60-nál 0. A Platform szempont (nem VR 6, VR 10) már ad kb. 7–8 pont hátrányt az arányos pontban.
 - Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9.

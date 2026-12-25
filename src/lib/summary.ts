@@ -1,4 +1,5 @@
 import { q, q1 } from './db';
+import { humanDecisions } from './decisions';
 import { counts } from './inbox';
 import { dueToday } from './projects';
 import { pushToAll } from './push';
@@ -15,14 +16,15 @@ export async function dailySummary(now = new Date(), at = process.env.DAILY_SUMM
   if (await q1('SELECT 1 FROM daily_summaries WHERE day = $1', [day])) return { sent: false };
 
   const c = await counts();
+  const human = [...(await humanDecisions()).keys()];   // ugyanaz, mint a Ma oldal „Rád vár” csempéje – egy szám mindenhol (2026-12-25)
   const due = await dueToday();
   const x = await q1<{ surgos: number; followups: number; suggestions: number }>(`SELECT
-      (SELECT count(*)::int FROM mail_threads WHERE state = 'valaszra_var' AND category = 'normal' AND priority = 'surgos') AS surgos,
+      (SELECT count(*)::int FROM mail_threads WHERE id = ANY($1::uuid[]) AND priority = 'surgos') AS surgos,
       (SELECT count(*)::int FROM drafts WHERE status = 'aktiv' AND source = 'utankovetes') AS followups,
-      (SELECT count(*)::int FROM project_suggestions s JOIN projects p ON p.id = s.project_id WHERE s.status = 'nyitott' AND p.deleted_at IS NULL) AS suggestions`);
+      (SELECT count(*)::int FROM project_suggestions s JOIN projects p ON p.id = s.project_id WHERE s.status = 'nyitott' AND p.deleted_at IS NULL) AS suggestions`, [human]);
   const today = due.decisions.filter((d) => d.due === day).length;
   const parts = [
-    `${c.dontes ?? 0} levél vár válaszra${x?.surgos ? ` (${x.surgos} sürgős)` : ''}`,
+    `${human.length} levél vár rád${x?.surgos ? ` (${x.surgos} magas prioritású)` : ''}`,
     x?.followups ? `${x.followups} utánkövetés` : '',
     today ? `${today} ma esedékes döntés` : '',
     due.overdueDecisions ? `${due.overdueDecisions} lejárt döntés` : '',

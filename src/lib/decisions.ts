@@ -40,6 +40,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   pont_regi: 'Újrapontozásra vár',
   visszanyitva: 'Kézzel visszanyitott levelezés',
   qa_feltetel: 'Tesztelés utáni visszajelzés – kritikus hiba, eltérés, jogi / pénz vagy „Kell”',
+  qa_nem_kell: 'A levél „folytatjuk”, de az app „Nem kell”-t javasol – előbb döntsd el',
   proaktiv: 'Emlékeztető a megkeresésünkre – te küldöd el',
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',

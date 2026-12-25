@@ -46,8 +46,8 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
   return (
     <div className="stack" data-testid="autonomy">
       <div className="card small" data-testid="autonomy-today">
-        <b>Ma:</b> {data.today.received} levél érkezett · {data.today.auto}-t az AI intézett önállóan · {data.today.waiting} vár emberi döntésre.
-        <div className="tiny muted" style={{ marginTop: 4 }}>Az agent csak olyan témában válaszol magától, amit admin bekapcsolt. Szerződés, pénz, finanszírozás, új címzett, tárgyalás és kétes megkeresés soha nem megy automatikusan.</div>
+        <b>Ma:</b> {data.today.received} levél érkezett · {data.today.auto}-t az AI intézett önállóan · {data.today.waiting} levél vár rád.
+        <div className="tiny muted" style={{ marginTop: 4 }}>Az agent csak olyan témában válaszol magától, amit admin bekapcsolt. A magától kimenő válasz soha nem ígér pénzt, feltételt vagy szerződést; új címzett, futó tárgyalás, aláírandó szerződés és kétes megkeresés mindig eléd kerül. Ha a partner kér pénzt, a köszönő, az elutasító és a „előbb build kell” válasz ettől még kimehet.</div>
       </div>
       {msg && <div className={`alert ${msg.k} small`} role="status">{msg.t}</div>}
 

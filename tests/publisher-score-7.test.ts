@@ -128,7 +128,7 @@ describe('adatbázissal', () => {
     expect(CHAT_INPUT_VERSION).toBe(6);
     await old(6);
     expect(await due()).toBe(false);
-    await signal();                                                                     // a 119-es migráció jelzése
+    await signal();                                                                     // a 120-as migráció jelzése
     expect(await rescoreDue(10)).toBe(1);                                               // azonos részpontoknál is új sor, mert a szabályverzió változott
     expect((await latestScore(t.threadId))!.rubricVersion).toBe(RUBRIC_VERSION);
     expect(await rescoreDue(10)).toBe(0);

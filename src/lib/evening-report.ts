@@ -6,6 +6,7 @@ import { CAT_LABEL, type Category } from './autonomy';
 import { shownScore } from './ps-subs';
 import { getStops, STOP_LABEL, STOP_KEYS } from './stops';
 import { pushToAll } from './push';
+import { HEARTBEAT_STALE_MS, heartbeatStale } from './worker-jobs';
 import { budapestDay } from './time';
 import { budapestParts, fromBudapest } from './tz';
 
@@ -92,8 +93,8 @@ export async function buildEveningReport(now = new Date()): Promise<EveningData>
   const stops = await getStops();
   for (const s of STOP_KEYS) if (stops[s].on) problems.push(`Vészleállítás bekapcsolva: ${STOP_LABEL[s]}.`);
   const hb = await q1<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'worker.heartbeat'`);
-  const hbAt = hb?.value ? new Date(String(hb.value).replace(/^"|"$/g, '')) : null;
-  if (!hbAt || Number.isNaN(hbAt.getTime()) || now.getTime() - hbAt.getTime() > 15 * 60_000) problems.push('A háttérfeldolgozó 15 perce nem jelentkezett.');
+  const hbAt = hb?.value ? String(hb.value).replace(/^"|"$/g, '') : null;
+  if (!hbAt || Number.isNaN(new Date(hbAt).getTime()) || heartbeatStale(hbAt, now)) problems.push(`A háttérfeldolgozó több mint ${HEARTBEAT_STALE_MS / 60_000} perce nem jelentkezett.`);
 
   const tw = tomorrowWindow(now);
   const tasks = await q<{ id: string; title: string; owner: string | null; due_at: string }>(`SELECT t.id, t.title, coalesce(u.name, nullif(t.owner, ''), CASE WHEN ${FLOW} = 'divizio' THEN 'divíziónál' ELSE 'kiosztásra vár' END) AS owner, t.due_at FROM todos t

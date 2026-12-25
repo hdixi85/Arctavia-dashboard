@@ -48,7 +48,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
     setMsg(!r.ok ? (r.data?.error ?? 'Az összefoglaló nem készült el.')
       : [r.data.syncError ? `A postafiók lekérése nem sikerült: ${r.data.syncError}` : '',
          r.data.aiPaused ? `A táblázat a postafiók szerint frissült, de AI-összefoglaló most nem készült: ${r.data.aiPaused}` : '',
-         r.data.external ? 'A postafiók frissült. Az összefoglalót és a választerveket a chat (Claude) írja: reggelente magától, vagy azonnal, ha a chatben azt írod: „Van új?”.' : '',
+         r.data.external ? 'A postafiók frissült. Az összefoglalót és a választerveket a chat (Claude) írja: hétköznap 7:40 és 17:40 között kétóránként magától, vagy azonnal, ha a chatben azt írod: „Van új?”.' : '',
          r.data.skipped ? `${r.data.skipped} további levél a Levelekben.` : ''].filter(Boolean).join(' '));
     router.refresh();
   };
@@ -167,11 +167,11 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
               {tasks && <li><b>saját feladat</b> – a nyitott feladatok, amelyeknek te vagy a felelőse. Mindenki a sajátját látja.</li>}
-              {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; feladat csak elfogadás után lesz belőlük. Alatta, hány kész feladat vár arra, hogy kioszd (divíziónak vagy embernek). Ez közös lista (Admin és Csapattag).</li>}
+              {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; a még megválaszolatlan levélből jövő javaslat magától feladat lesz, a többi elfogadás után. Alatta, hány kész feladat vár arra, hogy kioszd (divíziónak vagy embernek). Ez közös lista (Admin és Csapattag).</li>}
               <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése.</li>
               <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
-              <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A reggeli futáskor a Claude átnézi, és a téves jelzést elveti.</li>
+              <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A következő futásakor a Claude átnézi, és a téves jelzést elveti.</li>
               <li><b>🧵 Eddig</b> – 4 vagy több levélből álló levelezésnél rövid összefoglaló arról, miről beszéltünk eddig. A Claude írja; szám csak akkor lehet benne, ha a levelekben is szerepel.</li>
             </ul>
           </div>

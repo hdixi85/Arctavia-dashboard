@@ -7,7 +7,7 @@ import { isValidEmail, normEmail, teamDomains } from './email';
 import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
-import { type Goal, GOAL_LABEL, MAX_FOLLOWUPS } from './outreach-goals';
+import { FOLLOWUP_DAYS, type Goal, GOAL_LABEL, MAX_FOLLOWUPS } from './outreach-goals';
 import { embargoText, hasMissing, renderTemplate, type TemplateField } from './outreach-template';
 import { creatorOptedOut, isOptedOut } from './optout';
 import { incompleteParts } from './placeholders';
@@ -99,8 +99,7 @@ export async function draftText(creatorId: string, gameId: string, goal: Goal, b
 
 export type CreateOpts = { channel?: OutreachChannel; templateId?: string | null; mode?: Mode; ccMark?: boolean };
 
-/** Utánkövetés napjai az első elküldött megkeresés után. V1.8 5.: „5 és 12 nap, max. 2” – Dani döntése (2026-12-19, tudatos eltérés): creatornál egy utánkövetés, a 12. napon. */
-export const FOLLOWUP_DAYS = [12] as const;
+export { FOLLOWUP_DAYS };
 
 /**
  * Miért nem készülhet megkeresés (null = készülhet): tiltólista, leiratkozás, nyitott megkeresés / chatre váró kérés ehhez a játékhoz, 30 napon belüli megkeresés.
