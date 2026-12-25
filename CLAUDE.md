@@ -73,6 +73,11 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
   különben csak belépéskor látja.
   (Csak ha mégis kézi token kellene: csak memóriában, `git -c http.extraHeader="AUTHORIZATION: basic <b64>"`,
   utána kérd meg Danit, hogy törölje.)
+- **Tanulás a hibákból (Dani, 2026-12-25: „szabalyba tedd be (automatikusan tanulj ezekbol)”) – minden szálnak kötelező:** ha Dani hibát jelez (pl. képernyőképpel),
+  ne csak azt az egy esetet javítsd: (1) keresd meg a gyökérokot, és általánosan javítsd; (2) a már bent lévő régi adatot is pótold; (3) írj rá állandó tesztet a valódi példával;
+  (4) ha a Claude levélfeldolgozását is érinti, tedd be a pending `rules` listájába; (5) írd ide, egy sorban a „Megtanult hibák” közé. Külön kérés nem kell hozzá; élesítés továbbra is csak Dani engedélyével.
+  **Megtanult hibák:** *linkek a levélben* – a videó / bolti linket minden alakjában fel kell ismerni (névvel megadott Vimeo-link, `< >` közötti link, sok link között is); a bolti játékot a linkben lévő
+  azonosító szerint keressük, nem a levél témája szerint; ami nem játszható le az appban, az is látszódjon linkként; amit a partner már elküldött, azt nem kérjük újra.
 
 ## AI-költség
 2026 decemberében elfogyott a kredit (137,40 $, sok hibás újrapróbálkozás) → költségvédelem
