@@ -1,3 +1,4 @@
+import { budapestParts } from './tz';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { audit } from './audit';
@@ -286,7 +287,21 @@ export async function decisionHistory(gameIds: string[]): Promise<Map<string, De
   return out;
 }
 
-/** A chat feldolgozási listájához (pending): hány játék vár pontozásra / kutatásra. */
+/** A frissítés gomb ezt az időpontot írja (chat-run.ts), és ennyi percig kér VR-játék-pontozást a futástól. */
+export const SCOUT_WINDOW_KEY = 'scout.manual_window';
+export const SCOUT_WINDOW_MIN = 15;
+/**
+ * Dani 2026-12-25 (Claude-keret: „Igen, vagy ha frissítés gombra kattintok”): a felderített VR-játékok pontozása / stúdió-kutatása a legdrágább háttérmunka,
+ * ezért csak a reggeli futás (7:40, Budapest) kapja meg, vagy amit a „Frissítés most” gomb indított. A levelek ettől függetlenül 2 óránként mennek.
+ */
+export async function scoutWindowOpen(now = new Date()): Promise<boolean> {
+  const h = budapestParts(now).h;
+  if (h >= 5 && h < 9) return true;
+  const r = await q1<{ ok: boolean }>(`SELECT (value #>> '{}')::timestamptz > $2::timestamptz - make_interval(mins => $3) AS ok FROM app_settings WHERE key = $1`, [SCOUT_WINDOW_KEY, now, SCOUT_WINDOW_MIN]);
+  return r?.ok === true;
+}
+
+/** Hány játék vár pontozásra / kutatásra (a pending csak a megengedett időben adja át – scoutWindowOpen). */
 export async function scoutPending(): Promise<{ open: number }> {
   return { open: (await scoutDueIds()).length };
 }

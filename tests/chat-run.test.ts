@@ -62,6 +62,17 @@ describe('Kézi frissítés: a Claude azonnali indítása', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('„Frissítés most”: megnyitja a VR-játékok pontozási ablakát, más indítás nem; hibánál nem marad nyitva (Dani 2026-12-25)', async () => {
+    const win = async () => (await q(`SELECT 1 FROM app_settings WHERE key = 'scout.manual_window'`)).length;
+    await maybeStartChatRun(uid, fake(200));
+    expect(await win()).toBe(0);                                   // más indítás (pl. fejlesztő-megkeresés) nem kér VR-pontozást
+    await q(`DELETE FROM app_settings WHERE key = 'chat_run.last'`);
+    expect((await maybeStartChatRun(uid, fake(401), { scout: true })).status).toBe('hiba');
+    expect(await win()).toBe(0);
+    expect((await maybeStartChatRun(uid, fake(200), { scout: true })).status).toBe('inditva');
+    expect(await win()).toBe(1);
+  });
+
   it('nincs beállítva / idegen cím → nem hív semmit (a token más címre nem mehet)', async () => {
     delete process.env.CLAUDE_ROUTINE_TOKEN;
     expect((await maybeStartChatRun(uid, fake(200))).status).toBe('nincs_beallitva');

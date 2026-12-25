@@ -31,7 +31,7 @@ import { qaFeedbackForThreads, qaSummariesOpen } from './qa-feedback';
 import { qaThreadsOpen } from './qa-thread';
 import { divisionTasksOpen } from './divisions';
 import { threadMedia } from './featured';
-import { scoutPending } from './scout-vr';
+import { scoutPending, scoutWindowOpen } from './scout-vr';
 import { leadPending, WEB_MAX_SEARCHES } from './project-leads';
 import { mergeOpenCount } from './game-merge-ai';
 import { PROPOSAL_ACTIONS, storeProposal } from './decisions';
@@ -140,7 +140,8 @@ export async function pendingForChat() {
   const steamQuest = await steamQuestBuildThreads(threads.map((t) => t.id));
   const qaFb = await qaFeedbackForThreads(threads.map((t) => t.id));
   const scoreOpen = (await threadsToScore(10)).length;
-  const scout = await scoutPending();
+  // csak a reggeli futásban vagy a „Frissítés most” gomb után (Dani 2026-12-25) – a waiting mutatja, mennyi vár összesen
+  const scoutAll = (await scoutPending()).open, scoutNow = await scoutWindowOpen();
   const leads = await leadPending();
   const spamOpen = await spamFolderOpen();
   const mergeOpen = await mergeOpenCount();
@@ -183,7 +184,7 @@ export async function pendingForChat() {
     // V1.8 9.: Publisher Score – a játékbeküldések pontozása (a chat pontoz bizonyítékkal, az app számol)
     publisherScores: { open: scoreOpen, fetch: '/api/ingest/scores', submit: '/api/ingest/scores' },
     // Új vizsgált VR-játékok (Dani 2026-12-17): levelezés nélküli VR-játékok pontozása + a fejlesztő / stúdió kutatása forrással; „Érdekel” után levélterv (nem megy ki)
-    scoutGames: { open: scout.open, fetch: '/api/ingest/scout', submit: '/api/ingest/scout' },
+    scoutGames: { open: scoutNow ? scoutAll : 0, waiting: scoutAll, fetch: '/api/ingest/scout', submit: '/api/ingest/scout' },
     // Projektkereső (Dani 2026-12-17): YouTube-videók (az app gyűjti, hivatalos API) + Reddit / TikTok webkereséssel (a chat keres; az app ezeket az oldalakat nem kéri le)
     projectLeads: { open: leads.open, webSearch: leads.webSearch, fetch: '/api/ingest/project-leads', submit: '/api/ingest/project-leads' },
     // duplikált játék-adatlapok (Dani 2026-12-17): a Claude dönt – ugyanaz (bizonyítékkal) → összevonás, külön → lezárva, bizonytalan → ember
