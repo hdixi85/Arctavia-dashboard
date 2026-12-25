@@ -11,7 +11,7 @@ import { setMarketGapForTests } from '@/lib/market/sources';
 import { setMarketFetchForTests } from './_steam-reviews';
 import { CHAT_DIM_KEYS, DIMS, peersFeedback, storeFacts } from '@/lib/publisher-score';
 import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
-import { decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
+import { scoutWindowOpen, decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
 import { clearWebVerifyCache, privateIp, safeUrl, setWebVerifyForTests } from '@/lib/web-verify';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -348,7 +348,17 @@ describe('pontozás és döntés', () => {
     expect(g.context).toMatch(/Publisher on record \(store\): Nova Forge Studio/);
     expect(forChat.scoutStage).toMatchObject({ of: 60, recommend: 45 });
     expect(JSON.stringify(forChat.howTo)).toMatch(/Levelet ne írj/);
-    expect((await pendingForChat()).scoutGames.open).toBeGreaterThanOrEqual(2);
+    // Dani 2026-12-25: csak reggel (7:40-es futás) vagy a „Frissítés most” gomb után 15 percig
+    expect(await scoutWindowOpen(new Date('2026-12-28T06:40:00Z'))).toBe(true);     // 7:40 Budapest (tél)
+    expect(await scoutWindowOpen(new Date('2026-07-06T05:40:00Z'))).toBe(true);     // 7:40 Budapest (nyár)
+    expect(await scoutWindowOpen(new Date('2026-12-28T08:40:00Z'))).toBe(false);    // 9:40
+    await q(`INSERT INTO app_settings (key, value) VALUES ('scout.manual_window', to_jsonb('2026-12-28T10:00:00Z'::text))`);
+    expect(await scoutWindowOpen(new Date('2026-12-28T10:14:00Z'))).toBe(true);
+    expect(await scoutWindowOpen(new Date('2026-12-28T10:16:00Z'))).toBe(false);
+    await q(`UPDATE app_settings SET value = to_jsonb(now()::text) WHERE key = 'scout.manual_window'`);
+    const pend = (await pendingForChat()).scoutGames;
+    expect(pend.open).toBeGreaterThanOrEqual(2);
+    expect(pend.waiting).toBe(pend.open);
 
     expect((await ingestScout({ games: [item(gid, 'rossz-kulcs')] }, keyId)).results[0]).toMatchObject({ ok: false });
     const r = await ingestScout({ games: [item(gid, g.basisKey, { developerType: 'studio', developerName: 'Nova Forge Studio',

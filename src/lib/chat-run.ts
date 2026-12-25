@@ -2,6 +2,7 @@ import { refreshAiMode } from './ai';
 import { audit } from './audit';
 import { q, q1 } from './db';
 import { pendingForChat } from './ingest';
+import { SCOUT_WINDOW_KEY, scoutPending } from './scout-vr';
 import { isStopped } from './stops';
 
 /**
@@ -41,12 +42,13 @@ export async function chatWork(): Promise<number> {
   return p.threads.length + (p.coachRequests?.open ?? 0) + (p.devOutreach?.open ?? 0) + (p.divisionTasks?.open ?? 0);
 }
 
-export async function maybeStartChatRun(userId: string, fetchImpl: typeof fetch = fetch): Promise<ChatRunResult> {
+/** scout: a „Frissítés most” gomb – ez a futás a várakozó VR-játékokat is pontozhatja, és emiatt akkor is elindul, ha levél nincs (Dani 2026-12-25). */
+export async function maybeStartChatRun(userId: string, fetchImpl: typeof fetch = fetch, opts: { scout?: boolean } = {}): Promise<ChatRunResult> {
   const cfg = config();
   if (!cfg) return { status: 'nincs_beallitva' };
   if ((await refreshAiMode()) !== 'kulso') return { status: 'api_mod' };
   if (await isStopped('workers')) return { status: 'leallitva' };
-  const work = await chatWork();
+  const work = (await chatWork()) + (opts.scout ? (await scoutPending()).open : 0);
   if (!work) return { status: 'nincs_teendo' };
   // 10 percenként legfeljebb egyszer – atomikus foglalás (két gyors kattintás vagy két felhasználó sem indít kettőt)
   const prev = await q1<{ at: string }>(`SELECT value #>> '{}' AS at FROM app_settings WHERE key = $1`, [KEY]);
@@ -57,7 +59,10 @@ export async function maybeStartChatRun(userId: string, fetchImpl: typeof fetch 
     const last = await q1<{ m: number }>(`SELECT extract(epoch FROM now() - (value #>> '{}')::timestamptz) / 60 AS m FROM app_settings WHERE key = $1`, [KEY]);
     return { status: 'nemreg', waitMin: Math.max(1, Math.ceil(CHAT_RUN_GAP_MIN - Number(last?.m ?? 0))) };
   }
-  const release = () => (prev ? q(`UPDATE app_settings SET value = to_jsonb($2::text) WHERE key = $1`, [KEY, prev.at]) : q(`DELETE FROM app_settings WHERE key = $1`, [KEY]));
+  if (opts.scout) await q(`INSERT INTO app_settings (key, value, updated_by) VALUES ($1, to_jsonb(now()::text), $2)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [SCOUT_WINDOW_KEY, userId]);
+  const unscout = () => (opts.scout ? q(`DELETE FROM app_settings WHERE key = $1`, [SCOUT_WINDOW_KEY]) : Promise.resolve([]));
+  const release = async () => { await unscout(); return (prev ? q(`UPDATE app_settings SET value = to_jsonb($2::text) WHERE key = $1`, [KEY, prev.at]) : q(`DELETE FROM app_settings WHERE key = $1`, [KEY])); };
   let status = 0;
   try {
     const r = await fetchImpl(cfg.url, {
