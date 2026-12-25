@@ -225,7 +225,7 @@ describe('napi összefoglaló', () => {
     expect((await dailySummary(new Date('2026-12-01T07:00:00Z'))).sent).toBe(false);   // kedd 8:00
     const [a, b] = await Promise.all([dailySummary(new Date('2026-12-01T08:00:00Z')), dailySummary(new Date('2026-12-01T08:00:00Z'))]);
     expect([a.sent, b.sent].filter(Boolean).length).toBe(1);
-    expect((a.body ?? b.body)!).toContain('levél vár válaszra');
+    expect((a.body ?? b.body)!).toContain('levél vár rád');
     expect((a.body ?? b.body)!).toContain('utánkövetés');
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM notifications WHERE title = 'Napi összefoglaló'`))!.n).toBe(2);
   });

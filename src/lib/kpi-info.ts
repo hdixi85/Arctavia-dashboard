@@ -28,7 +28,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   projekt: { label: 'projekt-hír', period: '24 óra', title: 'Projekt-hírek',
     explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” listán van.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
-    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el (ugyanaz az alap, mint a Kiemelt lehetőségek sávé). Nem 24 órás szám.' },
+    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el Nem 24 órás szám. A Ma oldal játékkártyái ennél többet mutatnak: ott az elmúlt 45 nap már megválaszolt játékai is szerepelnek.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
 };
@@ -45,7 +45,7 @@ export const WEEK_INFO: Record<WeekKind, { label: string; period: string; title:
   ujcreator: { label: 'új talált creator', period: '7 nap', title: 'Új talált creatorok (7 nap)',
     explain: 'Az utolsó 7 nap creator-kereséseiben (a Claude keresése vagy a mély felderítés) először megtalált creatorok – csatornánként egyszer. A korábban már megtalált, a CSV-ből betöltött és a próbaadat nincs benne. A csempe csak számol: megkeresést nem küld, és nem jelzi, kit kerestünk már meg.' },
   tartalom: { label: 'kiment tartalom', period: '7 nap', title: 'Kiment tartalmak (7 nap)',
-    explain: 'A posztnaplóban (Tartalmak) szereplő saját poszt / videó, amelynek megjelenési ideje az utolsó 7 napba esik. Ami nincs felvéve a posztnaplóba, vagy nincs megjelenési ideje, az nem számít bele.' },
+    explain: 'A posztnaplóban (Videó kreátor) szereplő saját poszt / videó, amelynek megjelenési ideje az utolsó 7 napba esik. Ami nincs felvéve a posztnaplóba, vagy nincs megjelenési ideje, az nem számít bele.' },
 };
 export type ListKind = KpiKind | WeekKind;
 export const LIST_INFO: Record<ListKind, { label: string; period?: string; title: string; explain: string }> = { ...KPI_INFO, ...WEEK_INFO };

@@ -531,6 +531,17 @@ describe('Visszajelzés a fejlesztőnek a tesztelés után', () => {
     await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'kell', 'Nagyon jó.', 'OK')`, [t.threadId]);
     expect(await autoBlockNow(d.id)).toEqual(['qa_feltetel']);
     await q(`DELETE FROM publisher_decisions WHERE thread_id = $1`, [t.threadId]);
+    // 2026-12-25: „folytatjuk” nem mehet ki, ha az app közben „Nem kell”-t javasol, vagy már ez a döntés (60 és 80 pont között a kettő ellentmondana)
+    const prop = async (p: string) => (await q1<{ id: string }>(`INSERT INTO publisher_proposals (thread_id, proposal, tier, fx, key) VALUES ($1, $2, 'automatizalt', '{}', 'x') RETURNING id`, [t.threadId, p]))!.id;
+    const pr = await prop('nem_kell');
+    expect(await autoBlockNow(d.id)).toEqual(['qa_nem_kell']);
+    await q(`UPDATE publisher_proposals SET status = 'elavult' WHERE id = $1`, [pr]);
+    await prop('tovabbi_adat');
+    expect(await autoBlockNow(d.id)).toEqual([]);
+    await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'nem_kell', 'x', 'OK')`, [t.threadId]);
+    expect(await autoBlockNow(d.id)).toEqual(['qa_nem_kell']);
+    await q(`DELETE FROM publisher_proposals WHERE thread_id = $1`, [t.threadId]);
+    await q(`DELETE FROM publisher_decisions WHERE thread_id = $1`, [t.threadId]);
     // azóta új tesztfeladat nyílt → ember dönt
     const a = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $3, 'assigned', current_date) RETURNING id`, [g, other.id, admin.id]))!.id;
     expect(await autoBlockNow(d.id)).toEqual(['qa_feltetel']);

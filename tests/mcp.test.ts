@@ -178,6 +178,8 @@ describe('Claude-csatlakozó – eszközök (csak olvasás)', () => {
     const list = await call(access_token, 'dontesre_varo_levelek', { limit: 50 });
     expect(list.osszesen).toBe(k.newEmails);
     expect(list.levelezesek.length).toBeLessThanOrEqual(25);
+    expect(list.emberi_dontesre_var).toBe(k.decisions - k.projectDecisions);
+    expect(list.levelezesek.every((x: { rad_var: unknown }) => typeof x.rad_var === 'boolean')).toBe(true);
     const one = await call(access_token, 'levelezes', { id: t.id });
     expect(JSON.stringify(one)).not.toContain('LDR7K-9QX2M-4TZ8P');
     expect(JSON.stringify(one)).toContain('[kulcs – csak adminnak látható]');

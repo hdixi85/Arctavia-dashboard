@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 /** Heti marketingcsomag (V1.8 12.): játékonként mi a teendő. Az app semmit nem publikál – ember hagyja jóvá és ember teszi ki. Admin és Csapattag. */
 export default async function Page() {
   const u = await requireArea('levelek');
-  const [rows, games] = await Promise.all([marketingOverview(),
+  const [rows, old, games] = await Promise.all([marketingOverview(), q<{ n: number }>(`SELECT count(*)::int AS n FROM campaigns`),
     isAdmin(u) ? q<{ id: string; name: string }>(`SELECT g.id, g.name FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars' AND NOT EXISTS (SELECT 1 FROM marketing_profiles p WHERE p.game_id = g.id) ORDER BY g.name LIMIT 500`) : []]);
   return (
     <>
@@ -34,6 +34,7 @@ export default async function Page() {
             {r.owner && <div className="tiny muted">Felelős: {r.owner}</div>}
           </Link>))}
         {isAdmin(u) && <MarketingAdd games={games} />}
+        {old[0].n > 0 && <Link className="lnk small" href="/kampanyok" data-testid="mk-old-campaigns">Régi kampányok ({old[0].n}) ›</Link>}
         <p className="tiny muted" style={{ margin: 0 }}>Az app egyik platformra sem posztol. A heti csomagot a Claude írja, te hagyod jóvá, és a jóváhagyott posztot te teszed ki.</p>
       </div>
     </>
