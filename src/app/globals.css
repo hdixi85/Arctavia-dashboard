@@ -532,7 +532,7 @@ input.switch:disabled { opacity: .45; cursor: default; }
 .gcard .p-line { margin-top: 6px; font-size: 14px; line-height: 19.5px; }
 .gcard .gverdict { display: inline; padding: 0; margin: 0; font-weight: 700; }
 .gcard .p-actions { margin-top: 4px; }
-.fimg[data-empty] { height: 64px !important; background: linear-gradient(120deg, color-mix(in srgb, var(--brand) 70%, #3a2418), var(--cta)); align-items: center; }
+.fimg[data-empty] { height: 64px !important; background: linear-gradient(120deg, color-mix(in srgb, var(--brand) 70%, #3a2418), var(--cta)); align-items: flex-end; }
 .gcard [data-testid=scout-info] .tiny { font-size: 13px; line-height: 18px; }
 
 /* UI 9. szakasz – egységes jelvények és kártyacímek minden oldalon: a jelvény halvány kitöltés (mint a Status / ptag), a kártya címe nem aláhúzott */

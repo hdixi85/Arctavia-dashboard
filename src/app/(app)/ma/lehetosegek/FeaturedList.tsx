@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import type { FeaturedGame } from '@/lib/featured';
 import { scoreBand } from '@/components/FeaturedGames';
+import { needsProof } from '@/lib/ps-subs';
 import { LEAD_HINT, LeadSwipe } from '@/components/LeadSwipe';
 
 const PRE: Record<FeaturedGame['prescreen'], { t: string; cls: string }> = {
@@ -16,7 +17,7 @@ export function FeaturedList({ items, canChoose = false }: { items: FeaturedGame
       <div style={{ width: 96, height: 54, flex: '0 0 96px', borderRadius: 8, background: g.image ? `#000 url("${g.image.replace(/"/g, '')}") center / cover` : 'var(--line)' }} />
       <div className="stack" style={{ gap: 2, minWidth: 0, flex: 1 }}>
         <b style={{ overflowWrap: 'anywhere' }}>{i + 1}. {g.name || 'Névtelen játék'}</b>
-        <span className="tiny"><b data-testid="opp-platform">{g.platform.label}</b> · <b data-testid="opp-score">{scoreBand(g)}/100</b> · <span className={PRE[g.prescreen].cls}>Előszűrés: {PRE[g.prescreen].t}</span> · adatbizalom {g.trust}%{g.video ? ' · ▶ videó' : ''}</span>
+        <span className="tiny"><b data-testid="opp-platform">{g.platform.label}</b> · <b data-testid="opp-score">{scoreBand(g)}/100</b> · <span className={PRE[g.prescreen].cls}>Előszűrés: {PRE[g.prescreen].t}</span> · adatbizalom {g.trust}%{g.video ? ' · ▶ videó' : needsProof(g.stage) ? ' · nincs videó és build' : ''}</span>
         {g.pros[0] && <span className="tiny muted clamp3">{g.pros[0]}</span>}
       </div>
     </Link>

@@ -6,6 +6,8 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { asksFinishedGameData, buildUntested, mentionsBuild, NO_BUILD_ERROR, noBuildThreads, saysNoBuild } from '@/lib/build-detect';
 import { processThread } from '@/lib/inbox';
 import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
+import { threadProof } from '@/lib/ps-proof';
+import { CHAT_DIM_KEYS, ingestScores, scoresForChat } from '@/lib/publisher-score';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -87,6 +89,18 @@ describe('a válasz', () => {
     expect(await send(GOOD)).toMatchObject({ ok: true });
     expect((await draft())!.body).toBe(GOOD);
     expect((await th()).w).toBe(false);
+  });
+  it('a „videó vagy build kell” jelzés ötlet-szakaszban nem megy át a Claude-nak; amint van build szó, igen', async () => {
+    await q(`UPDATE mail_threads SET is_pitch = true, store_check = NULL, links = '[]' WHERE id = $1`, [t.id]);
+    const x = (await scoresForChat()).threads.find((y) => y.threadId === t.id)!;
+    expect((await ingestScores({ scores: [{ providerThreadId: x.providerThreadId, basisKey: x.basisKey, gameName: 'Moss Lantern',
+      dims: Object.fromEntries(CHAT_DIM_KEYS.map((k) => [k, { rating: 5, quote: 'a co-op Meta Quest idea', note: '' }])) } as never] }, keyId)).results[0]).toMatchObject({ ok: true });
+    const ps = async () => (await pend())!.publisherScore!;
+    expect(await threadProof(t.id)).toBe('nincs');
+    expect((await ps()).needsProof).toBeUndefined();
+    await q(`UPDATE mail_messages SET body_text = 'Hi, we are looking for a publisher for our game.' WHERE thread_id = $1 AND direction = 'in'`, [t.id]);
+    expect((await ps()).needsProof).toBe(true);
+    expect((await pendingForChat()).rules.join('\n')).toContain('Ha noBuildYet = true, videót és buildet ne kérj');
   });
   it('125-ös migráció: a régi sablon-tervezet a Claude-hoz kerül; a kézzel átírt és a Claude-é marad', async () => {
     await template(); await migrate125();
