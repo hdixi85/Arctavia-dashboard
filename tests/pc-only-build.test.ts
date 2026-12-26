@@ -7,10 +7,10 @@ import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
-/** Dani 2026-12-26 (L1FE: ON THE RUN): „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”. */
+/** Dani 2026-12-26: „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”. */
 const LIFE = 'Our game is an open-world survival game about choices and being chased by the police. It is still in development and we need funding.';
 /** a ténylegesen kiment levél lényege – a partner neve és szövege átírva, mert a repó nyilvános */
-const SENT = 'Hi Alex,\n\nThank you for telling us about L1FE: ON THE RUN. Until our team has tried the game from a Steam or Meta Quest build, we are not able to discuss business questions. Once a playable version is ready, please send a Steam key or Steam Playtest access, or a Quest release channel invite, to info@arctavia.games.\n\nBest regards,\nThe Arctavia Team\narctavia.games';
+const SENT = 'Hi Alex,\n\nThank you for telling us about Night Chase. Until our team has tried the game from a Steam or Meta Quest build, we are not able to discuss business questions. Once a playable version is ready, please send a Steam key or Steam Playtest access, or a Quest release channel invite, to info@arctavia.games.\n\nBest regards,\nThe Arctavia Team\narctavia.games';
 const GOOD = SENT.replace('a Steam or Meta Quest build', 'a Steam build').replace(', or a Quest release channel invite,', '');
 let keyId = '', t: { id: string; ptid: string; last: string };
 beforeEach(async () => {
@@ -18,7 +18,7 @@ beforeEach(async () => {
   await migrate(false); await seed(false);
   keyId = (await createIngestKey((await q1<{ id: string }>(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`))!.id, 'teszt')).id;
   t = (await q1<typeof t>(`SELECT t.id, t.provider_thread_id AS ptid, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last FROM mail_threads t WHERE t.subject ILIKE '%Publishing pitch: Lantern%'`))!;
-  await q(`UPDATE mail_threads SET game_id = NULL, store_check = NULL, subject = 'L1FE: ON THE RUN' WHERE id = $1`, [t.id]);
+  await q(`UPDATE mail_threads SET game_id = NULL, store_check = NULL, subject = 'Night Chase' WHERE id = $1`, [t.id]);
   await say(LIFE);
 }, 30000);
 afterAll(closePool);
