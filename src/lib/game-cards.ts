@@ -1,3 +1,4 @@
+import { releaseState, type ReleaseState } from './release-state';
 import { q } from './db';
 import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
 import { withVimeo } from './vimeo';
@@ -58,6 +59,8 @@ export type ScoutCard = {
   decision: 'erdekel' | 'nem_erdekel' | null; decidedAt: string | null; history: DecisionHistory[];
   /** Projekt-pont (100; Dani 2026-12-17: külön pontozás a projektkeresőhöz) – a kártya fő pontja; a Publisher Score felderítési pontja (x / 60) mellette marad */
   project: ProjScore;
+  /** a kép sarkában: Megjelent / Early Access / Hamarosan, boltonként ha eltér (Dani 2026-12-25) */
+  state: ReleaseState;
   /** a játékot azonosító YouTube-videók / Reddit- és TikTok-találatok (projektkereső) */
   leads: (GameLead & { label: string; unverified: boolean })[];
   /** proaktív fejlesztő-megkeresés (2026-12-20): a legutóbbi megkeresés állapota (csak admin látja a gombot) */
@@ -198,7 +201,7 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
     points: ps?.scout ?? null, potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
-    contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, metaLine: metaStatusLine(meta), noVideo,
+    contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,
     noQuest: g.platforms.includes('Quest') ? null : g.platforms.join(', ') || 'VR',
     watch: g.release_watch ? { label: watchOn && withinDays(watchOn, 90) ? 'Megjelent (90 napon belül)' : eaAny ? 'Early Access' : 'Megjelent', earlyAccess: eaAny, releaseOn: watchOn } : null,
     pubCheck: pl ? { ...pl, url: pc?.sourceUrl ?? '' } : null,

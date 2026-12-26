@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FeaturedGame, FeaturedVideo } from '@/lib/featured';
 import { stageText } from '@/lib/ps-subs';
+import { LEAD_HINT, LeadSwipe } from './LeadSwipe';
 
 /** Kiemelt játékok a Publisher Score alapján (Dani 2026-12-16): legjobb 5 + „Összes játék”; a videó hang nélkül, magától indul, amikor a kártya látszik. */
 const PRE: Record<FeaturedGame['prescreen'], { t: string; cls: string }> = {
@@ -172,37 +173,56 @@ export function Media({ g }: { g: MediaGame }) {
   );
 }
 
-export function FeaturedGames({ items, total }: { items: FeaturedGame[]; total: number }) {
-  if (!items.length) return null;
+/** PC / VR címke a kép sarkában (Dani 2026-12-25). */
+export const PlatformTag = ({ g }: { g: Pick<FeaturedGame, 'platform'> }) => <span className={`rstate ptf-${g.platform.kind}`} data-testid="featured-platform">{g.platform.label}</span>;
+
+function Card({ g }: { g: FeaturedGame }) {
   return (
-    <div className="feat" data-testid="featured">
-      {items.map((g) => (
-        <article key={g.threadId} className="fcard" data-testid="featured-card">
-          <Media g={g} />
-          <div className="stack" style={{ gap: 6, padding: '10px 12px' }}>
-            <Link href={g.href} style={{ textDecoration: 'none', color: 'inherit' }}><b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{g.name || 'Névtelen játék'}</b></Link>
-            {g.stage && g.stage.stage < 3 && <div className="tiny muted" data-testid="featured-stage" title="A döntés ennek a lépésnek a pontjaiból számol (a még nem mérhető szempontok nélkül).">{stageText(g.stage)}</div>}
-            <div className="chips2">
-              <span className={`chip2 ${PRE[g.prescreen].cls}`} data-testid="featured-prescreen">{PRE[g.prescreen].t}</span>
-              <span className="chip2" title="Adatbizalom: mennyi a szempontok mögött az ellenőrzött adat">Adatbizalom: {g.trust}%</span>
-              {g.vr && <span className="chip2">VR</span>}
-              {g.genres.map((x) => <span key={x} className="chip2">{x}</span>)}
-              {g.price && <span className="chip2">{g.price}</span>}
-              {g.reviews && <span className="chip2">Steam: {g.reviews}</span>}
-            </div>
-            {g.pros.length > 0 && <div className="small"><b>Erősség:</b> {g.pros.join(' · ')}</div>}
-            {g.risks.length > 0 && <div className="small"><b>Kockázat:</b> {g.risks.join(' · ')}</div>}
-            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-              <Link className="lnk small" href={g.href}>Részletek</Link>
-              {g.links.map((l) => <a key={l.label} className="lnk small" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
-            </div>
-          </div>
-        </article>
-      ))}
-      <Link href="/ma/lehetosegek" className="fcard fall" data-testid="featured-all">
-        <b style={{ fontSize: 18 }}>Összes játék ({total})</b>
-        <span className="small muted">pontszám szerint, az előszűrésen elbukottak a lista végén</span>
-      </Link>
+    <article className="fcard" data-testid="featured-card">
+      <div className="rbox"><Media g={g} /><PlatformTag g={g} /></div>
+      <div className="stack" style={{ gap: 6, padding: '10px 12px' }}>
+        <Link href={g.href} style={{ textDecoration: 'none', color: 'inherit' }}><b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{g.name || 'Névtelen játék'}</b></Link>
+        {g.stage && g.stage.stage < 3 && <div className="tiny muted" data-testid="featured-stage" title="A döntés ennek a lépésnek a pontjaiból számol (a még nem mérhető szempontok nélkül).">{stageText(g.stage)}</div>}
+        <div className="chips2">
+          <span className={`chip2 ${PRE[g.prescreen].cls}`} data-testid="featured-prescreen">{PRE[g.prescreen].t}</span>
+          <span className="chip2" title="Adatbizalom: mennyi a szempontok mögött az ellenőrzött adat">Adatbizalom: {g.trust}%</span>
+          {g.genres.map((x) => <span key={x} className="chip2">{x}</span>)}
+          {g.price && <span className="chip2">{g.price}</span>}
+          {g.reviews && <span className="chip2">Steam: {g.reviews}</span>}
+        </div>
+        {g.pros.length > 0 && <div className="small"><b>Erősség:</b> {g.pros.join(' · ')}</div>}
+        {g.risks.length > 0 && <div className="small"><b>Kockázat:</b> {g.risks.join(' · ')}</div>}
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <Link className="lnk small" href={g.href}>Részletek</Link>
+          {g.links.map((l) => <a key={l.label} className="lnk small" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/** canChoose (admin): egyszerre egy kártya, húzással dönthető – az oldalra lapozható sáv ütközne a húzással; lapozni a nyilakkal lehet. Másnak marad a lapozható sáv. */
+export function FeaturedGames({ items, total, canChoose = false }: { items: FeaturedGame[]; total: number; canChoose?: boolean }) {
+  const [at, setAt] = useState(0);
+  if (!items.length) return null;
+  const all = (
+    <Link href="/ma/lehetosegek" className={canChoose ? 'pbtn accent' : 'fcard fall'} data-testid="featured-all">
+      {canChoose ? `Összes játék (${total}) ›` : <><b style={{ fontSize: 18 }}>Összes játék ({total})</b>
+        <span className="small muted">pontszám szerint, az előszűrésen elbukottak a lista végén</span></>}
+    </Link>
+  );
+  if (!canChoose) return <div className="feat" data-testid="featured">{items.map((g) => <Card key={g.threadId} g={g} />)}{all}</div>;
+  const i = Math.min(at, items.length - 1), g = items[i];
+  return (
+    <div className="stack fdeck" style={{ gap: 8 }} data-testid="featured">
+      <div className="tiny muted" data-testid="lead-hint">{LEAD_HINT}</div>
+      <LeadSwipe key={g.threadId} threadId={g.threadId} name={g.name || 'Névtelen játék'} choice={g.choice} enabled><Card g={g} /></LeadSwipe>
+      <div className="row" style={{ gap: 4 }}>
+        <button type="button" className="pbtn" disabled={i === 0} onClick={() => setAt(i - 1)} aria-label="Előző játék" data-testid="deck-prev">‹</button>
+        <span className="small" data-testid="deck-pos">{i + 1} / {items.length}</span>
+        <button type="button" className="pbtn" disabled={i >= items.length - 1} onClick={() => setAt(i + 1)} aria-label="Következő játék" data-testid="deck-next">Következő ›</button>
+        <span className="spacer" />{all}
+      </div>
     </div>
   );
 }

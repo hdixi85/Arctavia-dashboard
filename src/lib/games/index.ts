@@ -503,7 +503,10 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   if (f.watch) where.push(watchWhere(f.watch));
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
-  if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
+  if (f.q?.trim()) {   // név (egységesített alakban) vagy fejlesztő; a két paraméter sorszáma a felvétel UTÁN számolva (2026-12-25: előtte $0 volt, és a kereső hibaoldalra futott)
+    p.push(normName(f.q), f.q.trim().toLowerCase());
+    where.push(`((g.norm_name LIKE '%' || $${p.length - 1}::text || '%' AND $${p.length - 1}::text <> '') OR lower(g.developer) LIKE '%' || $${p.length}::text || '%')`);
+  }
   const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : '(ps.score_min + ps.score_max) DESC NULLS LAST, ps.score_min DESC NULLS LAST, g.updated_at DESC';
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,

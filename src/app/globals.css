@@ -622,3 +622,19 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 
 .kpi .kpi-line { display: block; font-size: inherit; line-height: 1.35; color: inherit; }
 [data-testid=overview] .kpi { align-content: start; }
+/* Új játékok (Dani 2026-12-25): állapot a kép sarkában, húzás jobbra = Érdekel, balra = Nem érdekel */
+.rstate { position: absolute; top: 8px; left: 8px; z-index: 2; max-width: calc(100% - 90px); padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 13px; line-height: 1.25; font-weight: 700; pointer-events: none; }
+.rstate::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #9CA3AF; }
+.rstate.megjelent::before { background: #22C55E; } .rstate.early_access::before { background: #F59E0B; } .rstate.hamarosan::before { background: #60A5FA; } .rstate.vegyes::before { background: #C084FC; }
+.rbox { position: relative; }
+.swipe { position: relative; min-width: 0; overflow: hidden; border-radius: 16px; }
+.swcard { touch-action: pan-y; transition: transform .18s ease; }
+@media (pointer: coarse) { .swcard { -webkit-user-select: none; user-select: none; } }
+.swbg { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 18px; border-radius: 16px; color: #fff; font-weight: 700; font-size: 17px; }
+.swbg.right { background: #15803D; justify-content: flex-start; } .swbg.left { background: #6B7280; justify-content: flex-end; text-align: right; } .swbg span { max-width: 100px; }
+.swbtns { display: flex; justify-content: flex-end; gap: 14px; padding: 0 4px; }
+.swdone { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-radius: 16px; background: var(--surface); font-size: 14px; }
+.swdone > .ellipsis { flex: 1; min-width: 0; } .swdone.right b { color: var(--ok); }
+@media (prefers-reduced-motion: reduce) { .swcard { transition: none; } }
+.rstate.ptf-vr::before, .rstate.ptf-pcvr::before { background: #C084FC; } .rstate.ptf-pc::before { background: #60A5FA; } .rstate.ptf-mobil::before { background: #22C55E; }
+.fdeck .fcard { max-width: none; } .fdeck .fimg { height: 200px; }

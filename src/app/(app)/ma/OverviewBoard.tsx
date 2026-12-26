@@ -26,7 +26,7 @@ const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.se
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ data, briefing, syncState, evening, finance, tasks }: { data: Overview; tasks?: TaskTiles | null; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+export function OverviewBoard({ data, briefing, syncState, evening, finance, tasks, canChoose = false }: { data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -106,7 +106,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
-        <FeaturedGames items={data.featured} total={data.featuredTotal} />
+        <FeaturedGames items={data.featured} total={data.featuredTotal} canChoose={canChoose} />
       </>}
 
       <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>

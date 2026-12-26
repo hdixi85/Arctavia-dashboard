@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
+import { SwipeDecide } from '@/components/SwipeDecide';
 import { api } from '@/components/api';
 import { stageText } from '@/lib/ps-subs';
 import type { GameCard, ScoutCard } from '@/lib/game-cards';
@@ -168,8 +169,9 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
   return (
     <div className="gfeat" data-testid="game-cards">
       {cards.map((g) => (
-        <article key={g.id} className="fcard gfcard gcard" data-testid="game-card">
-          <Media g={g} />
+        <SwipeDecide key={g.id} gameId={g.id} name={g.name} decision={g.scout?.decision ?? null} enabled={!!g.scout && canDecide && !g.scout.outreach} letter={canOutreach}>
+        <article className="fcard gfcard gcard" data-testid="game-card">
+          <div className="rbox"><Media g={g} />{g.scout && <span className={`rstate ${g.scout.state.kind}`} data-testid="release-state">{g.scout.state.label}</span>}</div>
           <div className="gbody">
             <Link href={`/jatekok/${g.id}`} className="p-title"><b>{g.name}</b></Link>
             {(g.meta || (!g.scout && g.stage && g.stage.stage < 3)) && (
@@ -204,6 +206,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
               : <div className="p-actions"><Link className="pbtn accent" href={`/jatekok/${g.id}`}>Adatlap ›</Link></div>}
           </div>
         </article>
+        </SwipeDecide>
       ))}
     </div>
   );
