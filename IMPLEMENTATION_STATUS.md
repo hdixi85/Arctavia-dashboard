@@ -1510,7 +1510,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Javítva: a Játékok keresője hibaoldalra futott.
 - vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.
 
-## 110. Projektkereső: alapból csak a szűrőn átment játékok – munkaágon (`claude/ui`), még nem élesítve (2026-12-26)
+## 110. Projektkereső: alapból csak a szűrőn átment játékok – élesben, PR #141 (2026-12-26)
 - Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”. A szabály a 108. pontban.
 - Projektkereső: „Átment a szűrőn” (alap) és „Még elemzés alatt” a korábbi „Nyitott” helyett; a kettő együtt a régi Nyitott, semmi nem tűnik el. Név szerinti keresés mindenben keres.
 - A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
@@ -1518,7 +1518,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.
 - vitest 1275/1275 (egy teszt előkészítése terhelés alatt időtúllépett, külön futtatva kétszer zöld), e2e 924/924. Képernyőképek: `kepernyokepek-ui-16/`.
 
-## 111. Dani visszajelzései képernyőképekkel (2026-12-26)
+## 111. Dani visszajelzései képernyőképekkel – élesben, PR #141 (2026-12-26)
 - **Projektek → Új témák:** kártya videóval (vagy „Nincs videó a projekthez”), húzás jobbra = Asztalra, balra = Nem kell, Visszavonás (`undoTopic`, `/api/topics/undo`, a projektnél csak a saját, egy órán belüli). Levél egyikből sem megy.
 - **Kiemelt lehetőségek:** a Ma sávja lapozható; a húzásos döntés a kártyára koppintva nyíló nézetben van (csak admin).
 - **Ma:** teendő-csempék → rád vár (legfeljebb 5, a magas prioritású elöl) → kiemelt → mai hírek (vezetői összefoglaló, nem nulla csempék) → „Minden más” becsukva (a Claude levelei, esti és heti jelentés, saját eladások, további infók). Az értesítések linkje nyitva hozza.
