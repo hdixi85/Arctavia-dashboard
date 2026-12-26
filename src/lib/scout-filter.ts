@@ -1,4 +1,4 @@
-import { stageText, type StageBrief } from './ps-subs';
+import { needsProof, stageText, type StageBrief } from './ps-subs';
 
 /**
  * A talált (levelezés nélküli) VR-játékok szűrője (Dani 2026-12-25: „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”): ugyanaz az első szűrés,
@@ -8,12 +8,16 @@ import { stageText, type StageBrief } from './ps-subs';
 /** Az arányos első szűrés a 7. szabályverziótól él; a régebbi pont `prescreen` mezője más szabály szerinti, ezért nem számít átmentnek. */
 export const SCREEN_RUBRIC = 7;
 
+/** Videó is kell (Dani 2026-12-26). A 2026-12-26 előtti pontnál nincs `proof`: ott a kártya videóforrásai döntenek, amíg az app újra nem számolja. */
+const PROOF_SQL = (s: string) => `coalesce(${s}.facts->'stage'->>'proof', CASE WHEN g.trailer IS NOT NULL OR EXISTS (SELECT 1 FROM game_links gl WHERE gl.game_id = g.id AND gl.kind = 'trailer')
+    OR jsonb_path_exists(coalesce(g.store_check, '{}'), '$.items[*].*.trailer ? (@ != null)') THEN 'video' ELSE 'nincs' END) <> 'nincs'`;
+
 /** SQL-feltétel a `games g` táblára: a játék legutóbbi, levelezés nélküli pontja átment az első szűrésen. */
-export const SCOUT_PASSED_SQL = `coalesce((SELECT sf.prescreen = 'atment' AND sf.rubric_version >= ${SCREEN_RUBRIC} FROM publisher_scores sf
+export const SCOUT_PASSED_SQL = `coalesce((SELECT sf.prescreen = 'atment' AND sf.rubric_version >= ${SCREEN_RUBRIC} AND ${PROOF_SQL('sf')} FROM publisher_scores sf
     WHERE sf.game_id = g.id AND sf.thread_id IS NULL ORDER BY sf.created_at DESC LIMIT 1), false)`;
 
 /** Mikor ment át először a mostani szűrőn (a Ma „új talált játék” 7 napja innen számít: a pontozási sor hetekig is várhat, a talált dátum ezért nem jó). */
-export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_scores sp WHERE sp.game_id = g.id AND sp.thread_id IS NULL AND sp.prescreen = 'atment' AND sp.rubric_version >= ${SCREEN_RUBRIC})`;
+export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_scores sp WHERE sp.game_id = g.id AND sp.thread_id IS NULL AND sp.prescreen = 'atment' AND sp.rubric_version >= ${SCREEN_RUBRIC} AND ${PROOF_SQL('sp')})`;
 
 export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string };
 /** A kártya szövege. Pont nélkül vagy régi szabályú pontnál nem írunk számot. */
@@ -22,6 +26,7 @@ export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_ke
   const t = stageText(ps.stage);
   if (ps.prescreen === 'atment') return { state: 'atment', text: `${t} – átment` };
   if (ps.prescreen === 'nem_ment_at') return { state: 'nem_ment_at', text: `${t} – nem ment át (hiánytalan adattal sem érné el)` };
+  if (needsProof(ps.stage) && (ps.stage.prop ?? ps.stage.stageMin) >= ps.stage.threshold) return { state: 'elemzes', text: `Még elemzés alatt – ${t[0].toLowerCase()}${t.slice(1)}; a pontja elég, de nincs videó a játékról` };
   // arányos pont csak akkor van, ha a szükséges adatok legalább fele ismert; e nélkül a szám félrevezető lenne
   if (ps.stage.stage === 1 && (ps.stage.prop === null || ps.stage.prop === undefined)) return { state: 'elemzes', text: 'Még elemzés alatt – kevés a nyilvános adat' };
   return { state: 'elemzes', text: `Még elemzés alatt – ${t[0].toLowerCase()}${t.slice(1)}, még nem érte el` };

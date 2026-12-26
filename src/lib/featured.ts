@@ -150,7 +150,7 @@ export const RECENT_DAYS = 45;
 const recent = (all?: boolean) => (all ? '' : `AND t.last_message_at > now() - interval '${RECENT_DAYS} days'`);
 
 /**
- * A legutóbbi pont szálanként (nem rejtett levelezés). kiemelt = az előszűrésen elbukottak nélkül.
+ * A legutóbbi pont szálanként (nem rejtett levelezés). kiemelt = az előszűrésen elbukottak nélkül, és csak ha van gameplay-videó vagy megkapott build (Dani 2026-12-26).
  * all = a régebbi játékok is (Dani 2026-12-16: „a régi játékoknál is a Publisher Score jelenjen meg”) – az „Összes játék” oldal így mutat mindent.
  */
 export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; all?: boolean } = {}): Promise<FeaturedGame[]> {
@@ -161,7 +161,7 @@ export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; a
         FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL
        WHERE t.hidden_at IS NULL ${opts.all ? '' : `AND NOT EXISTS (SELECT 1 FROM lead_choices lc WHERE lc.thread_id = t.id AND lc.status NOT IN ('visszavonva', 'sikertelen'))`} ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
        ORDER BY s.thread_id, s.created_at DESC) x
-     ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at'` : ''}
+     ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at' AND NOT (coalesce(x.stage->>'stage', '1') = '1' AND coalesce(x.stage->>'proof', '') = 'nincs')` : ''}
      ORDER BY x.prescreen = 'nem_ment_at', (x.score_min + x.score_max) DESC, x.score_min DESC, x.created_at DESC
      ${opts.limit ? `LIMIT ${Math.max(1, Math.floor(opts.limit))}` : 'LIMIT 300'}`);
   const choices = opts.all ? await (await import('./lead-choice')).leadChoicesFor(rows.map((r) => r.thread_id)) : new Map<string, LeadState>();

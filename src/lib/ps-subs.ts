@@ -178,7 +178,12 @@ export function shownScore(min: number, max: number): number {
 }
 
 /** Lépés-adat a mentett pontból (facts.stage) – a kijelzéshez. */
-export type StageBrief = { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind };
+export type StageBrief = { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind; proof?: Proof };
+/** Mit láttunk eddig a játékból (első szűrés, Dani 2026-12-26): gameplay-videó, megkapott Steam- / Quest-build, mindkettő vagy semmi. Régi pontnál hiányzik (nem tudjuk). */
+export type Proof = 'video' | 'build' | 'mindketto' | 'nincs';
+/** Az első szűrésen csak az mehet át, akitől van gameplay-videó VAGY megkapott build; a többi „adat kell” – ez soha nem elutasítás. */
+export const needsProof = (st: StageBrief | null | undefined): boolean => st?.stage === 1 && st.proof === 'nincs';
+export const PROOF_TEXT = 'Nincs gameplay-videó és kipróbálható build – az egyik kell az átmenéshez.';
 /** Melyik határ érvényes az első szűrésnél: VR-játék, nem VR-játék, vagy még nem tudjuk a platformot (ilyenkor a nem VR-határ). */
 export type LimitKind = 'vr' | 'nem_vr' | 'ismeretlen';
 /**
