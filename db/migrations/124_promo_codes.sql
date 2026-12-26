@@ -1,4 +1,4 @@
--- Dani 2026-12-26 (Body Mind Games): a levélben kapott promókódot az app nem ismerte fel, ezért a válasz mégis buildet kért.
+-- Dani 2026-12-26 (Minta Stúdió): a levélben kapott promókódot az app nem ismerte fel, ezért a válasz mégis buildet kért.
 -- 1) A régi levelek, amelyekben névvel megadott kód állhat, újra átnézhetők (a kulcstár ismétlést nem vesz fel); a már átvett kulcsú levélhez nem nyúlunk.
 DELETE FROM qa_key_scans x USING mail_messages m
  WHERE m.id = x.message_id AND m.direction = 'in' AND x.added = 0

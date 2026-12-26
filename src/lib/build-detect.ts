@@ -98,7 +98,7 @@ export async function steamQuestBuildThreads(threadIds: string[]): Promise<Set<s
 }
 
 // ---------------------------------------------------------------------------------------------
-// PC-s játék (Dani 2026-12-26, L1FE: ON THE RUN: „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”)
+// PC-s játék (Dani 2026-12-26: „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”)
 // ---------------------------------------------------------------------------------------------
 /** VR-ra utaló jel. A „quest” szó önmagában nem az (side quest), a „Mr.” sem; mérve 104 valódi levelezésen (2026-12-26). */
 const VR_SIGN = /\b(?:pc|steam|ps)? ?vr ?2?\b|\bvirtual[ -]reality\b|\bmixed[ -]reality\b|\bxr\b|\bmeta[ -]quest\b|\bquest ?(?:[23]s?|pro|store|headsets?)\b|\b(?:on|for) (?:the )?quest\b|\boculus\b|\bhorizon (?:os|store)\b|\bsidequest(?:vr)?\b|\bheadsets?\b|\bvirtuális valóság/i;
@@ -124,7 +124,7 @@ export async function pcOnlyThreads(threadIds: string[]): Promise<Set<string>> {
 export const PC_QUEST_ERROR = 'PC-s játék: Quest-buildet / -kulcsot ne kérj, csak Steam-kulcsot vagy Steam Playtestet';
 
 // ---------------------------------------------------------------------------------------------
-// Már kaptunk kódot / kulcsot (Dani 2026-12-26, Body Mind Games: „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”)
+// Már kaptunk kódot / kulcsot (Dani 2026-12-26, Minta Stúdió: „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”)
 // ---------------------------------------------------------------------------------------------
 /** A partner leveleiben kapott kódok / kulcsok platformja és szűk (kitakart) szövegkörnyezete – ebből látszik, MELYIK játékhoz szól. A kód maga nincs benne. */
 export async function receivedKeys(threadIds: string[]): Promise<Map<string, { platform: string; text: string }[]>> {

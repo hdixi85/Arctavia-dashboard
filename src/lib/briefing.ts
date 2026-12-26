@@ -134,7 +134,7 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
   const incomplete = guarded ? incompleteParts(guarded) : [];
   // Dani 2026-12-26: PC-s játéknál a Quest-build kérése hibás válasz – a Claude újraírja (mint a kitöltetlen részt)
   if (guarded && asksQuest(guarded) && (await pcOnlyThreads([threadId])).has(threadId)) incomplete.push(PC_QUEST_ERROR);
-  // Dani 2026-12-26 (Body Mind Games): kaptunk promókódot, a válasz mégis buildet kért, és a kódot nem is említette
+  // Dani 2026-12-26 (Minta Stúdió): kaptunk promókódot, a válasz mégis buildet kért, és a kódot nem is említette
   if (guarded && await ignoresReceivedKey(threadId, guarded)) incomplete.push(KEY_IGNORED_ERROR);
   const reply = incomplete.length ? '' : guarded;
   if (incomplete.length) {

@@ -1,5 +1,5 @@
 /**
- * Csak HTML-ben érkezett levél → olvasható szöveg (2026-12-26, Body Mind Games képernyőkép: „Founder &amp; Lead Developer”, sortörések nélkül egybefolyva).
+ * Csak HTML-ben érkezett levél → olvasható szöveg (2026-12-26, Minta Stúdió képernyőkép: „Founder &amp; Lead Developer”, sortörések nélkül egybefolyva).
  * A sortörések és a bekezdések megmaradnak, a linkek címe a szöveg után < > között (mint a sima szöveges leveleknél – különben a videó / bolti link elveszne).
  */
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', euro: '€', pound: '£', copy: '©', reg: '®', trade: '™', bull: '•', middot: '·' };

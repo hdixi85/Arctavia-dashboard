@@ -11,12 +11,12 @@ import { importKeysFromMail } from '@/lib/qa-key-import';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
-/** Dani 2026-12-26 (Body Mind Games): „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”. A kód itt kitalált. */
+/** Dani 2026-12-26 (Sample Studio): „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”. A kód itt kitalált. */
 const CODE = 'PITCH-A1B2C3';
-const MAIL = `Our next title, *Shoot 'Em Beats*, is a VR/MR rhythm shooter.\r\n\r\nFeel free to use the Meta Store promo code *${CODE}* to try Groovy\r\nLabs.\r\n\r\nWould you be open to a short introductory call?`;
+const MAIL = `Our next title, *Sample Shooter*, is a VR/MR rhythm shooter.\r\n\r\nFeel free to use the Meta Store promo code *${CODE}* to try Sample\r\nBeats.\r\n\r\nWould you be open to a short introductory call?`;
 /** a képernyőképen lévő válasz lényege */
-const SENT = "Hi Marek,\n\nThank you for introducing Body Mind Games. Which of your titles is the strongest one to start with, and if Shoot 'Em Beats is already playable, could you share a Quest build (a key or a release channel invite to info@arctavia.games) with its planned release window and price?\n\nBest,\nDani";
-const GOOD = "Hi Marek,\n\nThank you for introducing Body Mind Games and for the Meta Store promo code. Our team will use it to try Groovy Labs first. If Shoot 'Em Beats already has a playable Quest build, we would be happy to look at it after that.\n\nBest,\nDani";
+const SENT = "Hi Alex,\n\nThank you for introducing Sample Studio. Which of your titles is the strongest one to start with, and if Sample Shooter is already playable, could you share a Quest build (a key or a release channel invite to info@arctavia.games) with its planned release window and price?\n\nBest,\nDani";
+const GOOD = "Hi Alex,\n\nThank you for introducing Sample Studio and for the Meta Store promo code. Our team will use it to try Sample Beats first. If Sample Shooter already has a playable Quest build, we would be happy to look at it after that.\n\nBest,\nDani";
 
 describe('promókód felismerése', () => {
   it.each([[MAIL, CODE, 'Quest'], [`Here is your Steam key: AB12CD34EF`, 'AB12CD34EF', 'Steam'], ['Redeem code – VRPLAY2026 on the Quest store', 'VRPLAY2026', 'Quest'],
@@ -44,7 +44,7 @@ describe('levelezésben', () => {
     await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await migrate(false); await seed(false);
     keyId = (await createIngestKey((await q1<{ id: string }>(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`))!.id, 'teszt')).id;
     t = (await q1<typeof t>(`SELECT t.id, t.provider_thread_id AS ptid, t.game_id, (SELECT provider_message_id FROM mail_messages WHERE id = t.last_inbound_id) AS last FROM mail_threads t WHERE t.subject ILIKE '%Publishing pitch: Lantern%'`))!;
-    if (!t.game_id) { t.game_id = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Groovy Labs', 'groovy labs') RETURNING id`))!.id; await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [t.id, t.game_id]); }
+    if (!t.game_id) { t.game_id = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Sample Beats', 'sample beats') RETURNING id`))!.id; await q(`UPDATE mail_threads SET game_id = $2 WHERE id = $1`, [t.id, t.game_id]); }
     await q(`UPDATE mail_messages SET body_text = $2 WHERE thread_id = $1 AND direction = 'in'`, [t.id, MAIL]);
   }, 30000);
   afterAll(closePool);
@@ -56,7 +56,7 @@ describe('levelezésben', () => {
   it('a Claude tudja, hogy van kód és melyik játékhoz (a kód nélkül); a képernyőképen lévő választ az app visszadobja, a javított átmegy', async () => {
     const p = (await pend())!;
     expect(p).toMatchObject({ steamOrQuestBuild: true, receivedKeys: [{ platform: 'Quest' }] });
-    expect(p.receivedKeys![0].text).toContain('to try Groovy Labs');
+    expect(p.receivedKeys![0].text).toContain('to try Sample Beats');
     expect(JSON.stringify(p)).not.toContain(CODE);
     const r = await send(SENT);
     expect(r.ok).toBe(false);
@@ -86,8 +86,8 @@ describe('levelezésben', () => {
 
 describe('csak HTML-ben érkezett levél', () => {
   it('sortörések, HTML-jelek és linkek megmaradnak; a stílus és a kód nem kerül bele', () => {
-    const t = htmlToText('<html><head><style>p{color:red}</style></head><body><p>Hi&nbsp;Dani,</p><p>Best regards,<br>Marek<br/>Founder &amp; Lead</p><ul><li><a href="https://vimeo.com/u/pitch?a=1&amp;b=2">Pitch video</a></li></ul><a href="https://x.example/">x.example</a><a href="mailto:a@b.c">a@b.c</a></body></html>');
-    expect(t).toBe('Hi Dani,\n\nBest regards,\nMarek\nFounder & Lead\n\n- Pitch video <https://vimeo.com/u/pitch?a=1&b=2>\nx.example a@b.c');
+    const t = htmlToText('<html><head><style>p{color:red}</style></head><body><p>Hi&nbsp;Dani,</p><p>Best regards,<br>Alex<br/>Founder &amp; Lead</p><ul><li><a href="https://vimeo.com/u/pitch?a=1&amp;b=2">Pitch video</a></li></ul><a href="https://x.example/">x.example</a><a href="mailto:a@b.c">a@b.c</a></body></html>');
+    expect(t).toBe('Hi Dani,\n\nBest regards,\nAlex\nFounder & Lead\n\n- Pitch video <https://vimeo.com/u/pitch?a=1&b=2>\nx.example a@b.c');
   });
   it('ismeretlen és hibás jelölés nem okoz hibát', () => expect(decodeEntities('A &foo; &#233; &#x27; &amp;lt; &#xD800; R&D')).toBe("A &foo; é ' &lt;  R&D"));
 });

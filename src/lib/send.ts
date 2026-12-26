@@ -56,7 +56,7 @@ export async function sendConfigProblems(): Promise<ConfigProblem[]> {
 }
 
 /** A tervezet a szál legutolsó állapotára épül-e. Válasznál: az utolsó levél a megválaszolt bejövő; utánkövetésnél: a saját utolsó levelünk. */
-// 2026-12-26 (Body Mind Games): a „last” az utolsó ÉRDEMI levél – a csak csapatnak szóló belső továbbítás nem avultatja el a tervezetet (internal-out.ts)
+// 2026-12-26 (Minta Stúdió): a „last” az utolsó ÉRDEMI levél – a csak csapatnak szóló belső továbbítás nem avultatja el a tervezetet (internal-out.ts)
 function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: { last_message_id: string | null; last_inbound_id: string | null }): boolean {
   if (d.source === 'utankovetes') return !!t.last_message_id && d.reply_to_message_id === t.last_message_id;
   // QA 2. rész (2026-12-20): a tesztelés utáni visszajelzés a saját utolsó levelünkre épülhet (a „kipróbáljuk” után) – friss, ha azóta semmi nem jött

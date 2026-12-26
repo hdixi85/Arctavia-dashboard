@@ -54,7 +54,6 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
       <div className="tiny" data-testid="proj-score">
         <b>Projekt-pont:</b>{' '}
         <span className={`badge ${pr.recommend ? 'b-ok' : 'b-muted'}`} data-testid="proj-points">{pr.total}/{pr.of}</span>
-        {' '}{pr.recommend ? `ajánlott (${pr.threshold} vagy felette)` : `${pr.threshold} alatt – nem ajánlott`}
         {pr.missing > 0 && <span className="muted"> · nincs adat: {pr.missing} pontnyi szempont</span>}
       </div>
       <details className="tiny" data-testid="proj-breakdown"><summary>Miből jön a Projekt-pont?</summary>

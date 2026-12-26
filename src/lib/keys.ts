@@ -44,7 +44,7 @@ export function detectKeysWithContext(text: string, opts: { quoted?: boolean } =
 }
 
 /**
- * Névvel megadott promó- / beváltókód bármilyen formában (Dani 2026-12-26, Body Mind Games: „Meta Store promo code *PITCH-A1B2C3* to try Groovy Labs” –
+ * Névvel megadott promó- / beváltókód bármilyen formában (Dani 2026-12-26, Minta Stúdió: „Meta Store promo code *PITCH-A1B2C3* to try Sample Beats” –
  * „kaptunk promo kodot de megis quest buildet kerunk”). Itt a kód alakja nem elég: közvetlenül előtte kell állnia, hogy mi az, és a mondatnak játék kipróbálásáról kell szólnia
  * (webshop-kedvezmény, belépési / ellenőrző kód nem játék-kulcs). A kódban kell betű és szám is.
  */

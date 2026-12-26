@@ -2,7 +2,7 @@ import { q } from './db';
 import { type FeaturedVideo, videoFromUrl, videoKey, vimeoSrc } from './featured';
 
 /**
- * A levélben kapott Vimeo-linkek (Dani 2026-12-25, Body Mind Games: „nem vetted ki a videót”).
+ * A levélben kapott Vimeo-linkek (Dani 2026-12-25, Minta Stúdió: „nem vetted ki a videót”).
  *  - A névvel megadott link (vimeo.com/user123/nev) a videó nyilvános oldalára irányít; onnan jön a számos azonosító, a cím és a borítókép.
  *  - Ha a feltöltő letiltotta a beágyazást, azt tiszteletben tartjuk: az appban borítókép + link jelenik meg.
  * Csak a vimeo.com-ot és a player.vimeo.com-ot kéri, nyíltan megnevezi magát; elutasításnál (403 / 429) legközelebb próbálja újra, megkerülés nincs.
