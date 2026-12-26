@@ -1798,7 +1798,7 @@ try {
   const projTxt = (await sa.locator('[data-testid=proj-score]').textContent().catch(() => '')) ?? '';
   const badge = (await sa.locator('[data-testid=featured-score]').textContent().catch(() => '')) ?? '';
   check('Projektkereső-kártya: Projekt-pont (x/100) a kártyán és a kép sarkában, részletezés szempontonként; a Publisher Score első szűrése alatta',
-    /Projekt-pont:\s*\d+\/100/.test(projTxt) && /^\d+\/100$/.test(badge.trim()) && projTxt.includes(badge.trim()) && await sa.locator('[data-testid=proj-breakdown]').isVisible()
+    /Projekt-pont:\s*\d+\/100/.test(projTxt) && !projTxt.includes('ajánlott') && /^\d+\/100$/.test(badge.trim()) && projTxt.includes(badge.trim()) && await sa.locator('[data-testid=proj-breakdown]').isVisible()
     && /Publisher Score \(első szűrés\)/.test((await sa.locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? ''), `${projTxt} | ${badge}`);
   await sa.locator('[data-testid=proj-breakdown] summary').click();
   const vrRow = (await sa.locator('[data-testid=proj-c-vr]').textContent().catch(() => '')) ?? '';

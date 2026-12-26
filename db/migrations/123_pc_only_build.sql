@@ -1,4 +1,4 @@
--- Dani 2026-12-26 (L1FE: ON THE RUN): PC-s játéknál nem kérünk Quest-buildet. Az el nem küldött, kézzel nem átírt tervezet, amely Questet említ, egyszer újra a chathez kerül:
+-- Dani 2026-12-26: PC-s játéknál nem kérünk Quest-buildet. Az el nem küldött, kézzel nem átírt tervezet, amely Questet említ, egyszer újra a chathez kerül:
 -- csak ezeket írjuk újra (nem minden tervezetet), hogy a Claude-keret ne fogyjon feleslegesen. A PC-s / VR besorolást az app és a chat dönti el.
 UPDATE briefing_items b SET data = b.data || '{"replyIncomplete": ["Quest-build kérése – PC-s játéknál csak Steam"]}'::jsonb
   FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
