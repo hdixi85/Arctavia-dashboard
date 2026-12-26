@@ -5,7 +5,7 @@ import { api } from '@/components/api';
 
 const LABEL: Record<string, string> = { triage: 'Levelek osztályozása + választervezet', osszefoglalo: 'Levél-összefoglaló', jatek_adatlap: 'Játékadatlap (levélből)', jatek_allapot: 'Játék állapota',
   ertekeles: 'Üzleti értékelés', kovetes: 'Projektkövetés', followup: 'Utánkövetés', store_ertekeles: 'Store-link értékelés', spam_ellenorzes: 'Spam-ellenőrzés', attekintes: 'Vezetői áttekintés',
-  topics: 'Témák', meeting: 'Meeting', van_uj: '„Van új?”', piacelemzes: 'Piacelemzés', influencer_kereses: 'Influencer-kereső', creator_megkereses: 'Creator-megkeresés', kampany_tartalom: 'Kampánytartalom' };
+  topics: 'Témák', meeting: 'Meeting', van_uj: 'Új levelek összefoglalója', piacelemzes: 'Piacelemzés', influencer_kereses: 'Influencer-kereső', creator_megkereses: 'Creator-megkeresés', kampany_tartalom: 'Kampánytartalom' };
 
 /** AI-költségvédelem: havi keret, vészfék, költés célonként. */
 export function AiBudget({ isAdmin, budget, spent, pausedUntil, rows }: { isAdmin: boolean; budget: number; spent: number; pausedUntil: string | null;

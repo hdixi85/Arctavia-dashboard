@@ -15,11 +15,20 @@ export function SettingsHashTab() {
   const path = usePathname();
   const sp = useSearchParams();
   useEffect(() => {
-    const hash = window.location.hash.replace(/^#/, '');
-    const want = HASH_TAB[hash];
-    const cur = sp.get('f') ?? 'altalanos';
-    if (want && want !== cur) router.replace(`${path}?f=${want}#${hash}`);
-    else if (hash) document.getElementById(hash)?.scrollIntoView();
+    const go = () => {
+      const hash = window.location.hash.replace(/^#/, '');
+      const want = HASH_TAB[hash];
+      if (want && want !== (sp.get('f') ?? 'altalanos')) { router.replace(`${path}?f=${want}#${hash}`); return; }
+      const el = hash ? document.getElementById(hash) : null;
+      if (el instanceof HTMLDetailsElement) el.open = true;   // az összecsukott szakasz a rá mutató linkre kinyílik
+      el?.scrollIntoView();
+    };
+    go();
+    // ugyanezen az oldalon lévő #horgony-link (pl. „Mi fut most?”): a Next.js ilyenkor nem küld hashchange eseményt, ezért a koppintást figyeljük
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const click = (e: MouseEvent) => { if ((e.target as Element | null)?.closest?.('a[href*="#"]')) { clearTimeout(t); t = setTimeout(go, 150); } };
+    document.addEventListener('click', click); window.addEventListener('hashchange', go);
+    return () => { clearTimeout(t); document.removeEventListener('click', click); window.removeEventListener('hashchange', go); };
   }, [path, router, sp]);
   return null;
 }

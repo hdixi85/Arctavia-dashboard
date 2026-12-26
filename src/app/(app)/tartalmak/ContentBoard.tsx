@@ -131,11 +131,6 @@ export function ContentBoard({ posts, status, games, filter, edit, admin, social
   };
   return (
     <div className="stack" data-testid="content">
-      <div className="row" style={{ gap: 6 }}>
-        <span className="chip2 on" data-testid="content-view-list">Lista</span>
-        <Link href="/tartalmak/kimutatas" className="chip2" data-testid="content-view-stats">📊 Kimutatás</Link>
-        {social !== null && <Link href="/tartalmak/social" className="chip2" data-testid="content-view-social">💬 Social Inbox{social > 0 ? ` (${social})` : ''}</Link>}
-      </div>
       <div className="tiny muted">A kiment tartalmak listája. A számok csak a platform hivatalos adatából vagy kézi beírásból jönnek – amit nem tudunk, az „—”, nem nulla. Innen semmi nem kerül ki a platformokra.</div>
       {msg && <div className={`card small ${msg.ok ? '' : 'b-bad'}`} role="status" data-testid="content-msg">{msg.text}</div>}
 

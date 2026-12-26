@@ -15,7 +15,7 @@ export type Outcome = { ok: boolean; status: string; code?: string; message: str
 
 const REASON: Record<string, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
-  frissult_szal: 'A szálba a tervezet óta új levél érkezett',
+  frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',

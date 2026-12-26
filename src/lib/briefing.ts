@@ -1,3 +1,4 @@
+import { isInternalOut, lastRealMessage } from './internal-out';
 import { asksQuest, PC_QUEST_ERROR, pcOnlyThreads } from './build-detect';
 import { runBriefingItem } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
@@ -6,7 +7,6 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
-import { isTeamAddress, normEmail } from './email';
 import { CLEAR_PENDING, defaultRecipients, type MessageRow, syncInbox } from './inbox';
 import { incompleteParts } from './placeholders';
 import { getSendConfig } from './settings';
@@ -68,8 +68,8 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél, ha a levelezés utolsó levele a miénk (pl. „kipróbáljuk”), és az a visszajelzés
     // előtt ment ki, a tervezet arra épül (mint az emlékeztető) – különben a küldés „új levél érkezett” miatt tiltva maradna. Címzett: a partner (lastIn).
     const fbAt = (await c.query<{ at: string | null }>(`SELECT max(created_at) AS at FROM qa_feedback WHERE thread_id = $1 AND status = 'var'`, [threadId])).rows[0]?.at ?? null;
-    const fbTarget = fbAt ? (await c.query<{ id: string }>(`SELECT m.id FROM mail_threads t JOIN mail_messages m ON m.id = t.last_message_id
-        WHERE t.id = $1 AND m.direction = 'out' AND t.last_message_id IS DISTINCT FROM t.last_inbound_id AND m.sent_at <= $2`, [threadId, fbAt])).rows[0]?.id ?? null : null;
+    const fbTarget = fbAt ? (await c.query<{ id: string }>(`SELECT m.id FROM mail_messages m WHERE m.id = $1 AND m.direction = 'out' AND m.sent_at <= $2`,
+        [await lastRealMessage(threadId, cfg.fromAddress, c), fbAt])).rows[0]?.id ?? null : null;   // belső továbbításra nem épülhet (2026-12-26)
     if (d) {
       const v = d.version + 1;
       // 2026-12-15 (Battle Chicks): az átírt tervezet eddig a régi levélre és a régi címzettekre szólt → a küldés „elavult” miatt tiltva maradt.
@@ -96,11 +96,10 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     // 2026-12-17: amíg a chat dolgozott, válaszoltunk (pl. a Gmailből), vagy ember lezárta a levelezést → nem nyitjuk újra, nem készül új tervezet
     // 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás (az info@-ról) nem válasz (PR #90) – különben a chat válasza minden futásban elveszne
     // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél a visszajelzés létrejötte ELŐTT küldött levelünk (pl. „kipróbáljuk”) nem válasz rá
-    const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[] }>(
-      `SELECT from_addr, to_addrs, cc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)`,
+    const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[] }>(
+      `SELECT from_addr, to_addrs, cc_addrs, bcc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)`,
       [threadId, lastIn.sent_at, fbAt])).rows : [];
-    const realReply = outs.some((m) => { const rc = [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])];
-      return !(normEmail(m.from_addr) === normEmail(cfg.fromAddress) && rc.length > 0 && rc.every((a) => isTeamAddress(a))); });
+    const realReply = outs.some((m) => !isInternalOut({ ...m, direction: 'out' }, cfg.fromAddress));
     if (realReply || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
     const ins = await c.query<{ id: string }>(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, cc_addrs, reply_all, source, tags)
@@ -208,9 +207,10 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
 
 
 /** „Van új?”: előbb szinkron, aztán az olvasatlan, válaszra váró szálak (legfeljebb 12) – párhuzamosan, 3-asával. */
-export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string; external?: boolean }> {
+export async function buildBriefing(userId: string): Promise<{ id: string; items: BriefItem[]; headline: string; skipped: number; aiPaused?: string; syncError?: string; external?: boolean; newMessages?: number; busy?: boolean }> {
   let syncError: string | undefined;
-  try { await syncInbox(); } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
+  let sync: { newMessages?: number; busy?: boolean } = {};
+  try { const r = await syncInbox(); sync = { newMessages: r.newMessages, busy: r.busy }; } catch (e) { syncError = (e as Error).message.slice(0, 200); /* a szinkron hibája ne akadályozza az összefoglalót, de jelezzük */ }
   const rows = await q<{ id: string }>(`SELECT t.id FROM mail_threads t WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.unread AND t.state = 'valaszra_var' AND NOT t.internal
     ORDER BY t.last_message_at DESC LIMIT $1`, [MAX_ITEMS + 1]);
   const ids = rows.slice(0, MAX_ITEMS).map((r) => r.id);
@@ -219,13 +219,13 @@ export async function buildBriefing(userId: string): Promise<{ id: string; items
   if (externalActive()) {
     // külső AI mód: az összefoglalót a chat írja (reggel magától, vagy ha a chatben szólsz) – itt csak a postafiók frissül
     const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'Postafiók frissítve', ids]);
-    return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), external: true, syncError };
+    return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), external: true, syncError, ...sync };
   }
   if (aiProvider().name !== 'demo') {
     const gate = await aiGate('van_uj');
     if (!gate.ok) {
       const b0 = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, 'AI nélkül frissítve', ids]);
-      return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), aiPaused: gate.message, syncError };
+      return { id: b0!.id, items: [], headline: '', skipped: Math.max(0, rows.length - MAX_ITEMS), aiPaused: gate.message, syncError, ...sync };
     }
   }
   const items: BriefItem[] = [];
@@ -239,7 +239,7 @@ export async function buildBriefing(userId: string): Promise<{ id: string; items
   const headline = items.length ? `${items.length} új olvasatlan levél, ${projects} projektről.` : 'Nincs új, válaszra váró olvasatlan levél.';
   const b = await q1<{ id: string }>(`INSERT INTO briefings (created_by, headline, thread_ids) VALUES ($1,$2,$3) RETURNING id`, [userId, headline, items.map((x) => x.threadId)]);
   await audit({ userId, action: 'briefing_built', entityType: 'briefing', entityId: b!.id, details: { items: items.length } });
-  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS), syncError };
+  return { id: b!.id, items, headline, skipped: Math.max(0, rows.length - MAX_ITEMS), syncError, ...sync };
 }
 
 /** A Ma oldal „Van új?” táblázata – ÉLŐ, a postafiók aktuális állapota szerint (nem csak a gombnyomáskori pillanatkép):

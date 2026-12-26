@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
-import { hubTabs } from '@/components/HubTabs';
+import { projectTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { hasArea, isAdmin, isQaManager } from '@/lib/permissions';
@@ -58,7 +58,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     : 'éles – kiosztáskor (kulcsnál a kiadáskor) a főüzenet a beállított csatornába megy, és a tesztelőt @-tal megjelölöm.';
   return (
     <>
-      <TopBar title="Tesztelés" tabs={hubTabs('teszteles', hasArea(u, 'projektek'), true)} />
+      <TopBar title="Tesztelés" tabs={projectTabs(u, 'teszteles')} />
       <div className="stack">
       <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />
       <QaBoard inbox={JSON.parse(JSON.stringify(inbox))} testers={testers} games={games} keys={JSON.parse(JSON.stringify(keys))} admin={isAdmin(u)}
