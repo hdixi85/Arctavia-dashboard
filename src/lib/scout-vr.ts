@@ -245,10 +245,11 @@ async function saveScoutPoints(id: string, dims: unknown): Promise<ScoutPoints> 
  */
 export async function rescoreScoutDue(limit = 10): Promise<number> {
   const due = await q<{ id: string; sid: string }>(`SELECT g.id, s.id AS sid FROM games g
-      JOIN LATERAL (SELECT id, rubric_version, ai_input IS NOT NULL AS has_input, created_at, rescored_at FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) s ON s.has_input
+      JOIN LATERAL (SELECT id, rubric_version, ai_input IS NOT NULL AS has_input, created_at, rescored_at, facts->'stage'->>'proof' AS proof FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) s ON s.has_input
       WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel' AND s.rubric_version >= ${CHAT_INPUT_VERSION}
         AND ((s.rubric_version < ${RUBRIC_VERSION} AND s.rescored_at IS NULL)
           OR EXISTS (SELECT 1 FROM app_settings x WHERE x.key IN ('publisher_score.settings', 'publisher_score.recalc') AND x.updated_at > greatest(s.created_at, s.rescored_at))
+          OR (s.proof = 'nincs' AND g.trailer IS NOT NULL AND g.trailer_at > greatest(s.created_at, s.rescored_at))
           OR EXISTS (SELECT 1 FROM sales_imports i WHERE i.loaded_at > greatest(s.created_at, s.rescored_at)))
       ORDER BY s.created_at LIMIT $1`, [limit]);
   let n = 0;

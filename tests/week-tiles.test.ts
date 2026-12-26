@@ -22,8 +22,8 @@ async function game(name: string, o: { origin?: string; platforms?: string[]; da
     VALUES ($1, lower($1), $2, 'vr', $3, 'felderitve', 'Stúdió', $4, now() - make_interval(days => $5)) RETURNING id`,
     [name, o.platforms ?? ['Quest'], o.origin ?? 'scout', o.decision ?? null, o.daysAgo ?? 1]))!.id;
   if (o.merged) await q(`UPDATE games SET merged_into = (SELECT id FROM games WHERE id <> $1 LIMIT 1) WHERE id = $1`, [id]);
-  if (o.passed !== null) await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, created_at)
-    VALUES ($1, 'wt', $2, '{}', 40, 70, 60, $3, 'chat', $4, now() - make_interval(days => $5))`, [id, name, o.screen ?? 'atment', o.rubric ?? 7, o.passed ?? o.daysAgo ?? 1]);
+  if (o.passed !== null) await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, created_at, facts)
+    VALUES ($1, 'wt', $2, '{}', 40, 70, 60, $3, 'chat', $4, now() - make_interval(days => $5), '{"stage":{"proof":"video"}}')`, [id, name, o.screen ?? 'atment', o.rubric ?? 7, o.passed ?? o.daysAgo ?? 1]);
   return id;
 }
 async function search(o: { kind?: string; demo?: boolean } = {}) {
@@ -47,7 +47,7 @@ describe('Ma – utolsó 7 nap csemposor', () => {
     await game('WT Régi szabály', { rubric: 6 });
     await game('WT Rég talált, most ment át', { daysAgo: 40, passed: 1 });
     const back = await game('WT Rég átment, újraszámolva', { daysAgo: 40, passed: 20 });
-    await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version) VALUES ($1, 'wt2', 'x', '{}', 41, 71, 60, 'atment', 'app', 7)`, [back]);
+    await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, facts) VALUES ($1, 'wt2', 'x', '{}', 41, 71, 60, 'atment', 'app', 7, '{"stage":{"proof":"video"}}')`, [back]);
     const lost = await game('WT Már nem megy át', { passed: 2 });
     await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version) VALUES ($1, 'wt2', 'x', '{}', 10, 71, 60, 'adat_kell', 'app', 7)`, [lost]);
     expect(await titles('ujjatek')).toEqual(['WT Rég talált, most ment át']);

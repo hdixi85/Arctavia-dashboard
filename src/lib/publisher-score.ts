@@ -18,8 +18,10 @@ import { quoteFound } from './tracking';
 import {
   computeStaged, creatorRating, type LimitKind, type StageBrief, dimRating, dimSource, emptySub, expectedScore, isDated, materialsRating, pctRating, platformRating, replyRating, storeStateRating, SUB_DEFS,
   type PlatformTag, type Stage, type StoreState, type Sub, type ScoutPoints,
+  needsProof, type Proof,
 } from './ps-subs';
 import { buildState, type BuildState } from './build-detect';
+import { gameProof, threadProof } from './ps-proof';
 
 /**
  * V1.8 9. – Publisher Score.
@@ -321,7 +323,7 @@ export type Facts = {
   megterules?: { stage: 'penzugy' | 'becsles' | 'f2p' | null; why: string; ratings?: { pesszimista: number | null; alap: number | null; optimista: number | null } };
   minoseg?: { qa: boolean; reports: number; critical: number; why: string };
   /** 4: a lépcső szerinti eredmény (első szűrés / félúti ellenőrzés) */
-  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind };
+  stage?: { stage: Stage; stageMin: number; stageMax: number; available: number; threshold: number; prop?: number | null; limit?: LimitKind; proof?: Proof };
   /** BIZALMAS (csak admin látja): saját kalibráció és a becsült számok */
   own?: { store: Store | null; ownGames: number; ratioMin: number | null; ratioMed: number | null; ratioMax: number | null; anchors: Partial<Record<AnchorKey, number | null>>;
     /** becsült eladás hasonló játékonként (értékelésszám × arány) */
@@ -749,8 +751,10 @@ async function buildScore(target: ScoreTarget, it: ScoreBody, texts: { store: st
   // a felderített játék eleve VR-listáról jön (platform_group = 'vr'): ott a VR-határ érvényes akkor is, ha a bolti adat még hiányzik
   const limit = limitOf(info.listed_vr ? [...tags, 'vr'] : tags, der.dims.platform);
   const st = stage === 2 ? computeStaged(der.dims, DIMS, 2, s.midpoint) : computeStaged(der.dims, DIMS, 1, limit === 'vr' ? s.prescreen : s.prescreenNonVr, s.prescreen);
-  const sc = { scoreMin: st.scoreMin, scoreMax: st.scoreMax, complete: st.complete, prescreen: st.prescreen };
-  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop, ...(stage === 1 ? { limit } : {}) };
+  // videó vagy megkapott build nélkül nincs átmenés, bármennyi a pont (Dani 2026-12-26: „Eleg az egyik”); az elutasítás szabálya nem változik
+  const proof = stage === 1 ? (ids.thread ? await threadProof(ids.thread) : await gameProof(ids.game!)) : undefined;
+  const sc = { scoreMin: st.scoreMin, scoreMax: st.scoreMax, complete: st.complete, prescreen: st.prescreen === 'atment' && proof === 'nincs' ? 'adat_kell' as const : st.prescreen };
+  der.facts.stage = { stage, stageMin: st.stageMin, stageMax: st.stageMax, available: st.available, threshold: st.threshold, prop: st.prop, ...(stage === 1 ? { limit, proof } : {}) };
   const trust = computeTrust(der.dims, { storeAgeDays: info.store_days === null ? null : Number(info.store_days), mailAgeDays: info.mail_days === null ? null : Number(info.mail_days), conflicts: conflicts.length });
   const au = automation ? computeScore(automation, s.automationMin, AUTO_DIMS) : null;
   const allText = all.join('\n');
@@ -828,7 +832,7 @@ function sameScore(last: LastScore, b: NonNullable<Awaited<ReturnType<typeof bui
     && (last.automation_min === null ? null : Number(last.automation_min)) === (b.au?.scoreMin ?? null)
     && DIMS.every((d) => last.dims[d.key]?.rating === b.dims[d.key].rating && last.dims[d.key]?.source === b.dims[d.key].source
       && JSON.stringify((last.dims[d.key]?.subs ?? []).map((x) => [x.rating, x.source])) === JSON.stringify((b.dims[d.key].subs ?? []).map((x) => [x.rating, x.source])))
-    && ['stage', 'stageMin', 'stageMax', 'threshold', 'prop', 'limit'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
+    && ['stage', 'stageMin', 'stageMax', 'threshold', 'prop', 'limit', 'proof'].every((k) => (last.facts?.stage as Record<string, unknown> | undefined)?.[k] === (b.facts.stage as Record<string, unknown> | undefined)?.[k])
     && JSON.stringify((last.facts?.peers?.used ?? []).map((x) => x.id)) === JSON.stringify((b.facts.peers?.used ?? []).map((x) => x.id))
     && JSON.stringify(last.facts?.own?.peerSales ?? null) === JSON.stringify(b.facts.own?.peerSales ?? null)
     && JSON.stringify(last.overrides ?? {}) === JSON.stringify(ov);
@@ -863,7 +867,7 @@ export async function rescoreGame(gameId: string, storeText: string, basisKey: s
 /** Worker: azok a pontozott szálak, ahol a QA, a pénzügyi számítás (a marketingnapló is) vagy a beállítás frissebb az utolsó értékelésnél. */
 export async function rescoreDue(limit = 10): Promise<number> {
   const due = await q<{ id: string }>(
-    `SELECT t.id FROM mail_threads t JOIN LATERAL (SELECT greatest(s.created_at, s.rescored_at) AS created_at, s.ai_input IS NOT NULL AS v2 FROM publisher_scores s WHERE s.thread_id = t.id ORDER BY s.created_at DESC LIMIT 1) s ON s.v2
+    `SELECT t.id FROM mail_threads t JOIN LATERAL (SELECT greatest(s.created_at, s.rescored_at) AS created_at, s.ai_input IS NOT NULL AS v2, s.facts->'stage'->>'proof' AS proof FROM publisher_scores s WHERE s.thread_id = t.id ORDER BY s.created_at DESC LIMIT 1) s ON s.v2
       WHERE t.hidden_at IS NULL AND (
         EXISTS (SELECT 1 FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = t.game_id AND greatest(r.created_at, a.updated_at) > s.created_at)
         OR EXISTS (SELECT 1 FROM game_finance_versions f WHERE f.game_id = t.game_id AND f.created_at > s.created_at)
@@ -874,6 +878,10 @@ export async function rescoreDue(limit = 10): Promise<number> {
         -- 2026-12-20 (átnézés): utólag előkerült bolti trailer (fillMissingTrailers) – a „bolti anyagok” részpont frissüljön
         OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.store_check->'items') = 'array' THEN t.store_check->'items' ELSE '[]'::jsonb END) it
                     WHERE nullif(coalesce(it->'steam'->>'trailerAt', it->'quest'->>'trailerAt'), '')::timestamptz > s.created_at)
+        -- 2026-12-26: utólag előkerült videó vagy kulcs – aki emiatt nem ment át, azt nézzük újra
+        OR (s.proof = 'nincs' AND (EXISTS (SELECT 1 FROM game_keys k WHERE k.game_id = t.game_id AND k.created_at > s.created_at)
+          OR EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = t.game_id AND l.kind = 'trailer' AND l.created_at > s.created_at)
+          OR EXISTS (SELECT 1 FROM games g WHERE g.id = t.game_id AND g.trailer IS NOT NULL AND g.trailer_at > s.created_at)))
         OR EXISTS (SELECT 1 FROM steam_fin_runs r WHERE r.kind IN ('sync', 'wishlist') AND r.ok AND r.finished_at > s.created_at AND r.rows_loaded > 0))
       LIMIT $1`, [limit]);
   let n = 0;
@@ -1069,7 +1077,7 @@ export async function scoresForChat() {
     howTo: [
       'Minden szálnál (threads) olvasd el a context mezőt (levelek, pitch deck, store-adat a <data> részben, korábbi döntéseink), és add meg az alábbiakat.',
       '4. szabályverzió: minden szempont részpontokra bomlik (dimensions[].subs). A legtöbb részpontot az app ADATBÓL számolja (hivatalos bolti számok, saját adataink, emberi QA, a levelezésünk) – a te pontod csak ott számít, ahol adat nincs, és legfeljebb 7.',
-      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, és az ismert adatokból arányosan számol, ha legalább a felük megvan (nem VR- és ismeretlen platformú játéknál a prescreenNonVr a határ – ezért a platforms mező fontos); a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az eredményt az app számolja.',
+      'Lépcsők (thresholds): az első szűrés (prescreen) csak a pitchből elérhető részpontokat nézi, és az ismert adatokból arányosan számol, ha legalább a felük megvan (nem VR- és ismeretlen platformú játéknál a prescreenNonVr a határ – ezért a platforms mező fontos); a félúti ellenőrzés (midpoint) az emberi teszt után, a végső kapu (final) a pénzügyi számítással. Az első szűrésen videó vagy megkapott build nélkül senki nem megy át. Az eredményt az app számolja.',
       'Skála: 0 = bizonyított súlyos negatívum, 2 = gyenge, 5 = összehasonlítható átlag, 8 = erős, 10 = kivételes és igazolt.',
       'Minden pontodhoz quote = SZÓ SZERINTI idézet a context-ből (levél, deck vagy a <data> store-sor) – az app ellenőrzi; ha nem találja, „nincs adat”. Ha nincs rá adat: rating = null (NEM 0). Ne becsülj adat nélkül.',
       'A te pontod (levél, deck vagy bolti leírás idézetével) legfeljebb 7 pontot ér – a bolti leírást is a fejlesztő írja; 8+ csak az app által adatból számolt részpontnál lehet. Ezt az app is érvényesíti.',
@@ -1110,7 +1118,7 @@ export async function ingestScores(raw: z.input<typeof ScoreIngest>, keyId: stri
 
 /** Rövid változat a chatnek (pending) és a listákhoz. */
 export const scoreBrief = (s: PublisherScore) => ({ score: expectedScore(s.scoreMin, s.scoreMax), scoreMin: s.scoreMin, scoreMax: s.scoreMax, complete: s.complete, trust: s.trust, prescreen: s.prescreen, preliminary: true,
-  ...(s.facts?.stage ? { stage: s.facts.stage.stage, stageMin: s.facts.stage.stageMin, stageMax: s.facts.stage.stageMax, threshold: s.facts.stage.threshold } : {}) });
+  ...(s.facts?.stage ? { stage: s.facts.stage.stage, stageMin: s.facts.stage.stageMin, stageMax: s.facts.stage.stageMax, threshold: s.facts.stage.threshold, ...(needsProof(s.facts.stage) ? { needsProof: true } : {}) } : {}) });
 
 /** A legutóbbi Publisher Score röviden szálanként (listákhoz: Ma, projekt, Játékok). */
 type PsBriefRow = { scoreMin: number; scoreMax: number; prescreen: Prescreen; trust: number; threadId: string; stage: StageBrief | null };
@@ -1124,7 +1132,7 @@ const stageOf = (x: unknown): StageBrief | null => {
   const o = x as Partial<StageBrief> | null;
   return o && typeof o.stageMin === 'number' && typeof o.stageMax === 'number' && typeof o.available === 'number' && typeof o.threshold === 'number' && typeof o.stage === 'number'
     ? { stage: o.stage, stageMin: o.stageMin, stageMax: o.stageMax, available: o.available, threshold: o.threshold,
-      ...(o.prop !== undefined ? { prop: o.prop } : {}), ...(o.limit ? { limit: o.limit } : {}) } : null;   // prop nélkül a kártyák a várható pontot mutatták, nem azt, ami dönt (2026-12-25)
+      ...(o.prop !== undefined ? { prop: o.prop } : {}), ...(o.limit ? { limit: o.limit } : {}), ...(o.proof ? { proof: o.proof } : {}) } : null;   // prop nélkül a kártyák a várható pontot mutatták, nem azt, ami dönt (2026-12-25)
 };
 export async function psBriefs(threadIds: string[]): Promise<Map<string, PsBriefRow>> {
   if (!threadIds.length) return new Map();

@@ -4,7 +4,7 @@ import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo }
 import { withVimeo } from './vimeo';
 import { psBriefsForGames, type GamePsBrief } from './publisher-score';
 import { scoutScreen, type ScoutScreen } from './scout-filter';
-import { shownScore, stageText, type StageBrief } from './ps-subs';
+import { needsProof, PROOF_TEXT, shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
 import { budapestDay, fmtDate } from './time';
 import { metaStatusLine, type MetaCheck } from './market/meta-page';
@@ -81,6 +81,7 @@ export function goFurther(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell
   if (!ps) return { tone: 'muted', text: 'Még nincs Publisher Score – nem dönthető el.' };
   const st = ps.stage;
   if (ps.prescreen === 'nem_ment_at') return { tone: 'bad', text: `Javaslat: nem – nem érte el a küszöböt${st ? ` (${stageText(st)})` : ''}.` };
+  if (ps.prescreen === 'adat_kell' && needsProof(st)) return { tone: 'warn', text: `Még nem dönthető el (${stageText(st)}). ${PROOF_TEXT}` };
   if (ps.prescreen === 'adat_kell') return { tone: 'warn', text: `Még nem dönthető el – több adat kell${st ? ` (${stageText(st)})` : ''}.` };
   if (!st || st.stage === 3) return { tone: 'ok', text: 'Javaslat: igen – a végső kapun átment, a döntés a tiéd („Kell” / „Nem kell”).' };
   if (st.stage === 2) return { tone: 'ok', text: `Javaslat: igen, tovább – a végső kapuhoz még adat kell (${stageText(st)}).` };
