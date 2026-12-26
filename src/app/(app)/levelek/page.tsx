@@ -7,6 +7,7 @@ import { dueToday, openSuggestions } from '@/lib/projects';
 import { sendConfigProblems } from '@/lib/send';
 import { activeTopics } from '@/lib/topics';
 import { MailBoard } from './MailBoard';
+import { gameThreads, mediaForThreads } from '@/lib/thread-media';
 import { MailHead } from './MailHead';
 import { Icon } from '@/components/Icon';
 import { SpamList } from './SpamList';
@@ -39,6 +40,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const saved = await listSaved(u.id, 'levelek');
   const rows = cardView ? await listCards(view as CardFilter, n + 1, opts) : [];
   const cards = rows.slice(0, n);
+  // Dani 2026-12-26: „a leveleknél jó a kártya, csak kellene videó is”
+  const cardIds = cards.map((x) => x.id);
+  const [media, gameIds] = await Promise.all([mediaForThreads(cardIds), gameThreads(cardIds)]);
   const showBar = view === 'uj' || view === 'dontes';
   const [recent, pendingRules] = showBar ? await Promise.all([recentCommands(u.id, 5), u.role === 'admin' ? pendingCompanyProposals() : Promise.resolve(0)]) : [[], 0];
   // 5.3: mennyi vár értékelésre az önálló válaszoláshoz (próbakör, kérdés, szúrópróba) és hány téma önálló
@@ -64,7 +68,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} inbox={JSON.parse(JSON.stringify(inboxSpam))} />
-        : <MailBoard filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
+        : <MailBoard media={JSON.parse(JSON.stringify(Object.fromEntries(media)))} noVideo={cardIds.filter((id) => gameIds.has(id) && !media.has(id))} filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
             more={rows.length > n ? `/levelek?${current}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
       {showBar && <div className="mailfoot">

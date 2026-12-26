@@ -1,3 +1,4 @@
+import { asksQuest, PC_QUEST_ERROR, pcOnlyThreads } from './build-detect';
 import { runBriefingItem } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
 import type { BriefingItemAI } from './ai/types';
@@ -132,6 +133,8 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
   const guarded = ai.needsReply && ai.reply.trim() ? guardInventedFigures(ai.reply, ctx.sources, ai.replyLang || 'en').body : '';
   // V1.8: kitöltetlen rész (pl. [date], [amount] a kitalált szám helyén) nem kerülhet tervezetbe – a szál AI-feldolgozásra vár
   const incomplete = guarded ? incompleteParts(guarded) : [];
+  // Dani 2026-12-26: PC-s játéknál a Quest-build kérése hibás válasz – a Claude újraírja (mint a kitöltetlen részt)
+  if (guarded && asksQuest(guarded) && (await pcOnlyThreads([threadId])).has(threadId)) incomplete.push(PC_QUEST_ERROR);
   const reply = incomplete.length ? '' : guarded;
   if (incomplete.length) {
     await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'nem_teljes',
@@ -199,7 +202,7 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
     return { ok: true, threadId: t.id, noReply: moved.length > 0 };
   }
   if (item.replyIncomplete?.length)
-    return { ok: false, reason: 'A választerv nem teljes (kitöltetlen rész: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
+    return { ok: false, reason: 'A választerv nem küldhető (hiba: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
   return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}), ...(item.written && ai.needsReply ? { written: true, draftId: item.draftId ?? undefined } : {}) };
 }
 

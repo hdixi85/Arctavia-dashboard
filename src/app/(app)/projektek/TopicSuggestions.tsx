@@ -3,46 +3,74 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Swipe } from '@/components/Swipe';
+import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
+import type { ThreadMedia } from '@/lib/thread-media';
 import type { SuggestionRow } from '@/lib/topics';
 
-/** Levelekben előkerült játékok / stúdiók, amelyekhez még nincs projekt – egy koppintással projekt lesz belőlük. */
-export function TopicSuggestions({ items }: { items: SuggestionRow[] }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [err, setErr] = useState('');
-  const create = async (key: string, kind: 'futo' | 'asztalon') => {
-    setBusy(key); setErr('');
-    const r = await api<{ id?: string; error?: string }>('/api/topics/project', 'POST', { key, kind });
-    setBusy(null);
-    if (r.ok && r.data.id) router.push(`/${kind === 'asztalon' ? 'asztalon' : 'projektek'}/${r.data.id}`); else setErr(r.data?.error ?? 'Nem sikerült.');
-  };
-  const dismiss = async (key: string) => { setBusy(key); await api('/api/topics/dismiss', 'POST', { key }); setBusy(null); router.refresh(); };
+type Item = Omit<SuggestionRow, 'thread_ids'> & { media: ThreadMedia | null; /** játékról szól – ha nincs videó, kiírjuk */ game: boolean };
+
+/** Levelekben előkerült játékok / stúdiók, amelyekhez még nincs projekt – húzással vagy gombbal dönthető. Levél egyikből sem megy. */
+export function TopicSuggestions({ items }: { items: Item[] }) {
   if (!items.length) return <p className="empty">Nincs új téma a levelekben, amihez még nem tartozik projekt.</p>;
   return (
     <div className="stack">
       <div className="small muted">Levelekben előkerült játékok és stúdiók, amelyekhez még nincs projekt.</div>
-      {err && <div className="alert bad" role="alert">{err}</div>}
-      <div className="list">
-        {items.map((s) => {
-          const primary: 'futo' | 'asztalon' = s.answered ? 'futo' : 'asztalon';
-          const label = (k: 'futo' | 'asztalon') => (k === 'futo' ? 'Futó projekt' : 'Asztalra');
-          return (
-            <div key={s.key} className="lrow" data-testid="topic-suggestion">
-              <div className="row" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
-                <Link href={`/levelek/tema/${encodeURIComponent(s.key)}`} className="bold ellipsis" style={{ fontSize: 15, textDecoration: 'none' }}>{s.name}</Link>
-                <span className="tiny muted ellipsis">{s.domain}</span><span className="spacer" />
-                <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{s.thread_count} szál</span>
-              </div>
-              {s.gist && <div className="gist">{s.gist}</div>}
-              <div className="row" style={{ gap: 8 }}>
-                <button className="tbtn" disabled={busy === s.key} onClick={() => create(s.key, primary)} data-testid="topic-create">{label(primary)}</button>
-                <button className="tbtn sub" disabled={busy === s.key} onClick={() => create(s.key, primary === 'futo' ? 'asztalon' : 'futo')}>{label(primary === 'futo' ? 'asztalon' : 'futo')}</button>
-                <button className="tbtn sub" disabled={busy === s.key} onClick={() => dismiss(s.key)}>Nem kell</button>
-              </div>
+      <div className="tiny muted" data-testid="topic-hint">Húzd jobbra: az Asztalra kerül · balra: nem kell. Visszavonható, levél egyikből sem megy.</div>
+      {items.map((s) => <Topic key={s.key} s={s} />)}
+    </div>
+  );
+}
+
+function Topic({ s }: { s: Item }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState<{ projectId: string | null } | null>(null);
+  const call = async <T,>(url: string, body: object): Promise<T | null> => {
+    setBusy(true); setErr('');
+    const r = await api<T & { error?: string }>(url, 'POST', body).catch(() => null);
+    setBusy(false);
+    if (r?.ok) return r.data;
+    setErr(r?.data?.error ?? 'Nem sikerült – próbáld újra.');
+    return null;
+  };
+  const toTable = async () => { const d = await call<{ id: string }>('/api/topics/project', { key: s.key, kind: 'asztalon' }); if (d) setDone({ projectId: d.id }); };
+  const dismiss = async () => { if (await call('/api/topics/dismiss', { key: s.key })) setDone({ projectId: null }); };
+  const running = async () => { const d = await call<{ id: string }>('/api/topics/project', { key: s.key, kind: 'futo' }); if (d) router.push(`/projektek/${d.id}`); };
+  const undo = async () => { if (done && await call('/api/topics/undo', { key: s.key, projectId: done.projectId })) setDone(null); };
+  const error = err && <div className="tiny bad" role="alert">{err}</div>;
+  if (done) return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className={`swdone ${done.projectId ? 'right' : 'left'}`} role="status" data-testid="topic-done">
+        <span style={{ flex: 1, minWidth: 0 }}><b>{done.projectId ? '✓' : '✕'} {s.name}</b><br />
+          <span className="tiny muted">{done.projectId ? <>Az Asztalon van – <Link className="lnk" href={`/asztalon/${done.projectId}`}>megnyitom</Link></> : 'Nem kell – lekerül a listáról'}</span></span>
+        <button type="button" className="pbtn" disabled={busy} onClick={undo} data-testid="topic-undo">Visszavonás</button>
+      </div>{error}
+    </div>
+  );
+  return (
+    <div>
+      <Swipe right="✓ Asztalra" left="Nem kell ✕" busy={busy} onSwipe={(d) => (d === 'right' ? toTable() : dismiss())}
+        footer={<div className="swbtns">
+          <button type="button" className="pbtn" disabled={busy} onClick={dismiss} data-testid="topic-no">Nem kell</button>
+          <button type="button" className="pbtn" disabled={busy} onClick={running} data-testid="topic-running">Futó projekt</button>
+          <button type="button" className="pbtn accent" disabled={busy} onClick={toTable} data-testid="topic-create">Asztalra</button>
+        </div>}>
+        <article className="card small stack" style={{ gap: 6 }} data-testid="topic-suggestion">
+          {s.media && <ThreadVideo m={s.media} />}
+          <Link href={`/levelek/tema/${encodeURIComponent(s.key)}`} className="dlink stack" style={{ gap: 4 }}>
+            <div className="row" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
+              <b className="ellipsis" style={{ fontSize: 16, flex: 1 }}>{s.name}</b>
+              <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{s.thread_count} szál</span>
             </div>
-          );
-        })}
-      </div>
+            {s.domain && <span className="tiny muted ellipsis">{s.domain}</span>}
+            {s.gist && <div className="gist">{s.gist}</div>}
+            {!s.media && s.game && <NoVideo />}
+          </Link>
+        </article>
+      </Swipe>
+      {error}
     </div>
   );
 }

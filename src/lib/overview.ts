@@ -173,7 +173,7 @@ const cleanQuote = (s?: string | null) => (s ?? '').replace(/^Idézet:\s*/, '').
 export async function items(limit = 20): Promise<OverviewItem[]> {
   const human = await humanDecisions();
   const rows = await q<Card>(`SELECT * FROM (${CARD_SQL_PUBLIC} WHERE (t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') OR t.id = ANY($2)) x
-     ORDER BY (x.id = ANY($2)) DESC, x.last_message_at DESC NULLS LAST LIMIT $1`, [limit, [...human.keys()]]);
+     ORDER BY (x.id = ANY($2)) DESC, (x.priority = 'surgos') DESC, x.last_message_at DESC NULLS LAST LIMIT $1`, [limit, [...human.keys()]]);
   if (!rows.length) return [];
   // a lenyitott kártyán a teljes (utolsó bejövő) levél is látszik
   const bodies = await q<{ id: string; body: string; att: { name: string; size: number }[]; ev: Evaluation | null }>(`SELECT t.id, left(m.body_text, 2500) AS body, m.attachments AS att, e.data AS ev

@@ -44,6 +44,8 @@ const rawReload = page.reload.bind(page);
 page.reload = async (o) => { const r = await rawReload(o); await page.waitForFunction(() => !document.querySelector(".skeleton"), null, { timeout: 15000 }).catch(() => {}); return r; };
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message + ' @ ' + page.url().replace(BASE, '')));   // az oldal címe is (hibakereséshez)
+// Ma oldal: a „Minden más” rész (Dani 2026-12-26) alapból becsukva – ami benne van, azt előbb ki kell nyitni
+const openRest = async (pg = page) => { const d = pg.locator('[data-testid=ov-rest]'); if (await d.count() && !(await d.evaluate((e) => e.open))) { await d.locator(':scope > summary').click(); await pg.waitForTimeout(150); } };
 const noOverflow = async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const shot = (n) => page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: true });
 
@@ -478,7 +480,31 @@ try {
   check('Projektek: új témák a levelekből', nsug > 0, `${nsug} javaslat`);
   await shot('p4-temak');
   if (nsug > 0) {
-    await page.click('[data-testid=topic-suggestion] >> nth=0 >> [data-testid=topic-create]');
+    // Dani 2026-12-26: a témák is kártyák – videó, húzás jobbra (Asztalra) / balra (Nem kell), visszavonással; levél nem megy
+    const cdpT = await page.context().newCDPSession(page);
+    const tName = ((await page.locator('[data-testid=topic-suggestion] b').first().textContent()) ?? '').trim();
+    const tCard = () => page.locator(`[data-testid=swipe]:has([data-testid=topic-suggestion])`).first();
+    const dragT = async (dx) => {
+      await tCard().scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+      const b = await tCard().boundingBox(), y = b.y + Math.min(b.height / 2, 60), x0 = b.x + b.width / 2;
+      await cdpT.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+      for (let i = 1; i <= 12; i++) { await cdpT.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (dx * i) / 12, y }] }); await page.waitForTimeout(12); }
+      await cdpT.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForSelector('[data-testid=topic-done]', { timeout: 10000 }).catch(() => null);
+    };
+    const tState = async () => await one(`SELECT (SELECT count(*)::int FROM projects WHERE deleted_at IS NULL) AS p, (SELECT count(*)::int FROM topic_dismissals) AS d, (SELECT count(*)::int FROM mail_threads WHERE project_id IS NOT NULL) AS t, (SELECT count(*)::int FROM demo_mailbox WHERE direction = 'out') AS out`);
+    const t0 = await tState();
+    await dragT(170); const t1 = await tState();
+    check('Új témák, húzás jobbra: Asztalon-projekt lesz, a szál hozzá kapcsolódik, levél nem megy', t1.p === t0.p + 1 && t1.t > t0.t && t1.out === t0.out && await page.isVisible('[data-testid=topic-done].right'), JSON.stringify([t0, t1]));
+    await page.click('[data-testid=topic-undo]'); await page.waitForSelector('[data-testid=topic-done]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Új témák: a Visszavonás mindent visszaállít', JSON.stringify(await tState()) === JSON.stringify(t0));
+    await dragT(-170); const t2 = await tState();
+    check('Új témák, húzás balra: nem kell', t2.d === t0.d + 1 && t2.p === t0.p);
+    await page.click('[data-testid=topic-undo]'); await page.waitForSelector('[data-testid=topic-done]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Új témák: visszavonva újra a listában', JSON.stringify(await tState()) === JSON.stringify(t0) && ((await page.locator('[data-testid=topic-suggestion] b').first().textContent()) ?? '').trim() === tName);
+    check('Új témák: videó vagy kiírja, hogy nincs; nincs vízszintes túlcsordulás', await page.locator('[data-testid=topic-suggestion] [data-testid=thread-video], [data-testid=topic-suggestion] [data-testid=no-video]').count() > 0 && await noOverflow());
+    await cdpT.detach().catch(() => null);
+    await page.click('[data-testid=swipe] >> nth=0 >> [data-testid=topic-running]');
     await page.waitForURL(/\/(projektek|asztalon)\/[0-9a-f-]{36}/, { timeout: 10000 }).catch(() => null);
     check('témából egy koppintással projekt lesz', /\/(projektek|asztalon)\/[0-9a-f-]{36}/.test(page.url()), page.url());
   }
@@ -755,12 +781,12 @@ try {
       WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND t.id <> $1 ORDER BY t.last_message_at DESC LIMIT 2`, [evThread.id])).rows;
     console.log('  (videó nélküli próba előtt: ' + nvRows.map((r) => (r.jatek ? 'játékos' : 'nem játékos')).join(', ') + ')');
     for (const [i, r] of nvRows.entries()) await db.query(`UPDATE mail_threads SET is_pitch = $2, game_id = NULL, links = '[]', store_check = NULL, last_message_at = now() WHERE id = $1`, [r.id, i === 0]);
-    for (const [path, row, shot] of [['/ma', 'ov-item', '121-ma-level-video'], ['/ma/lista/valaszra', 'kpi-row', '122-valaszra-var-video']]) {
+    for (const [path, row, shot] of [['/ma', 'ov-item', '121-ma-level-video'], ['/ma/lista/valaszra', 'kpi-row', '122-valaszra-var-video'], ['/levelek?f=dontes', 'mail-card', 'levelek-video']]) {
       await page.goto(BASE + path);
       const card = page.locator(`[data-testid=${row}]:has([data-testid=thread-video])`).first();
       await card.waitFor({ timeout: 10000 }).catch(() => null);
       const early = await card.locator('[data-testid=featured-media]').count();
-      await card.scrollIntoViewIfNeeded().catch(() => null);
+      await card.locator('[data-testid=thread-video]').evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => null);
       await card.locator('[data-testid=featured-media]').waitFor({ timeout: 10000 }).catch(() => null);
       const box = await card.locator('[data-testid=thread-video]').boundingBox().catch(() => null);
       check(`${path}: a levélkártyán kis videó a játékról (a fő platformé)`, (await card.locator('[data-testid=featured-media]').getAttribute('data-video').catch(() => null)) === 'steam'
@@ -794,8 +820,14 @@ try {
     // Dani 2026-12-25: PC / VR jelölés és húzás – jobbra továbbvisszük (Asztalon), balra elutasítjuk (levél csak kész tervezettel, 10 perc múlva)
     {
       const cdp3 = await page.context().newCDPSession(page);
+      // Dani 2026-12-26: a Ma sávja lapozható marad, húzással dönteni csak a megnyitott játéknál lehet
+      check('Kiemelt: a Ma oldalon lapozható sáv, húzásos döntés és döntés-gomb ott nincs', await page.locator('[data-testid=featured] [data-testid=swipe], [data-testid=featured] [data-testid=lead-no]').count() === 0
+        && await page.locator('[data-testid=featured]').evaluate((e) => getComputedStyle(e).overflowX === 'auto' && e.scrollWidth > e.clientWidth));
+      await page.locator(`[data-testid=featured-open][href$="${evThread.id}"]`).click();
+      await page.waitForSelector('[data-testid=featured-deck] [data-testid=swipe]', { timeout: 10000 }).catch(() => null);
+      check('Kiemelt: a kártyára koppintva a húzásos nézet nyílik', page.url().includes(`/ma/lehetosegek?j=${evThread.id}`) && ((await page.textContent('[data-testid=featured-deck]').catch(() => '')) ?? '').includes('E2E Kiemelt Játék'), page.url());
       const dragLead = async (dx) => {
-        const c = page.locator('[data-testid=featured] [data-testid=swipe]'); await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
+        const c = page.locator('[data-testid=featured-deck] [data-testid=swipe]'); await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(200);
         const b = await c.boundingBox(), y = b.y + b.height - 110, x0 = b.x + b.width / 2;
         await cdp3.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
         for (let i = 1; i <= 12; i++) { await cdp3.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (dx * i) / 12, y }] }); await page.waitForTimeout(12); }
@@ -807,7 +839,7 @@ try {
       const m0 = await mails(), p0 = (await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [evThread.id])).project_id;
       const plat = ((await page.locator('[data-testid=featured-platform]').first().textContent().catch(() => '')) ?? '').trim();
       check('Kiemelt: a kártyán látszik, hogy PC vagy VR', ['PC', 'VR', 'PC + VR', 'Mobil', 'Platform nem ismert'].includes(plat), plat);
-      check('Kiemelt: adminnak egyszerre egy kártya, lapozóval és húzás-magyarázattal', await page.locator('[data-testid=featured-card]').count() === 1 && await page.isVisible('[data-testid=deck-pos]') && await page.isVisible('[data-testid=lead-hint]'));
+      check('Kiemelt (megnyitva): egyszerre egy kártya, lapozóval és húzás-magyarázattal', await page.locator('[data-testid=featured-card]').count() === 1 && await page.isVisible('[data-testid=deck-pos]') && await page.isVisible('[data-testid=lead-hint]'));
       await dragLead(170);
       const c1 = await choice(), p1 = await one(`SELECT p.id, p.kind FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [evThread.id]);
       check('Kiemelt, húzás jobbra: továbbvisszük, projekt az Asztalon; „Kell” döntés nincs', c1?.choice === 'tovabb' && !!p1 && (!!p0 || p1.kind === 'asztalon')
@@ -817,11 +849,12 @@ try {
       await dragLead(-170);
       const c2 = await choice(), txt = (await page.textContent('[data-testid=lead-text]').catch(() => '')) ?? '';
       check('Kiemelt, húzás balra: elutasítjuk; levél azonnal nem megy ki, és ezt kiírja', c2?.choice === 'elutasit' && ['level_keszul', 'varakozik'].includes(c2.status) && (await mails()) === m0 && /levél/.test(txt), JSON.stringify([c2, txt]));
-      await page.locator('[data-testid=featured]').screenshot({ path: `${SHOTS}/p12c-kiemelt-elutasitva.png` }).catch(() => null);
+      await page.locator('[data-testid=featured-deck]').screenshot({ path: `${SHOTS}/p12c-kiemelt-elutasitva.png` }).catch(() => null);
       await page.click('[data-testid=lead-undo]'); await page.waitForSelector('[data-testid=lead-no]', { timeout: 10000 }).catch(() => null);
       check('Kiemelt: az elutasítás is visszavonható, levél nem ment', (await choice())?.status === 'visszavonva' && (await mails()) === m0);
       check('Kiemelt: nincs vízszintes túlcsordulás', await noOverflow());
       await cdp3.detach().catch(() => null);
+      await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=featured-all]', { timeout: 10000 }).catch(() => null);
     }
     await page.click('[data-testid=featured-all]');
     await page.waitForSelector('[data-testid=opp-row]', { timeout: 10000 }).catch(() => null);
@@ -872,7 +905,7 @@ try {
   check('Steam-kulcs felismerve, belsőként jelölve', keysTxt.includes('GR8K2-7QWX4-P9ZT3') && keysTxt.includes('csak belső'), keysTxt.slice(0, 120));
   check('mobilon nincs vízszintes túlcsordulás (kulcs, deck)', await noOverflow());
   await page.goto(BASE + '/ma');
-  await page.click('[data-testid=ov-more-info] > summary');
+  await openRest(); await page.click('[data-testid=ov-more-info] > summary');
   await page.click('[data-testid=digest-link]');
   await page.waitForSelector('[data-testid=digest]');
   const before = await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE subject LIKE '[Arctavia] Csapat-összefoglaló%'`);
@@ -2893,9 +2926,12 @@ try {
       const vp = page.viewportSize(), a = await fit(); await page.setViewportSize({ width: 360, height: 800 }); const b = await fit(); await page.setViewportSize(vp); return a && b; })());
     const mineN = await one(`SELECT count(*)::int AS n FROM todos t JOIN users u ON u.id = t.owner_id WHERE u.email = 'dani@arctavia.games' AND t.deleted_at IS NULL AND t.status NOT IN ('kesz', 'elutasitott')`);
     check('Ma: a „saját feladat” csak a belépett felhasználóé', Number(await page.textContent('[data-testid=ma-tasks] b')) === mineN.n, String(mineN.n));
-    check('Ma: a projekt-hír a tájékoztató sor végén, a kiment tartalom és a Claude intézi nem csempe', (await page.locator('[data-testid=kpis-week] > a').last().getAttribute('data-testid')) === 'kpi-projekt'
-      && (await page.locator('[data-testid=kpi-tartalom], [data-testid=kpi-claude]').count()) === 0);
-    check('Ma: a tájékoztató számok külön, feliratozott sorban', ((await page.textContent('[data-testid=kpis-news-title]')) ?? '').includes('nem külön teendők') && (await page.locator('[data-testid=kpis-week] > a').count()) === 6);
+    check('Ma: a kiment tartalom és a Claude intézi nem csempe', (await page.locator('[data-testid=kpi-tartalom], [data-testid=kpi-claude]').count()) === 0);
+    check('Ma: a hírek külön, feliratozott részben, és csak ami nem nulla (Dani 2026-12-26)', ((await page.textContent('[data-testid=kpis-news-title]')) ?? '').includes('nem külön teendők')
+      && (await page.locator('[data-testid=kpis-week] > a b').allTextContents()).every((x) => Number(x) > 0));
+    check('Ma: legfeljebb 5 rád váró levél látszik; a Claude levelei, a jelentések és a többi alapból becsukva', await page.locator('[data-testid=ov-item]:visible').count() <= 5
+      && !(await page.isVisible('[data-testid=ov-claude-title]')) && !(await page.isVisible('[data-testid=ov-more-info]')) && !(await page.isVisible('[data-testid=evening-card]')));
+    await page.screenshot({ path: `${SHOTS}/ma-letisztitva.png`, fullPage: true }).catch(() => null);
     {
       const seen = [], per = {};
       for (const kind of ['dontes', 'claude', 'projekt']) {
@@ -2905,18 +2941,17 @@ try {
       check('Ma: nincs átfedés – egy levelezés csak egy teendő-csempén szerepel, és minden válaszra váró benne van', new Set(seen).size === seen.length && per.dontes.length + per.claude.length >= vvAll.n,
         `rád vár ${per.dontes.length} · Claude ${per.claude.length} · hír ${per.projekt.length} · válaszra váró ${vvAll.n}`);
     }
-    // Dani 2026-12-15: csempék → vezetői összefoglaló → kiemelt lehetőségek → döntésre várnak („Minden OK” felül); a többi lenyitható dobozban alul
-    const order = await page.evaluate(() => ['kpis', 'exec-summary', 'ov-featured-title', 'ov-decisions-title', 'ov-more-info'].map((id) => {
+    const order = await page.evaluate(() => ['kpis', 'ov-decisions-title', 'ov-featured-title', 'exec-summary', 'ov-rest'].map((id) => {
       const el = document.querySelector(`[data-testid=${id}]`); return el ? el.getBoundingClientRect().top + window.scrollY : null; }));
     const presentOrder = order.filter((x) => x !== null);
-    check('Ma: sorrend – csempék, vezetői összefoglaló, kiemelt lehetőségek, döntésre várnak, alul a „További infók”',
+    check('Ma: sorrend – csempék, rád vár, kiemelt lehetőségek, mai hírek, alul a „Minden más”',
       order[0] !== null && order[1] !== null && order[3] !== null && order[4] !== null && presentOrder.every((y, i) => i === 0 || y > presentOrder[i - 1]), JSON.stringify(order));
     check('Ma: a „Minden OK” a döntésre várók tetején van (az első levélkártya előtt)', await page.evaluate(() => {
       const b = document.querySelector('[data-testid=ov-okall-box]'), it = document.querySelector('[data-testid=ov-item]');
       return !b || !it || b.getBoundingClientRect().top < it.getBoundingClientRect().top; }));
     check('Ma: a negatív fejlemények és a magyarázat alapból becsukva', !(await page.isVisible('[data-testid=kpi-help]')) && !(await page.isVisible('[data-testid=digest-link]')));
     await page.screenshot({ path: `${SHOTS}/88-ma-csempek.png` });
-    await page.click('[data-testid=ov-more-info] > summary');
+    await openRest(); await page.click('[data-testid=ov-more-info] > summary');
     const help = (await page.textContent('[data-testid=kpi-help]')) ?? '';
     check('magyarázó mező: minden csempe, a Döntésre várnak és a Minden OK jelentése', ['rád vár', 'a Claude intézi', 'az olvasott is', '24 óra', 'kiemelt lehetőség', 'negatív fejlemény', 'projekt-hír', 'Levelek a Ma oldalon', 'Minden OK', 'Eddig'].every((x) => help.includes(x)));
     const negText = (await page.textContent('[data-testid=negative]:has-text("Frost Hollow")').catch(() => '')) ?? '';
@@ -2941,6 +2976,9 @@ try {
     for (const kind of ['dontes', 'claude', 'projekt', 'jatek', 'lehetoseg', 'negativ']) {
       await page.goto(BASE + '/ma');
       const link = kind === 'claude' ? '[data-testid=ov-claude-title] a' : `[data-testid=kpi-${kind}]`;   // a Claude intézi a szakaszcímről nyílik
+      // a nulla értékű hír-csempe nem látszik – ilyenkor a lista is üres
+      if (kind !== 'claude' && await page.locator(link).count() === 0) { await page.goto(`${BASE}/ma/lista/${kind}`); const e0 = await page.locator('[data-testid=kpi-row]').count(); det.push(`${kind}: 0/${e0}`); if (e0) allEq = false; continue; }
+      if (kind === 'claude') await openRest();
       await page.waitForSelector(link);
       const n = Number(((await page.textContent(kind === 'claude' ? link : `${link} b`)) ?? '').match(/\d+/)?.[0]);
       await page.click(link);
@@ -3001,7 +3039,9 @@ try {
       check('Esti jelentés: amíg nincs, a Ma oldal megmondja, mikor készül', empty.includes('18:30') && empty.includes('még nincs'), empty);
       execSync(`npx tsx -e "import('./src/lib/evening-report.ts').then(m => m.eveningReportTick(new Date('2026-12-17T18:00:00Z'))).then((r) => { console.log(JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' });
       await page.goto(BASE + '/ma');
+      await openRest();
       await page.waitForSelector('[data-testid=evening-card]');
+      await openRest();
       const closed = !(await page.locator('[data-testid=evening-card]').evaluate((el) => el.open));
       const head = (await page.textContent('[data-testid=evening-headline]')) ?? '';
       check('Esti jelentés: a Ma oldalon becsukva, a fő mondattal', closed && head.startsWith('Ma ') && head.includes('ment ki'), head);
@@ -3947,6 +3987,7 @@ try {
     await one(`INSERT INTO steam_wl_apps (appid) VALUES (900077) ON CONFLICT DO NOTHING RETURNING 1`).catch(() => null);
     await one(`INSERT INTO steam_wl_days (appid, date, adds, deletes, purchases, gifts) VALUES (900077, ${C}, 12, 1, 2, 0), (900077, ${C} - 8, 4, 0, 0, 0) RETURNING 1`);
     await page.goto(BASE + '/ma');
+    await openRest();
     await page.waitForSelector('[data-testid=fin-card]');
     const head = (await page.textContent('[data-testid=fin-headline]')) ?? '';
     check('Ma – Saját eladások: admin látja, a fejléc a Steam utolsó 7 napja (10 db, 100,50 USD, +12% a 90,00-hoz)', head.includes('10 db') && head.includes('100,50 USD') && head.includes('+12%'), head);

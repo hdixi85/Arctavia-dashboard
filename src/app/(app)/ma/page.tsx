@@ -74,7 +74,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       {keyProps.length > 0 && <a href="/teszteles#kulcskiadas" className="card dlink small" data-testid="ma-key-proposals" style={{ display: 'block' }}>
         <b>🔑 Tesztkulcs magától ({keyProps.length})</b> <span className="tiny muted">– 12 óra után kiadom a tesztelőnek, ha nem állítod le</span>
         <div className="tiny" suppressHydrationWarning>{keyProps.slice(0, 3).map((p) => `${p.game_name} → ${p.tester_name} (${new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })})`).join(' · ')}{keyProps.length > 3 ? ` · +${keyProps.length - 3}` : ''}</div></a>}
-      <OverviewBoard canChoose={u.role === 'admin'} data={JSON.parse(JSON.stringify(o))} tasks={tc && { mine: tc.nekem, overdue: tc.nekem_lejart, suggestions: sc, assign: fc?.kiosztas ?? 0 }} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
+      <OverviewBoard openRest={eveningOpen || sp.heti === '1'} canChoose={u.role === 'admin'} data={JSON.parse(JSON.stringify(o))} tasks={tc && { mine: tc.nekem, overdue: tc.nekem_lejart, suggestions: sc, assign: fc?.kiosztas ?? 0 }} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />
     </>

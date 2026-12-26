@@ -1517,3 +1517,10 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Ma „új talált játék (7 nap)”: az utolsó 7 napban **átment** játékok (`SCOUT_PASSED_AT_SQL`: az első átmenetel napja, nem a találaté, mert a pontozási sor hetekig tarthat); a lista alján link a „Még elemzés alatt” részre.
 - Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.
 - vitest 1275/1275 (egy teszt előkészítése terhelés alatt időtúllépett, külön futtatva kétszer zöld), e2e 924/924. Képernyőképek: `kepernyokepek-ui-16/`.
+
+## 111. Dani visszajelzései képernyőképekkel (2026-12-26)
+- **Projektek → Új témák:** kártya videóval (vagy „Nincs videó a projekthez”), húzás jobbra = Asztalra, balra = Nem kell, Visszavonás (`undoTopic`, `/api/topics/undo`, a projektnél csak a saját, egy órán belüli). Levél egyikből sem megy.
+- **Kiemelt lehetőségek:** a Ma sávja lapozható; a húzásos döntés a kártyára koppintva nyíló nézetben van (csak admin).
+- **Ma:** teendő-csempék → rád vár (legfeljebb 5, a magas prioritású elöl) → kiemelt → mai hírek (vezetői összefoglaló, nem nulla csempék) → „Minden más” becsukva (a Claude levelei, esti és heti jelentés, saját eladások, további infók). Az értesítések linkje nyitva hozza.
+- **Levelek:** a kártyákon kis videó.
+- **PC-s játéknál nincs Quest-build kérés:** a felismerés 104 valódi levelezésen mérve (15 levelezésben szerepelt Quest a válaszunkban, ebből 2 PC-s játéknál feleslegesen). Az app a hibás választ visszadobja a Claude-nak, a régi hibás tervezet nem mehet ki magától, a 123-as migráció csak a Questet említő, el nem küldött tervezeteket íratja újra.

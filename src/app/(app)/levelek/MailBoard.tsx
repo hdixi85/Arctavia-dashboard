@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { Card } from '@/lib/inbox';
+import type { ThreadMedia } from '@/lib/thread-media';
+import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import { Icon } from '@/components/Icon';
 import { reviewStrength, STRENGTH_SHORT } from '@/lib/review-strength';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
@@ -45,8 +47,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ filter, cards, counts, configProblems, due, suggestions, spamCount = 0, inboxSpamCount = 0, more = null, pendingNote = '' }: {
-  filter: string; spamCount?: number; inboxSpamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ media, noVideo, filter, cards, counts, configProblems, due, suggestions, spamCount = 0, inboxSpamCount = 0, more = null, pendingNote = '' }: {
+  media: Record<string, ThreadMedia>; noVideo: string[]; filter: string; spamCount?: number; inboxSpamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -100,6 +102,7 @@ export function MailBoard({ filter, cards, counts, configProblems, due, suggesti
           {c.draft_decision_deadline && <span className="ptag bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
           {f.verdict && <span className={`ptag ${f.verdict[1] === 'b-ok' ? 'ok' : f.verdict[1] === 'b-bad' ? 'bad' : 'info'}`} data-testid="store-verdict">{f.verdict[0]}</span>}
         </div>
+        {media[c.id] ? <div className="p-video"><ThreadVideo m={media[c.id]} /></div> : noVideo.includes(c.id) && <NoVideo />}
         {c.no_reply_suggested && c.state === 'valaszra_var' && (
           <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
         )}
