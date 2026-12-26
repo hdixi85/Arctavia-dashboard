@@ -1534,11 +1534,11 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - **Levél oldal**: egy törlés (További műveletek) és egy lezárás („Nincs válasz” az alsó sávban).
 - **Beállítások**: a hosszú szakaszok összecsukva (`Sec.tsx`); a rájuk mutató link kinyitja őket; hibánál a „Háttérfolyamatok állapota” magától nyitva.
 - Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
-- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); teszteredmény: lásd 113.
+- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); a PR #139–141-gyel együtt vitest 1304/1304, e2e 943/943, a rezgésréteggel is 943/943.
 
 ## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
 - Dani (képernyőkép, Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
 - **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
 - **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
-- Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`.
+- Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.
