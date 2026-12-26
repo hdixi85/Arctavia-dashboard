@@ -1544,7 +1544,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
 - Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.
 
-## 114. Első szűrés: gameplay-videó vagy megkapott build kell – munkaágon, még nem élesítve (2026-12-26)
+## 114. Első szűrés: gameplay-videó vagy megkapott build kell – élesben, PR #144 (2026-12-26)
 - Dani (két PC-s játék képe): „Ezek atmentek a szuron de nincs kiprobalhato build es gameplay video sem ezek nelkul hogy tud atmenni?” → „Eleg az egyik”.
 - **Ok:** a pont nagy részét a hasonló, sikeres játékok adták (21,1 a 28,6-ból, ill. 18,7 a 34,6-ból), a hiányzó adat az arányos számításból kimaradt, az ígért build is pontot ért; feltétel nem volt.
 - **Szabály:** az első szűrésen csak az mehet át, akitől van videó (bolti trailer, YouTube / Vimeo link, csatolt videófájl) VAGY ténylegesen megkapott Steam- / Quest-build, kulcs (`src/lib/ps-proof.ts`). Ígéret és csak Windows-build nem elég. Nélküle „adat kell” – nem elutasítás. Emberi teszt után nem számít.
