@@ -3,7 +3,7 @@ import { isTeamAddress, normEmail } from './email';
 
 /**
  * Belső továbbítás: a közös postafiókból (info@) kiment levél, amelynek MINDEN címzettje a csapaté (pl. Dani továbbítja egy kollégának).
- * Ez nem válasz a partnernek, és nem új fejlemény a levelezésben (Battle Chicks, PR #90; Body Mind Games, 2026-12-26: „Nem tudok itt tovabb menni
+ * Ez nem válasz a partnernek, és nem új fejlemény a levelezésben (Battle Chicks, PR #90; Minta Stúdió, 2026-12-26: „Nem tudok itt tovabb menni
  * es nem erkezett erre uj email csak en tovabbitottam”). EGY közös szabály – a levelezés állapota, a tervezet frissessége és a besorolás is ezt használja.
  * Csapattag saját címéről írt levelére nem vonatkozik.
  */

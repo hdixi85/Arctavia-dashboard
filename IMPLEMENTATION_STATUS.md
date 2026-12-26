@@ -1452,7 +1452,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score). **Pontosítás (2026-12-25, éles statisztika a javítás előtti pontokon):** a 72 levélből jött játékból 70-nél a hasonló játékok értékelésszáma hiányzott, 0 pontot egy sem kapott – a mostani alacsony pontok fő oka tehát a hiányzó adat; a mérce hatása csak az újrapontozás után látszik. **Újrapontozás után (2026-12-25):** a Steam-mérce élesben hiányzik (57 ismert értékelésszámból csak 1 adott pontot), valószínűleg mert nincs saját eladási adat, amelyhez a kalibráció kötné; mind a 72 játék „adat kell”. Részletek: `CLAUDE.md`, „Új súlyok”.
 
 ## 104. A levélben lévő videó- és Meta-linkek felismerése – élesben, PR #133 (2026-12-25)
-- Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
+- Dani 2026-12-25 (Minta Stúdió): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
@@ -1491,7 +1491,7 @@ Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehess
 - Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
 - Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
 
-## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – munkaágon, még nem élesítve (2026-12-25)
+## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – élesben, PR #141 (2026-12-26)
 Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, majd „1ok 2. Maradjon a mostani3. Ok” (közös első szűrés; napi 12 marad).
 - `src/lib/scout-filter.ts`: `SCOUT_PASSED_SQL` (átment = a legutóbbi, levelezés nélküli pont a 7. szabályverziótól „átment”) és `scoutScreen` (a kártya szövege). A régi szabályú pont nem számít átmentnek.
 - VR-listáról jött játékra mindig a VR-határ (45) érvényes, akkor is, ha a bolti adatból a platform nem derül ki.
@@ -1510,7 +1510,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Javítva: a Játékok keresője hibaoldalra futott.
 - vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.
 
-## 110. Projektkereső: alapból csak a szűrőn átment játékok – munkaágon (`claude/ui`), még nem élesítve (2026-12-26)
+## 110. Projektkereső: alapból csak a szűrőn átment játékok – élesben, PR #141 (2026-12-26)
 - Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”. A szabály a 108. pontban.
 - Projektkereső: „Átment a szűrőn” (alap) és „Még elemzés alatt” a korábbi „Nyitott” helyett; a kettő együtt a régi Nyitott, semmi nem tűnik el. Név szerinti keresés mindenben keres.
 - A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
@@ -1518,13 +1518,14 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.
 - vitest 1275/1275 (egy teszt előkészítése terhelés alatt időtúllépett, külön futtatva kétszer zöld), e2e 924/924. Képernyőképek: `kepernyokepek-ui-16/`.
 
-## 111. Dani visszajelzései képernyőképekkel (2026-12-26)
+## 111. Dani visszajelzései képernyőképekkel – élesben, PR #141 (2026-12-26)
 - **Projektek → Új témák:** kártya videóval (vagy „Nincs videó a projekthez”), húzás jobbra = Asztalra, balra = Nem kell, Visszavonás (`undoTopic`, `/api/topics/undo`, a projektnél csak a saját, egy órán belüli). Levél egyikből sem megy.
 - **Kiemelt lehetőségek:** a Ma sávja lapozható; a húzásos döntés a kártyára koppintva nyíló nézetben van (csak admin).
 - **Ma:** teendő-csempék → rád vár (legfeljebb 5, a magas prioritású elöl) → kiemelt → mai hírek (vezetői összefoglaló, nem nulla csempék) → „Minden más” becsukva (a Claude levelei, esti és heti jelentés, saját eladások, további infók). Az értesítések linkje nyitva hozza.
 - **Levelek:** a kártyákon kis videó.
 - **PC-s játéknál nincs Quest-build kérés:** a felismerés 104 valódi levelezésen mérve (15 levelezésben szerepelt Quest a válaszunkban, ebből 2 PC-s játéknál feleslegesen). Az app a hibás választ visszadobja a Claude-nak, a régi hibás tervezet nem mehet ki magától, a 123-as migráció csak a Questet említő, el nem küldött tervezeteket íratja újra.
 - e2e 935/935; képernyőképek: `kepernyokepek-ui-17/`.
+- 2026-12-26 (Dani: „mehet a névcsere és vedd le a feliratot”): a tesztben és a megjegyzésekben a partner neve és játéka kitalált névre cserélve; a Projektkereső kártyáján a Projekt-pont mellett nincs „ajánlott / nem ajánlott” felirat, csak a pont.
 
 ## 112. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
 - Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
@@ -1537,7 +1538,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); a PR #139–141-gyel együtt vitest 1304/1304, e2e 943/943, a rezgésréteggel is 943/943.
 
 ## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
-- Dani (képernyőkép, Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
+- Dani (képernyőkép, Minta Stúdió): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
 - **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
 - **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).

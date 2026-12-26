@@ -345,7 +345,7 @@ async function vrdbById(metaId: string): Promise<{ path: string; text: string } 
 }
 
 export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {
-  // Dani 2026-12-25 (Body Mind Games): ha a linkben ott az azonosító, az a mérvadó – a levél témája sokszor nem a játék neve, és a névkeresés ilyenkor nem találta meg
+  // Dani 2026-12-25 (Minta Stúdió): ha a linkben ott az azonosító, az a mérvadó – a levél témája sokszor nem a játék neve, és a névkeresés ilyenkor nem találta meg
   const direct = metaId ? await vrdbById(metaId) : null;
   if (direct && metaId) {
     const v = parseVrdbGame(direct.text);
