@@ -1,3 +1,5 @@
+import { getSendConfig } from './settings';
+import { forwardedThreads } from './internal-out';
 import { cache } from 'react';
 import { z } from 'zod';
 import { audit } from './audit';
@@ -438,6 +440,7 @@ export const AUTO_BLOCK_LABEL = {
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   kuldes_sikertelen: 'Ennek a változatnak a jóváhagyott küldése nem sikerült – a levélnél „Újrapróbálás”.',
+  belso_tovabbitas: 'A levelet továbbítottad a csapatnak – a válasz a te jóváhagyásodra vár, magától nem megy ki.',
   quest_pcs: 'PC-s játék, de a válaszunk Quest-buildet kér – a Claude átírja, vagy írd át te.',
   huzas_tovabb: 'A Kiemelt lehetőségeknél a továbbvitelt választottad – elutasítás vagy lezárás ezért nem megy ki magától.',
   huzas_elutasit: 'A Kiemelt lehetőségeknél az elutasítást választottad – a levél a te döntésed szerint megy ki (addig visszavonható).',
@@ -475,6 +478,8 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** a Kiemelt lehetőségek húzásos döntése (2026-12-25) – élő választás */
   /** PC-s játék, de a válasz Quest-buildet kér (Dani 2026-12-26) */
   pc_quest?: boolean;
+  /** az utolsó érdemi levél után belső továbbítás ment a csapatnak (2026-12-26) – ember foglalkozik vele, a válasz nem megy ki magától */
+  forwarded?: boolean;
   lead_choice?: 'tovabb' | 'elutasit' | null };
 
 async function candidates(onlyDraft?: string): Promise<Candidate[]> {
@@ -514,7 +519,8 @@ async function candidates(onlyDraft?: string): Promise<Candidate[]> {
     const accepted = await steamQuestBuildThreads(rows.filter((r) => r.cat === 'build_elobb').map((r) => r.thread_id));
     const pcOnly = await pcOnlyThreads(rows.filter((r) => asksQuest(r.body)).map((r) => r.thread_id));
     const conflictCats = await conflictCategories();
-    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id), steam_quest_build: accepted.has(r.thread_id), pc_quest: pcOnly.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
+    const forwarded = await forwardedThreads(rows.map((r) => r.thread_id), (await getSendConfig()).fromAddress);
+    return rows.map((r) => ({ ...r, forwarded: forwarded.has(r.thread_id), build_untested: untested.has(r.thread_id), steam_quest_build: accepted.has(r.thread_id), pc_quest: pcOnly.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
   });
 }
 
@@ -557,6 +563,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // 2026-12-24: elutasítás / tesztelés utáni visszajelzés csak a mostani szabályverzió szerinti pont alapján mehet ki magától
   if (d.stale_score && (d.cat === 'elutasitas' || d.cat === 'qa_visszajelzes')) r.push('pont_regi');
   if (d.reopened) r.push('visszanyitva');
+  if (d.forwarded) r.push('belso_tovabbitas');
   if (d.pc_quest) r.push('quest_pcs');
   if (d.lead_choice === 'elutasit') r.push('huzas_elutasit');
   if (d.lead_choice === 'tovabb' && (d.cat === 'elutasitas' || d.cat === 'lezaras')) r.push('huzas_tovabb');

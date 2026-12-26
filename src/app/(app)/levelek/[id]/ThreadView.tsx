@@ -137,10 +137,6 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
         <div className="row" style={{ gap: 8 }}>
           <span className={`tiny ${c.unread ? '' : 'muted'}`} data-testid="read-state">{c.unread ? '● Olvasatlan' : 'Olvasott'}</span>
           <button className="tbtn sub" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} onClick={toggleRead} data-testid="toggle-read">{c.unread ? 'Olvasottnak jelölöm' : 'Olvasatlannak jelölöm'}</button>
-          <span className="spacer" />
-          <button className="tbtn sub danger" style={{ minHeight: 30, fontSize: 12 }} disabled={busy} data-testid="header-delete" onClick={async () => {
-            if (!confirm('Törlöd az appból ezt a levelezést? A Gmailben NEM törlődik; ha új levél jön bele, újra megjelenik.')) return;
-            await act({ type: 'torles' }, 'Törölve az appból (a Gmailben megmaradt).'); router.push('/levelek'); }}>Törlés az appból</button>
         </div>
         <details className="small" data-testid="thread-manage"><summary className="muted">Kezelés (prioritás, projekt, szabály)</summary>
         <div className="stack" style={{ marginTop: 8 }}>
@@ -304,7 +300,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       )}
 
       <details className="card" data-testid="more-actions" open={c.state === 'nem_igenyel' || c.state === 'kesobbre' || c.category === 'tajekoztato'}>
-      <summary className="small muted">További műveletek (Későbbre, Tájékoztató…)</summary>
+      <summary className="small muted">További műveletek (Későbbre, Továbbítás, Törlés…)</summary>
       <div className="stack" style={{ marginTop: 8 }}>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn small" disabled={busy} data-testid="forward-mark" onClick={async () => {
@@ -319,7 +315,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             if (!confirm('Törlöd innen ezt a levelezést? A Gmailben megmarad; ha új levél jön bele, újra megjelenik.')) return;
             await act({ type: 'torles' }, 'Törölve az appból (a Gmailben megmaradt).');
             router.push('/levelek');
-          }}>Törlés innen</button>
+          }}>Törlés az appból</button>
         </div>
         {c.state !== 'nem_igenyel' && c.state !== 'megvalaszolva' && (
           <>
@@ -329,7 +325,6 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
               <input type="datetime-local" aria-label="Későbbre időpont" value={snooze} onChange={(e) => setSnooze(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
               <button className="btn small" disabled={busy} onClick={() => act({ type: 'kesobbre', until: new Date(snooze).toISOString() }, 'Későbbre téve.')}>Beállítás</button>
             </div>
-            <button className="btn" disabled={busy} onClick={() => act({ type: 'nem_igenyel' }, 'Nem igényel választ – áthelyezve.')}>Nem igényel választ</button>
           </>
         )}
         {(c.state === 'nem_igenyel' || c.category === 'tajekoztato' || c.state === 'kesobbre') && (

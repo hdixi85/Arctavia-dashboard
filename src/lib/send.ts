@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, uniq } from './email';
 import { type DraftRow, markThreadRead, type MessageRow, type ThreadRow } from './inbox';
+import { lastRealMessage, onlyInternalSince } from './internal-out';
 import { incompleteParts } from './placeholders';
 import { optedOutAmong } from './optout';
 import { mailProvider } from './mail';
@@ -16,7 +17,7 @@ import { EMAIL_STOP_MESSAGE, emailStopped } from './stops';
 export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet' | 'leiratkozott';
 export const INDIVIDUAL_LABEL: Record<IndividualReason, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
-  frissult_szal: 'A szálba a tervezet óta új levél érkezett',
+  frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy tisztázatlan vállalás',
   kezi_tervezet: 'Üres vagy kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
@@ -55,7 +56,8 @@ export async function sendConfigProblems(): Promise<ConfigProblem[]> {
 }
 
 /** A tervezet a szál legutolsó állapotára épül-e. Válasznál: az utolsó levél a megválaszolt bejövő; utánkövetésnél: a saját utolsó levelünk. */
-function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: Pick<ThreadRow, 'last_message_id' | 'last_inbound_id'>): boolean {
+// 2026-12-26 (Body Mind Games): a „last” az utolsó ÉRDEMI levél – a csak csapatnak szóló belső továbbítás nem avultatja el a tervezetet (internal-out.ts)
+function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: { last_message_id: string | null; last_inbound_id: string | null }): boolean {
   if (d.source === 'utankovetes') return !!t.last_message_id && d.reply_to_message_id === t.last_message_id;
   // QA 2. rész (2026-12-20): a tesztelés utáni visszajelzés a saját utolsó levelünkre épülhet (a „kipróbáljuk” után) – friss, ha azóta semmi nem jött
   if (t.last_message_id && d.reply_to_message_id === t.last_message_id) return true;
@@ -94,7 +96,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));
   if ([...to, ...ownCc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');   // Márk másolata nem „ismeretlen címzett”
-  if (!isFresh(d, t)) reasons.push('frissult_szal');
+  if (!isFresh(d, { ...t, last_message_id: await lastRealMessage(t.id, cfg.fromAddress) })) reasons.push('frissult_szal');
   if (d.risk_flags.length) reasons.push('kockazat');
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
   const optedOut = await optedOutAmong([...to, ...ownCc]);
@@ -167,7 +169,10 @@ export async function approveAndSend(args: {
       const t = (await c.query<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1 FOR UPDATE', [d.thread_id])).rows[0];
       if (d.status !== 'aktiv') throw new SendRejected('DRAFT_INACTIVE', 'A tervezet már nem aktuális.');
       if (d.version !== args.version) throw new SendRejected('VERSION_CONFLICT', 'A tervezet közben módosult. Nézd át az új változatot, és hagyd jóvá újra.');
-      if (t.last_message_id !== args.expectedLastMessageId || !isFresh(d, t))
+      const real = await lastRealMessage(t.id, pv.from, c);
+      // a megnyitás óta csak belső továbbítás kerülhetett bele (a „friss” feltétel az utolsó érdemi levélre így is teljesül) – bármi más: új levél
+      const moved = t.last_message_id !== args.expectedLastMessageId && (!args.expectedLastMessageId || !(await onlyInternalSince(t.id, args.expectedLastMessageId, pv.from, c)));
+      if (moved || !isFresh(d, { ...t, last_message_id: real }))
         throw new SendRejected('THREAD_UPDATED', 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.');
       const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
                                      WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
@@ -314,7 +319,7 @@ export async function retryJob(jobId: string, userId: string): Promise<SendOutco
   if (job.status === 'ellenorzes_alatt') return { draftId: job.draft_id, ok: false, status: 'ellenorzes_alatt', jobId, message: 'Előbb ellenőrizd vissza, hogy elment-e.' };
   if (job.status !== 'sikertelen') return { draftId: job.draft_id, ok: job.status === 'elkuldve', status: job.status === 'elkuldve' ? 'elkuldve' : 'mar_jovahagyva', jobId, message: 'Nincs mit újrapróbálni.' };
   const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [job.thread_id]);
-  if (t?.last_message_id !== job.thread_last_message_id) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba közben új levél érkezett – új jóváhagyás szükséges.' };
+  if (t?.last_message_id !== job.thread_last_message_id && !(t && job.thread_last_message_id && await onlyInternalSince(t.id, job.thread_last_message_id, job.from_addr))) return { draftId: job.draft_id, ok: false, status: 'elutasitva', code: 'THREAD_UPDATED', message: 'A szálba közben új levél érkezett – új jóváhagyás szükséges.' };
   // 2026-12-20 (átnézés): az újrapróbálás csak a még érvényes, ugyanarra a verzióra szóló jóváhagyással mehet – különben kétszer menne ki
   // (egy újabb jóváhagyás közben elküldte), vagy egy elvetett / elavult / átírt tervezet régi címzettjeinek
   const chk = await q1<{ status: string; version: number; draft_version: number; optout_ack: string[] | null; other: boolean }>(

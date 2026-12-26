@@ -4,6 +4,7 @@ import type { IconName } from './Icon';
 /**
  * Az app „agent-csoportjai” (Dani 2026-12-20): Ma · Levelezés · Projektek / Játékok · Marketing.
  * Ugyanebből készül az alsó menü (csoportonként egy fül) és az „A” logóra koppintva lenyíló menü.
+ * Az oldalak neve azonos a fülek nevével (src/components/HubTabs.ts; tests/menu.test.ts) – az alnézetek a hint sorban.
  * A láthatóság a meglévő szerep-szabályokat követi (src/lib/permissions.ts) – ez csak megjelenítés,
  * a hozzáférést továbbra is a src/proxy.ts és az oldalak ellenőrzik.
  */
@@ -14,7 +15,7 @@ export type NavGroup = { id: string; label: string; tabLabel?: string; icon: Ico
 
 export const NAV_GROUPS: NavGroup[] = [
   { id: 'ma', label: 'Ma', icon: 'day', area: 'ma', match: ['/ma', '/feladatok', '/csapat', '/hang'], items: [
-    { href: '/ma', label: 'Áttekintés', area: 'ma' },
+    { href: '/ma', label: 'Teendők', area: 'ma' },
     { href: '/feladatok', label: 'Feladatok', area: 'projektek' },
     { href: '/csapat', label: 'Csapat', area: 'ma', hint: 'kinek mi a feladata, jogosultságok' },
   ] },
@@ -23,20 +24,18 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/beallitasok?f=levelezes', label: 'Beállítások', settings: true, area: 'levelek', hint: 'önálló válaszolás, szabályok, olvasottság, küldés' },
   ] },
   { id: 'projektek', label: 'Projektek / Játékok', icon: 'folder', match: ['/projektek', '/jatekok', '/asztalon', '/teszteles'], items: [
-    { href: '/projektek', label: 'Projektek', area: 'projektek' },
-    { href: '/jatekok', label: 'Játékok', area: 'jatekok' },
-    { href: '/asztalon', label: 'Asztalon', area: 'projektek' },
+    { href: '/projektek', label: 'Projektek', area: 'projektek', hint: 'futó, asztalon, új témák' },
+    { href: '/jatekok', label: 'Játékok', area: 'jatekok', hint: 'összes, megjelenés után' },
+    { href: '/jatekok?nezet=uj', label: 'Kereső', area: 'jatekok', hint: 'talált játékok, fejlesztő-megkeresések' },
     { href: '/teszteles', label: 'Tesztelés', area: 'teszteles' },
-    { href: '/jatekok/megjelenes', label: 'Megjelenés után', area: 'jatekok' },
     { href: '/beallitasok?f=projektek', label: 'Beállítások', settings: true, area: 'levelek', hint: 'források, pontozás, pénzügy' },
   ] },
   { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak', '/marketing'], items: [
-    { href: '/kreatorok', label: 'Creatorok', area: 'kreatorok' },
-    { href: '/marketing', label: 'Heti marketingcsomag', area: 'levelek', hint: 'posztok terve, jóváhagyás, kitétel' },
-    { href: '/tartalmak', label: 'Videó kreátor', area: 'jatekok', hint: 'Tartalmak: kiment posztok, videók' },
-    { href: '/tartalmak/social', label: 'Social Inbox', area: 'jatekok' },
-    { href: '/tartalmak/kimutatas', label: 'Számok – tartalmak', area: 'jatekok' },
-    { href: '/beallitasok/sajat-adatok', label: 'Számok – saját eladások', adminOnly: true, hint: 'bizalmas' },
+    { href: '/kreatorok', label: 'Creatorok', area: 'kreatorok', hint: 'lista, keresés, megkeresések, sablonok' },
+    { href: '/marketing', label: 'Heti csomag', area: 'levelek', hint: 'posztok terve, jóváhagyás, kitétel' },
+    { href: '/tartalmak', label: 'Tartalmak', area: 'jatekok', hint: 'kiment posztok, videók, számok' },
+    { href: '/tartalmak/social', label: 'Social', area: 'levelek', hint: 'kommentek, üzenetek' },
+    { href: '/beallitasok/sajat-adatok', label: 'Saját eladások', adminOnly: true, hint: 'bizalmas' },
     { href: '/beallitasok?f=marketing', label: 'Beállítások', settings: true, area: 'levelek', hint: 'marketingkeret, fiókok' },
   ] },
 ];
