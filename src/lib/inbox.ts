@@ -2,7 +2,7 @@ import { isInternalOut } from './internal-out';
 import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
-import { runTriage } from './ai';
+import { externalActive, runTriage } from './ai';
 import { companyRuleLines } from './reply-rules';
 import { guardInventedFigures } from './ai/guard';
 import { extractLinks, topicFromSubject } from './topics-util';
@@ -302,6 +302,9 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     aiMeta = { provider: r.provider, fallback: r.fallback, error: r.error };
     if (rule === 'tajekoztato') triage = { ...triage, category: 'tajekoztato', needsReply: false, priority: 'alacsony', priorityReason: 'Feladói szabály: mindig Tájékoztató.', draftBody: '', projectUpdate: null };
     if (rule === 'normal' && triage.category === 'tajekoztato') triage = { ...triage, category: 'normal' };
+    // Dani 2026-12-26 („a levelet értelmezni és úgy megírni a választ”): külső AI módban a szabályalapú sablon soha nem válasz – nem érti a levelet
+    // (egy ötlet-szakaszban lévő projekttől videót, csapatméretet, eladást kért). A választ a Claude írja; addig a levelezés „AI-feldolgozásra vár”.
+    if (triage.needsReply && aiMeta.provider === 'demo' && externalActive()) triage = { ...triage, draftBody: '' };
     if (triage.needsReply && triage.draftBody) {
       const g = guardInventedFigures(triage.draftBody, [thread.subject, ...messages.map((m) => m.body_text)], triage.lang);
       if (g.replaced.length) triage = { ...triage, draftBody: g.body };
@@ -740,7 +743,7 @@ export const MAX_PENDING_ATTEMPTS = 5;
  * Költségvédelem: tételenként visszalép, ha újra hibázik. Jóváhagyott / sorban álló tervezetet nem ír felül.
  */
 export async function regenerateFallbackDrafts(limit = 5): Promise<number> {
-  const { aiProvider, externalActive } = await import('./ai');
+  const { aiProvider } = await import('./ai');
   if (aiProvider().name === 'demo' || externalActive()) return 0;
   const { aiGate, withBackoff } = await import('./ai/budget');
   if (!(await aiGate('triage')).ok) return 0;

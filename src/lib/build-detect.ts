@@ -19,9 +19,44 @@ export const BUILD_RE = new RegExp([
   String.raw`játszható (build|verzió|demó|demo)`, String.raw`\bbuild(et)?\b[^.]{0,30}(küld|csatol|feltölt)`,
 ].join('|'), 'i');
 
+/** „Még nincs játszható build / demó” (Dani 2026-12-26: a tagadott mondat nem küldött vagy ígért build). */
+const NO_BUILD = new RegExp([
+  String.raw`\b(?:no|without|lacks?|(?:do|does|did)(?:n[’']t| not)(?: yet| currently)? have|have(?:n[’']t| not)(?: yet)? got)(?: yet)?(?: (?:a|an|any))?(?: (?:playable|public|working|shareable|finished|steam|quest|meta|vr|pc|windows|test|early)){0,3} (?:builds?|demos?|prototypes?|versions?)\b(?! (?:videos?|trailers?|reels?|footage|clips?|issues?|problems?|errors?))(?: (?:yet|available|ready))*`,
+  String.raw`\b(?:build|demo|prototype) (?:is|does)(?:n[’']t| not)(?: yet)? (?:exist|ready|available|playable)\b(?: yet)?`,
+  String.raw`\b(?:még )?(?:nincs|nincsen)(?: még)?(?: (?:kipróbálható|játszható|működő|kész)){0,2} (?:build\p{L}*|demó\p{L}*|demo\p{L}*|prototípus\p{L}*|verzió\p{L}*)`,
+].join('|'), 'giu');
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+
 export function mentionsBuild(text: string): boolean {
-  return BUILD_RE.test(text) || detectKeys(text).length > 0;   // a megadott promókód / kulcs is játszható hozzáférés (2026-12-26)
+  if (detectKeys(text).length) return true;   // a megadott promókód / kulcs is játszható hozzáférés (2026-12-26)
+  if (!BUILD_RE.test(text)) return false;
+  const f = flat(text), cut = f.replace(NO_BUILD, ' ');
+  return cut === f || BUILD_RE.test(cut);
 }
+/** A partner kimondja, hogy még nincs játszható build, és mást (kulcs, demó, letöltés) sem küldött vagy ígért: ötlet- / koncepció-szakasz. */
+export function saysNoBuild(text: string): boolean {
+  if (detectKeys(text).length) return false;
+  const f = flat(text), cut = f.replace(NO_BUILD, ' ');
+  return cut !== f && !BUILD_RE.test(cut);
+}
+/** Azok a levelezések, ahol a partner legutóbbi levelei szerint még nincs játszható build (idézet nélkül nézve). */
+export async function noBuildThreads(threadIds: string[]): Promise<Set<string>> {
+  if (!threadIds.length) return new Set();
+  const rows = await q<{ thread_id: string; text: string; names: string }>(
+    `SELECT m.thread_id, coalesce(m.body_text, '') AS text, coalesce((SELECT string_agg(a->>'name', E'\\n') FROM jsonb_array_elements(m.attachments) a), '') AS names
+       FROM mail_messages m WHERE m.thread_id = ANY($1) AND m.direction = 'in' ORDER BY m.sent_at`, [threadIds]);
+  const out = new Set<string>();
+  // időrendben: ha később mégis küld vagy ígér buildet, már nem koncepció-szakasz
+  for (const r of rows) { const t = `${stripQuoted(r.text)}\n${r.names}`; if (saysNoBuild(t)) out.add(r.thread_id); else if (mentionsBuild(t)) out.delete(r.thread_id); }
+  return out;
+}
+/**
+ * Kész játékra való adatot kér-e a válasz (videó, wishlist, eladás, csapatméret, irányítás) feltétel nélkül. A „ha már van build, küldjétek a videót is” rendben van.
+ */
+const FINISHED_ASK = /\bgameplay (?:video|footage|trailer)s?\b|\bwish ?lists?\b|\b(?:sales|revenue) (?:figures?|numbers?|data|so far)\b|\bsales so far\b|\bteam size\b|\b(?:description|explanation) of the controls\b|játékmenet-videó|kívánságlist|eladási (?:adat|szám)|eddigi eladás|csapatméret/iu;
+const CONDITION = /\b(?:once|when|whenever|if|as soon as|after|later)\b|(?<!\p{L})(?:ha|amint|amikor|később)(?!\p{L})/iu;
+export const asksFinishedGameData = (body: string): boolean => body.split(/(?<=[.!?])\s+|\n\s*\n/).some((s) => FINISHED_ASK.test(s) && !CONDITION.test(s));
+export const NO_BUILD_ERROR = 'a partner szerint még nincs játszható build: videót, eladást, wishlistet, csapatméretet ne kérj, a kérdéseire válaszolj';
 
 /** A fejlesztő (csak a bejövő levelekben, a csatolmányneveket is nézve) buildet / demót / kulcsot küldött vagy ígért-e – a Publisher Score „Build” részpontjához. */
 export async function buildMentioned(threadId: string): Promise<boolean> {
