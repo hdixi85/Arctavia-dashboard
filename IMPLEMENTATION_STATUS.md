@@ -1553,7 +1553,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Korlát: hogy egy videó valóban játékmenetet mutat-e, az app nem tudja eldönteni; csak Drive- / Dropbox-linken küldött videót nem ismer fel.
 - Javítva: a „nincs kép” felirat rácsúszott a PC / VR jelvényre. Teszt: `tests/proof-screen.test.ts`, e2e.
 
-## 115. A válasz a levélről szóljon, ne sablon legyen – munkaágon, még nem élesítve (2026-12-26)
+## 115. A válasz a levélről szóljon, ne sablon legyen – élesben, PR #145 (2026-12-26)
 Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt irjuk h kene eladas gamplay video csapat meret stb... jo lenne a levelet ertelmezni es ugy megirni a valaszt”.
 - **Gyökérok:** külső AI módban is az app szabályalapú sablonja (`src/lib/ai/demo-ai.ts`) készített első választ: kulcsszavakból összerakott hiánylista. A Claude csak hétköznap 2 óránként vagy a „Frissítés most”
   gombra fut, így hétvégén a sablon maradt elöl, „OK és küldés” gombbal.
@@ -1561,7 +1561,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Nincs még játszható build” felismerése** (`saysNoBuild`, `noBuildThreads`): a tagadott mondat eddig küldött buildnek számított (`buildUntested`). Ha a partner később buildet küld, a jelzés megszűnik.
 - **A Claude-nak:** új szabály (a projekt szakasza + a feltett kérdések; ismeretlen üzleti kérdésnél ember dönt), új mező `noBuildYet`; ha ilyenkor videót, eladást, wishlistet, csapatméretet kér, az app visszadobja.
 - **Migráció 125:** a bent lévő, el nem küldött, kézzel nem átírt sablon-tervezetek a Claude-hoz kerülnek; amit a Claude vagy ember írt, marad. Az emlékeztetők sablonja nem változott.
-- Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
+- Teszt (a main PR #144 és #146-tal együtt): vitest 1357/1357, e2e 946/946. Élesítés ellenőrizve: web + worker success, `/api/health` 200, `/ma`, `/levelek`, `/jatekok` 307 (8 bájt), az új szabály a pendingben; várakozó régi sablon nem maradt.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
 
 ## 116. Kapott promókód felismerése – munkaágon, még nem élesítve (2026-12-26)
