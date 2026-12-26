@@ -1527,7 +1527,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - e2e 935/935; képernyőképek: `kepernyokepek-ui-17/`.
 - 2026-12-26 (Dani: „mehet a névcsere és vedd le a feliratot”): a tesztben és a megjegyzésekben a partner neve és játéka kitalált névre cserélve; a Projektkereső kártyáján a Projekt-pont mellett nincs „ajánlott / nem ajánlott” felirat, csak a pont.
 
-## 112. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
+## 112. Egységes menü, átfedések nélkül (átnézés 2. lépés) – élesben, PR #142 (2026-12-26)
 - Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
 - **Fülek** (`src/components/HubTabs.ts`): Ma = Teendők · Feladatok · Csapat; Projektek = Projektek · Játékok · Kereső · Tesztelés; Marketing = Creatorok · Heti csomag · Tartalmak · Social. Alattuk alnézetek. Egy csoport minden oldalán ugyanaz a sor, a cím = a fül neve, ahol fülsor van, ott nincs vissza nyíl. Csak az látszik, amihez a szerepnek joga van.
 - **Lenyíló menü** (`nav.ts`): ugyanazok az oldalak ugyanazzal a névvel; az alnézetek a segédszövegben. Az alsó menü nem változott.
@@ -1537,7 +1537,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
 - Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); a PR #139–141-gyel együtt vitest 1304/1304, e2e 943/943, a rezgésréteggel is 943/943.
 
-## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
+## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – élesben, PR #142 (2026-12-26)
 - Dani (képernyőkép, Minta Stúdió): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
 - **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
 - **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
@@ -1563,3 +1563,12 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **Migráció 125:** a bent lévő, el nem küldött, kézzel nem átírt sablon-tervezetek a Claude-hoz kerülnek; amit a Claude vagy ember írt, marad. Az emlékeztetők sablonja nem változott.
 - Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
+
+## 116. Kapott promókód felismerése – munkaágon, még nem élesítve (2026-12-26)
+- Dani (Minta Stúdió, képernyőkép): „kaptunk promo kodot de megis qest buildet kerunk pedig anelkul is jatszhatnank csak a koddal ez igy egy kicsit osszekeverheto”.
+- **Ok:** az app csak a több kötőjeles Steam- / Quest-kulcsokat ismerte fel; a „Meta Store promo code …” formát nem. A Claude ezért úgy tudta, nincs mit kipróbálni, a kód pedig a kulcstárba sem került be, és kitakarva sem volt.
+- **Javítás:** névvel megadott kód bármilyen alakban (`labelledCodes` a `keys.ts`-ben; webshop-kedvezmény, belépési kód nem); a pendingben `receivedKeys` (platform + szövegkörnyezet, a kód nélkül) + utasítás; az app visszadobja azt a választ, amely buildet kér, de a kapott kódot nem említi (`ignoresReceivedKey`); a kód a kulcstárba kerül és tesztjavaslat lesz belőle.
+- **Régi adat (migráció 124):** az ilyen régi levelek újra átnézve; a hibás, el nem küldött és kézzel át nem írt választerv egyszer újra a Claude-hoz kerül.
+- **Csak HTML-ben jött levelek** (`src/lib/mail/html-text.ts`): sortörések, linkek, „&” jel olvashatóan (a képernyőképen „Founder &amp; Lead” látszott, egybefolyó szöveggel). A régi leveleknél a jelek javulnak, a sortörés nem pótolható.
+- Az emlékeztetőt nem érinti (ha a kódos levélre már feleltünk). Teszt: `tests/promo-code.test.ts` (kitalált névvel és kóddal).
+- A nyilvános repó miatt a partner és a játékai neve itt is kitalált (Dani 2026-12-26: „mehet a névcsere”).

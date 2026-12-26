@@ -49,6 +49,10 @@ describe('felismerés', () => {
   it.each(['There is no Steam build yet, but here is a download link for the PC build.', 'No playable build yet, we will send a demo next week.', 'A playable build is attached.', 'We have a playable demo, no build issues so far.', 'no demo video yet, but the Steam key is below'])('küldött vagy ígért build marad: %s', (s) => {
     expect(mentionsBuild(s)).toBe(true); expect(saysNoBuild(s)).toBe(false);
   });
+  it('ha a levélben kulcs vagy promókód van, a „nincs build” mondat ellenére sem ötlet-szakasz', () => {
+    const s = 'There is no playable build of our second game yet. Meta Store promo code for the first one: QX7RT-ASD9G-ZXC3B';
+    expect(saysNoBuild(s)).toBe(false); expect(mentionsBuild(s)).toBe(true);
+  });
   it('kész játékra való kérés: a sablon igen, a feltételes mondat nem', () => {
     expect(asksFinishedGameData(TEMPLATE)).toBe(true);
     expect(asksFinishedGameData('Please share your wishlist numbers.')).toBe(true);

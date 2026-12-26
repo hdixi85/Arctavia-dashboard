@@ -154,7 +154,7 @@ describe('Automatikus olvasottság – külső AI mód (a chat (Claude) írja az
     const base = { priority: 'magas' as const, summary: 'Összefoglaló a levelezésről.', suggestedAction: 'Válaszolj.', needsReply: true, waitingFor: '', replyLang: 'en', isNewGame: true, metrics: [], warnings: [] };
     const before = await outCount();
     const r = await ingestBriefing({ items: [
-      { ...base, providerThreadId: lantern.providerThreadId, lastInboundMessageId: lantern.lastInboundMessageId!, reply: 'Hi Mira,\n\nThanks for Lantern Drift. Could you share a playable build?\n\nBest regards,\nThe Arctavia Team' },
+      { ...base, providerThreadId: lantern.providerThreadId, lastInboundMessageId: lantern.lastInboundMessageId!, reply: 'Hi Mira,\n\nThanks for Lantern Drift. When is the planned release?\n\nBest regards,\nThe Arctavia Team' },
       { ...base, providerThreadId: rust.providerThreadId, lastInboundMessageId: rust.lastInboundMessageId!, reply: 'Hi,\n\nOur fee would be €9,999.\n\nBest regards,\nThe Arctavia Team' },   // kitalált összeg → nem teljes
     ] }, keyId);
     expect(r.loaded).toBe(2);

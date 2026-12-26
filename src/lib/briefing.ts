@@ -1,5 +1,5 @@
 import { isInternalOut, lastRealMessage } from './internal-out';
-import { asksFinishedGameData, asksQuest, NO_BUILD_ERROR, noBuildThreads, PC_QUEST_ERROR, pcOnlyThreads } from './build-detect';
+import { asksFinishedGameData, asksQuest, ignoresReceivedKey, KEY_IGNORED_ERROR, NO_BUILD_ERROR, noBuildThreads, PC_QUEST_ERROR, pcOnlyThreads } from './build-detect';
 import { runBriefingItem } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
 import type { BriefingItemAI } from './ai/types';
@@ -136,6 +136,8 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
   if (guarded && asksQuest(guarded) && (await pcOnlyThreads([threadId])).has(threadId)) incomplete.push(PC_QUEST_ERROR);
   // Dani 2026-12-26: ötlet-szakaszban lévő projekttől nem kérünk olyat, ami még nem létezhet
   if (guarded && asksFinishedGameData(guarded) && (await noBuildThreads([threadId])).has(threadId)) incomplete.push(NO_BUILD_ERROR);
+  // Dani 2026-12-26 (Minta Stúdió): kaptunk promókódot, a válasz mégis buildet kért, és a kódot nem is említette
+  if (guarded && await ignoresReceivedKey(threadId, guarded)) incomplete.push(KEY_IGNORED_ERROR);
   const reply = incomplete.length ? '' : guarded;
   if (incomplete.length) {
     await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'nem_teljes',

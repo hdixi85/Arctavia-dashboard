@@ -32,7 +32,7 @@ const req = (url: string, key: string, body?: unknown) => new Request('http://x'
 type PT = { subject: string; providerThreadId: string; lastInboundMessageId: string | null; openTasks: string[]; messages: { body: string }[] };
 type Pending = { threads: PT[]; taskSuggestions: { assignees: { name: string; role: string }[]; checks: { providerThreadId: string; lastMessageId: string; openTasks: string[] }[] } };
 const pending = async (key: string): Promise<Pending> => (await pendingGET(req('/api/ingest/pending', key))).json();
-const REPLY = 'Hi Mira,\n\nThank you for Lantern Drift. Could you share a playable build?\n\nBest regards,\nThe Arctavia Team';
+const REPLY = 'Hi Mira,\n\nThank you for Lantern Drift. When is the planned release?\n\nBest regards,\nThe Arctavia Team';
 const brief = (t: PT, tasks?: unknown[]) => ({ providerThreadId: t.providerThreadId, lastInboundMessageId: t.lastInboundMessageId, priority: 'kozepes', summary: 'Teszt összefoglaló.',
   suggestedAction: 'Válasz.', needsReply: true, waitingFor: '', reply: REPLY, replyLang: 'en', isNewGame: false, metrics: [], warnings: [], ...(tasks ? { tasks } : {}) });
 const counts = async () => JSON.stringify(await q(`SELECT (SELECT count(*) FROM demo_mailbox WHERE direction = 'out') o, (SELECT count(*) FROM notifications) n, (SELECT count(*) FROM send_jobs) j`));
