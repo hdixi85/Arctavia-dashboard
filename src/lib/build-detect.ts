@@ -1,5 +1,7 @@
 import { q } from './db';
-import { detectKeys } from './keys';
+import { lastRealMessage } from './internal-out';
+import { getSendConfig } from './settings';
+import { detectKeys, detectKeysWithContext, maskKeys } from './keys';
 import { stripQuoted } from './quoted';
 
 /**
@@ -18,7 +20,7 @@ export const BUILD_RE = new RegExp([
 ].join('|'), 'i');
 
 export function mentionsBuild(text: string): boolean {
-  return BUILD_RE.test(text);
+  return BUILD_RE.test(text) || detectKeys(text).length > 0;   // a megadott promókód / kulcs is játszható hozzáférés (2026-12-26)
 }
 
 /** A fejlesztő (csak a bejövő levelekben, a csatolmányneveket is nézve) buildet / demót / kulcsot küldött vagy ígért-e – a Publisher Score „Build” részpontjához. */
@@ -120,3 +122,29 @@ export async function pcOnlyThreads(threadIds: string[]): Promise<Set<string>> {
 }
 /** A küldhető válasz hibája PC-s játéknál; '' = rendben. */
 export const PC_QUEST_ERROR = 'PC-s játék: Quest-buildet / -kulcsot ne kérj, csak Steam-kulcsot vagy Steam Playtestet';
+
+// ---------------------------------------------------------------------------------------------
+// Már kaptunk kódot / kulcsot (Dani 2026-12-26, Minta Stúdió: „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”)
+// ---------------------------------------------------------------------------------------------
+/** A partner leveleiben kapott kódok / kulcsok platformja és szűk (kitakart) szövegkörnyezete – ebből látszik, MELYIK játékhoz szól. A kód maga nincs benne. */
+export async function receivedKeys(threadIds: string[]): Promise<Map<string, { platform: string; text: string }[]>> {
+  const out = new Map<string, { platform: string; text: string }[]>();
+  if (!threadIds.length) return out;
+  const rows = await q<{ thread_id: string; text: string }>(`SELECT thread_id, coalesce(body_text, '') AS text FROM mail_messages WHERE thread_id = ANY($1) AND direction = 'in' ORDER BY sent_at DESC`, [threadIds]);
+  for (const r of rows) for (const k of detectKeysWithContext(stripQuoted(r.text))) {
+    const list = out.get(r.thread_id) ?? [];
+    if (list.length < 5) out.set(r.thread_id, [...list, { platform: k.platform, text: maskKeys(k.context).split(k.code).join('[kulcs]').replace(/\s+/g, ' ').trim().slice(0, 260) }]);
+  }
+  return out;
+}
+const ASKS_BUILD = /\b(?:builds?|release channel|play ?test)\b|\b(?:steam|quest|meta|test|review)[ -]?(?:keys?|codes?)\b/i;
+/** A válasz utal-e a kapott kódra / kulcsra (megköszönjük, megkaptuk, ezzel próbáljuk ki, vagy nem működik). */
+const ACKS_KEY = /\b(?:thank\w*|appreciate\w*|received|got|redeem\w*|using|use|try|play)\b(?:(?!\b(?:could|can|would|please|share|send|provide|if|when)\b)[^.!?\n]){0,80}\b(?:codes?|keys?)\b|\b(?:your|the) (?:[\w'-]+ ){0,3}(?:codes?|keys?)\b[^.!?\n]{0,40}\b(?:you (?:sent|shared|provided|gave|included)|works?|working|valid|expired)\b|(?:kód|kulcs)\p{L}*[^.!?\n]{0,60}(?:köszön|megkap|kipróbál)|köszön\p{L}*[^.!?\n]{0,60}(?:kód|kulcs)/iu;
+export const asksBuildDespiteKey = (reply: string): boolean => ASKS_BUILD.test(reply) && !ACKS_KEY.test(reply);
+/** A legutóbbi bejövő levélben kód / kulcs jött, a válasz mégis buildet kér, és a kódot szóba sem hozza. Ha arra a levélre már feleltünk (emlékeztető), nem vizsgáljuk. */
+export async function ignoresReceivedKey(threadId: string, reply: string): Promise<boolean> {
+  if (!asksBuildDespiteKey(reply)) return false;
+  const r = await q<{ id: string; text: string }>(`SELECT m.id, coalesce(m.body_text, '') AS text FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId]);
+  return !!r[0] && (await lastRealMessage(threadId, (await getSendConfig()).fromAddress)) === r[0].id && detectKeys(stripQuoted(r[0].text)).length > 0;
+}
+export const KEY_IGNORED_ERROR = 'A partner már küldött kódot / kulcsot: köszönd meg, írd, hogy azzal kipróbáljuk, és ahhoz a játékhoz ne kérj buildet (másik játékhoz csak a nevével)';

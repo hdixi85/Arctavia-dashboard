@@ -32,7 +32,7 @@ const pending = async (key: string): Promise<PT[]> => (await (await pendingGET(r
 const brief = (t: PT, reply: string) => ({ providerThreadId: t.providerThreadId, lastInboundMessageId: t.lastInboundMessageId, priority: 'kozepes', summary: 'Teszt összefoglaló.',
   suggestedAction: 'Válasz.', needsReply: true, waitingFor: '', reply, replyLang: 'en', isNewGame: false, metrics: [], warnings: [] });
 const outCount = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`))!.n;
-const REPLY = 'Hi Mira,\n\nThank you for Lantern Drift. Could you share a playable build?\n\nBest regards,\nThe Arctavia Team';
+const REPLY = 'Hi Mira,\n\nThank you for Lantern Drift. When is the planned release?\n\nBest regards,\nThe Arctavia Team';
 
 describe('Régi tervezet újraírása az új szabályok szerint', () => {
   it('új közös szabály után a már feldolgozott, el nem küldött tervezet újra a chathez kerül; a kézzel átírt nem; semmi nem megy ki', async () => {

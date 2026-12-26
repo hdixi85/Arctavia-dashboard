@@ -1,5 +1,6 @@
 import { audit } from './audit';
 import { mentionsBuild, windowsOnlyBuild } from './build-detect';
+import { detectKeys } from './keys';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
@@ -71,7 +72,7 @@ export function trustedBuildLink(text: string): string | null {
   return found[0]?.url ?? null;
 }
 /** Kulcs-formátum (pl. Steam: XXXXX-XXXXX-XXXXX). Csak a jelenlétét nézzük – a kulcs maga sehova nem kerül. */
-export const hasKeyPattern = (text: string) => [...text.matchAll(/\b[A-Z0-9]{5}(?:-[A-Z0-9]{5}){2,4}\b/g)].some((m) => /[A-Z]/.test(m[0]));
+export const hasKeyPattern = (text: string) => detectKeys(text, { quoted: true }).length > 0 || [...text.matchAll(/\b[A-Z0-9]{5}(?:-[A-Z0-9]{5}){2,4}\b/g)].some((m) => /[A-Z]/.test(m[0]));
 export const buildAttachment = (names: string[]) => names.some((n) => /\.(apk|zip|exe|7z|rar|msi|aab)$/i.test(n.trim()));
 
 /** Milyen hozzáférés jött a levélben (null = semmi, vagy csak ígéret). */

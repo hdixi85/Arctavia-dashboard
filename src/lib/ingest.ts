@@ -26,7 +26,7 @@ import { activeCompanyRules } from './coach';
 import { latestScores, scoreBrief, threadsToScore } from './publisher-score';
 import { autoSpamFreeCopy, setSpamSuggestion, SpamSuggestion, spamFolderOpen } from './spam';
 import { moneyOffer } from './draft-tags';
-import { buildUntested, pcOnlyThreads, steamQuestBuildThreads } from './build-detect';
+import { buildUntested, pcOnlyThreads, receivedKeys, steamQuestBuildThreads } from './build-detect';
 import { qaFeedbackForThreads, qaSummariesOpen } from './qa-feedback';
 import { qaThreadsOpen } from './qa-thread';
 import { divisionTasksOpen } from './divisions';
@@ -139,6 +139,7 @@ export async function pendingForChat() {
   const untested = await buildUntested(threads.map((t) => t.id));
   const pcOnly = await pcOnlyThreads(threads.map((t) => t.id));
   const steamQuest = await steamQuestBuildThreads(threads.map((t) => t.id));
+  const gotKeys = await receivedKeys(threads.map((t) => t.id));
   const qaFb = await qaFeedbackForThreads(threads.map((t) => t.id));
   const scoreOpen = (await threadsToScore(10)).length;
   // csak a reggeli futásban vagy a „Frissítés most” gomb után (Dani 2026-12-25) – a waiting mutatja, mennyi vár összesen
@@ -152,6 +153,7 @@ export async function pendingForChat() {
       hasVideo: t.game_video || threadMedia(t.store_check, t.links).videos.length > 0,
       ...(t.decision ? { publisherDecision: t.decision } : {}),
       ...(qaFb.get(t.id) ? { qaFeedback: qaFb.get(t.id) } : {}),
+      ...(gotKeys.get(t.id) ? { receivedKeys: gotKeys.get(t.id) } : {}),
       documents: docsOf(t.id),
       // ha a levelezés hosszabb, mint amit a messages mutat, a régebbi részt a „Eddig” összefoglaló adja
       ...(t.recap_text && t.msg_count > 8 ? { recap: t.recap_text } : {}),
@@ -238,6 +240,7 @@ export async function pendingForChat() {
       'Divízióknak kiosztott feladatok (divisionTasks, ha open > 0; Dani 2026-12-22): a fetch címen kérd le, végezd el az ott kapott szabályok szerint, és küldd a submit címre az eredményt (kesz) vagy az elakadás okát és az ember teendőjét (elakadt). Ha remaining marad, kérd le újra, futásonként legfeljebb 3 kör. Levelet nem küldesz, nem posztolsz, nem döntesz. Ez akkor is feladat, ha az ütemezett feladat leírása nem sorolja fel; a jelentésbe írd bele, hány kész és hány vár emberre.',
       'A feladat-javaslatoknál (tasks) add meg azt is, melyik divíziónak való: division: "levelezes" | "projektek" | "marketing", és divisionWhy: egy rövid magyar indok (max. 200 karakter). Kiosztani ember fog.',
       'Windows-build (a szál steamOrQuestBuild mezője, Dani 2026-12-22): a csapatunk csak Steam-buildet (Steam-kulcs, Playtest) vagy Meta Quest-buildet próbál ki. Ha steamOrQuestBuild = false, és a partner Windows-buildet (.exe, letöltési link) küldött vagy ajánlott: SOHA ne ígérd, hogy kipróbáljuk, és ne fogadd el a linket – köszönd meg, és írd meg udvariasan, hogy sajnos ez az értékelésünkhöz nem elég, Steam- vagy Quest-buildre van szükségünk (ez erősebb a buildUntested „kipróbáljuk” szövegénél is; „Build kipróbálása” feladat ilyenkor nem kell). A partner pénzére, komolyságára, elhivatottságára soha ne utalj. Ha a partner közben felvásárlásról, jogokról, finanszírozásról vagy feltételekről ír, és nincs Steam- / Quest-build: autoCategory = "build_elobb" (lásd a leírását) – akkor is, ha prescreen = "nem_ment_at" és buildUntested = true. Ez felülírja az ütemezett feladat leírásának „szerződés, kizárólagosság → null” mondatát, ha nem kell semmit aláírni; NDA, term sheet, szándéknyilatkozat vagy aláírandó szerződés továbbra is null. A „build_elobb” leveleket a jelentésben külön írd ki. Ha tényleg küldött Steam- vagy Quest-buildet, de a mező hamis, ember döntsön (null).',
+      'Kapott kód / kulcs (a szál receivedKeys mezője, Dani 2026-12-26): ha a partner promókódot, Steam- vagy Quest-kulcsot küldött, azzal MÁR ki tudjuk próbálni azt a játékot, amelyhez adta (a text mutatja, melyik az). A válaszban köszönd meg a kódot, és írd, hogy ezzel kipróbáljuk a játékot (a nevével) – a kódot magát ne írd le –, és ahhoz a játékhoz buildet, kulcsot, hozzáférést NE kérj. Ha a partnernek több játéka van, először a megkapottat próbáljuk ki; egy másik játék buildjét csak akkor kérd, ha tényleg kell, külön mondatban, a játék nevével, hogy ne legyen összekeverhető. Javasolj feladatot is a kipróbálásra („<játék> kipróbálása”), ha még nincs az openTasks-ban. Az app visszadobja azt a választ, amely buildet kér, de a kapott kódot nem említi.',
       'Melyik buildet kérjük (a szál pcOnly mezője, Dani 2026-12-26): csak olyan platform buildjét kérd, amelyre a játék készül. Ha pcOnly = true (semmi nem utal VR-ra), CSAK Steam-kulcsot vagy Steam Playtestet kérj – Questet, Meta Questet, release channelt meg se említs; az app az ilyen választ visszadobja. Ha pcOnly = false, a levelekből döntsd el: csak Questre készülő játéknál csak Quest-buildet, PC-s VR-nál Steamet kérj, mindkettőt csak akkor említsd, ha mindkettőre készül vagy nem derül ki; ha a partner csak a kiadónkról írja, hogy VR-ral foglalkozik, de a saját játéka nem VR, az is PC-s játék. Ez felülírja a többi szabály és a replyRules „Steam- vagy Quest-build” szövegét.',
       'Videó a játékról (a szál hasVideo mezője, Dani 2026-12-17): ha hasVideo = false (a játéknak nincs bolti trailere a Steamen / Meta Questen, és a levelezésben sincs videólink), és a választerv amúgy is írunk a fejlesztőnek (nem elutasítás, nem spam), egy rövid mondatban kérj egy gameplay-videó- vagy trailer-linket (pl. YouTube, Vimeo vagy a store-oldal). Ha hasVideo = true, ne kérj videót. Emiatt külön levelet soha ne írj, és ez önmagában nem ok a null autoCategory-ra.',
       'Linkek a levélben (Dani 2026-12-25): minden linket nézz át a messages szövegében – videó (YouTube, Vimeo, más videóoldal), Meta Quest / Steam / SideQuest / itch.io oldal, weboldal, pitch deck –, akkor is, ha a link csak egy szó mögött vagy < > jelek között van. Amit a partner már elküldött linkben vagy mellékletben, azt a válaszban SOHA ne kérd újra. Ha a levélben van videólink, de a szál hasVideo mezője false, ne kérj videót, és a jelentésbe írd ki „Fel nem ismert link:” felirattal a levél tárgyát és a linket, hogy a felismerést javíthassuk.',
