@@ -1739,6 +1739,12 @@ try {
     && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
   await page.click('[data-testid=gview-new]');
   await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
+  // Dani 2026-12-25: alapból csak a szűrőn átment játék; a többi „Még elemzés alatt” – az üres nézetből is oda visz a link
+  check('Projektkereső: a pont nélküli játék alapból nem látszik, a „Még elemzés alatt” részben van', !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))
+    && /^Még elemzés alatt \([1-9]/.test(((await page.textContent('[data-testid=scout-f-elemzes]').catch(() => '')) ?? '').trim()));
+  await page.click('[data-testid=scout-f-elemzes]');
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
+  check('Projektkereső: a kártya kiírja, hogy a pontozásra vár, szám nélkül', ((await page.textContent('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-score]').catch(() => '')) ?? '').includes('a pontozásra vár'));
   // UI 8. szakasz (Dani 2026-12-21): a források kapcsolói és a Projekt-pont beállítása a Beállítások → Projektek / Játékok fülön – külön lapon nyitjuk
   const setPg = await page.context().newPage();
   const openSet = async () => { await setPg.goto(BASE + '/beallitasok?f=projektek'); await setPg.waitForSelector('[data-testid=scout-sources-panel]', { timeout: 10000 }).catch(() => null); };
@@ -1752,7 +1758,7 @@ try {
     && await sa.locator('[data-testid=scout-publisher]').isVisible() && (await sa.locator('[data-testid=scout-source]').allTextContents()).includes('SideQuest')
     && await sa.locator('[data-testid=scout-novideo]').isVisible() && await sa.locator('[data-testid=scout-yes]').isVisible() && await sa.locator('[data-testid=scout-no]').isVisible()
     && await sa.locator('[data-testid=game-mail-toggle]').count() === 0, devTxt);
-  check('szűrők: Nyitott / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest, SideQuest és a Meta-oldalak ellenőrzése alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
+  check('szűrők: Átment / Még elemzés alatt / Érdekel / Nem érdekel / Összes / Kizárva; források panel (Meta Quest, SideQuest és a Meta-oldalak ellenőrzése alapból KI)', await page.isVisible('[data-testid=scout-f-erdekel]') && await page.isVisible('[data-testid=scout-f-kizart]')
     && /KI/.test((await srcTxt('sq_meta')) ?? '') && /KI/.test((await srcTxt('sq_native')) ?? '')
     && /KI/.test((await srcTxt('meta_pages')) ?? ''));
   const projTxt = (await sa.locator('[data-testid=proj-score]').textContent().catch(() => '')) ?? '';
@@ -1793,7 +1799,7 @@ try {
     && await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")') && await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Beta")'));
   await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-reset]').first().click();
   await page.waitForTimeout(1200);
-  await page.click('[data-testid=scout-f-nyitott]');
+  await page.click('[data-testid=scout-f-elemzes]');
   await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
   const hist = await one(`SELECT count(*)::int AS n FROM game_scout_decisions d JOIN games g ON g.id = d.game_id WHERE g.name = 'E2E Scout Alpha'`);
   check('visszavonás → újra Nyitott; a döntések története megmarad (3 bejegyzés)', (await one(`SELECT scout_decision FROM games WHERE name = 'E2E Scout Alpha'`)).scout_decision === null
@@ -1827,7 +1833,7 @@ try {
   await setPg.fill('[data-testid=proj-w-erdeklodes]', '15');
   await setPg.click('[data-testid=proj-save]');
   await setPg.waitForTimeout(1200);
-  await page.goto(BASE + '/jatekok?nezet=uj');
+  await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes');
   await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
   const projSet = await one(`SELECT value FROM app_settings WHERE key = 'project_score.settings'`);
   const vrRow2 = (await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=proj-c-vr]').first().textContent().catch(() => '')) ?? '';
@@ -3516,7 +3522,7 @@ try {
     const pcvr = await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage) VALUES ('E2E PCVR Gamma', 'e2e pcvr gamma', '{"PC VR"}', 'vr', 'scout', 'felderitve') RETURNING id`);
     await one(`INSERT INTO project_leads (source, ext_id, url, title, snippet, channel, views, status, game_id, game_name) VALUES ('youtube', 'e2ePCVR0001', 'https://www.youtube.com/watch?v=e2ePCVR0001',
       'E2E PCVR Gamma devlog', 'Coming to SteamVR', 'E2E Dev', 500, 'jatek', $1, 'E2E PCVR Gamma') RETURNING id`, [pcvr.id]);
-    await page.goto(BASE + '/jatekok?nezet=uj');
+    await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes');
     const pc = page.locator('[data-testid=game-card]:has-text("E2E PCVR Gamma")').first();
     const nq = (await pc.locator('[data-testid=scout-noquest]').textContent().catch(() => '')) ?? '';
     const chip = (await pc.locator('[data-testid=scout-vr]').textContent().catch(() => '')) ?? '';
@@ -3543,7 +3549,7 @@ try {
       await one(`INSERT INTO game_links (game_id, kind, url, norm_url, external_id, source_type) VALUES ($1, 'steam', 'https://store.steampowered.com/app/7700001/', 'store.steampowered.com/app/7700001', '7700001', 'scout') RETURNING id`, [w1.id]);
       await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage, publisher, developer, release_watch, release_watch_on, release_watch_ea, release_watch_at)
         VALUES ('E2E Watch Beta', 'e2e watch beta', '{"PC VR"}', 'vr', 'scout', 'felderitve', 'Big Real Pub', 'Beta Dev', 'early_access', current_date - 300, true, now()) RETURNING id`);
-      await page.goto(BASE + '/jatekok?nezet=uj&allapot=megjelent');
+      await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes&allapot=megjelent');
       await page.waitForSelector('[data-testid=scout-watch-filter]');
       const names = async () => (await page.locator('[data-testid=game-card] b').allTextContents()).filter((t) => t.startsWith('E2E Watch'));
       const card = page.locator('[data-testid=game-card]:has-text("E2E Watch Neon")').first();
@@ -3557,10 +3563,10 @@ try {
         && nq.includes('Quest-változat nem ismert'), `${JSON.stringify(await names())} | ${chipW} | ${pcl} | ${nq}`);
       await card.scrollIntoViewIfNeeded().catch(() => null);
       await card.screenshot({ path: `${SHOTS}/p33-megjelent-kiado.png` }).catch(() => null);
-      await page.goto(BASE + '/jatekok?nezet=uj&allapot=early_access');
+      await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes&allapot=early_access');
       await page.waitForSelector('[data-testid=scout-watch-filter]');
       check('„Early Access” szűrő: csak az Early Access játék', JSON.stringify(await names()) === JSON.stringify(['E2E Watch Beta']), JSON.stringify(await names()));
-      await page.goto(BASE + '/jatekok?nezet=uj&allapot=nincs_kiado');
+      await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes&allapot=nincs_kiado');
       await page.waitForSelector('[data-testid=scout-watch-filter]');
       check('„Valószínűleg nincs kiadója” szűrő: csak a jelzett játék', JSON.stringify(await names()) === JSON.stringify(['E2E Watch Neon']), JSON.stringify(await names()));
       await page.screenshot({ path: `${SHOTS}/p34-nincs-kiado-szuro.png`, fullPage: true }).catch(() => null);
@@ -3571,6 +3577,11 @@ try {
       const srch = await one(`INSERT INTO influencer_searches (hardware, kind, channels, status) VALUES ('vr', 'kereses', '{youtube}', 'kesz') RETURNING id`);
       await one(`INSERT INTO influencer_results (search_id, channel, name, norm_key, followers, known) VALUES ($1, 'youtube', 'E2E Creator Delta', 'e2e creator delta', 48200, false) RETURNING id`, [srch.id]);
       await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
+      // Dani 2026-12-25: csak a szűrőn átment játék „érkezik be” – az eddigi, pont nélküli találat nem számít
+      const passed = (id, o = {}) => one(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, facts) VALUES ($1, 'e2e', 'E2E', '{}', 40, 70, 60, $2, 'app', 7, $3) RETURNING id`,
+        [id, o.prescreen ?? 'atment', JSON.stringify({ stage: { stage: 1, stageMin: 30, stageMax: 60, available: 79, threshold: 45, prop: o.prop ?? 59 } })]);
+      check('Ma: a szűrőn még át nem ment játék nincs az új talált játékok között', !((await (await page.request.get(BASE + '/ma/lista/ujjatek')).text()).includes('E2E PCVR Gamma')));
+      await passed(pcvr.id);
       await page.goto(BASE + '/ma');
       await page.waitForSelector('[data-testid=kpis-week]');
       check('Ma: a tájékoztató számok között 2 csempe „7 nap” jelöléssel, a teendő-csempék alatt', (await page.locator('[data-testid=kpis-week] .kpi-per:text-is("7 nap")').count()) === 2
@@ -3605,6 +3616,7 @@ try {
         const idA = await mk('E2E Swipe Alfa', sq(880001, { releaseDate: '2027-03-01', trailer: { mp4: 'https://cdn.sidequestvr.com/file/1/dash_h264.mpd', poster: null } }), 3);
         const idB = await mk('E2E Swipe Beta', sq(880002, { comingSoon: false, releaseStatus: 'RELEASED', genres: ['early access'] }), 2);
         const idC = await mk('E2E Swipe Gamma', sq(880003, { comingSoon: false, releaseStatus: 'RELEASED' }), 1);
+        for (const x of [idA, idB, idC]) await passed(x);
         const outN = async () => (await one(`SELECT (SELECT count(*) FROM demo_mailbox WHERE direction = 'out')::int + (SELECT count(*) FROM drafts)::int + (SELECT count(*) FROM todos)::int AS n`)).n;
         const letters = async (id) => (await one(`SELECT count(*)::int AS n FROM dev_outreach WHERE game_id = $1 AND status = 'chatre_var'`, [id])).n;
         const before = await outN();
@@ -3615,6 +3627,7 @@ try {
         const st = async (n) => ((await card(n).locator('[data-testid=release-state]').textContent()) ?? '').trim();
         check('Új játékok lista: állapot a kártya tetején (Hamarosan / Early Access / Megjelent)', await st('E2E Swipe Alfa') === 'Hamarosan' && await st('E2E Swipe Beta') === 'Early Access' && await st('E2E Swipe Gamma') === 'Megjelent',
           [await st('E2E Swipe Alfa'), await st('E2E Swipe Beta'), await st('E2E Swipe Gamma')].join(' | '));
+        await card('E2E Swipe Alfa').scrollIntoViewIfNeeded();   // a videó csak látható kártyán töltődik be
         await card('E2E Swipe Alfa').locator('[data-testid=featured-media]').waitFor({ timeout: 8000 }).catch(() => null);
         check('Új játékok lista: videó a játéknál, ahol nincs, ott kiírja', await card('E2E Swipe Alfa').locator('[data-testid=featured-media][data-video=sidequest]').count() === 1
           && await card('E2E Swipe Alfa').locator('[data-testid=no-video]').count() === 0 && await card('E2E Swipe Beta').locator('[data-testid=no-video]').count() === 1);
@@ -3642,6 +3655,16 @@ try {
         check('Gombbal is lehet dönteni; „Érdekel” után a Claude levelet kap megírásra, de semmi nem ment ki', (await dec(idC)) === 'erdekel' && (await letters(idC)) === 1 && (await letters(idB)) === 0 && (await outN()) === before,
           JSON.stringify([await letters(idC), await letters(idB), before, await outN()]));
         check('Új játékok lista: nincs vízszintes túlcsordulás', await noOverflow());
+        check('Új játékok lista: alul link a „Még elemzés alatt” játékokra', (await page.getAttribute('[data-testid=new-games-analysing]', 'href').catch(() => null)) === '/jatekok?nezet=uj&dontes=elemzes');
+        await page.goto(BASE + '/jatekok?nezet=uj');
+        await card('E2E Swipe Alfa').waitFor({ timeout: 8000 }).catch(() => null);
+        const scr = ((await card('E2E Swipe Alfa').locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? '');
+        check('Projektkereső alapnézet: az átment játék látszik, a szűrő eredményével; a pontozásra váró nem', scr.includes('Átment') && scr.includes('küszöb 45') && !scr.includes('nem ajánlott')
+          && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')), scr);
+        await page.screenshot({ path: `${SHOTS}/projektkereso-atment.png` }).catch(() => null);
+        await card('E2E Swipe Alfa').screenshot({ path: `${SHOTS}/projektkereso-kartya.png` }).catch(() => null);
+        await page.goto(BASE + '/jatekok?nezet=uj&q=E2E%20Scout%20Alpha');
+        check('Projektkereső: név szerint keresve a még elemzés alatt lévő játék is megvan', await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha")').count() === 1);
         await page.goto(BASE + '/jatekok?nezet=uj&q=E2E%20Swipe%20Alfa');
         await card('E2E Swipe Alfa').waitFor({ timeout: 8000 }).catch(() => null);
         check('Projektkereső: a kártyán is ott az állapot, és húzható', await st('E2E Swipe Alfa') === 'Hamarosan');

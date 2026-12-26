@@ -1501,8 +1501,6 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - A megjelenítés a UI-szálon készül (alapnézet: átmentek; külön „Még elemzés alatt”); addig a képernyőn semmi nem változik. Migráció nincs.
 - Teszt: `tests/scout-vr.test.ts` (5 új); vitest 1253/1253, e2e 901/901; mutáció 7/8 (a 8. nem hiány: ugyanazt a verzió-feltételt a `rescoreGame` is ellenőrzi).
 
-## 109. Új játékok és Kiemelt lehetőségek húzással – munkaágon (`claude/ui`), még nem élesítve (2026-12-25)
-
 ## 109. Új játékok és Kiemelt lehetőségek húzással – élesben, PR #140 (2026-12-26)
 - **Új talált játékok:** videó, megjelenési állapot, húzás jobbra / balra, Visszavonás. Jobbra húzva (csak admin) a Claude megírja a megkeresést; a kiküldés szabálya változatlan.
 - **Kiemelt lehetőségek:** PC / VR címke (`platformOf`, `src/lib/featured.ts`); adminnak egyszerre egy kártya, lapozóval; húzás a `src/lib/lead-choice.ts` szerint (migráció 122).
@@ -1511,3 +1509,10 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - **Önálló küldés:** továbbvitt játéknak elutasítás / lezárás nem megy magától; elutasított játék levelét csak a húzás útvonala küldi, és a „Rád vár” nem kérdezi újra.
 - Javítva: a Játékok keresője hibaoldalra futott.
 - vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.
+
+## 110. Projektkereső: alapból csak a szűrőn átment játékok – munkaágon (`claude/ui`), még nem élesítve (2026-12-26)
+- Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”. A szabály a 108. pontban.
+- Projektkereső: „Átment a szűrőn” (alap) és „Még elemzés alatt” a korábbi „Nyitott” helyett; a kettő együtt a régi Nyitott, semmi nem tűnik el. Név szerinti keresés mindenben keres.
+- A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
+- Ma „új talált játék (7 nap)”: az utolsó 7 napban **átment** játékok (`SCOUT_PASSED_AT_SQL`: az első átmenetel napja, nem a találaté, mert a pontozási sor hetekig tarthat); a lista alján link a „Még elemzés alatt” részre.
+- Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.

@@ -5,19 +5,21 @@
  */
 import { q, q1 } from './db';
 import { SCOUT_BASE_SQL } from './games';
+import { SCOUT_PASSED_AT_SQL, SCOUT_PASSED_SQL } from './scout-filter';
 import { WEEK_KINDS, type WeekKind } from './kpi-info';
 import { CHANNEL_LABEL, type Channel } from './influencers/util';
 import { PLATFORM_LABEL, type Platform } from './content/shared';
 import type { KpiRow } from './overview';
 
 export const WEEK_SQL: Record<WeekKind, string> = {
-  // a felderítés (bolti) és a projektkereső találata – átment a szűrőn (SCOUT_BASE_SQL), nincs levelezés, nem „Nem érdekel”; a kézi / CSV nem „talált”
+  // Dani 2026-12-25 („csak olyan játék érkezzen be, aki átmegy a szűrőn”): átment az első szűrésen, és az utolsó 7 napban ment át először;
+  // a felderítés (bolti) és a projektkereső találata – VR-játék (SCOUT_BASE_SQL), nincs levelezés, nem „Nem érdekel”; a kézi / CSV nem „talált”
   ujjatek: `SELECT 'jatek' AS type, g.id::text AS id, '/jatekok/' || g.id AS href, g.name AS title,
       concat_ws(' · ', nullif(array_to_string(g.platforms, ', '), ''), nullif(g.developer, ''),
         CASE WHEN EXISTS (SELECT 1 FROM project_leads pl WHERE pl.game_id = g.id) THEN 'projektkereső' ELSE 'bolti felderítés' END) AS sub,
-      g.created_at AS at, false AS unread
+      ${SCOUT_PASSED_AT_SQL} AS at, false AS unread
     FROM games g
-    WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin = 'scout' AND g.created_at > now() - interval '7 days'
+    WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin = 'scout' AND ${SCOUT_PASSED_AT_SQL} > now() - interval '7 days' AND ${SCOUT_PASSED_SQL}
       AND g.scout_decision IS DISTINCT FROM 'nem_erdekel' AND ${SCOUT_BASE_SQL}`,
   // először megtalált creator (known = false), csatornánként egyszer; a CSV-import és a próbaadat nem „talált”
   ujcreator: `SELECT x.* FROM (SELECT DISTINCT ON (r.channel, r.norm_key) 'creator' AS type, r.id::text AS id, '/kreatorok/kereses/' || r.search_id AS href,

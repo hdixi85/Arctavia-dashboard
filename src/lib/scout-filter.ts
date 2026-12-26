@@ -12,6 +12,9 @@ export const SCREEN_RUBRIC = 7;
 export const SCOUT_PASSED_SQL = `coalesce((SELECT sf.prescreen = 'atment' AND sf.rubric_version >= ${SCREEN_RUBRIC} FROM publisher_scores sf
     WHERE sf.game_id = g.id AND sf.thread_id IS NULL ORDER BY sf.created_at DESC LIMIT 1), false)`;
 
+/** Mikor ment át először a mostani szűrőn (a Ma „új talált játék” 7 napja innen számít: a pontozási sor hetekig is várhat, a talált dátum ezért nem jó). */
+export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_scores sp WHERE sp.game_id = g.id AND sp.thread_id IS NULL AND sp.prescreen = 'atment' AND sp.rubric_version >= ${SCREEN_RUBRIC})`;
+
 export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string };
 /** A kártya szövege. Pont nélkül vagy régi szabályú pontnál nem írunk számot. */
 export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null; rubric?: number | null } | null | undefined): ScoutScreen {

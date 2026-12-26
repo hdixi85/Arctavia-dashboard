@@ -1,4 +1,5 @@
-import { q } from './db';
+import { q, q1 } from './db';
+import { scoutWhere } from './games';
 import { type FeaturedVideo, storeTrailer, threadMedia, videoFromUrl, videoKey } from './featured';
 import { type GameTrailer, releaseText } from './game-cards';
 import type { StoreCheck } from './inbox';
@@ -32,4 +33,9 @@ export async function newGameInfo(ids: string[]): Promise<Map<string, NewGameInf
     return [r.id, { media: v.videos.length || v.image ? v : null, noVideo: !v.videos.length, state: releaseState(r.store_check, r.meta_check, { kind: r.release_watch, ea: r.release_watch_ea }),
       release: releaseText(sqs, r.meta_check), decision: r.scout_decision, locked: r.locked }] as const;
   }));
+}
+
+/** Hány talált játék vár még a szűrőre (Projektkereső → „Még elemzés alatt”). */
+export async function scoutAnalysingCount(): Promise<number> {
+  return (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('elemzes')}`))?.n ?? 0;
 }
