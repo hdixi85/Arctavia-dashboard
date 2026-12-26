@@ -1491,7 +1491,7 @@ Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehess
 - Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
 - Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
 
-## 109. Új játékok és Kiemelt lehetőségek húzással – munkaágon (`claude/ui`), még nem élesítve (2026-12-25)
+## 109. Új játékok és Kiemelt lehetőségek húzással – élesben, PR #140 (2026-12-26)
 - **Új talált játékok:** videó, megjelenési állapot, húzás jobbra / balra, Visszavonás. Jobbra húzva (csak admin) a Claude megírja a megkeresést; a kiküldés szabálya változatlan.
 - **Kiemelt lehetőségek:** PC / VR címke (`platformOf`, `src/lib/featured.ts`); adminnak egyszerre egy kártya, lapozóval; húzás a `src/lib/lead-choice.ts` szerint (migráció 122).
   Jobbra: Asztalon-projekt, „Kell” nélkül; visszavonva a létrehozott projekt a kukába kerül. Balra: elutasító levél 10 perc várakozással; a „Nem kell” csak a levél kimenetelekor rögzül.
