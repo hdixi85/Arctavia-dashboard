@@ -8,9 +8,9 @@ import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
 /** Dani 2026-12-26 (L1FE: ON THE RUN): „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”. */
-const LIFE = 'Our flagship project, L1FE: ON THE RUN, is an original open-world fugitive survival game designed around meaningful player choices, progression and an evolving pursuit experience. The project is in development and we are looking for funding.';
-/** a ténylegesen kiment levél lényege */
-const SENT = 'Hi Boyd,\n\nThank you for telling us about L1FE: ON THE RUN. Until our team has tried the game from a Steam or Meta Quest build, we are not able to discuss business questions. Once a playable version is ready, please send a Steam key or Steam Playtest access, or a Quest release channel invite, to info@arctavia.games.\n\nBest regards,\nThe Arctavia Team\narctavia.games';
+const LIFE = 'Our game is an open-world survival game about choices and being chased by the police. It is still in development and we need funding.';
+/** a ténylegesen kiment levél lényege – a partner neve és szövege átírva, mert a repó nyilvános */
+const SENT = 'Hi Alex,\n\nThank you for telling us about L1FE: ON THE RUN. Until our team has tried the game from a Steam or Meta Quest build, we are not able to discuss business questions. Once a playable version is ready, please send a Steam key or Steam Playtest access, or a Quest release channel invite, to info@arctavia.games.\n\nBest regards,\nThe Arctavia Team\narctavia.games';
 const GOOD = SENT.replace('a Steam or Meta Quest build', 'a Steam build').replace(', or a Quest release channel invite,', '');
 let keyId = '', t: { id: string; ptid: string; last: string };
 beforeEach(async () => {

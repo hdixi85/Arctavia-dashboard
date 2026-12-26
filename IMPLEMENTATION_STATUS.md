@@ -1491,7 +1491,7 @@ Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehess
 - Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
 - Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
 
-## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – munkaágon, még nem élesítve (2026-12-25)
+## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – élesben, PR #141 (2026-12-26)
 Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, majd „1ok 2. Maradjon a mostani3. Ok” (közös első szűrés; napi 12 marad).
 - `src/lib/scout-filter.ts`: `SCOUT_PASSED_SQL` (átment = a legutóbbi, levelezés nélküli pont a 7. szabályverziótól „átment”) és `scoutScreen` (a kártya szövege). A régi szabályú pont nem számít átmentnek.
 - VR-listáról jött játékra mindig a VR-határ (45) érvényes, akkor is, ha a bolti adatból a platform nem derül ki.
@@ -1510,7 +1510,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Javítva: a Játékok keresője hibaoldalra futott.
 - vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.
 
-## 110. Projektkereső: alapból csak a szűrőn átment játékok – munkaágon (`claude/ui`), még nem élesítve (2026-12-26)
+## 110. Projektkereső: alapból csak a szűrőn átment játékok – élesben, PR #141 (2026-12-26)
 - Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”. A szabály a 108. pontban.
 - Projektkereső: „Átment a szűrőn” (alap) és „Még elemzés alatt” a korábbi „Nyitott” helyett; a kettő együtt a régi Nyitott, semmi nem tűnik el. Név szerinti keresés mindenben keres.
 - A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
