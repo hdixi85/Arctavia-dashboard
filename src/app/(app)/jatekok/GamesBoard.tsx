@@ -16,9 +16,9 @@ type Merge = { id: string; a_id: string; a_name: string; b_id: string; b_name: s
 /** A Játékok fülön elöl látszó kártyák száma (Dani 2026-12-17: „a 10 legjobb játék legyen megjelenítve, utána legördülő megnyomásával jöjjön a többi”). */
 export const TOP_N = 10;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
-type Counts = { nyitott: number; erdekel: number; nem_erdekel: number; kizart: number };
+type Counts = { atment: number; elemzes: number; erdekel: number; nem_erdekel: number; kizart: number };
 type Excl = { source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string };
-const SCOUT_F: [string, string][] = [['nyitott', 'Nyitott'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
+const SCOUT_F: [string, string][] = [['atment', 'Átment a szűrőn'], ['elemzes', 'Még elemzés alatt'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
 /** állapot-szűrő (Dani 2026-12-20): hamarosan / megjelent 90 napon belül / Early Access / valószínűleg kiadó nélkül */
 const WATCH_F: [string, string][] = [['', 'Mind'], ['hamarosan', 'Hamarosan'], ['megjelent', 'Megjelent (90 nap)'], ['early_access', 'Early Access'], ['nincs_kiado', 'Valószínűleg nincs kiadója']];
 const REASON: Record<string, string> = { csak_pc: 'csak PC-s VR', nem_jatek: '2D app / eszköz', mod: 'mod / port', nincs_quest: 'nincs Quest-változat' };
@@ -76,7 +76,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
       <div className="chips2 chiprow" role="tablist" aria-label="Nézet">
         <Link href="/jatekok" className={`chip2 ${scoutView ? '' : 'on'}`} role="tab" aria-selected={!scoutView} data-testid="gview-all">Játékok</Link>
-        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.nyitott})</Link>
+        <Link href="/jatekok?nezet=uj" className={`chip2 ${scoutView ? 'on' : ''}`} role="tab" aria-selected={scoutView} data-testid="gview-new">Projektkereső ({scoutCounts.atment})</Link>
         <Link href="/jatekok/megjelenes" className="chip2" role="tab" aria-selected={false} data-testid="gview-release">Megjelenés után</Link>
         {isAdmin && <Link href="/jatekok/megkeresesek" className="chip2" role="tab" aria-selected={false} data-testid="gview-outreach">Megkeresések{outreachWaiting ? ` (${outreachWaiting})` : ''}</Link>}
       </div>
@@ -87,10 +87,11 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). A YouTube / Reddit / TikTok Quest nélküli (pl. csak PC-s) VR-játéka is megjelenik, „Quest-változat nem említve” jelöléssel;
           a boltokból (Meta / SideQuest / Steam) a Quest nélküli játék, valamint a 2D app, eszköz és mod nem kerül be (lásd „Kizárva”).
           A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
+          <b>Alapból csak az látszik, ami átment az első szűrésen</b> (ugyanaz a szabály, mint a levélben kapott játékoknál); a többi a „Még elemzés alatt” részben van, onnan is lehet dönteni. A keresés mindenben keres.
           Ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
         </div></details>
         <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
-          {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'nyitott' ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
+          {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'atment' && !sp.q ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
             {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
         </div>
       </>}
@@ -146,7 +147,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         </section>
       ) : <>
         <div className="section-title">{scoutView ? 'Projektkereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
-        {games.length === 0 && <p className="empty">{scoutView ? 'Ebben a szűrésben most nincs játék.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
+        {games.length === 0 && <p className="empty">{scoutView ? (scoutFilter === 'atment' && scoutCounts.elemzes > 0 ? <>Most nincs olyan játék, amely átment a szűrőn. <Link className="lnk" href={href({ dontes: 'elemzes' })} data-testid="scout-to-elemzes">Még elemzés alatt: {scoutCounts.elemzes} ›</Link></> : 'Ebben a szűrésben most nincs játék.') : 'Nincs a szűrésnek megfelelő játék.'}</p>}
         <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} canOutreach={isAdmin} />
         {cards.length > TOP_N && (
           <details className="card small" data-testid="games-more">

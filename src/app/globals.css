@@ -638,3 +638,6 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .swcard { transition: none; } }
 .rstate.ptf-vr::before, .rstate.ptf-pcvr::before { background: #C084FC; } .rstate.ptf-pc::before { background: #60A5FA; } .rstate.ptf-mobil::before { background: #22C55E; }
 .fdeck .fcard { max-width: none; } .fdeck .fimg { height: 200px; }
+.fopen { position: absolute; inset: 0; z-index: 1; }
+.rbox .fplay { z-index: 3; }
+.p-video { position: relative; z-index: 1; margin-top: 10px; }

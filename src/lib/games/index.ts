@@ -1,3 +1,4 @@
+import { SCOUT_PASSED_SQL } from '../scout-filter';
 import { createHash } from 'node:crypto';
 import { withBackoff } from '../ai/budget';
 import { runGameExtract, runGameStage } from '../ai/index';
@@ -477,7 +478,8 @@ export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout',
   AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
 /** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
-export type ScoutFilter = 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
+/** atment: nyitott és átment a szűrőn (alapnézet); elemzes: nyitott, de (még) nem ment át – a kettő együtt a nyitott (Dani 2026-12-25). */
+export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
 /** A projektkereső állapot-szűrője (Dani 2026-12-20): hamarosan megjelenő / az elmúlt 90 napban megjelent / Early Access / valószínűleg kiadó nélküli. */
 export type WatchFilter = 'hamarosan' | 'megjelent' | 'early_access' | 'nincs_kiado';
 export const WATCH_FILTERS: WatchFilter[] = ['hamarosan', 'megjelent', 'early_access', 'nincs_kiado'];
@@ -488,7 +490,7 @@ export function watchWhere(f: WatchFilter): string {
   return `(g.release_state = 'hamarosan' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.store_check->'items') = 'array' THEN g.store_check->'items' ELSE '[]'::jsonb END) i0
       WHERE i0->'sq'->>'comingSoon' = 'true' OR i0->'steam'->>'comingSoon' = 'true'))`;
 }
-export const scoutWhere = (f: ScoutFilter) => (f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
+export const scoutWhere = (f: ScoutFilter) => (f === 'atment' ? `${SCOUT_NEW_SQL} AND ${SCOUT_PASSED_SQL}` : f === 'elemzes' ? `${SCOUT_NEW_SQL} AND NOT ${SCOUT_PASSED_SQL}` : f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
 export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];

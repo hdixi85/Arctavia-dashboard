@@ -8,6 +8,7 @@ import { NewProjectButton } from './NewProjectButton';
 import { TopicSuggestions } from './TopicSuggestions';
 import { Icon } from '@/components/Icon';
 import { topicSuggestions } from '@/lib/topics';
+import { gameThreads, mediaForThreads } from '@/lib/thread-media';
 
 export const dynamic = 'force-dynamic';
 const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálunk a labda'], ['naluk', 'Partnernél'], ['kulso', 'Külső félnél'], ['lejart', 'Lejárt'], ['lezart', 'Lezárt'], ['archivalt', 'Archivált'], ['kuka', 'Kuka']];
@@ -21,7 +22,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     { href: '/projektek', label: `Futó · ${counts.futo ?? 0}`, active: !topicsView, testid: 'tab-futo' },
     { href: '/projektek?f=temak', label: `Új témák · ${sugg.length}`, active: topicsView, testid: 'tab-temak' },
   ];
-  if (topicsView) return (<><TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(sugg))} /></>);
+  if (topicsView) {
+    // Dani 2026-12-26: itt is legyen videó (a téma legfrissebb levelezése, amelyhez van), és húzással lehessen dönteni
+    const ids = sugg.flatMap((s) => s.thread_ids);
+    const [media, games] = await Promise.all([mediaForThreads(ids), gameThreads(ids)]);
+    const items = sugg.map(({ thread_ids, ...s }) => ({ ...s, media: thread_ids.map((id) => media.get(id)).find(Boolean) ?? null, game: thread_ids.some((id) => games.has(id)) }));
+    return (<><TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(items))} /></>);
+  }
   const today = budapestDay(new Date());
   return (
     <>

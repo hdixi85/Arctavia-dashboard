@@ -7,8 +7,9 @@ import { ConflictError } from './errors';
 import { storeLinesOf } from './evaluation';
 import { addEvent, SCOUT_BASE_SQL } from './games';
 import { excludedPeers } from './ps-peers';
-import { peersFeedback, DIMS, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
+import { CHAT_INPUT_VERSION, peersFeedback, DIMS, rescoreGame, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
+import { scoutScreen, type ScoutScreen } from './scout-filter';
 import { quoteFound } from './tracking';
 import type { PubCheck } from './release-watch-util';
 import { RANK_ORDER, scoutRank, type RankGroup } from './scout-rank';
@@ -147,7 +148,8 @@ export async function scoutForChat() {
   const todo = await scoutToScore(8);
   return {
     rubricVersion: base.rubricVersion, dimensions: base.dimensions, automationDimensions: base.automationDimensions, thresholds: base.thresholds,
-    scoutStage: { of: SCOUT_SCALE, recommend: SCOUT_RECOMMEND, note: 'A kártyán a felderítési szakasz pontja látszik: az első szűrés nyilvános adatból szerezhető részpontjai (válaszidő, előleg-igény, build, ütemterv nélkül, 69 pont) 60-ra arányosítva; a hiányzó részpont 0.' },
+    scoutStage: { rule: 'ugyanaz az első szűrés, mint a levélben kapott játékoknál', threshold: base.thresholds.prescreen, minKnownPct: 50,
+      note: 'Dani 2026-12-25: a talált játék csak akkor kerül az alapnézetbe, ha átmegy a levelekkel közös első szűrésen (arányos pont, a szükséges adatok legalább fele ismert, VR-határ). A többi „Még elemzés alatt” marad. A válaszban a screen / screenText mutatja az eredményt: ha „kevés a nyilvános adat”, a hiányzó részpontokhoz keress idézhető forrást; pontot forrás nélkül ne adj. Döntést („Érdekel” / „Nem érdekel”) soha ne állíts.' },
     games: await Promise.all(todo.map(async (g) => { const ex = [...await excludedPeers(null, g.id)];
       return { gameId: g.id, name: g.name, basisKey: scoutBasis(g), context: contextOf(g), links: g.links, ...(ex.length ? { excludedPeers: ex } : {}) }; })),
     remaining: (await scoutDueIds()).length,
@@ -231,9 +233,37 @@ export async function verifyProfile(p: Omit<ProfileIn, 'publisherCheck'> & Parti
   return { developerType, developerName, typeEvidence, website, prevGames, publishers, studioFacts, potential: keepNumbers(p.potential, proofs.join('\n')), contact, dropped, publisherCheck };
 }
 
+async function saveScoutPoints(id: string, dims: unknown): Promise<ScoutPoints> {
+  const pts = scoutPoints(dims as Record<string, Parameters<typeof scoutPoints>[0][string]>, DIMS);
+  await q(`UPDATE publisher_scores SET facts = jsonb_set(coalesce(facts, '{}'::jsonb), '{scout}', $2::jsonb) WHERE id = $1`, [id, JSON.stringify(pts)]);
+  return pts;
+}
+
+/**
+ * Worker: a felderített játékok pontja Claude nélkül újraszámolva, ha a szabályverzió, a beállítás (határ, mérce) vagy a saját adat újabb a pontnál
+ * (Dani 2026-12-25: a talált játékokra is a levelekkel közös szűrő). A 6-osnál régebbi pontot és a változott bolti adatú játékot a chat pontozza újra.
+ */
+export async function rescoreScoutDue(limit = 10): Promise<number> {
+  const due = await q<{ id: string; sid: string }>(`SELECT g.id, s.id AS sid FROM games g
+      JOIN LATERAL (SELECT id, rubric_version, ai_input IS NOT NULL AS has_input, created_at, rescored_at FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) s ON s.has_input
+      WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel' AND s.rubric_version >= ${CHAT_INPUT_VERSION}
+        AND ((s.rubric_version < ${RUBRIC_VERSION} AND s.rescored_at IS NULL)
+          OR EXISTS (SELECT 1 FROM app_settings x WHERE x.key IN ('publisher_score.settings', 'publisher_score.recalc') AND x.updated_at > greatest(s.created_at, s.rescored_at))
+          OR EXISTS (SELECT 1 FROM sales_imports i WHERE i.loaded_at > greatest(s.created_at, s.rescored_at)))
+      ORDER BY s.created_at LIMIT $1`, [limit]);
+  let n = 0;
+  for (const d of due) {
+    const row = await scoutRow(d.id);
+    const r = row ? await rescoreGame(d.id, storeTextOf(row), scoutBasis(row), 'Újraszámolva: változott a szabály, a beállítás vagy a saját adat.') : null;
+    if (r?.changed) { await saveScoutPoints(r.id, r.dims); n++; }
+    else await q(`UPDATE publisher_scores SET rescored_at = now() WHERE id = $1`, [d.sid]);   // megnéztük – ne kerüljön elő minden körben
+  }
+  return n;
+}
+
 export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: string) {
   const input = ScoutIngest.parse(raw);
-  const results: { gameId: string; ok: boolean; reason?: string; scout?: string; recommend?: boolean; dropped?: number; profileDropped?: number; peersUsed?: number; peersNeeded?: number; peersSkipped?: string[] }[] = [];
+  const results: { gameId: string; ok: boolean; reason?: string; scout?: string; screen?: ScoutScreen['state']; screenText?: string; dropped?: number; profileDropped?: number; peersUsed?: number; peersNeeded?: number; peersSkipped?: string[] }[] = [];
   for (const it of input.games) {
     const g = await q1<{ id: string; open: boolean }>(`SELECT g.id, (${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel') AS open FROM games g
       WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [it.gameId]);
@@ -247,12 +277,12 @@ export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: strin
     const { gameId: _g, sources: _s, profile, ...body } = it;
     const sc = await storeGameScore(it.gameId, it.basisKey, body, [storeText, ...web].join('\n'), scoutBasis(row), { source: 'chat' });
     if (!sc.ok) { results.push({ gameId: it.gameId, ok: false, reason: sc.reason }); continue; }
-    const pts = scoutPoints(sc.dims as Record<string, Parameters<typeof scoutPoints>[0][string]>, DIMS);
-    await q(`UPDATE publisher_scores SET facts = jsonb_set(coalesce(facts, '{}'::jsonb), '{scout}', $2::jsonb) WHERE id = $1`, [sc.id, JSON.stringify(pts)]);
+    const pts = await saveScoutPoints(sc.id, sc.dims);
+    const screen = scoutScreen({ prescreen: sc.prescreen, stage: sc.facts.stage ?? null, rubric: RUBRIC_VERSION });
     const prof = await verifyProfile(profile, storeText);
     await q(`UPDATE games SET scout_profile = $2, scout_profile_at = now(), developer = CASE WHEN developer = '' AND $3 <> '' THEN $3 ELSE developer END, updated_at = now() WHERE id = $1`,
       [it.gameId, JSON.stringify(prof), prof.developerName]);
-    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, recommend: pts.recommend, dropped: sc.dropped, profileDropped: prof.dropped, ...peersFeedback(sc.facts) });
+    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, screen: screen.state, screenText: screen.text, dropped: sc.dropped, profileDropped: prof.dropped, ...peersFeedback(sc.facts) });
   }
   await audit({ action: 'ingest_scout', entityType: 'ingest_key', entityId: keyId, details: { ok: results.filter((r) => r.ok).length, skipped: results.filter((r) => !r.ok).length } });
   return { results };

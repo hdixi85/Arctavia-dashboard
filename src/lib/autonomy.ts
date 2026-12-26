@@ -12,7 +12,7 @@ import { pushToUsers } from './push';
 import { approveAndSend } from './send';
 import { emailStopped } from './stops';
 import { autoMoneyBlocked, asksToSign, legalTerms, moneyOffer } from './draft-tags';
-import { buildUntested, steamQuestBuildThreads } from './build-detect';
+import { asksQuest, pcOnlyThreads, buildUntested, steamQuestBuildThreads } from './build-detect';
 import { stripQuoted } from './quoted';
 import { STALE_SCORE_SQL } from './publisher-score';
 export { stripQuoted } from './quoted';
@@ -44,7 +44,7 @@ export const CAT_HELP: Record<Category, string> = {
   elutasitas: 'CSAK ha a szál publisherScore mezőjében prescreen = "nem_ment_at": udvarias elutasítás (köszönet, most nem illik a portfóliónkba, sok siker) – ok, pontszám, ígéret, anyagbekérés, pénzügyi szó nélkül. Akkor is ez, ha a fejlesztő pénzt, finanszírozást, vagy bevételmegosztást kér (Dani 2026-12-16: A – elutasításkor semmit nem vállalunk). Ha a szálnál buildUntested = true (buildet / demót küldött vagy ígért, és még senki nem próbálta ki), NE utasítsd el: köszönő válasz, „koszono”, és feladat-javaslat a kipróbálásról. Más esetben ezt a kulcsot soha ne add.',
   nemleges: 'Nem játékbeküldés, vagy nem nekünk való megkeresés: állásjelentkezés, diák / pályakezdő tanácskérése, csak konzolos játék, vagy a partner visszalépése / lezárása – és a válasz rövid, udvarias nemleges vagy lezáró levél (köszönet, most nem tudunk ebben segíteni / nem illik hozzánk, sok siker). Ígéret, ok-részletezés, anyagbekérés, pénzügyi szó és szerződés / NDA nélkül. NEM ide tartozik a szolgáltatói és az adatlicenc-ajánlat: arra nem válaszolunk (kind = szolgaltatas / adatlicenc, needsReply = false; Dani 2026-12-19, 2026-12-25). Nem pitch-elutasítás (az az „elutasitas”), és nem spam (kéretlen tömeges ajánlat, átverés, díjért „referral” → spam, válasz nélkül). Dani 2026-12-18: 2A.',
   qa_visszajelzes: 'CSAK ha a szálnak van qaFeedback mezője (a játék tesztelése lezárult, és a tesztek utáni Publisher Score eldöntötte az irányt) ÉS a qaFeedback.blocks üres. verdict = "folytatjuk": köszönd meg a türelmet, írd meg, hogy a csapatunk kipróbálta a játékot, szeretnénk folytatni az együttműködést, és írd le röviden a következő lépést (pl. egy rövid hívás egyeztetése, vagy a hiányzó anyag bekérése). verdict = "nem_folytatjuk": udvarias levél – köszönet, a csapatunk kipróbálta a játékot, most nem folytatjuk, sok siker. Mindkettőnél: pontszám, szám, tesztelői név, részletes indoklás, ígéret (dátum, szerződés, pénz), pénzügyi és jogi szó nélkül; a tesztek megállapításait (qaFeedback.findings) legfeljebb egy-két általános, udvarias mondatban említsd (pl. „a játékmenetet élvezetesnek találták”), szám nélkül. qaFeedback esetén elutasításhoz is ezt a kulcsot add (ne az „elutasitas”-t). Ha a qaFeedback.blocks nem üres, null (ember dönt) – a levelet ugyanígy írd meg.',
-  build_elobb: 'A partner üzleti kérdést vet fel (felvásárlás / a projekt eladása, jogok, kiadói feltételek, finanszírozás, befektetés), de NINCS kipróbálható Steam- vagy Meta Quest-build (a szál steamOrQuestBuild mezője = false; a Windows-build, .exe, Google Drive / Dropbox letöltés NEM számít). Dani 2026-12-22: ilyenkor nem tárgyalunk, de udvariasan válaszolunk, és ez magától mehet. A válasz: köszönet és egy konkrét, elismerő fél mondat a projektről; amíg a csapatunk nem próbálta ki a játékot Steam- vagy Meta Quest-buildből, üzleti kérdésekről nem tudunk beszélni; ha Windows-buildet küldött vagy ajánlott: köszönjük, de sajnos az önálló Windows-build az értékelésünkhöz nem elég; kérd a Steam-kulcsot / Steam Playtestet vagy a Quest release channel-meghívót (info@arctavia.games), és ha hasVideo = false, egy gameplay-videót is; amint megvan, szívesen ránézünk. TILOS: összeg, ár, díj, igen / nem a felvásárlásra, szerződéses vagy pénzügyi szó, ígéret, határidő, letöltési link elfogadása, és bármilyen megjegyzés a partner pénzére, komolyságára vagy elhivatottságára. Feladat-javaslat a döntésről NEM kell. NEM ez a téma (null, ember dönt): ha aláírandó szerződést, NDA-t, term sheetet küldött vagy kért; ha van Steam- / Quest-build; „Kell” döntésnél. Ha ezt már kétszer megírtuk ebben a levelezésben, ne ismételd: a „lezaras” téma feltételeit nézd meg.',
+  build_elobb: 'A partner üzleti kérdést vet fel (felvásárlás / a projekt eladása, jogok, kiadói feltételek, finanszírozás, befektetés), de NINCS kipróbálható Steam- vagy Meta Quest-build (a szál steamOrQuestBuild mezője = false; a Windows-build, .exe, Google Drive / Dropbox letöltés NEM számít). Dani 2026-12-22: ilyenkor nem tárgyalunk, de udvariasan válaszolunk, és ez magától mehet. A válasz: köszönet és egy konkrét, elismerő fél mondat a projektről; amíg a csapatunk nem próbálta ki a játékot Steam- vagy Meta Quest-buildből, üzleti kérdésekről nem tudunk beszélni; ha Windows-buildet küldött vagy ajánlott: köszönjük, de sajnos az önálló Windows-build az értékelésünkhöz nem elég; kérd a Steam-kulcsot / Steam Playtestet, illetve VR-játéknál a Quest release channel-meghívót (info@arctavia.games) – PC-s játéknál (pcOnly = true) Questet ne említs, és ha hasVideo = false, egy gameplay-videót is; amint megvan, szívesen ránézünk. TILOS: összeg, ár, díj, igen / nem a felvásárlásra, szerződéses vagy pénzügyi szó, ígéret, határidő, letöltési link elfogadása, és bármilyen megjegyzés a partner pénzére, komolyságára vagy elhivatottságára. Feladat-javaslat a döntésről NEM kell. NEM ez a téma (null, ember dönt): ha aláírandó szerződést, NDA-t, term sheetet küldött vagy kért; ha van Steam- / Quest-build; „Kell” döntésnél. Ha ezt már kétszer megírtuk ebben a levelezésben, ne ismételd: a „lezaras” téma feltételeit nézd meg.',
   lezaras: 'Játékbeküldés-levelezés lezárása, mielőtt bárki kipróbálta volna a játékot (nincs emberi teszt, nincs „Kell” döntés, nincs kipróbálatlan build), ha (a) „nem_halad”: a partner legalább 3 levelet írt, és amit kétszer kértünk tőle (pl. Steam- vagy Quest-build, store link, videó), azóta sem jött meg; vagy (b) „nem_relevans”: a levelezés tartalmából kiderül, hogy a projekt már nem releváns nekünk (pl. megszűnt, más irányba ment) – az alacsony Publisher Score nem ez: ott „elutasitas” a téma. A válasz rövid, udvarias lezárás: köszönet, most nem tudjuk továbbvinni, ha elkészül a hiányzó anyag, szívesen ránézünk – ok-részletezés, pontszám, ígéret, pénzügyi és jogi szó nélkül. Kötelező mellé a closing mező (kind + szó szerinti idézetek), különben nem lehet „lezaras”. Dani 2026-12-18.',
 };
 /** A felületen (Önállóság oldal) mutatott, közérthető leírás – a fenti a Claude-nak szól (mezőnevekkel), ahol eltér, itt az emberi változat. */
@@ -438,6 +438,7 @@ export const AUTO_BLOCK_LABEL = {
   mar_megprobalta: 'Ezt a változatot már megpróbálta.',
   kuldes_folyamatban: 'Küldése folyamatban vagy már elküldve.',
   kuldes_sikertelen: 'Ennek a változatnak a jóváhagyott küldése nem sikerült – a levélnél „Újrapróbálás”.',
+  quest_pcs: 'PC-s játék, de a válaszunk Quest-buildet kér – a Claude átírja, vagy írd át te.',
   huzas_tovabb: 'A Kiemelt lehetőségeknél a továbbvitelt választottad – elutasítás vagy lezárás ezért nem megy ki magától.',
   huzas_elutasit: 'A Kiemelt lehetőségeknél az elutasítást választottad – a levél a te döntésed szerint megy ki (addig visszavonható).',
   varakozas: 'Friss tervezet – a várakozási idő után megy ki.',
@@ -472,6 +473,8 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** QA 2. rész (2026-12-20): a nyitott tesztelés utáni visszajelzés ítélete (ha van), van-e tiltó oka, és van-e nyitott / újrateszt tesztfeladat */
   qa_fb_verdict?: string | null; qa_fb_blocked?: boolean; qa_open?: boolean; nem_kell?: boolean;
   /** a Kiemelt lehetőségek húzásos döntése (2026-12-25) – élő választás */
+  /** PC-s játék, de a válasz Quest-buildet kér (Dani 2026-12-26) */
+  pc_quest?: boolean;
   lead_choice?: 'tovabb' | 'elutasit' | null };
 
 async function candidates(onlyDraft?: string): Promise<Candidate[]> {
@@ -509,8 +512,9 @@ async function candidates(onlyDraft?: string): Promise<Candidate[]> {
       WHERE ${SCOPE} AND ($1::uuid IS NULL OR d.id = $1) ORDER BY d.ready_at`, [onlyDraft ?? null]).then(async (rows) => {
     const untested = await buildUntested(rows.filter((r) => r.cat === 'elutasitas' || r.cat === 'lezaras').map((r) => r.thread_id));
     const accepted = await steamQuestBuildThreads(rows.filter((r) => r.cat === 'build_elobb').map((r) => r.thread_id));
+    const pcOnly = await pcOnlyThreads(rows.filter((r) => asksQuest(r.body)).map((r) => r.thread_id));
     const conflictCats = await conflictCategories();
-    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id), steam_quest_build: accepted.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
+    return rows.map((r) => ({ ...r, build_untested: untested.has(r.thread_id), steam_quest_build: accepted.has(r.thread_id), pc_quest: pcOnly.has(r.thread_id), rule_conflict: !!r.cat && conflictCats.has(r.cat) }));
   });
 }
 
@@ -553,6 +557,7 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   // 2026-12-24: elutasítás / tesztelés utáni visszajelzés csak a mostani szabályverzió szerinti pont alapján mehet ki magától
   if (d.stale_score && (d.cat === 'elutasitas' || d.cat === 'qa_visszajelzes')) r.push('pont_regi');
   if (d.reopened) r.push('visszanyitva');
+  if (d.pc_quest) r.push('quest_pcs');
   if (d.lead_choice === 'elutasit') r.push('huzas_elutasit');
   if (d.lead_choice === 'tovabb' && (d.cat === 'elutasitas' || d.cat === 'lezaras')) r.push('huzas_tovabb');
   // proaktív fejlesztő-megkeresés: amíg nem válaszolt, az emlékeztető is megkeresés – soha nem megy ki magától (CLAUDE.md: megkeresés soha nem automatikus)

@@ -3,7 +3,7 @@ import { audit } from './audit';
 import { q, q1 } from './db';
 import { isFreeMailDomain, isTeamAddress } from './email';
 import { ConflictError } from './errors';
-import { createProject } from './projects';
+import { createProject, trashProject } from './projects';
 import { topicFromSubject } from './topics-util';
 
 /** SQL-kifejezés a szál témakulcsára: kapcsolt projekt, különben a téma (vagy a tárgy) normalizálva. */
@@ -72,7 +72,7 @@ export async function topicDetail(key: string) {
   return { key, name, project, threads, messages, links, gist: threads.find((t) => t.gist)?.gist ?? '' };
 }
 
-export type SuggestionRow = { key: string; name: string; org: string; domain: string; thread_count: number; gist: string; answered: boolean; last_at: string };
+export type SuggestionRow = { key: string; name: string; org: string; domain: string; thread_count: number; gist: string; answered: boolean; last_at: string; thread_ids: string[] };
 
 /** Projektjavaslatok: témák, amelyekhez nincs projekt, nem zaj (Tájékoztató, „nem válaszolunk”), és nincsenek elvetve. */
 export async function topicSuggestions(): Promise<SuggestionRow[]> {
@@ -82,7 +82,7 @@ export async function topicSuggestions(): Promise<SuggestionRow[]> {
       WHERE t.project_id IS NULL AND t.category = 'normal' AND t.hidden_at IS NULL AND t.state <> 'nem_igenyel' AND NOT t.no_reply_suggested
         AND t.last_message_at > now() - interval '60 days')
     SELECT th.key, (array_agg(coalesce(nullif(th.topic, ''), th.subject) ORDER BY th.last_message_at DESC))[1] AS name,
-      count(*)::int AS thread_count, max(th.last_message_at) AS last_at,
+      count(*)::int AS thread_count, max(th.last_message_at) AS last_at, array_agg(th.id::text ORDER BY th.last_message_at DESC) AS thread_ids,
       coalesce((array_agg(th.gist ORDER BY th.last_message_at DESC) FILTER (WHERE th.gist <> ''))[1], '') AS gist,
       bool_or(EXISTS (SELECT 1 FROM mail_messages mo WHERE mo.thread_id = th.id AND mo.direction = 'out')) AS answered,
       (SELECT array_agg(DISTINCT m.from_addr) FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) AND m.direction = 'in') AS senders,
@@ -121,6 +121,18 @@ export async function projectFromTopic(key: string, kind: 'futo' | 'asztalon', u
 export async function dismissTopic(key: string, userId: string) {
   await q(`INSERT INTO topic_dismissals (topic_key, dismissed_by) VALUES ($1,$2) ON CONFLICT (topic_key) DO NOTHING`, [key, userId]);
   await audit({ userId, action: 'topic_dismissed', entityType: 'topic', entityId: key });
+}
+
+/** Húzásos döntés visszavonása (Dani 2026-12-26): „Nem kell” → újra a listában; az imént létrehozott projekt a kukába, a levelei leválnak. Csak a saját, egy órán belüli. */
+export async function undoTopic(key: string, projectId: string | null, userId: string) {
+  if (!projectId) await q(`DELETE FROM topic_dismissals WHERE topic_key = $1`, [key]);
+  else {
+    const own = await q1(`SELECT 1 FROM audit_log WHERE action = 'project_created' AND entity_id = $1 AND user_id = $2 AND at > now() - interval '1 hour'`, [projectId, userId]);
+    if (!own) throw new ConflictError('TOO_LATE', 'Már nem vonható vissza itt – a projekt oldalán teheted a kukába.');
+    await trashProject(projectId, userId);
+    await q(`UPDATE mail_threads SET project_id = NULL WHERE project_id = $1`, [projectId]);
+  }
+  await audit({ userId, action: 'topic_choice_undone', entityType: 'topic', entityId: key, details: { projectId } });
 }
 
 /**

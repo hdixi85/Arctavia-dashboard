@@ -2,7 +2,8 @@ import { releaseState, type ReleaseState } from './release-state';
 import { q } from './db';
 import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
 import { withVimeo } from './vimeo';
-import { psBriefsForGames } from './publisher-score';
+import { psBriefsForGames, type GamePsBrief } from './publisher-score';
+import { scoutScreen, type ScoutScreen } from './scout-filter';
 import { shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
 import { budapestDay, fmtDate } from './time';
@@ -43,7 +44,7 @@ export type GameCard = {
 
 export type ScoutCard = {
   /** „szerzett / 60” (a hiányzó részpont 0); null = még nincs pont */
-  points: ScoutPoints | null; potentialText: string;
+  points: ScoutPoints | null; /** az első szűrés eredménye szövegesen (scout-filter.ts) */ screen: ScoutScreen; potentialText: string;
   devType: DevType; devName: string; devLine: string; publisher: string;
   typeEvidence: ScoutFact | null; website: ScoutFact | null; prevGames: ScoutFact[]; publishers: ScoutFact[]; facts: ScoutFact[];
   contact: { email: string | null; url: string } | null; researched: boolean;
@@ -169,7 +170,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
 
 const SQ_URL = /sidequestvr\.com\/app\//i;
 /** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
-function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints | null } | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
+function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
   leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): Omit<ScoutCard, 'outreach'> | null {
   // ugyanaz a kör, mint a SCOUT_BASE_SQL: Quest VR-játék, vagy a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18)
   const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && (g.platforms.includes('Quest') || !!g.release_watch || (g.origin === 'scout' && leads.length > 0));
@@ -198,7 +199,7 @@ function scoutCard(g: GameListItem, threads: number, ps: { scout?: ScoutPoints |
   const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
-    points: ps?.scout ?? null, potentialText: p?.potential ?? '',
+    points: ps?.scout ?? null, screen: scoutScreen(ps), potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,

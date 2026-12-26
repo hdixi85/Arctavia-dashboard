@@ -10,7 +10,7 @@ import { StatusLine } from '@/components/StatusLine';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import { SwipeDecide } from '@/components/SwipeDecide';
 import { currentUser } from '@/lib/auth';
-import { newGameInfo } from '@/lib/new-games';
+import { newGameInfo, scoutAnalysingCount } from '@/lib/new-games';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +24,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
   // új talált játék (Dani 2026-12-25): videó, állapot és húzásos döntés – dönteni csak Admin / Csapattag tud
   const games = kind === 'ujjatek' ? await newGameInfo(rows.map((r) => r.id)) : null;
   const user = games ? await currentUser() : null;
+  const analysing = games ? await scoutAnalysingCount() : 0;
   const canDecide = user?.role === 'admin' || user?.role === 'csapattag';
   return (
     <>
@@ -82,6 +83,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
             <Link key={key} href={r.href} className={`card small dlink${kind === 'negativ' ? ' neg' : ''}`} data-testid="kpi-row">{body}</Link>
           );
         })}
+        {analysing > 0 && <Link className="lnk small" href="/jatekok?nezet=uj&dontes=elemzes" data-testid="new-games-analysing">Még elemzés alatt: {analysing} játék ›</Link>}
       </div>
     </>
   );

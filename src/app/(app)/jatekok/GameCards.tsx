@@ -47,7 +47,6 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
     setMsg(`Kérve: a Claude megírja az első levelet${run ? ` (${run})` : ''}. A Fejlesztő-megkeresések között látod: ott küldöd el, vagy – ha az be van kapcsolva – 12 óra után magától kimegy.`);
     router.refresh();
   };
-  const p = s.points;
   const pr = s.project;
   const details = s.website || s.prevGames.length || s.publishers.length || s.facts.length || s.contact || s.history.length;
   return (
@@ -71,11 +70,8 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
       )}
       <div className="tiny" data-testid="scout-score">
         <b>Publisher Score (első szűrés):</b>{' '}
-        {p ? <>
-          <span className={`badge ${p.recommend ? 'b-ok' : 'b-bad'}`} data-testid="scout-points">{p.shown}/{p.of}</span>
-          {' '}{p.recommend ? 'ajánlott továbbvizsgálatra (45 vagy felette)' : '45 alatt – nem ajánlott'}
-          {p.missingShown > 0 && <span className="muted"> · értékeletlen: {p.missingShown} pont (nincs nyilvános adat)</span>}
-        </> : <span className="muted">még nincs – a chat a következő feldolgozáskor pontozza</span>}
+        <span className={`badge ${s.screen.state === 'atment' ? 'b-ok' : s.screen.state === 'nem_ment_at' ? 'b-bad' : 'b-muted'}`} data-testid="scout-screen">{s.screen.state === 'atment' ? 'Átment' : s.screen.state === 'nem_ment_at' ? 'Nem ment át' : 'Még elemzés alatt'}</span>
+        {' '}{s.screen.text}
       </div>
       <div className="small" data-testid="scout-potential">{s.potentialText || <span className="muted tiny">Potenciál: még nincs – a chat a következő feldolgozáskor írja meg (forrás alapján).</span>}</div>
       <div className="tiny" data-testid="scout-dev">

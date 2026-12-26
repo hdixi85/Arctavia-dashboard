@@ -94,3 +94,29 @@ export async function steamQuestBuildThreads(threadIds: string[]): Promise<Set<s
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// PC-s játék (Dani 2026-12-26, L1FE: ON THE RUN: „latszik hogy PC only jatek azaz ide felesleges beirni hogy quest build vagy key kell”)
+// ---------------------------------------------------------------------------------------------
+/** VR-ra utaló jel. A „quest” szó önmagában nem az (side quest), a „Mr.” sem; mérve 104 valódi levelezésen (2026-12-26). */
+const VR_SIGN = /\b(?:pc|steam|ps)? ?vr ?2?\b|\bvirtual[ -]reality\b|\bmixed[ -]reality\b|\bxr\b|\bmeta[ -]quest\b|\bquest ?(?:[23]s?|pro|store|headsets?)\b|\b(?:on|for) (?:the )?quest\b|\boculus\b|\bhorizon (?:os|store)\b|\bsidequest(?:vr)?\b|\bheadsets?\b|\bvirtuális valóság/i;
+export const vrSign = (text: string): boolean => VR_SIGN.test(text);
+/** Quest-buildet / -kulcsot kér vagy említ-e a válaszunk (a játékbeli „side quest” nem az). */
+export const asksQuest = (body: string): boolean => /\bmeta[ -]quest\b|\bquest[ -]?(?:[23]s? )?(?:builds?|keys?|codes?|release|version|demo|access|store|apk|kulcs\p{L}*|változat\p{L}*|verzió\p{L}*)|\b(?:steam|pc)(?: key| build)? (?:or|and|vagy|és|\/) (?:an? |the )?quest\b|\boculus\b|\brelease channel\b/iu.test(body);
+/**
+ * Azok a levelezések, ahol semmi nem utal VR-ra: sem a partner levelei és mellékletei, sem a tárgy, sem a bolti / adatlap-adat. Itt csak Steam-buildet kérünk.
+ * Ha bármi VR-ra utal, vagy nincs miből megítélni (nincs bejövő szöveg), nem számít PC-snek.
+ */
+export async function pcOnlyThreads(threadIds: string[]): Promise<Set<string>> {
+  if (!threadIds.length) return new Set();
+  const rows = await q<{ id: string; subject: string; vr: boolean; body: string[] | null; docs: string | null }>(`SELECT t.id, t.subject,
+      (coalesce(g.platform_group = 'vr', false) OR EXISTS (SELECT 1 FROM unnest(g.platforms) p WHERE p ~* 'quest|vr')
+        OR EXISTS (SELECT 1 FROM unnest(ARRAY[t.store_check, g.store_check]) sc, jsonb_array_elements(CASE WHEN jsonb_typeof(sc->'items') = 'array' THEN sc->'items' ELSE '[]'::jsonb END) i
+          WHERE jsonb_typeof(i->'quest') = 'object' OR jsonb_typeof(i->'sq') = 'object' OR i->'steam'->>'vr' = 'true')) AS vr,
+      (SELECT array_agg(coalesce(m.body_text, '')) FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'in') AS body,
+      (SELECT string_agg(x.text, E'\n') FROM attachment_texts x JOIN mail_messages m ON m.id = x.message_id WHERE m.thread_id = t.id AND m.direction = 'in' AND x.status = 'kesz') AS docs
+    FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL WHERE t.id = ANY($1)`, [threadIds]);
+  return new Set(rows.filter((r) => !r.vr && (r.body ?? []).some((b) => b.trim()) && !vrSign([r.subject, ...(r.body ?? []).map(stripQuoted), r.docs ?? ''].join('\n'))).map((r) => r.id));
+}
+/** A küldhető válasz hibája PC-s játéknál; '' = rendben. */
+export const PC_QUEST_ERROR = 'PC-s játék: Quest-buildet / -kulcsot ne kérj, csak Steam-kulcsot vagy Steam Playtestet';
