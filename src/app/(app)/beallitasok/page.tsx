@@ -3,6 +3,7 @@ import { Status } from '@/components/Toggle';
 import { ScoutSettings } from '@/components/settings/ScoutSettings';
 import { RunningOverview, type OverviewRow } from './RunningOverview';
 import { SettingsHashTab } from './SettingsHashTab';
+import { Sec } from './Sec';
 import { getProjSettings } from '@/lib/project-score-db';
 import { SCOUT_TOGGLE_KEYS } from '@/components/settings/scout-keys';
 import { voiceEnabled } from '@/lib/voice/agent';
@@ -143,9 +144,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
       <div className="stack">
         {tab === 'altalanos' && <>
         <RunningOverview rows={overview} />
-        <div className="section-title" id="veszleallitas">Vészleállítás</div>
+        <Sec title="Vészleállítás" id="veszleallitas" open>
         <div className="card"><StopsPanel initial={JSON.parse(JSON.stringify(stops))} isAdmin={user.role === 'admin'} /></div>
-        <div className="section-title">Kapcsolatok</div>
+        </Sec>
+        <Sec title="Kapcsolatok" open>
         <div className="card stack small">
           <div className="row"><Status kind={status.connected ? 'fut' : 'hiba'}>{status.connected ? 'Él' : 'Nincs kapcsolat'}</Status>
             <b>Levelezés: {status.provider === 'demo' ? 'Demó postafiók' : status.provider === 'gmail' ? 'Gmail / Google Workspace' : status.provider}</b></div>
@@ -155,7 +157,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <div className="muted" data-testid="ai-usage">Ebben a hónapban: {ai.month.calls} AI-hívás{ai.month.failed ? ` (${ai.month.failed} sikertelen)` : ''}, {ai.month.inTok.toLocaleString('hu-HU')} bemenő / {ai.month.outTok.toLocaleString('hu-HU')} kimenő token{ai.month.searches ? `, ${ai.month.searches} webes keresés` : ''}{ai.month.usd !== null ? `, becsült költség ≈ $${ai.month.usd.toFixed(2)} (listaár alapján)` : ''}.</div>
           {ai.lastError && <div className="alert warn">Utolsó AI-hiba: {ai.lastError}</div>}
         </div>
-        <div className="section-title" id="hatter">Háttérfolyamatok állapota</div>
+        </Sec>
+        <Sec title="Háttérfolyamatok állapota" id="hatter" open={heartbeatOld || jobProblems > 0 || stops.workers.on} note={stops.workers.on ? <Status kind="ki">Leállítva</Status> : heartbeatOld || jobProblems > 0 ? <Status kind="hiba">Gond van</Status> : <Status kind="fut">Rendben</Status>}>
         <div className="card small stack" data-testid="worker-health" style={{ gap: 4 }}>
           <div>Háttérfeldolgozó utoljára jelentkezett: <b data-testid="worker-heartbeat">{wj.heartbeat ? when(wj.heartbeat) : 'még nem'}</b>
             {wj.heartbeat && Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000 && <span className="b-bad"> – több mint 5 perce nem fut!</span>}
@@ -176,13 +179,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           })}
         </div>
 
-        <div className="section-title" id="ai-keret">AI-költség és keret</div>
+        </Sec>
+        <Sec title="AI-költség és keret" id="ai-keret">
         {user.role === 'admin' && <div className="card"><ExternalAi mode={aiMode} keys={JSON.parse(JSON.stringify(ingestKeys))} /></div>}
         <div className="card"><AiBudget isAdmin={user.role === 'admin'} budget={guard.budget} spent={guard.spent} pausedUntil={guard.pausedUntil} rows={byPurpose} /></div>
-        {user.role === 'admin' && <><div className="section-title" id="hangasszisztens">Hangasszisztens (az appban)</div>
-        <div className="card"><VoicePanel {...JSON.parse(JSON.stringify(await voiceStatus()))} /></div></>}
-        {user.role === 'admin' && <><div className="section-title" id="claude-csatlakozo">Claude-csatlakozó (hangasszisztens)</div>
-        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></>}
+        </Sec>
+        {user.role === 'admin' && <Sec title="Hangasszisztens (az appban)" id="hangasszisztens" note={<Status kind={voiceOn ? 'fut' : 'ki'}>{voiceOn ? 'BE' : 'KI'}</Status>}>
+        <div className="card"><VoicePanel {...JSON.parse(JSON.stringify(await voiceStatus()))} /></div></Sec>}
+        {user.role === 'admin' && <Sec title="Claude-csatlakozó (hangasszisztens)" id="claude-csatlakozo" note={<Status kind={mcpOn ? 'fut' : 'ki'}>{mcpOn ? 'BE' : 'KI'}</Status>}>
+        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></Sec>}
 
         {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Csapat</div>
         <a className="card dlink" href="/csapat" data-testid="set-team-link">Felvétel, eltávolítás, jogosultságok: <b>Csapat</b> ›</a></>}
@@ -195,7 +200,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card"><PushToggle /></div>
         <div className="card"><HapticToggle /></div>
 
-        <div className="section-title">Tevékenységnapló (legutóbbi 40)</div>
+        <Sec title="Tevékenységnapló (legutóbbi 40)">
         <div className="card" style={{ overflowX: 'auto' }}>
           <table className="log"><thead><tr><th>Időpont</th><th>Ki</th><th>Mi</th><th>Részlet</th></tr></thead>
             <tbody>{log.map((l, i) => (
@@ -203,6 +208,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
                 <td className="muted" style={{ minWidth: 180, maxWidth: 260, overflowWrap: 'anywhere' }}>{summarize(l.details)}</td></tr>))}
             </tbody></table>
         </div>
+        </Sec>
         </>}
         {tab === 'levelezes' && <>
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
@@ -219,9 +225,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
         </div>
 
-        <div className="section-title">Feladói szabályok (Tájékoztató)</div>
+        <Sec title="Feladói szabályok (Tájékoztató)" note={<span className="muted">{rules.length} szabály</span>}>
         <div className="card"><SenderRules rules={rules} /></div>
 
+        </Sec>
         <a className="card small row dlink" href="/beallitasok/leiratkozas" data-testid="optout-link">🚫 <b>Leiratkozott címek</b> – akiket nem keresünk{optoutPending > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }} data-testid="optout-pending-count">{optoutPending} jóváhagyásra vár</span>}<span className="spacer" />›</a>
 
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/import" data-testid="import-link">📥 <b>Levelezési előzmény importja</b> – állapot, számok, hibák<span className="spacer" />›</a>}
@@ -232,7 +239,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           </ul>
         )}
 
-        <div className="section-title">Mérőszámok (utolsó 30 nap)</div>
+        <Sec title="Mérőszámok (utolsó 30 nap)">
         <div className="card">
           <dl className="kv">
             <dt>Jóváhagyott válaszok</dt><dd data-testid="m-approvals">{m.approvals}</dd>
@@ -243,6 +250,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           </dl>
         </div>
 
+        </Sec>
         </>}
         {tab === 'projektek' && <>
         <div className="section-title" id="forrasok">Felderítési források</div>
@@ -250,22 +258,26 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && await (async () => {
           const cal = await ownCalibration();
           return <>
-            <div className="section-title" id="publisher-score">Publisher Score – küszöbök és mércék</div>
+            <Sec title="Publisher Score – küszöbök és mércék" id="publisher-score">
             <div className="card"><PublisherScoreForm s={await getPsSettings()} suggested={suggestedAnchors(cal)} stats={await decisionStats()} proposals={await proposalStats()}
               ownGames={{ steam: cal.steam.games.length, quest: cal.quest.games.length, ratiosSteam: cal.steam.ratios.length, ratiosQuest: cal.quest.ratios.length }} /></div>
-            <div className="section-title" id="arfolyam">USD-árfolyam (a döntések alapdevizája)</div>
+        </Sec>
+            <Sec title="USD-árfolyam (a döntések alapdevizája)" id="arfolyam">
             <div className="card"><FxForm fx={await currentFx()} history={JSON.parse(JSON.stringify(await fxHistory(10)))} /></div>
+        </Sec>
           </>;
         })()}
 
         {user.role === 'admin' && <>
-          <div className="section-title" id="versenytars-jelzesek">Versenytárs-jelzések</div>
+          <Sec title="Versenytárs-jelzések" id="versenytars-jelzesek">
           <div className="card"><CompetitorAlertsForm t={await getThresholds()} /></div>
+        </Sec>
         </>}
 
-        <div className="section-title" id="penzugy">Pénzügyi alapértékek és rangsor</div>
+        <Sec title="Pénzügyi alapértékek és rangsor" id="penzugy">
         <div className="card"><FinanceSettingsForm s={fin} isAdmin={user.role === 'admin'} /></div>
-        <div className="section-title" id="ajanlo">Ajánló – mit tanult a döntéseitekből</div>
+        </Sec>
+        <Sec title="Ajánló – mit tanult a döntéseitekből" id="ajanlo">
         <div className="card small stack" data-testid="decisions">
           <div className="muted">Az ajánló nem a modellt tanítja át: minden új store-linknél megkapja a legutóbbi döntéseiteket (mit tettetek az Asztalra, mit utasítottatok el), és ezekhez hasonlít. Kb. 10–20 döntés után kezd igazán hasznos lenni.</div>
           {decisions.length === 0 ? <div className="muted">Még nincs rögzített döntés.</div> : (
@@ -273,6 +285,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           )}
         </div>
 
+        </Sec>
         {user.role === 'admin' && <a className="card small row dlink" href="/beallitasok/sajat-adatok" data-testid="own-data-link">📊 <b>Saját eladási adatok (Steam / Meta)</b> – havi import, bizalmas<span className="spacer" />›</a>}
 
         {user.role === 'admin' && <a className="card small row dlink" href="/teszteles#tesztelok" data-testid="set-qa-auto-link" style={{ display: 'flex' }}><span>🧪 <b>Tesztelés – automatikus kiosztás</b></span><span className="spacer" /><Status kind={qaAuto ? 'fut' : 'ki'}>{qaAuto ? 'BE' : 'KI'}</Status> ›</a>}
@@ -285,8 +298,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         </>}
 
         <div className="section-title">Tartalmak és közösség</div>
-        <a className="card small row dlink" href="/tartalmak/social/fiokok" data-testid="set-social-link">💬 <b>Social Inbox – fiókok</b> – aktív fiókok, átadás a Claude-nak<span className="spacer" />›</a>
-        <a className="card small row dlink" href="/tartalmak" data-testid="set-content-link">🎬 <b>Videó kreátor – automatikus számok</b> – YouTube, Meta, saját csatornák<span className="spacer" />›</a>
+        <a className="card small row dlink" href="/tartalmak/social/fiokok" data-testid="set-social-link">💬 <b>Social – fiókok</b> – aktív fiókok, átadás a Claude-nak<span className="spacer" />›</a>
+        <a className="card small row dlink" href="/tartalmak" data-testid="set-content-link">🎬 <b>Tartalmak – automatikus számok</b> – YouTube, Meta, saját csatornák<span className="spacer" />›</a>
         <a className="card small row dlink" href="/kreatorok" data-testid="set-creators-link">👥 <b>Creatorlista</b> – havi frissítés (a hónap 1-jétől), kézi frissítés<span className="spacer" />›</a>
         </>}
         <LogoutButton />

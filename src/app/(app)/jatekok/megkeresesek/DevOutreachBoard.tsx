@@ -39,7 +39,7 @@ function Row({ d }: { d: DevOutreach }) {
   };
   const save = () => call(() => api(`/api/dev-outreach/${d.id}`, 'PUT', { expectedVersion: d.version, subject, body, toEmail: to.trim() || null }), 'Mentve – nézd át, és utána küldheted.');
   const send = () => { if (confirm(`Elküldöd a levelet ide: ${d.to_email}${d.cc.length ? ` (CC: ${d.cc.join(', ')})` : ''}?`)) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'send', version: d.version }), 'Sorba állítva – a worker pár percen belül elküldi (napi keret szerint).'); };
-  const notInterested = () => { if (confirm('Nem érdekel? A megkeresés lekerül, és a játék a Projektkeresőben „Nem érdekel” lesz (bármikor visszaállítható).')) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'nem_erdekel' }), 'Levéve a listáról.'); };
+  const notInterested = () => { if (confirm('Nem érdekel? A megkeresés lekerül, és a játék a Keresőben „Nem érdekel” lesz (bármikor visszaállítható).')) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'nem_erdekel' }), 'Levéve a listáról.'); };
   const autoStop = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'auto_stop' }), 'Nem megy ki magától – csak az „Elküldöm” gombbal.');
   const unqueue = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'unqueue' }), 'Kivéve a sorból – újra jóváhagyásra vár.');
   const retry = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'retry', toEmail: retryTo.trim() }), 'Új piszkozat készült erre a címre – küldeni az „Elküldöm” gombbal kell.');

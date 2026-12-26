@@ -1,5 +1,5 @@
 import { TopBar } from '@/components/TopBar';
-import { marketingTabs } from '@/components/HubTabs';
+import { mktTabs, contentSubs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { contentStatus, listPosts, PLATFORMS } from '@/lib/content';
@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sc = canSendMail(u) ? await socialCounts() : null;
   return (
     <>
-      <TopBar title="Tartalmak" tabs={marketingTabs('tartalmak', hasArea(u, 'kreatorok'), canSendMail(u))} />
+      <TopBar title="Tartalmak" tabs={mktTabs(u, 'tartalmak')} subs={contentSubs('posztok')} />
       <ContentBoard posts={JSON.parse(JSON.stringify(posts))} status={JSON.parse(JSON.stringify(status))} games={games} filter={{ game, platform }} edit={canEdit(u)} admin={isAdmin(u)} social={sc ? sc.uj + sc.valaszra_var : null} />
     </>
   );

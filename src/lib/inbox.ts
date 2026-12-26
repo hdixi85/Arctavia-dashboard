@@ -1,3 +1,4 @@
+import { isInternalOut } from './internal-out';
 import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
@@ -258,8 +259,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
   // 2026-12-19 (Battle Chicks): a csak a csapatnak szóló kimenő levél (pl. belső továbbítás a kollégáknak) nem válasz a partnernek –
   // a levelezés állapota a többi levél szerint dől el (különben „megválaszolt” lett, és a kollégáknak ment volna emlékeztető)
   // (csak a közös postafiókból – info@ – küldött levélre; egy csapattag saját címéről írt válaszát nem vizsgáljuk át)
-  const internalOut = (m: MessageRow) => m.direction === 'out' && normEmail(m.from_addr) === normEmail(cfg.fromAddress) && [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])].length > 0
-    && [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])].every((a) => isTeamAddress(a));
+  const internalOut = (m: MessageRow) => isInternalOut(m, cfg.fromAddress);
   const visible = messages.filter((m) => !internalOut(m));
   const last = visible[visible.length - 1] ?? messages[messages.length - 1];
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in');

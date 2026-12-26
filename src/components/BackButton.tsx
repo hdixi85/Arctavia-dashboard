@@ -25,10 +25,11 @@ export function BackButton({ href }: { href: string }) {
   );
 }
 
-/** A fő fülek gyökéroldalain nincs vissza gomb – máshol a szülő a tartalék cél. */
-export const ROOTS = ['/ma', '/levelek', '/projektek', '/jatekok', '/kreatorok', '/teszteles'];
+/** Ahol a fülsor látszik (fül vagy alnézet), ott nincs vissza gomb – máshol a szülő a tartalék cél. */
+export const ROOTS = ['/ma', '/feladatok', '/csapat', '/levelek', '/projektek', '/asztalon', '/jatekok', '/jatekok/megjelenes', '/jatekok/megkeresesek', '/teszteles',
+  '/kreatorok', '/kreatorok/kereses', '/kreatorok/megkeresesek', '/kreatorok/sablonok', '/marketing', '/tartalmak', '/tartalmak/kimutatas', '/tartalmak/social'];
 const PARENT: [RegExp, string][] = [
-  [/^\/asztalon$/, '/jatekok'], [/^\/kreatorok\/(megkeresesek|sablonok)$/, '/kreatorok'], [/^\/kampanyok$/, '/marketing'],
+  [/^\/kampanyok$/, '/marketing'],
 ];
 export function parentOf(path: string): string | null {
   const p = path.replace(/\/+$/, '') || '/';

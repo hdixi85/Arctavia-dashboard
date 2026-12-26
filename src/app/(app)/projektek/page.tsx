@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
+import { projectTabs, projectSubs } from '@/components/HubTabs';
+import { requirePageUser } from '@/lib/auth';
 import { LinkReviewList } from '@/components/LinkReviewList';
 import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
 import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
@@ -16,23 +18,20 @@ const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálu
 export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const sp = await searchParams;
   const filter = (CHIPS.map((c) => c[0]) as string[]).includes(sp.f ?? '') ? (sp.f as ProjectFilter) : 'aktiv';
-  const [items, counts, sugg] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions()]);
+  const [items, counts, sugg, user] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions(), requirePageUser()]);
   const topicsView = sp.f === 'temak';
-  const tabs = [
-    { href: '/projektek', label: `Futó · ${counts.futo ?? 0}`, active: !topicsView, testid: 'tab-futo' },
-    { href: '/projektek?f=temak', label: `Új témák · ${sugg.length}`, active: topicsView, testid: 'tab-temak' },
-  ];
+  const subs = projectSubs(topicsView ? 'temak' : 'futo', { futo: counts.futo, asztalon: counts.asztalon, temak: sugg.length });
   if (topicsView) {
     // Dani 2026-12-26: itt is legyen videó (a téma legfrissebb levelezése, amelyhez van), és húzással lehessen dönteni
     const ids = sugg.flatMap((s) => s.thread_ids);
     const [media, games] = await Promise.all([mediaForThreads(ids), gameThreads(ids)]);
     const items = sugg.map(({ thread_ids, ...s }) => ({ ...s, media: thread_ids.map((id) => media.get(id)).find(Boolean) ?? null, game: thread_ids.some((id) => games.has(id)) }));
-    return (<><TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(items))} /></>);
+    return (<><TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={subs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(items))} /></>);
   }
   const today = budapestDay(new Date());
   return (
     <>
-      <TopBar title="Projektek" tabs={tabs}><NewProjectButton kind="futo" /></TopBar>
+      <TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={subs}><NewProjectButton kind="futo" /></TopBar>
       <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}

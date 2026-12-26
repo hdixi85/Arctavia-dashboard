@@ -1,22 +1,43 @@
-/** A „Játékok” fül alnézetei: Játékok, Asztalon (csak projekt-joggal), Tesztelés (csak Admin/Csapattag – QA-beérkező). A Tartalmak 2026-12-20 óta a Marketing alatt van (marketingTabs). */
-export const hubTabs = (active: 'jatekok' | 'tartalmak' | 'asztalon' | 'teszteles', projects = true, qa = projects) => [
-  { href: '/jatekok', label: 'Játékok', active: active === 'jatekok', testid: 'tab-jatekok' },
-  ...(projects ? [{ href: '/asztalon', label: 'Asztalon', active: active === 'asztalon', testid: 'tab-asztalon' }] : []),
-  ...(qa ? [{ href: '/teszteles', label: 'Tesztelés', active: active === 'teszteles', testid: 'tab-teszteles' }] : []),
-];
-/** A „Creatorok” fül alnézetei: Keresés (influencer-kereső a netről), Lista, Megkeresések, Sablonok. (A Kampányok helyét 2026-12-25 óta a Heti marketingcsomag vette át.) */
-export const creatorTabs = (active: 'kereses' | 'kreatorok' | 'megkeresesek' | 'sablonok') => [
-  { href: '/kreatorok/kereses', label: 'Keresés', active: active === 'kereses', testid: 'tab-kereses' },
-  { href: '/kreatorok', label: 'Lista', active: active === 'kreatorok', testid: 'tab-kreatorok' },
-  { href: '/kreatorok/megkeresesek', label: 'Megkeresések', active: active === 'megkeresesek', testid: 'tab-megkeresesek' },
-  { href: '/kreatorok/sablonok', label: 'Sablonok', active: active === 'sablonok', testid: 'tab-sablonok' },
-];
+import { canSendMail, hasArea, isAdmin, type Who } from '@/lib/permissions';
 
-/** A Marketing csoport alnézetei (Dani 2026-12-20): Creatorok (csak creator-joggal), Videó kreátor (a Tartalmak: kiment posztok / videók), Social Inbox, Számok (tartalmak kimutatás). */
-export const marketingTabs = (active: 'csomag' | 'tartalmak' | 'social' | 'kimutatas', creators = true, staff = false) => [
-  ...(creators ? [{ href: '/kreatorok', label: 'Creatorok', active: false, testid: 'tab-mkt-kreatorok' }] : []),
-  ...(staff ? [{ href: '/marketing', label: 'Heti csomag', active: active === 'csomag', testid: 'tab-mkt-csomag' }] : []),
-  { href: '/tartalmak', label: 'Videó kreátor', active: active === 'tartalmak', testid: 'tab-tartalmak' },
-  { href: '/tartalmak/social', label: 'Social Inbox', active: active === 'social', testid: 'tab-social' },
-  { href: '/tartalmak/kimutatas', label: 'Számok', active: active === 'kimutatas', testid: 'tab-kimutatas' },
-];
+/**
+ * A csoportok fülei és alnézetei – EGY helyen (Dani 2026-12-25: „nekem meg kicsit össze-vissza néhol a rendszer” → „Megépítheted”).
+ * Szabály: egy csoport minden oldalán ugyanaz a fülsor, és egy oldalnak egy neve van (a lenyíló menü, src/components/nav.ts, ugyanezeket használja;
+ * a tests/menu.test.ts ellenőrzi). Csak az látszik, amihez a szerepnek joga van – a hozzáférést továbbra is a proxy és az oldalak ellenőrzik.
+ */
+export type HubTab = { href: string; label: string; active: boolean; testid: string };
+const row = <K extends string>(a: K, items: ([K, string, string] | false)[]): HubTab[] =>
+  items.filter((x): x is [K, string, string] => !!x).map(([k, href, label]) => ({ href, label, active: k === a, testid: `tab-${k}` }));
+const n = (label: string, count?: number) => (count ? `${label} · ${count}` : label);
+
+export const maTabs = (u: Who, a: 'teendok' | 'feladatok' | 'csapat') => row(a, [
+  hasArea(u, 'ma') && ['teendok', '/ma', 'Teendők'],
+  hasArea(u, 'projektek') && ['feladatok', '/feladatok', 'Feladatok'],
+  hasArea(u, 'ma') && ['csapat', '/csapat', 'Csapat'],
+]);
+
+export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'teszteles') => row(a, [
+  hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
+  hasArea(u, 'jatekok') && ['jatekok', '/jatekok', 'Játékok'],
+  hasArea(u, 'jatekok') && ['kereso', '/jatekok?nezet=uj', 'Kereső'],
+  hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
+]);
+export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; temak?: number } = {}) => row(a, [
+  ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['temak', '/projektek?f=temak', n('Új témák', c.temak)],
+]);
+export const gameSubs = (a: 'osszes' | 'megjelenes') => row(a, [['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után']]);
+export const scoutSubs = (u: Who, a: 'talalatok' | 'fejlesztok', c: { talalatok?: number; varo?: number } = {}) => row(a, [
+  ['talalatok', '/jatekok?nezet=uj', n('Találatok', c.talalatok)],
+  isAdmin(u) && ['fejlesztok', '/jatekok/megkeresesek', n('Fejlesztő-megkeresések', c.varo)],
+]);
+
+export const mktTabs = (u: Who, a: 'creatorok' | 'csomag' | 'tartalmak' | 'social') => row(a, [
+  hasArea(u, 'kreatorok') && ['creatorok', '/kreatorok', 'Creatorok'],
+  canSendMail(u) && ['csomag', '/marketing', 'Heti csomag'],
+  hasArea(u, 'jatekok') && ['tartalmak', '/tartalmak', 'Tartalmak'],
+  canSendMail(u) && ['social', '/tartalmak/social', 'Social'],
+]);
+export const creatorSubs = (a: 'lista' | 'kereses' | 'megkeresesek' | 'sablonok') => row(a, [
+  ['lista', '/kreatorok', 'Lista'], ['kereses', '/kreatorok/kereses', 'Keresés'], ['megkeresesek', '/kreatorok/megkeresesek', 'Megkeresések'], ['sablonok', '/kreatorok/sablonok', 'Sablonok'],
+]);
+export const contentSubs = (a: 'posztok' | 'szamok') => row(a, [['posztok', '/tartalmak', 'Kiment posztok'], ['szamok', '/tartalmak/kimutatas', 'Számok']]);

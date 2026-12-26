@@ -1459,7 +1459,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Legfeljebb 6 link marad meg levelenként: a videó és a bolti oldal előnyt kap. A levél oldalán játék-adatlap nélkül is látszanak a videók („Videók a levélből”).
 - A régi leveleket a worker 5 percenként pótolja (`refillVideoLinks`, `fillMissingQuest`, `checkVimeoLinks`). Migráció 118 (`vimeo_videos`). Teszt: `tests/letter-videos.test.ts`; vitest 1216/1216, e2e 903/903; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új „Linkek a levélben” szabály).
 
-## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – munkaágon, még nem élesítve (2026-12-25)
+## 105. Átnézés 1. lépés: ellentmondások javítása + Kampányok megszüntetése külön oldalként – élesben, PR #136 (2026-12-25)
 - Dani 2026-12-25: „Van e ellentmondas valami 2x van e beepitve es eleg logikus e a UI”; „Igen, kezdd a javításokat, a Kampányok megszűnhet külön oldalként”.
 - Tesztelés után a „folytatjuk” levél nem megy ki magától, ha az app „Nem kell”-t javasol vagy az a döntés (`qa_nem_kell`).
 - Szolgáltatói ajánlatra nem válaszolunk (a 2026-12-19-i döntés); az ellentmondó régi szabály inaktív, a tervezetek egyszer újra a Claude-hoz kerülnek (migráció 119).
@@ -1468,7 +1468,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Elavult szövegek javítva (12 órás megkeresés, önálló küldés, javaslatból feladat, futási idők, szerepleírás, creator-emlékeztető 12 nap).
 - Kampányok: nincs a menüben és a füleken; a régiek csak olvashatók a Heti marketingcsomag aljáról. A létrehozó / szerkesztő API megszűnt (a `marketing.ts` régi függvényeit a 3. lépés takarítja ki).
 - Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
-- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`.
+- Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`; vitest 1226/1226, e2e 901/901; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új utasítás, a régi szabály nincs benne).
 
 ## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – élesben, PR #137 (2026-12-25)
 - Dani 2026-12-25 (az állapotlista-szálon át, szó szerint: „1. Ok ird be te”) erre: „Mehet a pontozási javaslat: PC-mérce 6000, VR-mérce 100, az új súlyaim, a 25-ből 19 az emberi teszt és 6 az első benyomás, arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”
@@ -1526,3 +1526,20 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - **PC-s játéknál nincs Quest-build kérés:** a felismerés 104 valódi levelezésen mérve (15 levelezésben szerepelt Quest a válaszunkban, ebből 2 PC-s játéknál feleslegesen). Az app a hibás választ visszadobja a Claude-nak, a régi hibás tervezet nem mehet ki magától, a 123-as migráció csak a Questet említő, el nem küldött tervezeteket íratja újra.
 - e2e 935/935; képernyőképek: `kepernyokepek-ui-17/`.
 - 2026-12-26 (Dani: „mehet a névcsere és vedd le a feliratot”): a tesztben és a megjegyzésekben a partner neve és játéka kitalált névre cserélve; a Projektkereső kártyáján a Projekt-pont mellett nincs „ajánlott / nem ajánlott” felirat, csak a pont.
+
+## 112. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
+- Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
+- **Fülek** (`src/components/HubTabs.ts`): Ma = Teendők · Feladatok · Csapat; Projektek = Projektek · Játékok · Kereső · Tesztelés; Marketing = Creatorok · Heti csomag · Tartalmak · Social. Alattuk alnézetek. Egy csoport minden oldalán ugyanaz a sor, a cím = a fül neve, ahol fülsor van, ott nincs vissza nyíl. Csak az látszik, amihez a szerepnek joga van.
+- **Lenyíló menü** (`nav.ts`): ugyanazok az oldalak ugyanazzal a névvel; az alnézetek a segédszövegben. Az alsó menü nem változott.
+- **Ma oldal**: csempék → egy „Frissítés most” gomb (a „Van új?” megszűnt; a `/api/briefing` most a Claude-ot is indítja) → utána a PR #141 sorrendje (rád vár → kiemelt → mai hírek → „Minden más” becsukva).
+- **Levél oldal**: egy törlés (További műveletek) és egy lezárás („Nincs válasz” az alsó sávban).
+- **Beállítások**: a hosszú szakaszok összecsukva (`Sec.tsx`); a rájuk mutató link kinyitja őket; hibánál a „Háttérfolyamatok állapota” magától nyitva.
+- Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
+- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); a PR #139–141-gyel együtt vitest 1304/1304, e2e 943/943, a rezgésréteggel is 943/943.
+
+## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
+- Dani (képernyőkép, Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
+- **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
+- **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
+- A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
+- Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.

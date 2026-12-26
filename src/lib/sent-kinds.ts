@@ -1,8 +1,8 @@
+import { isInternalOut } from './internal-out';
 import { z } from 'zod';
 import { audit } from './audit';
 import { stripQuoted } from './autonomy';
 import { q } from './db';
-import { isTeamAddress, normEmail } from './email';
 import { getSendConfig } from './settings';
 import { quoteFound } from './tracking';
 
@@ -35,8 +35,7 @@ async function candidates(limit: number) {
     FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id
     WHERE ${NEEDS_KIND_SQL} AND m.sent_at > now() - interval '14 days' ORDER BY m.sent_at DESC LIMIT 200`);
   // a csak csapatnak szóló belső továbbítás nem levél a partnernek – nem kell besorolni (PR #90)
-  return rows.filter((m) => { const rc = [...(m.to_addrs ?? []), ...(m.cc_addrs ?? [])];
-    return !(normEmail(m.from_addr) === normEmail(cfg.fromAddress) && rc.length > 0 && rc.every((a) => isTeamAddress(a))); }).slice(0, limit);
+  return rows.filter((m) => !isInternalOut({ ...m, direction: 'out' }, cfg.fromAddress)).slice(0, limit);
 }
 
 export async function sentKindsOpen(): Promise<number> { return (await candidates(30)).length; }
