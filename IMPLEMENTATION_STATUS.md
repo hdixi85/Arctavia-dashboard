@@ -1564,7 +1564,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
 
-## 116. Kapott promókód felismerése – munkaágon, még nem élesítve (2026-12-26)
+## 116. Kapott promókód felismerése – élesben, PR #146 (2026-12-26)
 - Dani (Minta Stúdió, képernyőkép): „kaptunk promo kodot de megis qest buildet kerunk pedig anelkul is jatszhatnank csak a koddal ez igy egy kicsit osszekeverheto”.
 - **Ok:** az app csak a több kötőjeles Steam- / Quest-kulcsokat ismerte fel; a „Meta Store promo code …” formát nem. A Claude ezért úgy tudta, nincs mit kipróbálni, a kód pedig a kulcstárba sem került be, és kitakarva sem volt.
 - **Javítás:** névvel megadott kód bármilyen alakban (`labelledCodes` a `keys.ts`-ben; webshop-kedvezmény, belépési kód nem); a pendingben `receivedKeys` (platform + szövegkörnyezet, a kód nélkül) + utasítás; az app visszadobja azt a választ, amely buildet kér, de a kapott kódot nem említi (`ignoresReceivedKey`); a kód a kulcstárba kerül és tesztjavaslat lesz belőle.
