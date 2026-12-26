@@ -202,7 +202,7 @@ export async function ingestBriefItem(providerThreadId: string, expectLastInboun
     return { ok: true, threadId: t.id, noReply: moved.length > 0 };
   }
   if (item.replyIncomplete?.length)
-    return { ok: false, reason: 'A választerv nem küldhető (hiba: ' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
+    return { ok: false, reason: 'A választerv nem teljes vagy hibás (' + item.replyIncomplete.join(', ') + '). Teljes, azonnal küldhető szöveget küldj – az összefoglaló betöltődött.', threadId: t.id, stored: true };
   return { ok: true, threadId: t.id, ...(item.draftEdited ? { draftKept: true } : {}), ...(item.written && ai.needsReply ? { written: true, draftId: item.draftId ?? undefined } : {}) };
 }
 
