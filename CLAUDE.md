@@ -79,7 +79,7 @@ vitest 209/209, e2e 234/234. Élesítés után nézd meg a Render Environment f�
   (4) ha a Claude levélfeldolgozását is érinti, tedd be a pending `rules` listájába; (5) írd ide, egy sorban a „Megtanult hibák” közé. Külön kérés nem kell hozzá; élesítés továbbra is csak Dani engedélyével.
   **Megtanult hibák:** *linkek a levélben* – a videó / bolti linket minden alakjában fel kell ismerni (névvel megadott Vimeo-link, `< >` közötti link, sok link között is); a bolti játékot a linkben lévő
   azonosító szerint keressük, nem a levél témája szerint; ami nem játszható le az appban, az is látszódjon linkként; amit a partner már elküldött, azt nem kérjük újra.
-  *belső továbbítás* (Dani 2026-12-26, Body Mind Games: „nem erkezett erre uj email csak en tovabbitottam”) – az info@-ról csak a csapatnak továbbított levél sehol nem számít válasznak vagy új levélnek; a szabály EGY helyen van (`src/lib/internal-out.ts`),
+  *belső továbbítás* (Dani 2026-12-26, Minta Stúdió: „nem erkezett erre uj email csak en tovabbitottam”) – az info@-ról csak a csapatnak továbbított levél sehol nem számít válasznak vagy új levélnek; a szabály EGY helyen van (`src/lib/internal-out.ts`),
   új kódban `last_message_id` helyett az utolsó érdemi levelet (`lastRealMessage`) nézd, ha az a kérdés, történt-e új fejlemény. Továbbított levelezés válasza magától nem megy ki (`belso_tovabbitas`), ember küldi. *Melyik buildet kérjük* (Dani 2026-12-26) – PC-s játéknál csak Steam-buildet kérünk, Questet nem említünk
   (`pcOnlyThreads` a `build-detect.ts`-ben; az app a hibás választ visszadobja, `tests/pc-only-build.test.ts`).
 

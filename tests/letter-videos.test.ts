@@ -10,21 +10,21 @@ import { checkVimeoLinks, setVimeoFetchForTests } from '@/lib/vimeo';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
-/** Dani 2026-12-25 (Body Mind Games): „a videók, Meta page stb. be van ágyazva a levélbe linkekkel, és nem vetted ki a videót”. */
-const NAMED = 'https://vimeo.com/user5328146/bmg-pitch';
-const META = 'https://www.meta.com/experiences/7758623540824877/';
-const BODY = `Pitch materials and playable game:\n\n   - Studio pitch video (3 minutes)\n   <${NAMED}>\n   - Gameplay showreel\n<https://vimeo.com/user5328146/bmg-gameplay>\n   - Groovy Labs - Meta Store\n\n<${META}>\n   - Groovy Labs website\n<https://www.groovylabsgame.com/>`;
-const GAME = `<link rel="canonical" href="https://vrdb.app/game/groovy-labs/7758623540824877"/><meta property="og:image" content="https://static2.vrdb.app/i.webp"><video poster="https://static2.vrdb.app/images/p.webp"><source src="https://static2.vrdb.app/videos/abc.mp4"/></video>`;
-const page = (id: string, t: string) => `<meta property="og:url" content="https://vimeo.com/${id}"><meta property="og:title" content="${t}"><meta property="og:image" content="https://i.vimeocdn.com/video/1-d?f=webp&amp;amp;region=us"><meta name="twitter:player" content="https://player.vimeo.com/video/${id}?h=701ef04202">`;
+/** Dani 2026-12-25 (Minta Stúdió): „a videók, Meta page stb. be van ágyazva a levélbe linkekkel, és nem vetted ki a videót”. */
+const NAMED = 'https://vimeo.com/user1000001/minta-pitch';
+const META = 'https://www.meta.com/experiences/1234567890123456/';
+const BODY = `Our links:\n\n   - Intro clip\n   <${NAMED}>\n   - Second clip\n<https://vimeo.com/user1000001/minta-gameplay>\n   - Minta Labor - Meta Store\n\n<${META}>\n   - Minta Labor website\n<https://minta-labor.example/>`;
+const GAME = `<link rel="canonical" href="https://vrdb.app/game/minta-labor/1234567890123456"/><meta property="og:image" content="https://static2.vrdb.app/i.webp"><video poster="https://static2.vrdb.app/images/p.webp"><source src="https://static2.vrdb.app/videos/abc.mp4"/></video>`;
+const page = (id: string, t: string) => `<meta property="og:url" content="https://vimeo.com/${id}"><meta property="og:title" content="${t}"><meta property="og:image" content="https://i.vimeocdn.com/video/1-d?f=webp&amp;amp;region=us"><meta name="twitter:player" content="https://player.vimeo.com/video/${id}?h=0a1b2c3d4e">`;
 let th = '';
 let calls: string[] = [];
 function vimeo(playerStatus: number) {
   calls = [];
   setVimeoFetchForTests(async (u) => {
     calls.push(u);
-    if (u === NAMED) return new Response(null, { status: 301, headers: { location: '/1257244448' } });
-    if (u.endsWith('/bmg-gameplay')) return new Response(null, { status: 301, headers: { location: 'https://evil.example/1257243923' } });
-    if (u === 'https://vimeo.com/1257244448') return new Response(page('1257244448', 'Body Mind Games - Pitch'));
+    if (u === NAMED) return new Response(null, { status: 301, headers: { location: '/1000000001' } });
+    if (u.endsWith('/minta-gameplay')) return new Response(null, { status: 301, headers: { location: 'https://evil.example/1000000002' } });
+    if (u === 'https://vimeo.com/1000000001') return new Response(page('1000000001', 'Minta Stúdió - Pitch'));
     if (u.startsWith('https://player.vimeo.com/')) return new Response('', { status: playerStatus });
     return new Response('', { status: 429 });
   });
@@ -45,10 +45,10 @@ afterAll(closePool);
 
 describe('Vimeo-linkek a levélben', () => {
   it('a névvel megadott link is videó (addig link); profil, csatorna, album nem; a nem listázott videó kulcsa megmarad', () => {
-    expect(videoFromUrl(NAMED)).toMatchObject({ kind: 'vimeo', id: 'user5328146/bmg-pitch', page: NAMED, noEmbed: true });
-    for (const u of ['https://vimeo.com/user5328146', 'https://vimeo.com/channels/staffpicks', 'https://vimeo.com/showcase/abc', 'https://vimeo.com/user5328146/videos', 'https://evil.example/user5328146/bmg-pitch']) expect(videoFromUrl(u)).toBeNull();
+    expect(videoFromUrl(NAMED)).toMatchObject({ kind: 'vimeo', id: 'user1000001/minta-pitch', page: NAMED, noEmbed: true });
+    for (const u of ['https://vimeo.com/user1000001', 'https://vimeo.com/channels/staffpicks', 'https://vimeo.com/showcase/abc', 'https://vimeo.com/user1000001/videos', 'https://evil.example/user1000001/minta-pitch']) expect(videoFromUrl(u)).toBeNull();
     expect(videoFromUrl('https://vimeo.com/76979871')).toMatchObject({ id: '76979871', src: 'https://player.vimeo.com/video/76979871?autoplay=1&muted=1&loop=1&playsinline=1' });
-    expect(videoFromUrl('https://vimeo.com/76979871/701ef04202')).toMatchObject({ id: '76979871', src: expect.stringContaining('?h=701ef04202&') });
+    expect(videoFromUrl('https://vimeo.com/76979871/0a1b2c3d4e')).toMatchObject({ id: '76979871', src: expect.stringContaining('?h=0a1b2c3d4e&') });
     expect(videoFromUrl('https://vimeo.com/channels/staffpicks/76979871')).toMatchObject({ id: '76979871' });
   });
   it('ellenőrzés előtt is látszik link; engedélyezett beágyazásnál lejátszó, letiltottnál borítókép + link; idegen címre nem megy tovább', async () => {
@@ -57,7 +57,7 @@ describe('Vimeo-linkek a levélben', () => {
     expect(await checkVimeoLinks()).toBe(1);
     expect(calls.some((c) => c.includes('evil.example'))).toBe(false);
     let v = (await mediaForThreads([th])).get(th)!.videos[0];
-    expect(v).toMatchObject({ id: '1257244448', title: 'Body Mind Games - Pitch', poster: 'https://i.vimeocdn.com/video/1-d?f=webp&region=us', src: expect.stringContaining('/1257244448?h=701ef04202&') });
+    expect(v).toMatchObject({ id: '1000000001', title: 'Minta Stúdió - Pitch', poster: 'https://i.vimeocdn.com/video/1-d?f=webp&region=us', src: expect.stringContaining('/1000000001?h=0a1b2c3d4e&') });
     expect(v).not.toHaveProperty('noEmbed');
     await q(`UPDATE vimeo_videos SET checked_at = now() - interval '8 days'`);
     vimeo(403);
@@ -94,11 +94,11 @@ describe('Vimeo-linkek a levélben', () => {
 });
 
 describe('Meta Quest-link: az azonosító a mérvadó', () => {
-  const market = (hit: boolean) => { calls = []; setMarketFetchForTests((async (u: string) => { calls.push(String(u)); return hit && String(u) === 'https://vrdb.app/game/x/7758623540824877' ? new Response(GAME) : new Response('', { status: 404 }); }) as never); };
+  const market = (hit: boolean) => { calls = []; setMarketFetchForTests((async (u: string) => { calls.push(String(u)); return hit && String(u) === 'https://vrdb.app/game/x/1234567890123456' ? new Response(GAME) : new Response('', { status: 404 }); }) as never); };
   it('a téma nem a játék neve, és még nincs értékelés: a trailer így is megvan', async () => {
     market(true);
-    const r = await questData('VR Publishing Partnership', '7758623540824877');
-    expect(r.data).toMatchObject({ vrdbUrl: 'https://vrdb.app/game/groovy-labs/7758623540824877', trailer: { mp4: 'https://static2.vrdb.app/videos/abc.mp4' }, rating: null });
+    const r = await questData('VR Publishing Partnership', '1234567890123456');
+    expect(r.data).toMatchObject({ vrdbUrl: 'https://vrdb.app/game/minta-labor/1234567890123456', trailer: { mp4: 'https://static2.vrdb.app/videos/abc.mp4' }, rating: null });
     expect(calls).toHaveLength(1);
   });
   it('más játék oldalát nem fogadja el', async () => {

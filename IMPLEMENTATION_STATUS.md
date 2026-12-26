@@ -1452,7 +1452,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Talált ok (2026-12-24, Dani dönt): a Steam értékelésszám-mérce alapból a saját játékaink mediánja; a mérce negyede alatt 0 pont jár, ezért a tipikus VR-játék hasonlói 0-t kapnak. Admin átírhatja (Beállítások → Publisher Score). **Pontosítás (2026-12-25, éles statisztika a javítás előtti pontokon):** a 72 levélből jött játékból 70-nél a hasonló játékok értékelésszáma hiányzott, 0 pontot egy sem kapott – a mostani alacsony pontok fő oka tehát a hiányzó adat; a mérce hatása csak az újrapontozás után látszik. **Újrapontozás után (2026-12-25):** a Steam-mérce élesben hiányzik (57 ismert értékelésszámból csak 1 adott pontot), valószínűleg mert nincs saját eladási adat, amelyhez a kalibráció kötné; mind a 72 játék „adat kell”. Részletek: `CLAUDE.md`, „Új súlyok”.
 
 ## 104. A levélben lévő videó- és Meta-linkek felismerése – élesben, PR #133 (2026-12-25)
-- Dani 2026-12-25 (Body Mind Games): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
+- Dani 2026-12-25 (Minta Stúdió): „a videok meta page stb be van agyazva a levelbe linkekkel es nem vetted ki a videot ez hiba”. Három ok:
   1. a névvel megadott Vimeo-linket (`vimeo.com/user123/nev`) az app nem ismerte videónak → `videoFromUrl`, `src/lib/vimeo.ts` (azonosító, cím, borítókép);
   2. a Meta Quest-játékot a levél témája szerint kerestük → most a linkben lévő azonosítóból (`questData`); értékelés nélküli játéknál is megvan a trailer;
   3. letiltott beágyazásnál hibás lejátszó jelent volna meg → borítókép + „megnyitás a Vimeón” link.
@@ -1538,7 +1538,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); a PR #139–141-gyel együtt vitest 1304/1304, e2e 943/943, a rezgésréteggel is 943/943.
 
 ## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
-- Dani (képernyőkép, Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
+- Dani (képernyőkép, Minta Stúdió): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
 - **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
 - **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).

@@ -9,7 +9,7 @@ import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
 /**
- * Dani 2026-12-26 (Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”.
+ * Dani 2026-12-26 (Minta Stúdió): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”.
  * A partner levele után csak egy belső továbbítás (info@ → xrealgames.com) volt, mégis „új levél érkezett”, és a küldés gomb szürke maradt.
  */
 beforeEach(async () => { await pool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await migrate(false); await seed(false); });

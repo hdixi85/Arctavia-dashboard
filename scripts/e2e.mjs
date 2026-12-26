@@ -808,10 +808,10 @@ try {
       await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
     }
     {
-      // Dani 2026-12-25 (Body Mind Games): névvel megadott Vimeo-link; a tulajdonos letiltotta a beágyazást → borítókép + link, nem hibás lejátszó
-      const vm = 'https://vimeo.com/user5328146/bmg-pitch';
+      // Dani 2026-12-25 (Minta Stúdió): névvel megadott Vimeo-link; a tulajdonos letiltotta a beágyazást → borítókép + link, nem hibás lejátszó
+      const vm = 'https://vimeo.com/user1000001/minta-pitch';
       await db.query(`UPDATE mail_threads SET links = $2 WHERE id = $1`, [nvRows[0].id, JSON.stringify([{ label: 'Videó', url: vm }])]);
-      await db.query(`INSERT INTO vimeo_videos (url, video_id, title, embeddable) VALUES ($1, '1257244448', 'E2E Pitch-videó', false) ON CONFLICT (url) DO NOTHING`, [vm]);
+      await db.query(`INSERT INTO vimeo_videos (url, video_id, title, embeddable) VALUES ($1, '1000000001', 'E2E Pitch-videó', false) ON CONFLICT (url) DO NOTHING`, [vm]);
       await page.goto(`${BASE}/levelek/${nvRows[0].id}`);
       const box = page.locator('[data-testid=letter-videos]');
       await box.waitFor({ timeout: 10000 }).catch(() => null);
