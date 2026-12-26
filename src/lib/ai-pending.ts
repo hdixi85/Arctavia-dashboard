@@ -8,6 +8,6 @@ export async function aiPendingNote(): Promise<string> {
   const provider = (process.env.AI_PROVIDER ?? 'demo').toLowerCase();
   if (provider !== 'anthropic') return 'AI nélkül (demó) nem készül el magától – írhatsz kézi választ.';
   return (await refreshAiMode()) === 'kulso'
-    ? 'a választervet a chat (Claude) a következő futásakor elkészíti.'
+    ? 'a választ a Claude írja meg a levél alapján a következő futásakor (hétköznap 2 óránként), vagy pár perc alatt, ha a Ma oldalon megnyomod a „Frissítés most” gombot.'
     : 'automatikus újrapróbálás.';
 }

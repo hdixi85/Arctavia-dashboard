@@ -1542,3 +1542,12 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
 - Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.
+
+## 115. A válasz a levélről szóljon, ne sablon legyen – munkaágon, még nem élesítve (2026-12-26)
+Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt irjuk h kene eladas gamplay video csapat meret stb... jo lenne a levelet ertelmezni es ugy megirni a valaszt”.
+- **Gyökérok:** külső AI módban is az app szabályalapú sablonja (`src/lib/ai/demo-ai.ts`) készített első választ: kulcsszavakból összerakott hiánylista. A Claude csak hétköznap 2 óránként vagy a „Frissítés most”
+  gombra fut, így hétvégén a sablon maradt elöl, „OK és küldés” gombbal.
+- **Javítás:** külső módban sablonból nem lesz tervezet (`processThread`) – a levelezés „AI-feldolgozásra vár”, a felirat megmondja, mikor készül el. API / demó módban az ötlet-szakaszra szintén nem készül anyagbekérő sablon.
+- **„Nincs még játszható build” felismerése** (`saysNoBuild`, `noBuildThreads`): a tagadott mondat eddig küldött buildnek számított (`buildUntested`). Ha a partner később buildet küld, a jelzés megszűnik.
+- **A Claude-nak:** új szabály (a projekt szakasza + a feltett kérdések; ismeretlen üzleti kérdésnél ember dönt), új mező `noBuildYet`; ha ilyenkor videót, eladást, wishlistet, csapatméretet kér, az app visszadobja.
+- **Migráció 125:** a bent lévő, el nem küldött, kézzel nem átírt sablon-tervezetek a Claude-hoz kerülnek; amit a Claude vagy ember írt, marad. Az emlékeztetők sablonja nem változott.
