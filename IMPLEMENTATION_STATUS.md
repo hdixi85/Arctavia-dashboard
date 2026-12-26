@@ -1530,8 +1530,15 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
 - **Fülek** (`src/components/HubTabs.ts`): Ma = Teendők · Feladatok · Csapat; Projektek = Projektek · Játékok · Kereső · Tesztelés; Marketing = Creatorok · Heti csomag · Tartalmak · Social. Alattuk alnézetek. Egy csoport minden oldalán ugyanaz a sor, a cím = a fül neve, ahol fülsor van, ott nincs vissza nyíl. Csak az látszik, amihez a szerepnek joga van.
 - **Lenyíló menü** (`nav.ts`): ugyanazok az oldalak ugyanazzal a névvel; az alnézetek a segédszövegben. Az alsó menü nem változott.
-- **Ma oldal**: csempék → egy „Frissítés most” gomb (a „Van új?” megszűnt; a `/api/briefing` most a Claude-ot is indítja) → „Rád vár” → „A Claude intézi” becsukva → kiemelt lehetőségek → hírek és összefoglalók.
+- **Ma oldal**: csempék → egy „Frissítés most” gomb (a „Van új?” megszűnt; a `/api/briefing` most a Claude-ot is indítja) → utána a PR #141 sorrendje (rád vár → kiemelt → mai hírek → „Minden más” becsukva).
 - **Levél oldal**: egy törlés (További műveletek) és egy lezárás („Nincs válasz” az alsó sávban).
 - **Beállítások**: a hosszú szakaszok összecsukva (`Sec.tsx`); a rájuk mutató link kinyitja őket; hibánál a „Háttérfolyamatok állapota” magától nyitva.
 - Tartalmak: a link-mező ugyanolyan, mint a többi. „Videó kreátor” / „Projektkereső” / „Social Inbox” a felületen: Tartalmak / Kereső / Social.
-- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); vitest 1248/1248, e2e 909/909, a rezgésréteggel is 909/909 (a main PR #138-cal együtt).
+- Teszt: `tests/menu.test.ts`, e2e „menü 2. lépés” (19 oldal); teszteredmény: lásd 113.
+
+## 113. Hibajavítás: belső továbbítás után is elküldhető a válasz – munkaágon, még nem élesítve (2026-12-26)
+- Dani (képernyőkép, Body Mind Games): „Nem tudok itt tovabb menni es nem erkezett erre uj email csak en tovabbitottam”. A küldés gomb szürke volt, „új levél érkezett” felirattal.
+- **Ok:** a PR #90 szabálya (a csak csapatnak szóló továbbítás nem válasz) a küldés frissesség-ellenőrzéséből hiányzott: a továbbítás lett az „utolsó levél”, ezért a tervezet elavultnak látszott.
+- **Javítás:** egy közös szabály (`src/lib/internal-out.ts`), ezt használja a küldés, az újrapróbálás, a levelezés állapota, a Claude válaszának betöltése és a kimenő levelek besorolása. Valódi új partnerlevél, partnernek (másolatban, titkos másolatban is) írt levél és csapattag saját címéről írt levele továbbra is megállít.
+- A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
+- Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`.
