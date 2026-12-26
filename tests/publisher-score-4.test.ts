@@ -263,7 +263,7 @@ describe('adatbázissal', () => {
     expect(await getPsSettings()).toMatchObject({ prescreen: 45, midpoint: 60, final: 80, trustMin: 70, anchors: { reviewsSteam: 1234 } });
     expect((await q1(`SELECT value FROM app_settings WHERE key = 'publisher_score.recalc'`))).toMatchObject({ value: { reason: 'prescreen 45' } });
     const chat = await scoresForChat();
-    expect(chat.thresholds).toEqual({ prescreen: 45, midpoint: 60, final: 80 });
+    expect(chat.thresholds).toEqual({ prescreen: 45, prescreenNonVr: 50, midpoint: 60, final: 80 });
     expect(chat.dimensions.find((d) => d.key === 'platform')).toMatchObject({ weight: 10, subs: [{ key: 'platform', points: 10, stage: 1, fromChat: false }] });
     expect(chat.dimensions.find((d) => d.key === 'minoseg')!.subs.find((x) => x.key === 'qa')).toMatchObject({ stage: 2, fromChat: false });
     expect(chat.howTo.join(' ')).toMatch(/platforms/);
@@ -276,7 +276,7 @@ describe('072: első szűrés 45 (Dani 2026-12-17)', () => {
     await q(`DELETE FROM app_settings WHERE key IN ('publisher_score.settings', 'publisher_score.thresholds')`);
     await q(`INSERT INTO app_settings (key, value) VALUES ('publisher_score.settings', $1)`, [JSON.stringify({ prescreen: 50, midpoint: 65, final: 85 })]);
     await q(fs.readFileSync('db/migrations/072_ps_prescreen45.sql', 'utf8'));
-    expect(await getPsSettings()).toMatchObject({ prescreen: 50, midpoint: 65, final: 85 });
+    expect(await getPsSettings()).toMatchObject({ prescreen: 50, prescreenNonVr: 50, midpoint: 65, final: 85 });
     await q(`DELETE FROM app_settings WHERE key = 'publisher_score.settings'`);
   });
 });

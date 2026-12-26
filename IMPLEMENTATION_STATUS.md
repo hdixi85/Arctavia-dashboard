@@ -1470,7 +1470,7 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - Még hátra (Dani jóváhagyása kell hozzájuk): 2. lépés – egységes fülek és nevek, Ma oldal sorrendje, dupla gombok (képpel, a UI szállal egyeztetve); 3. lépés – egy játék, egy adatlap (egy kalkuláció, egy döntés, egy állapot; külön terv).
 - Teszt: `tests/atnezes-1225.test.ts`, `tests/qa-part2.test.ts`, `tests/mcp.test.ts`; vitest 1226/1226, e2e 901/901; élesítés ellenőrizve (web + worker success, `/api/health` 200, a pendingben az új utasítás, a régi szabály nincs benne).
 
-## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – munkaágon, még nem élesítve (2026-12-25)
+## 106. Publisher Score 7. szabályverzió: új súlyok, PC- és VR-mérce, arányos első szűrés – élesben, PR #137 (2026-12-25)
 - Dani 2026-12-25 (az állapotlista-szálon át, szó szerint: „1. Ok ird be te”) erre: „Mehet a pontozási javaslat: PC-mérce 6000, VR-mérce 100, az új súlyaim, a 25-ből 19 az emberi teszt és 6 az első benyomás, arányos pont, ha legalább a fele ismert, határ 45. Az elutasítás szabálya ne változzon.”
 - **Súlyok** (`SUB_DEFS`, `DIMS`): piac 25 (12 / 7 / 6), minőség 25 (QA 19, első benyomás 6), közönség 10, megtérülés 10 (6 / 2 / 2), platform 10, csapat 5 (3 / 1 / 1), készültség 10 (build 6, bolti állapot 3, ütemterv 1), marketing 5 (2 / 2 / 1). Elérhető: első szűrés 79, félút 98. A piac, a megtérülés, a csapat és a marketing belső felosztása az én bontásom.
 - **Mérce:** új `peersPc` (6000) és `peersVr` (100) csak a hasonló játékok értékelésszámához; Beállítások → Projektek → Publisher Score alatt admin átírhatja. A saját közönség és a korábbi játékok mércéje változatlan (saját játékaink mediánja; élesben még hiányzik, ezért ott nincs pont).
@@ -1482,7 +1482,51 @@ TUDATOS ELTÉRÉS a 2026-12-17-i 5A döntéstől (szerződés / jogok szó a bej
 - **VR elöl, nem VR magasabb határral** (Dani 2026-12-25, az állapotlista-szálon át: „1. Minden VR szamit 2. Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”): a PC-s VR is VR; nem VR-játékot ezért nem utasítunk el. A magasabb határ száma még nincs eldöntve, **nincs beépítve**. Mérés a 72 levélből jött játékon (52 nem VR, 7 VR, 13 ismeretlen platform; Windows-szabály nélkül – mindenhol csak Windows-build): nem VR átjutna 45-nél 15–8, 48-nál 8–4, 50-nél 7–3, 52-nél 4–1, 55-nél 3–1, 60-nál 0. A Platform szempont (nem VR 6, VR 10) már ad kb. 7–8 pont hátrányt az arányos pontban.
 - Teszt: `tests/publisher-score-7.test.ts`; mutáció 9/9. vitest 1236/1236, e2e 901/901 (a main PR #136-tal együtt).
 
-## 107. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
+## 107. Első szűrés: nem VR-játéknak 50 a határ, VR-nek marad 45 – élesben, PR #139 (2026-12-25)
+Dani: „Minden VR szamit … Ne utasitsuk el de ott magasabb pontszammal lehessen bekerulni”, majd „Igen” az 50-es határra.
+- Csak az első szűrésnél. VR = bármilyen VR (Quest, PC-s VR, PS VR2); nem VR és ismeretlen platform = 50. Ha kiderül, hogy VR, az app magától 45-re vált. Ha az admin felülbírálta a Platform pontját, az dönt (7 vagy több = VR).
+- Elutasítás továbbra is csak akkor, ha a legjobb eset sem éri el a közös 45-öt. 45 és 50 között „adat kell”, nem elutasítás.
+- Beállítások → Projektek → Publisher Score: „Első szűrés küszöbe – nem VR- és ismeretlen platformú játék” (csak admin). Sorrend: VR ≤ nem VR ≤ félúti ≤ végső.
+- Migráció 121: az app magától újraszámol, a Claude nem kap új munkát, levél nem megy ki tőle.
+- Javítva mellette (a PR #137 hibája): a Játékok, Levelek és csempelisták kártyáin a szűrés pontja a „várható pont” volt, nem az arányos, amely dönt (`stageOf` elhagyta a `prop` mezőt).
+- Teszt: `tests/publisher-score-7.test.ts`; vitest 1248/1248, e2e 901/901 (a main PR #138-cal együtt), mutáció 7/7.
+
+## 108. Talált VR-játékok szűrője: ugyanaz az első szűrés, mint a leveleknél – munkaágon, még nem élesítve (2026-12-25)
+Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, majd „1ok 2. Maradjon a mostani3. Ok” (közös első szűrés; napi 12 marad).
+- `src/lib/scout-filter.ts`: `SCOUT_PASSED_SQL` (átment = a legutóbbi, levelezés nélküli pont a 7. szabályverziótól „átment”) és `scoutScreen` (a kártya szövege). A régi szabályú pont nem számít átmentnek.
+- VR-listáról jött játékra mindig a VR-határ (45) érvényes, akkor is, ha a bolti adatból a platform nem derül ki.
+- Aki nem ment át, „Még elemzés alatt” marad: nem tűnik el, döntést az app nem állít.
+- `rescoreScoutDue` (worker): a 6-os verziójú pontot és a beállítás-változást az app Claude nélkül számolja újra, csak változatlan bolti adatnál, és csak ha egyetlen korábban ismert részpont sem veszne el; különben a Claude pontozza újra.
+- A Claude a válaszban látja az eredményt (`screen`, `screenText`); a régi 45 / 60 ajánlás helyett. A sorrendező (`scout-rank.ts`) nem változott.
+- A megjelenítés a UI-szálon készül (alapnézet: átmentek; külön „Még elemzés alatt”); addig a képernyőn semmi nem változik. Migráció nincs.
+- Teszt: `tests/scout-vr.test.ts` (5 új); vitest 1253/1253, e2e 901/901; mutáció 7/8 (a 8. nem hiány: ugyanazt a verzió-feltételt a `rescoreGame` is ellenőrzi).
+
+## 109. Új játékok és Kiemelt lehetőségek húzással – élesben, PR #140 (2026-12-26)
+- **Új talált játékok:** videó, megjelenési állapot, húzás jobbra / balra, Visszavonás. Jobbra húzva (csak admin) a Claude megírja a megkeresést; a kiküldés szabálya változatlan.
+- **Kiemelt lehetőségek:** PC / VR címke (`platformOf`, `src/lib/featured.ts`); adminnak egyszerre egy kártya, lapozóval; húzás a `src/lib/lead-choice.ts` szerint (migráció 122).
+  Jobbra: Asztalon-projekt, „Kell” nélkül; visszavonva a létrehozott projekt a kukába kerül. Balra: elutasító levél 10 perc várakozással; a „Nem kell” csak a levél kimenetelekor rögzül.
+- **Nem megy ki:** nincs kész elutasító levél (előbb a Claude megírja, értesítés); pénzügyi vagy jogi szó a levélben; közben új levél jött vagy átírták a tervezetet; vészleállítás; „Kell” döntés után nem indítható. Már megválaszolt levelezésnél csak a döntés rögzül.
+- **Önálló küldés:** továbbvitt játéknak elutasítás / lezárás nem megy magától; elutasított játék levelét csak a húzás útvonala küldi, és a „Rád vár” nem kérdezi újra.
+- Javítva: a Játékok keresője hibaoldalra futott.
+- vitest 1264/1264, e2e 918/918. Teszt: `tests/lead-choice.test.ts`, `tests/release-state.test.ts`, `tests/games-search.test.ts`, e2e húzás-blokkok. Valódi iPhone-on még nincs kipróbálva.
+
+## 110. Projektkereső: alapból csak a szűrőn átment játékok – munkaágon (`claude/ui`), még nem élesítve (2026-12-26)
+- Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”. A szabály a 108. pontban.
+- Projektkereső: „Átment a szűrőn” (alap) és „Még elemzés alatt” a korábbi „Nyitott” helyett; a kettő együtt a régi Nyitott, semmi nem tűnik el. Név szerinti keresés mindenben keres.
+- A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
+- Ma „új talált játék (7 nap)”: az utolsó 7 napban **átment** játékok (`SCOUT_PASSED_AT_SQL`: az első átmenetel napja, nem a találaté, mert a pontozási sor hetekig tarthat); a lista alján link a „Még elemzés alatt” részre.
+- Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.
+- vitest 1275/1275 (egy teszt előkészítése terhelés alatt időtúllépett, külön futtatva kétszer zöld), e2e 924/924. Képernyőképek: `kepernyokepek-ui-16/`.
+
+## 111. Dani visszajelzései képernyőképekkel (2026-12-26)
+- **Projektek → Új témák:** kártya videóval (vagy „Nincs videó a projekthez”), húzás jobbra = Asztalra, balra = Nem kell, Visszavonás (`undoTopic`, `/api/topics/undo`, a projektnél csak a saját, egy órán belüli). Levél egyikből sem megy.
+- **Kiemelt lehetőségek:** a Ma sávja lapozható; a húzásos döntés a kártyára koppintva nyíló nézetben van (csak admin).
+- **Ma:** teendő-csempék → rád vár (legfeljebb 5, a magas prioritású elöl) → kiemelt → mai hírek (vezetői összefoglaló, nem nulla csempék) → „Minden más” becsukva (a Claude levelei, esti és heti jelentés, saját eladások, további infók). Az értesítések linkje nyitva hozza.
+- **Levelek:** a kártyákon kis videó.
+- **PC-s játéknál nincs Quest-build kérés:** a felismerés 104 valódi levelezésen mérve (15 levelezésben szerepelt Quest a válaszunkban, ebből 2 PC-s játéknál feleslegesen). Az app a hibás választ visszadobja a Claude-nak, a régi hibás tervezet nem mehet ki magától, a 123-as migráció csak a Questet említő, el nem küldött tervezeteket íratja újra.
+- e2e 935/935; képernyőképek: `kepernyokepek-ui-17/`.
+
+## 112. Egységes menü, átfedések nélkül (átnézés 2. lépés) – munkaágon, még nem élesítve (2026-12-25)
 - Dani: „nekem meg kicsit ossze vissza nehol a rendszer” → a képekre: „Megepitheted”. Migráció nincs; jogosultság, küldés, AI nem változott.
 - **Fülek** (`src/components/HubTabs.ts`): Ma = Teendők · Feladatok · Csapat; Projektek = Projektek · Játékok · Kereső · Tesztelés; Marketing = Creatorok · Heti csomag · Tartalmak · Social. Alattuk alnézetek. Egy csoport minden oldalán ugyanaz a sor, a cím = a fül neve, ahol fülsor van, ott nincs vissza nyíl. Csak az látszik, amihez a szerepnek joga van.
 - **Lenyíló menü** (`nav.ts`): ugyanazok az oldalak ugyanazzal a névvel; az alnézetek a segédszövegben. Az alsó menü nem változott.

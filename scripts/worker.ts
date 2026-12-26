@@ -30,6 +30,7 @@ import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
+import { rescoreScoutDue } from '../src/lib/scout-vr';
 import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
@@ -51,6 +52,7 @@ import { cleanupFreePartnerDomains, clearDetachedTopics, detachNonGameThreads, h
 import { answeredReadTick, autoReadTick } from '../src/lib/auto-read';
 import { autoSendTick } from '../src/lib/autonomy';
 import { voiceSendTick } from '../src/lib/voice/actions';
+import { leadChoiceTick } from '../src/lib/lead-choice';
 import { recoverStuckJobs } from '../src/lib/send';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
@@ -154,7 +156,7 @@ async function tick() {
   try {
     // Publisher Score 2 (V1.8 9.): a saját játékok értékelésszáma hetente (a kalibrációhoz), és újraszámolás, ha változott a QA / pénzügy / beállítás / saját adat
     const own = await refreshOwnStoreData(3);
-    const n = await rescoreDue(10);
+    const n = await rescoreDue(10) + await rescoreScoutDue(10);
     if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
   } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
   try {
@@ -466,5 +468,10 @@ setInterval(every('Önálló válaszolás (5.3)', async () => {
 setInterval(every('Hangasszisztens: jóváhagyott levelek', async () => {
   const r = await voiceSendTick();
   if (r.sent || r.failed) console.log(new Date().toISOString(), 'hangasszisztens küldés:', JSON.stringify(r));
+}), 30_000);
+// kiemelt lehetőség balra húzva: az elutasító levél 10 perc visszavonható várakozás után (Dani 2026-12-25)
+setInterval(every('Kiemelt lehetőségek: elutasító levelek', async () => {
+  const r = await leadChoiceTick();
+  if (r.ready || r.sent || r.failed) console.log(new Date().toISOString(), 'kiemelt lehetőség, elutasítás:', JSON.stringify(r));
 }), 30_000);
 setTimeout(jobHistory, 15_000);

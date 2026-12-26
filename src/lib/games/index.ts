@@ -1,3 +1,4 @@
+import { SCOUT_PASSED_SQL } from '../scout-filter';
 import { createHash } from 'node:crypto';
 import { withBackoff } from '../ai/budget';
 import { runGameExtract, runGameStage } from '../ai/index';
@@ -477,7 +478,8 @@ export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout',
   AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
 /** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
-export type ScoutFilter = 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
+/** atment: nyitott és átment a szűrőn (alapnézet); elemzes: nyitott, de (még) nem ment át – a kettő együtt a nyitott (Dani 2026-12-25). */
+export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
 /** A projektkereső állapot-szűrője (Dani 2026-12-20): hamarosan megjelenő / az elmúlt 90 napban megjelent / Early Access / valószínűleg kiadó nélküli. */
 export type WatchFilter = 'hamarosan' | 'megjelent' | 'early_access' | 'nincs_kiado';
 export const WATCH_FILTERS: WatchFilter[] = ['hamarosan', 'megjelent', 'early_access', 'nincs_kiado'];
@@ -488,7 +490,7 @@ export function watchWhere(f: WatchFilter): string {
   return `(g.release_state = 'hamarosan' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.store_check->'items') = 'array' THEN g.store_check->'items' ELSE '[]'::jsonb END) i0
       WHERE i0->'sq'->>'comingSoon' = 'true' OR i0->'steam'->>'comingSoon' = 'true'))`;
 }
-export const scoutWhere = (f: ScoutFilter) => (f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
+export const scoutWhere = (f: ScoutFilter) => (f === 'atment' ? `${SCOUT_NEW_SQL} AND ${SCOUT_PASSED_SQL}` : f === 'elemzes' ? `${SCOUT_NEW_SQL} AND NOT ${SCOUT_PASSED_SQL}` : f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
 export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
@@ -503,7 +505,10 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   if (f.watch) where.push(watchWhere(f.watch));
   if (f.origin) add(`g.origin = $?`, f.origin);
   else where.push(`g.origin <> 'versenytars'`);   // a versenytárs-adatlap nem lead: csak a játék Versenytársak részén látszik
-  if (f.q) add(`(g.norm_name LIKE '%' || $? || '%' OR lower(g.developer) LIKE '%' || lower($${p.length}) || '%')`, normName(f.q));
+  if (f.q?.trim()) {   // név (egységesített alakban) vagy fejlesztő; a két paraméter sorszáma a felvétel UTÁN számolva (2026-12-25: előtte $0 volt, és a kereső hibaoldalra futott)
+    p.push(normName(f.q), f.q.trim().toLowerCase());
+    where.push(`((g.norm_name LIKE '%' || $${p.length - 1}::text || '%' AND $${p.length - 1}::text <> '') OR lower(g.developer) LIKE '%' || $${p.length}::text || '%')`);
+  }
   const order = f.sort === 'uj' ? 'g.created_at DESC' : f.sort === 'utolso' ? 'g.last_contact_at DESC NULLS LAST' : f.sort === 'ertekeles' ? 'm.reviews_total DESC NULLS LAST' : '(ps.score_min + ps.score_max) DESC NULLS LAST, ps.score_min DESC NULLS LAST, g.updated_at DESC';
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,

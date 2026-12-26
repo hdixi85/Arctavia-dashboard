@@ -45,10 +45,15 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
   kuldes_sikertelen: 'A küldés nem sikerült – újrapróbálás kell',
+  quest_pcs: 'PC-s játék, de a levél Quest-buildet kér',
+  huzas_tovabb: 'Továbbvitted, de a kész levél elutasítás – írd át',
+  huzas_elutasit: 'Már elutasítottad – a levél a döntésed szerint megy ki',
   varakozas: 'Hamarosan magától kimegy',
 };
 /** Ezek nem emberi döntést jelentenek: a tervezet magától kimegy / épp megy / a Claude még dolgozik rajta. */
 const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var', 'pont_var', 'pont_regi']);
+/** Húzással már elutasított játék (2026-12-25): a döntés megvan, a levél a 10 perc után megy ki – nem kérdezzük meg újra. */
+const decided = (w: { reasons: { code: AutoBlock }[] }) => w.reasons.some((r) => r.code === 'huzas_elutasit');
 /** Ezek nem „miért te” okok, csak a kép teljességéhez – a rövid indoklásból kimaradnak, ha van más ok. */
 const MINOR = new Set<AutoBlock>(['tema_ki', 'mar_megprobalta']);
 
@@ -86,7 +91,7 @@ export async function storeProposal(threadId: string, p: { action: ProposalActio
 /** Minden levelezés, ahol a kész tervezet nem megy ki magától – ember dönt. Kulcs: threadId. (Egy oldalbetöltésen belül egyszer számol – QA 2026-12-19.) */
 export const humanDecisions = cache(humanDecisionsRaw);
 async function humanDecisionsRaw(): Promise<Map<string, DecisionInfo>> {
-  const waiting = (await autoWaiting()).filter((w) => w.reasons.length > 0 && w.reasons.some((r) => !TRANSIENT.has(r.code)));
+  const waiting = (await autoWaiting()).filter((w) => w.reasons.length > 0 && w.reasons.some((r) => !TRANSIENT.has(r.code)) && !decided(w));
   const out = new Map<string, DecisionInfo>();
   if (!waiting.length) return out;
   const extra = await q<{ id: string; draft_id: string; risky: boolean; proposal: Stored | null; fresh: boolean; suggested: string | null }>(`SELECT t.id,
@@ -127,6 +132,7 @@ export const autoNotes = cache(autoNotesRaw);
 async function autoNotesRaw(now = new Date()): Promise<Map<string, AutoNote>> {
   const out = new Map<string, AutoNote>();
   for (const w of await autoWaiting()) {
+    if (decided(w)) { out.set(w.threadId, { why: 'Nem kell döntened – már elutasítottad; a levél a döntésed szerint megy ki (visszavonás: Kiemelt lehetőségek → Összes játék).' }); continue; }
     if (!w.reasons.length || !w.reasons.every((r) => TRANSIENT.has(r.code))) continue;
     const codes = new Set(w.reasons.map((r) => r.code));
     const cat = w.categoryLabel ? ` (${w.categoryLabel})` : '';
