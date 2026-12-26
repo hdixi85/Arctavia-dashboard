@@ -1,5 +1,5 @@
 import { isInternalOut, lastRealMessage } from './internal-out';
-import { asksQuest, PC_QUEST_ERROR, pcOnlyThreads } from './build-detect';
+import { asksQuest, PC_QUEST_ERROR, pcOnlyThreads, ignoresReceivedKey, KEY_IGNORED_ERROR } from './build-detect';
 import { runBriefingItem } from './ai/index';
 import { guardInventedFigures } from './ai/guard';
 import type { BriefingItemAI } from './ai/types';
@@ -134,6 +134,8 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
   const incomplete = guarded ? incompleteParts(guarded) : [];
   // Dani 2026-12-26: PC-s játéknál a Quest-build kérése hibás válasz – a Claude újraírja (mint a kitöltetlen részt)
   if (guarded && asksQuest(guarded) && (await pcOnlyThreads([threadId])).has(threadId)) incomplete.push(PC_QUEST_ERROR);
+  // Dani 2026-12-26 (Body Mind Games): kaptunk promókódot, a válasz mégis buildet kért, és a kódot nem is említette
+  if (guarded && await ignoresReceivedKey(threadId, guarded)) incomplete.push(KEY_IGNORED_ERROR);
   const reply = incomplete.length ? '' : guarded;
   if (incomplete.length) {
     await q(`UPDATE mail_threads SET ai_pending_at = now(), ai_pending_reason = 'nem_teljes',

@@ -39,6 +39,30 @@ export function detectKeysWithContext(text: string, opts: { quoted?: boolean } =
       if (out.length >= 500) return;   // 2026-12-22: 20 volt – egy sorban sok kulcsnál a 20. utániak nem lettek kitakarva
     }
   });
+  for (const k of labelledCodes(opts.quoted ? text : text.replace(/^\s*>.*$/gm, ''))) if (!seen.has(k.code)) { seen.add(k.code); out.push(k); }
+  return out;
+}
+
+/**
+ * Névvel megadott promó- / beváltókód bármilyen formában (Dani 2026-12-26, Body Mind Games: „Meta Store promo code *PITCH-A1B2C3* to try Groovy Labs” –
+ * „kaptunk promo kodot de megis quest buildet kerunk”). Itt a kód alakja nem elég: közvetlenül előtte kell állnia, hogy mi az, és a mondatnak játék kipróbálásáról kell szólnia
+ * (webshop-kedvezmény, belépési / ellenőrző kód nem játék-kulcs). A kódban kell betű és szám is.
+ */
+const LABELLED = /\b(?:promo(?:tion(?:al)?)?|redeem|redemption|voucher|activation|download|review|press|meta(?: quest| store)?|quest|oculus|steam|store|game|beta|playtest|promóciós|beváltó|aktiváló|promó)[ -]?(?:codes?|keys?|kód\p{L}*|kulcs\p{L}*)(?:\s+(?:is|here|for (?:meta )?quest|for steam))?[\s:=*_"'„”“‘’`()\[\]–—-]{1,12}([A-Z0-9][A-Z0-9-]{3,28}[A-Z0-9])(?![\p{L}\p{N}-])/gu;
+const GAME_CTX = /\b(?:meta|quest|oculus|steam|store|play|try|test|demo|build|headset|game|install|kipróbál\w*|játék\w*)\b/i;
+const NOT_KEY = /\d ?% ?off|\b(?:discount|coupon|checkout|sale|verification|verify|login|sign[ -]?in|kedvezmény\w*|belépés\w*)\b/i;
+function labelledCodes(text: string): (GameKey & { context: string })[] {
+  const out: (GameKey & { context: string })[] = [];
+  // a címke kis- és nagybetűvel is állhat, a kód csak nagybetűs lehet – ezért a címkét kisbetűsítve keressük
+  const src = text.replace(/\b(?:Promo\w*|PROMO\w*|Redeem|REDEEM|Redemption|Voucher|VOUCHER|Activation|Download|Review|Press|Meta|META|Quest|QUEST|Oculus|OCULUS|Steam|STEAM|Store|STORE|Game|GAME|Beta|BETA|Playtest|Promóciós|Beváltó|Aktiváló|Promó|Codes?|CODES?|Keys?|KEYS?|Kód|Kulcs)\b/g, (w) => w.toLowerCase());
+  for (const m of src.matchAll(LABELLED)) {
+    const code = m[1], end = m.index + m[0].length;
+    if (!/[A-Z]/.test(code) || !/\d/.test(code) || out.length >= 500) continue;
+    const context = text.slice(Math.max(0, m.index - 120), end + 120), near = text.slice(Math.max(0, m.index - 60), end + 80).replace(/\s+/g, ' ');
+    if (!GAME_CTX.test(near) || NOT_KEY.test(near)) continue;
+    const st = /steam/i.test(near), qu = /\b(?:quest|oculus|meta)\b/i.test(near);
+    out.push({ code, context, platform: st && !qu ? 'Steam' : qu && !st ? 'Quest' : 'ismeretlen' });
+  }
   return out;
 }
 
