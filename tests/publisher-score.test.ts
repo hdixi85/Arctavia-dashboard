@@ -102,7 +102,7 @@ describe('Publisher Score – a chat pontoz, az app ellenőriz', () => {
     expect(s.dims.piac).toMatchObject({ rating: 6, source: 'level' });
     expect(s.dims.piac.subs!.find((x) => x.key === 'hasonlok_ertekeles')).toMatchObject({ rating: 6, source: 'level', quote: QUOTE });
     expect(JSON.stringify(s.dims.piac)).not.toContain('25000');
-    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 7.2, stageMax: 79 - 12 + 7.2, available: 79, threshold: 50, limit: 'ismeretlen', prop: null });
+    expect(s.facts.stage).toEqual({ stage: 1, stageMin: 7.2, stageMax: 79 - 12 + 7.2, available: 79, threshold: 50, limit: 'ismeretlen', prop: null, proof: 'nincs' });
     expect(s.dims.marketing.rating).toBeNull();
     expect(s.final).toBe(false);
     expect(await outCount()).toBe(out0);                                                           // levél nem megy ki

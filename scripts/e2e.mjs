@@ -881,6 +881,28 @@ try {
     await page.goto(BASE + '/ma');
     check('Ma: a régebbi játék nem kiemelt (a sáv az aktuálisakból választ)', !(((await page.textContent('[data-testid=featured]').catch(() => '')) ?? '').includes('E2E Kiemelt Játék')));
     await db.query(`UPDATE mail_threads SET last_message_at = $2 WHERE id = $1`, [evThread.id, lm0.last_message_at]);
+    {
+      // Dani 2026-12-26: videó és kipróbálható build nélkül nem mehet át – nem kiemelt, a megnyitott kártya megírja, mi hiányzik, és a felirat nem csúszik a PC / VR jelvényre
+      const ps0 = await one(`SELECT id, prescreen, facts FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [evThread.id]);
+      const t0 = await one(`SELECT store_check, links FROM mail_threads WHERE id = $1`, [evThread.id]);
+      const img0 = await one(`SELECT data->'images' AS i FROM game_evaluations WHERE thread_id = $1`, [evThread.id]);
+      await db.query(`UPDATE publisher_scores SET prescreen = 'adat_kell', facts = $2 WHERE id = $1`, [ps0.id, JSON.stringify({ stage: { stage: 1, stageMin: 28, stageMax: 60, available: 79, threshold: 50, prop: 57, limit: 'nem_vr', proof: 'nincs' } })]);
+      await db.query(`UPDATE mail_threads SET store_check = NULL, links = '[]' WHERE id = $1`, [evThread.id]);
+      await db.query(`UPDATE game_evaluations SET data = data - 'images' WHERE thread_id = $1`, [evThread.id]);
+      await page.goto(BASE + '/ma');
+      check('Kiemelt: videó és build nélküli játék nincs a sávban', !(((await page.textContent('[data-testid=featured]').catch(() => '')) ?? '').includes('E2E Kiemelt Játék')));
+      await page.goto(`${BASE}/ma/lehetosegek?j=${evThread.id}`);
+      await page.waitForSelector('[data-testid=needs-proof]', { timeout: 10000 }).catch(() => null);
+      const card = ((await page.textContent('[data-testid=featured-deck]').catch(() => '')) ?? '');
+      check('Kiemelt (megnyitva): kiírja, hogy videó vagy build kell; „adat kell”', card.includes('Nincs gameplay-videó és kipróbálható build') && card.includes('57 / 79, küszöb 50') && card.includes('Előszűrés: adat kell'), card.slice(0, 300));
+      const gap = await page.evaluate(() => { const m = document.querySelector('[data-testid=featured-deck] .fimg[data-empty] > .tiny'), b = document.querySelector('[data-testid=featured-deck] [data-testid=featured-platform]');
+        return m && b ? m.getBoundingClientRect().top - b.getBoundingClientRect().bottom : null; });
+      check('Kép nélküli kártya: a „nincs kép” felirat nem takarja a PC / VR jelvényt', gap !== null && gap >= 0, String(gap));
+      await page.screenshot({ path: `${SHOTS}/p12d-nincs-video-build.png` }).catch(() => null);
+      await db.query(`UPDATE publisher_scores SET prescreen = $2, facts = $3 WHERE id = $1`, [ps0.id, ps0.prescreen, ps0.facts === null ? null : JSON.stringify(ps0.facts)]);
+      await db.query(`UPDATE mail_threads SET store_check = $2, links = $3 WHERE id = $1`, [evThread.id, t0.store_check === null ? null : JSON.stringify(t0.store_check), JSON.stringify(t0.links ?? [])]);
+      if (img0?.i) await db.query(`UPDATE game_evaluations SET data = jsonb_set(data, '{images}', $2) WHERE thread_id = $1`, [evThread.id, JSON.stringify(img0.i)]);
+    }
     await page.goto(BASE + '/levelek/' + evThread.id);
     await page.waitForSelector('[data-testid=publisher-score], [data-testid=ps-pending]', { timeout: 10000 }).catch(() => null);
     check('levélnél: a Publisher Score panel (a „még nincs” jelzés eltűnik)', !(await page.isVisible('[data-testid=ps-pending]')) && (await page.locator('[data-testid=score-badge]').count()) === 0);
@@ -3630,7 +3652,7 @@ try {
       await one(`INSERT INTO content_posts (platform, url, title, published_at) VALUES ('youtube', 'https://www.youtube.com/watch?v=e2eWEEK0001', 'E2E Poszt hét', now() - interval '1 day') RETURNING id`);
       // Dani 2026-12-25: csak a szűrőn átment játék „érkezik be” – az eddigi, pont nélküli találat nem számít
       const passed = (id, o = {}) => one(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, facts) VALUES ($1, 'e2e', 'E2E', '{}', 40, 70, 60, $2, 'app', 7, $3) RETURNING id`,
-        [id, o.prescreen ?? 'atment', JSON.stringify({ stage: { stage: 1, stageMin: 30, stageMax: 60, available: 79, threshold: 45, prop: o.prop ?? 59 } })]);
+        [id, o.prescreen ?? 'atment', JSON.stringify({ stage: { stage: 1, stageMin: 30, stageMax: 60, available: 79, threshold: 45, prop: o.prop ?? 59, proof: o.proof ?? 'video' } })]);
       check('Ma: a szűrőn még át nem ment játék nincs az új talált játékok között', !((await (await page.request.get(BASE + '/ma/lista/ujjatek')).text()).includes('E2E PCVR Gamma')));
       await passed(pcvr.id);
       await page.goto(BASE + '/ma');
