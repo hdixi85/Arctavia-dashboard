@@ -1,3 +1,4 @@
+import type { LeadState } from './lead-choice';
 import { withVimeo } from './vimeo';
 import { q } from './db';
 import { shownScore, type StageBrief } from './ps-subs';
@@ -17,6 +18,10 @@ export type FeaturedGame = {
   threadId: string; href: string; name: string; scoreMin: number; scoreMax: number; /** a kijelzett egy szám (várható pont) */ score: number; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; trust: number;
   image: string | null; video: FeaturedVideo | null; videos: FeaturedVideo[]; genres: string[]; vr: boolean; reviews: string | null; price: string | null;
   pros: string[]; risks: string[]; links: { label: string; url: string }[]; scoredAt: string;
+  /** PC / VR címke (Dani 2026-12-25); ismeretlen platformnál „Platform nem ismert”, nem PC */
+  platform: { kind: 'vr' | 'pc' | 'pcvr' | 'mobil' | 'ismeretlen'; label: string };
+  /** húzással hozott, élő döntés (csak az „Összes játék” listában; a kiemelt sávból kikerül) */
+  choice?: LeadState | null;
   /** az aktuális lépés pontja (Dani 2026-12-17, 4A) – a küszöb ehhez mérődik */
   stage: StageBrief | null;
   /** a fő platform (a levélben előbb linkelt bolt; ha nem dönthető el: VR-játéknál a Quest) – ennek a videója indul elsőként */
@@ -59,7 +64,7 @@ export function videoFromUrl(url: string): FeaturedVideo | null {
 }
 
 type Row = { thread_id: string; name: string; score_min: string; score_max: string; prescreen: FeaturedGame['prescreen']; trust: number; pros: string[]; risks: string[];
-  created_at: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; project_id: string | null; project_kind: string | null; eval_images: { header: string | null; screenshot: string | null } | null; stage?: StageBrief | null };
+  created_at: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; project_id: string | null; project_kind: string | null; platform_group: string | null; platforms: string[] | null; eval_images: { header: string | null; screenshot: string | null } | null; stage?: StageBrief | null };
 
 const LINK = (label: string) => /^(Steam|Quest store|Build|itch\.io|Videó|Deck|Google Drive|Dropbox)$/.test(label);
 const LINK_NAME: Record<string, string> = { Steam: 'Steam', 'Quest store': 'Quest', Build: 'Demó', 'itch.io': 'Demó', Videó: 'Trailer', Deck: 'Pitch deck', 'Google Drive': 'Pitch deck', Dropbox: 'Pitch deck' };
@@ -110,6 +115,19 @@ export function threadMedia(storeCheck: StoreCheck | null, threadLinks: { label:
   return { steam, quest, main: main ?? (sq ? 'quest' as const : null), videos, image: (main === 'quest' || (!main && sq) ? questImg ?? steamImg : steamImg ?? questImg) };
 }
 
+const items = (r: Row) => r.store_check?.items ?? [];
+/** Mire készül a játék: a bolti adatból (Steam VR-kategória, Quest-bolt), ha nincs, a játék-adatlapról. „VR Supported” játék lapos képernyőn is megy → PC + VR. */
+export function platformOf(steam: { vr?: boolean; vrOnly?: boolean } | null, quest: boolean, group: string | null, platforms: string[] | null): FeaturedGame['platform'] {
+  const has = (re: RegExp) => (platforms ?? []).some((p) => re.test(p));
+  const vr = quest || !!steam?.vr || group === 'vr' || has(/quest|vr/i);
+  const flat = (steam ? !steam.vrOnly && (!steam.vr || steam.vrOnly === false) : false) || has(/^(pc|steam|windows)$/i) || group === 'pc';
+  if (vr && flat) return { kind: 'pcvr', label: 'PC + VR' };
+  if (vr) return { kind: 'vr', label: 'VR' };
+  if (flat) return { kind: 'pc', label: 'PC' };
+  if (group === 'mobil' || has(/android|ios|mobil/i)) return { kind: 'mobil', label: 'Mobil' };
+  return { kind: 'ismeretlen', label: 'Platform nem ismert' };
+}
+
 function toGame(r: Row): FeaturedGame {
   const { steam, quest, main, videos, image } = threadMedia(r.store_check, r.links);
   const seen = new Set<string>();
@@ -119,6 +137,7 @@ function toGame(r: Row): FeaturedGame {
     threadId: r.thread_id, href: r.project_id ? `/${r.project_kind === 'futo' ? 'projektek' : 'asztalon'}/${r.project_id}` : `/levelek/${r.thread_id}`,
     name: r.name, scoreMin: Math.round(Number(r.score_min)), scoreMax: Math.round(Number(r.score_max)), score: shownScore(Number(r.score_min), Number(r.score_max)), prescreen: r.prescreen, trust: r.trust,
     image: image ?? r.eval_images?.screenshot ?? r.eval_images?.header ?? null,
+    platform: platformOf(steam, !!quest || !!items(r).some((i) => i.sq?.quest), r.platform_group, r.platforms),
     video: videos[0] ?? null, videos, genres: steam?.genres?.slice(0, 3) ?? [], vr: !!steam?.vr || !!quest,
     reviews: steam?.reviews ? `${steam.reviews.pct ?? '–'}% · ${steam.reviews.total} értékelés` : null, price: steam?.price ?? null,
     pros: (r.pros ?? []).slice(0, 2), risks: (r.risks ?? []).slice(0, 2), links, scoredAt: r.created_at, mainStore: main,
@@ -137,15 +156,16 @@ const recent = (all?: boolean) => (all ? '' : `AND t.last_message_at > now() - i
 export async function featuredGames(opts: { limit?: number; kiemelt?: boolean; all?: boolean } = {}): Promise<FeaturedGame[]> {
   const rows = await q<Row>(`SELECT * FROM (
       SELECT DISTINCT ON (s.thread_id) s.thread_id, coalesce(nullif(s.game_name, ''), nullif(t.topic, ''), t.subject) AS name, s.score_min, s.score_max, s.prescreen, s.trust,
-             s.pros, s.risks, s.created_at, s.facts->'stage' AS stage, t.store_check, t.links, t.project_id, p.kind AS project_kind,
+             s.pros, s.risks, s.created_at, s.facts->'stage' AS stage, t.store_check, t.links, t.project_id, p.kind AS project_kind, g.platform_group, g.platforms,
              (SELECT e.data->'images' FROM game_evaluations e WHERE e.thread_id = t.id) AS eval_images
-        FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id
-       WHERE t.hidden_at IS NULL ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
+        FROM publisher_scores s JOIN mail_threads t ON t.id = s.thread_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL
+       WHERE t.hidden_at IS NULL ${opts.all ? '' : `AND NOT EXISTS (SELECT 1 FROM lead_choices lc WHERE lc.thread_id = t.id AND lc.status NOT IN ('visszavonva', 'sikertelen'))`} ${recent(opts.all)} AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'aktiv'))
        ORDER BY s.thread_id, s.created_at DESC) x
      ${opts.kiemelt ? `WHERE x.prescreen <> 'nem_ment_at'` : ''}
      ORDER BY x.prescreen = 'nem_ment_at', (x.score_min + x.score_max) DESC, x.score_min DESC, x.created_at DESC
      ${opts.limit ? `LIMIT ${Math.max(1, Math.floor(opts.limit))}` : 'LIMIT 300'}`);
-  return (await withVimeo(rows.map(toGame))).map((g) => ({ ...g, video: g.videos[0] ?? null }));
+  const choices = opts.all ? await (await import('./lead-choice')).leadChoicesFor(rows.map((r) => r.thread_id)) : new Map<string, LeadState>();
+  return (await withVimeo(rows.map(toGame))).map((g) => ({ ...g, video: g.videos[0] ?? null, choice: choices.get(g.threadId) ?? null }));
 }
 
 /** Hány pontozott játék van összesen (az „Összes játék” kártyához) – ugyanaz a szűrés, mint a featuredGames-ben (all: a régebbiek is). */
