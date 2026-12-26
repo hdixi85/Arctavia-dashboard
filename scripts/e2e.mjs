@@ -783,6 +783,7 @@ try {
     for (const [i, r] of nvRows.entries()) await db.query(`UPDATE mail_threads SET is_pitch = $2, game_id = NULL, links = '[]', store_check = NULL, last_message_at = now() WHERE id = $1`, [r.id, i === 0]);
     for (const [path, row, shot] of [['/ma', 'ov-item', '121-ma-level-video'], ['/ma/lista/valaszra', 'kpi-row', '122-valaszra-var-video'], ['/levelek?f=dontes', 'mail-card', 'levelek-video']]) {
       await page.goto(BASE + path);
+      await openRest();
       const card = page.locator(`[data-testid=${row}]:has([data-testid=thread-video])`).first();
       await card.waitFor({ timeout: 10000 }).catch(() => null);
       const early = await card.locator('[data-testid=featured-media]').count();

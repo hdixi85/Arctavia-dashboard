@@ -1524,3 +1524,4 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - **Ma:** teendő-csempék → rád vár (legfeljebb 5, a magas prioritású elöl) → kiemelt → mai hírek (vezetői összefoglaló, nem nulla csempék) → „Minden más” becsukva (a Claude levelei, esti és heti jelentés, saját eladások, további infók). Az értesítések linkje nyitva hozza.
 - **Levelek:** a kártyákon kis videó.
 - **PC-s játéknál nincs Quest-build kérés:** a felismerés 104 valódi levelezésen mérve (15 levelezésben szerepelt Quest a válaszunkban, ebből 2 PC-s játéknál feleslegesen). Az app a hibás választ visszadobja a Claude-nak, a régi hibás tervezet nem mehet ki magától, a 123-as migráció csak a Questet említő, el nem küldött tervezeteket íratja újra.
+- e2e 935/935; képernyőképek: `kepernyokepek-ui-17/`.
