@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
-import { shownScore, stageShown } from '@/lib/ps-subs';
+import { needsProof, PROOF_TEXT, shownScore, stageShown } from '@/lib/ps-subs';
 import type { CardExtras } from '@/lib/ps-proposal';
 import { similarView } from '@/lib/similar-view';
 import { Media } from './FeaturedGames';
@@ -173,6 +173,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
               : f.stage.prop === undefined ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.'
               : `a pontok ${knownPct(f.stage)}%-ára van adat${f.stage.prop === null ? ' – ez kevesebb, mint a fele, ezért még több adat kell.' : ', ezekből arányosan számolva.'}`}{f.stage.limit === 'nem_vr' ? ` Nem VR-játék: ezért ${f.stage.threshold} a küszöb.` : f.stage.limit === 'ismeretlen' ? ` Még nem tudjuk, VR-játék-e: addig ${f.stage.threshold} a küszöb.` : ''}</span></div>
         )}
+        {needsProof(f.stage) && <div className="tiny" data-testid="ps-needs-proof">🎬 <b>{PROOF_TEXT}</b> <span className="muted">Az ígért és a csak Windowsos build nem számít.</span></div>}
         <div className="tiny" data-testid="ps-trust"><b>Adatbizalom:</b> {s.trust}/100 <span className="muted">(mennyire megbízható az adat – nem azonos a pontszámmal)</span></div>
 
         <div className="tiny" data-testid="ps-gate">

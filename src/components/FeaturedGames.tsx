@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FeaturedGame, FeaturedVideo } from '@/lib/featured';
-import { stageText } from '@/lib/ps-subs';
+import { needsProof, PROOF_TEXT, stageText } from '@/lib/ps-subs';
 import { LEAD_HINT, LeadSwipe } from './LeadSwipe';
 
 /** Kiemelt játékok a Publisher Score alapján (Dani 2026-12-16): legjobb 5 + „Összes játék”; a videó hang nélkül, magától indul, amikor a kártya látszik. */
@@ -183,6 +183,7 @@ function Card({ g, open }: { g: FeaturedGame; /** a kártyára koppintva ide vis
       <div className="stack" style={{ gap: 6, padding: '10px 12px' }}>
         <Link href={open ?? g.href} style={{ textDecoration: 'none', color: 'inherit' }}><b style={{ fontSize: 16, overflowWrap: 'anywhere' }}>{g.name || 'Névtelen játék'}</b></Link>
         {g.stage && g.stage.stage < 3 && <div className="tiny muted" data-testid="featured-stage" title="A döntés ennek a lépésnek a pontjaiból számol (a még nem mérhető szempontok nélkül).">{stageText(g.stage)}</div>}
+        {needsProof(g.stage) && <div className="tiny" data-testid="needs-proof">🎬 {PROOF_TEXT}</div>}
         <div className="chips2">
           <span className={`chip2 ${PRE[g.prescreen].cls}`} data-testid="featured-prescreen">{PRE[g.prescreen].t}</span>
           <span className="chip2" title="Adatbizalom: mennyi a szempontok mögött az ellenőrzött adat">Adatbizalom: {g.trust}%</span>
