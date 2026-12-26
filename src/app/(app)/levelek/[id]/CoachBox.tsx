@@ -88,7 +88,7 @@ export function CoachBox({ threadId, items, suggestions, history, quick, admin, 
         </div>
         <textarea rows={2} style={{ minHeight: 76 }} maxLength={1500} placeholder="Pl. „Kérdezz rá a megjelenés dátumára” vagy „Mostantól mindig kérj store linket”" aria-label="Mit változtassak?"
           value={text} onChange={(e) => setText(e.target.value)} data-testid="coach-text" />
-        <div className="row"><span className="tiny muted">A következő ütemezett feldolgozáskor (H–P 2 óránként) készül el, vagy azonnal, ha a chatben kéred. Semmi nem megy ki jóváhagyás nélkül.</span>
+        <div className="row"><span className="tiny muted">A következő ütemezett feldolgozáskor (hétköznap 2 óránként, hétvégén naponta egyszer, 9:40-kor) készül el, vagy azonnal, ha a chatben kéred. Semmi nem megy ki jóváhagyás nélkül.</span>
           <span className="spacer" /><button className="tbtn" disabled={busy || text.trim().length < 2} onClick={() => send(text)} data-testid="coach-send">Kérés</button></div>
       </> : <div className="tiny muted">Ehhez a levélhez most nem kérhető változtatás (lezárt vagy belső szál).</div>}
       {history.length > 1 && (

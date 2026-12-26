@@ -99,6 +99,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
 2. Külső mód beüzemelése – KÉSZ (2026-12-10): a betöltési kulcs a felhős Claude Code környezet hálózati titka
    (arctavia-desk.onrender.com, Bearer; a proxy illeszti be – soha ne írd ki); ellenőrizve: `/api/ingest/pending` → 200.
    Ütemezett feladat: „Arctavia levélfeldolgozás (2 óránként, H–P 8–18)” (régi neve: „Arctavia reggeli »Van új?« feldolgozás”), H–P 7:40, 9:40 … 17:40 Budapest (2026-12-12 óta), minden futás új munkamenet, levelet nem küld.
+   **Hétvégén is** (Dani 2026-12-26: „Fusson igen”): külön feladat, „Arctavia hétvégi levélfeldolgozás (szombat–vasárnap 9:40)” – csak a levelek (válasz, Publisher Score, „Mit változtassak?”, Spam mappa, kimenő levelek besorolása); a többi hétfőre marad a Claude-keret miatt. Ha a hétköznapi feladat levél-utasítása változik, ezt is frissítsd (a futás nem éri el a másik feladatot).
    A claude.ai „Capabilities” beállítás NEM kell (a futás ebben a felhős környezetben megy). Gmail-csatlakozó nem kell:
    a `/api/ingest/pending` a szálak utolsó 8 levelét is átadja (kulcs kitakarva). A Claude-hoz Dani másik Gmail-fiókja van kötve.
 3. Publisher Agent V1.8 (Dani feltöltött leírása): 1. lépés – levél-javítás + Márk CC – kész, PR #27 (2026-12-10).
