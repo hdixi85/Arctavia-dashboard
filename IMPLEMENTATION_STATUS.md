@@ -1516,3 +1516,4 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - A kártyán az „x/60 – nem ajánlott” helyett a szűrő eredménye szövegesen (`scoutScreen`).
 - Ma „új talált játék (7 nap)”: az utolsó 7 napban **átment** játékok (`SCOUT_PASSED_AT_SQL`: az első átmenetel napja, nem a találaté, mert a pontozási sor hetekig tarthat); a lista alján link a „Még elemzés alatt” részre.
 - Migráció nincs. Teszt: `tests/week-tiles.test.ts`, e2e.
+- vitest 1275/1275 (egy teszt előkészítése terhelés alatt időtúllépett, külön futtatva kétszer zöld), e2e 924/924. Képernyőképek: `kepernyokepek-ui-16/`.
