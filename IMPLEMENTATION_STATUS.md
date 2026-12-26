@@ -1551,3 +1551,4 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Nincs még játszható build” felismerése** (`saysNoBuild`, `noBuildThreads`): a tagadott mondat eddig küldött buildnek számított (`buildUntested`). Ha a partner később buildet küld, a jelzés megszűnik.
 - **A Claude-nak:** új szabály (a projekt szakasza + a feltett kérdések; ismeretlen üzleti kérdésnél ember dönt), új mező `noBuildYet`; ha ilyenkor videót, eladást, wishlistet, csapatméretet kér, az app visszadobja.
 - **Migráció 125:** a bent lévő, el nem küldött, kézzel nem átírt sablon-tervezetek a Claude-hoz kerülnek; amit a Claude vagy ember írt, marad. Az emlékeztetők sablonja nem változott.
+- Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
