@@ -8,7 +8,7 @@ const share = (n: number, p: number) => <>{n} <span className="muted">({p}%)</sp
 function Rows({ head, rows, testid }: { head: string; rows: ShareRow[]; testid: string }) {
   return (
     <table className="fin" data-testid={testid}>
-      <thead><tr><th>{head}</th><th>Összes</th><th>Magától</th><th>Ti küldtétek</th><th>Ebből átírva</th></tr></thead>
+      <thead><tr><th>{head}</th><th>Összes</th><th>Magától</th><th>Ti küldtétek</th><th>Átírva</th></tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.key} data-key={r.key}>
           <td>{r.label}</td>

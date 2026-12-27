@@ -1581,3 +1581,11 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Átírom”** a levél szövegéhez visz (`#valasz`).
 - **Sikeres küldés után** az ablak magától bezárul, „Elküldve” felirat (`src/components/Flash.tsx`), a levél oldaláról vissza a listára. Hibánál és bizonytalan eredménynél az ablak nyitva marad.
 - Migráció nincs. vitest 1358/1358, e2e 950/950. Valódi iPhone-on még nincs kipróbálva.
+
+## 117. Mennyi levél megy ki magától? – munkaágon, még nem élesítve (2026-12-27)
+- Dani (az állapotlista-szálon át): „Ellenorizd le a levelezest hogy mennyire automatikus (csinalj egy tablazatot. 1 levelbol mennyi automatikus 2. Levelbol 3. Bol stb...)” → „Igen, add át a hibajavító szálnak”.
+- Levelek → Önállóság: táblázat hányadik levelünk / válasz–emlékeztető / téma szerint, 7 nap / 30 nap / összes; összes · magától · ti küldtétek · átírva (`src/lib/auto-share.ts`, `AutoShareCard.tsx`).
+- A sorszámot a Gmailből küldött levél is foglalja, de a százalékba csak az appból küldött számít. Külön sorban: megkeresés (még nem írt a partner), nem az appból küldött, belső továbbítás, próbaüzem.
+- „Miért nektek kellett elküldeni?”: migráció 127 (`send_approvals.block_reasons`), a jóváhagyás pillanatában mentve (`blockReasonsAtApproval`); a régi leveleknél „nincs adat” (nem találjuk ki utólag).
+- Csak olvasó végpont darabszámokkal, név és szöveg nélkül: `GET /api/ingest/auto-share`. A küldés szabálya nem változott.
+- Ellenőrzés: vitest 1366/1366, e2e 952/952 (`tests/auto-share.test.ts`). Kép: `kepernyokepek-hibajavitas-1227/` (kitalált adat).

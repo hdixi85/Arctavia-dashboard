@@ -21,7 +21,7 @@ type Other = { at: number; kind: 'outreach' | 'outside' | 'internal' };
 const DAY = 86_400_000;
 const LAST = 6;                                                        // a táblázatban a 6. levéltől egy sor
 const ORD = Array.from({ length: LAST }, (_, i) => ({ key: String(i + 1), label: i + 1 === LAST ? `${LAST}. és utána` : `${i + 1}. levelünk` }));
-const KIND = [{ key: 'valasz', label: 'Válasz a partnernek' }, { key: 'emlekezteto', label: 'Emlékeztető' }];
+const KIND = [{ key: 'valasz', label: 'Válasz' }, { key: 'emlekezteto', label: 'Emlékeztető' }];
 const NO_CAT = 'nincs';
 
 /** Az ok rövid neve. A várakozás itt mást jelent, mint a Ma oldalon: magától is kiment volna, csak ember előbb elküldte. */
