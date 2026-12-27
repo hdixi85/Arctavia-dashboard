@@ -1572,3 +1572,12 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **Csak HTML-ben jött levelek** (`src/lib/mail/html-text.ts`): sortörések, linkek, „&” jel olvashatóan (a képernyőképen „Founder &amp; Lead” látszott, egybefolyó szöveggel). A régi leveleknél a jelek javulnak, a sortörés nem pótolható.
 - Az emlékeztetőt nem érinti (ha a kódos levélre már feleltünk). Teszt: `tests/promo-code.test.ts` (kitalált névvel és kóddal).
 - A nyilvános repó miatt a partner és a játékai neve itt is kitalált (Dani 2026-12-26: „mehet a névcsere”).
+
+## 117. Kevesebb koppintás a napi úton (UX szál) – munkaágon, még nem élesítve (2026-12-27)
+- Dani: „Nézd végig iPhone-nézetben a napi utamat … hol kell feleslegesen koppintani, és mi nem egyértelmű” → lista → „Igen, építsd meg, az Érdekel mindenhol kérjen levelet” (a lista 1–5. pontja; a 6–8. nincs jóváhagyva).
+- **Ma, külön jóváhagyást kérő levél (pénzügyi / jogi, kézzel átírt):** az „Elküldöm” helyett „Megnézem”, rögtön a levélhez – a listából ez eddig sem volt küldhető. A küldés szabálya és a megerősítés nem változott.
+- **„Érdekel” mindenhol levelet kér:** a kártya gombja ugyanazt teszi, mint a jobbra húzás, és kiírja, hol lesz a levél (`useSwipeDecide` a `SwipeDecide.tsx`-ben). Megkeresést továbbra is csak admin kérhet; Csapattagnál csak jelölés. A levél kiküldésének szabálya (Elküldöm, illetve a 12 órás automatika) nem változott.
+- **„Rád vár”:** csak az a projekt-döntés számít, amelyben nálunk kell dönteni (`side = 'nalunk'`); a partnernél / másnál lévő a projekt oldalán látszik.
+- **„Átírom”** a levél szövegéhez visz (`#valasz`).
+- **Sikeres küldés után** az ablak magától bezárul, „Elküldve” felirat (`src/components/Flash.tsx`), a levél oldaláról vissza a listára. Hibánál és bizonytalan eredménynél az ablak nyitva marad.
+- Migráció nincs. vitest 1358/1358, e2e 950/950. Valódi iPhone-on még nincs kipróbálva.

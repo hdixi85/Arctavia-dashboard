@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
+import { goBack } from '@/components/BackButton';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
@@ -56,6 +57,13 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
   const [sending, setSending] = useState(false);
   const [snooze, setSnooze] = useState('');
   useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
+  // a Ma kártya „Átírom” gombja rögtön a levél szövegéhez hozzon (Dani 2026-12-27); a horgonyt levesszük, hogy mentés után ne ugorjon újra
+  useEffect(() => {
+    if (window.location.hash !== '#valasz') return;
+    const go = () => document.getElementById('body')?.scrollIntoView({ block: 'center' });
+    const t = setTimeout(() => { go(); window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); }, 150);
+    return () => clearTimeout(t);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const ph = useMemo(() => placeholders(body), [body]);
@@ -341,7 +349,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       </div>
       </details>
 
-      {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} />}
+      {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} onSent={() => goBack(router, '/levelek')} />}
 
       {/* mobilon mindig kéznél: a fő műveletek alul, a menüsor fölött */}
       <nav className="actionbar" aria-label="Műveletek" data-testid="actionbar">

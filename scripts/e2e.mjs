@@ -115,7 +115,10 @@ try {
   const ver = await one(`SELECT a.draft_version, a.draft_edited FROM send_approvals a JOIN drafts d ON d.id=a.draft_id JOIN mail_threads t ON t.id=d.thread_id WHERE t.subject ILIKE '%Rustwood%'`);
   check('a jóváhagyás a szerkesztett verzióhoz kötött', ver.draft_version === 2 && ver.draft_edited === true);
   await shot('04-kuldes-eredmeny');
-  await page.click('button:has-text("Bezár")');
+  // Dani 2026-12-27: sikeres küldés után az ablak magától bezárul, és a lista jön vissza, a levél nélkül
+  await page.waitForURL(/\/levelek\?f=dontes/, { timeout: 10000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=mail-card]:has-text("Rustwood Tactics")', { state: 'detached', timeout: 10000 }).catch(() => null);
+  check('sikeres küldés után: ablak bezárva, vissza a listára, az elküldött levél már nincs rajta', page.url().includes('/levelek?f=dontes') && !(await page.isVisible('.sheet')) && !(await page.isVisible('[data-testid=mail-card]:has-text("Rustwood Tactics")')), page.url());
 
   // 4) Időközben érkezett új levél: nyitott előnézet után új levél jön → nem küld
   await page.goto(BASE + '/levelek?f=dontes');
@@ -802,7 +805,7 @@ try {
         && !!box && box.height > 120 && box.height <= 221 && await card.isVisible(), JSON.stringify({ early, box }));
       const vids = await page.locator(`[data-testid=${row}] [data-testid=thread-video]`).count(), all = await page.locator(`[data-testid=${row}]`).count();
       check(`${path}: videó nélküli levélnél nincs üres doboz; nincs vízszintes túlcsordulás`, vids > 0 && vids < all && await noOverflow(), `${vids} / ${all}`);
-      const label = (id) => page.locator(`[data-testid=${row}]:has(a[href="/levelek/${id}"]), a[data-testid=${row}][href="/levelek/${id}"]`).first().locator('[data-testid=no-video]');
+      const label = (id) => page.locator(`[data-testid=${row}]:has(a[href^="/levelek/${id}"]), a[data-testid=${row}][href="/levelek/${id}"]`).first().locator('[data-testid=no-video]');
       const lab = [await label(nvRows[0].id).count(), await label(nvRows[1].id).count(), await label(evThread.id).count()];
       check(`${path}: játékos levélnél kiírja, hogy nincs videó; nem játékosnál és videósnál nem`, lab.join() === '1,0,0' && ((await label(nvRows[0].id).textContent()) ?? '').includes('Nincs videó a projekthez'), lab.join());
       await page.screenshot({ path: `${SHOTS}/${shot}.png` }).catch(() => null);
@@ -1840,7 +1843,9 @@ try {
   check('Meta-oldal sor a kártyán: állapot, ár, ellenőrzés napja', metaTxt.includes('Előrendelhető a Metán · 9.99 USD (Meta-oldal, ellenőrizve: 2026-12-17)'), metaTxt);
   await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
   await sa.locator('[data-testid=scout-yes]').click();
-  await page.waitForSelector('[data-testid=scout-msg]', { timeout: 10000 }).catch(() => null);
+  await page.waitForSelector('[data-testid=swipe-note]', { timeout: 10000 }).catch(() => null);
+  check('Kereső: az „Érdekel” gomb is megkereső levelet kér (mint a húzás), és kiírja; Visszavonás ott van', /megírja a megkereső levelet/.test((await page.textContent('[data-testid=swipe-note]').catch(() => '')) ?? '') && await page.isVisible('[data-testid=swipe-undo]')
+    && (await one(`SELECT count(*)::int AS n FROM dev_outreach o JOIN games g ON g.id = o.game_id WHERE g.name = 'E2E Scout Alpha' AND o.status = 'chatre_var'`)).n === 1);
   await page.waitForTimeout(800);
   const alpha = await one(`SELECT scout_decision, stage FROM games WHERE name = 'E2E Scout Alpha'`);
   check('Érdekel → elmentve, a Nyitott listáról lekerül; az állapot nem változik', alpha.scout_decision === 'erdekel' && alpha.stage === 'felderitve'
@@ -3054,6 +3059,14 @@ try {
       check('Ma: „Elküldöm” → megerősítő ablak a teljes szöveggel (nem küld azonnal)', dlg.includes('Címzett') && dlg.includes('Elküldendő szöveg'), dlg.slice(0, 120));
       await page.screenshot({ path: `${SHOTS}/121-dontes-elkuldom.png` });
       await page.locator('[role=dialog][aria-label="Küldés jóváhagyása"] button:has-text("Bezár")').click();
+      // Dani 2026-12-27: a külön jóváhagyást kérő levélnél „Megnézem” (a listából úgysem küldhető); az „Átírom” rögtön a szöveghez visz
+      const vc = page.locator('[data-testid=ov-item]:has([data-testid=ov-view])');
+      const riskyCards = await page.locator('[data-testid=ov-item]:has-text("– külön jóváhagyás")').count();
+      check('Ma: kockázatos levélnél „Megnézem” van az „Elküldöm” helyett', (await page.locator('[data-testid=ov-item]:has-text("– külön jóváhagyás") [data-testid=ov-ok]').count()) === 0 && (await vc.count()) >= Math.min(riskyCards, 1), String(riskyCards));
+      await page.locator('[data-testid=ov-item]:has([data-testid=ov-ok]) [data-testid=ov-rewrite]').first().click();
+      await page.waitForSelector('[data-testid=draft-body]', { timeout: 10000 }).catch(() => null); await page.waitForTimeout(900);
+      check('Ma: „Átírom” → a levél szövege a képernyőn van', await page.evaluate(() => { const r = document.getElementById('body')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight * 0.7; }));
+      await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ov-item]');
       const lines = await page.locator('[data-testid=ov-item] [data-testid=decision-lines]').count();
       check('Ma: a nálad lévő levélkártya egyszerű (Miért te? + AI javaslat, Elküldöm / Átírom)', lines > 0
         && (await page.locator('[data-testid=ov-item]:has([data-testid=decision-lines]) [data-testid=ov-rewrite]').count()) === lines

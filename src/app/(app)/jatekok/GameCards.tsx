@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
-import { SwipeDecide } from '@/components/SwipeDecide';
+import { SwipeDecide, useSwipeDecide } from '@/components/SwipeDecide';
 import { api } from '@/components/api';
 import { stageText } from '@/lib/ps-subs';
 import type { GameCard, ScoutCard } from '@/lib/game-cards';
@@ -23,13 +23,15 @@ const Src = ({ f }: { f: { url: string; quote: string } }) => <> (<a className="
 
 /**
  * Projektkereső (Dani 2026-12-17): Projekt-pont (100; külön pontozás, a hiányzó adat 0), alatta a Publisher Score első szűrése („szerzett / 60”), potenciál-mondat, fejlesztő és kiadó külön,
- * forrás-linkek; Érdekel / Nem érdekel – módosítható, levelet nem ír és nem küld. Minden állítás forrással (az app szó szerint ellenőrizte).
+ * forrás-linkek; Érdekel / Nem érdekel – módosítható, adminnál az „Érdekel” a megkereső levelet is kéri a Claude-tól. Minden állítás forrással (az app szó szerint ellenőrizte).
  */
 function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: ScoutCard; canDecide: boolean; canOutreach: boolean }) {
   const router = useRouter();
+  const swipe = useSwipeDecide();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const decide = async (decision: 'erdekel' | 'nem_erdekel' | null) => {
+    if (decision && swipe) return swipe(decision);   // ugyanaz, mint a húzás: adminnál az „Érdekel” levelet is kér, és visszavonható
     setBusy(true); setMsg('');
     const r = await api(`/api/games/${gameId}/scout`, 'POST', { decision });
     setBusy(false);
