@@ -39,7 +39,7 @@ describe('Menjünk tovább? (csak a Publisher Score-ból és az emberi döntésb
     expect(goFurther(null, null)).toEqual({ tone: 'muted', text: 'Még nincs Publisher Score – nem dönthető el.' });
     expect(goFurther({ prescreen: 'nem_ment_at', stage: { ...ST1, stageMin: 20, stageMax: 30 } }, null).text).toBe('Javaslat: nem – nem érte el a küszöböt (Első szűrés: 25 / 83, küszöb 40).');
     expect(goFurther({ prescreen: 'adat_kell', stage: null }, null).text).toBe('Még nem dönthető el – több adat kell.');
-    expect(goFurther({ prescreen: 'atment', stage: ST1 }, null).text).toMatch(/^Javaslat: igen, tovább – a félúti ellenőrzéshez a játék kipróbálása \(QA\) kell \(Első szűrés: 44 \/ 83/);
+    expect(goFurther({ prescreen: 'atment', stage: ST1 }, null).text).toMatch(/^Javaslat: igen, tovább – a félúti ellenőrzéshez teszt kell \(Első szűrés: 44 \/ 83/);
     expect(goFurther({ prescreen: 'atment', stage: { stage: 2, stageMin: 62, stageMax: 70, available: 97, threshold: 60 } }, null).text).toMatch(/végső kapuhoz/);
     expect(goFurther({ prescreen: 'atment', stage: { stage: 3, stageMin: 82, stageMax: 82, available: 100, threshold: 80 } }, null).text).toMatch(/végső kapun átment/);
   });

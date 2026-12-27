@@ -2,14 +2,14 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { FeaturedGame, FeaturedVideo } from '@/lib/featured';
-import { needsProof, PROOF_TEXT, stageText } from '@/lib/ps-subs';
+import { needsProof, PROOF_TEXT, screenName, stageText } from '@/lib/ps-subs';
 import { LEAD_HINT, LeadSwipe } from './LeadSwipe';
 
 /** Kiemelt játékok a Publisher Score alapján (Dani 2026-12-16): legjobb 5 + „Összes játék”; a videó hang nélkül, magától indul, amikor a kártya látszik. */
 const PRE: Record<FeaturedGame['prescreen'], { t: string; cls: string }> = {
-  atment: { t: 'Előszűrés: átment', cls: 'b-ok' },
-  adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn' },
-  nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad' },
+  atment: { t: 'átment', cls: 'b-ok' },
+  adat_kell: { t: 'adat kell', cls: 'b-warn' },
+  nem_ment_at: { t: 'nem ment át', cls: 'b-bad' },
 };
 /** egy szám (Dani 2026-12-16): a várható pont – a hiányzó részpont átlagosnak számít */
 export const scoreBand = (g: Pick<FeaturedGame, 'score'>) => `${g.score}`;
@@ -185,7 +185,7 @@ function Card({ g, open }: { g: FeaturedGame; /** a kártyára koppintva ide vis
         {g.stage && g.stage.stage < 3 && <div className="tiny muted" data-testid="featured-stage" title="A döntés ennek a lépésnek a pontjaiból számol (a még nem mérhető szempontok nélkül).">{stageText(g.stage)}</div>}
         {needsProof(g.stage) && <div className="tiny" data-testid="needs-proof">🎬 {PROOF_TEXT}</div>}
         <div className="chips2">
-          <span className={`chip2 ${PRE[g.prescreen].cls}`} data-testid="featured-prescreen">{PRE[g.prescreen].t}</span>
+          <span className={`chip2 ${PRE[g.prescreen].cls}`} data-testid="featured-prescreen">{screenName(g.stage)}: {PRE[g.prescreen].t}</span>
           <span className="chip2" title="Adatbizalom: mennyi a szempontok mögött az ellenőrzött adat">Adatbizalom: {g.trust}%</span>
           {g.genres.map((x) => <span key={x} className="chip2">{x}</span>)}
           {g.price && <span className="chip2">{g.price}</span>}
@@ -211,7 +211,7 @@ export function FeaturedGames({ items, total, canChoose = false }: { items: Feat
       <div className="feat" data-testid="featured">
         {items.map((g) => <Card key={g.threadId} g={g} open={canChoose ? `/ma/lehetosegek?j=${g.threadId}` : undefined} />)}
         <Link href="/ma/lehetosegek" className="fcard fall" data-testid="featured-all"><b style={{ fontSize: 18 }}>Összes játék ({total})</b>
-          <span className="small muted">pontszám szerint, az előszűrésen elbukottak a lista végén</span></Link>
+          <span className="small muted">pontszám szerint, az első szűrésen elbukottak a lista végén</span></Link>
       </div>
     </>
   );

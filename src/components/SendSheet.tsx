@@ -15,7 +15,7 @@ const MARK_COPY: Record<string, string> = { cc: 'másolatban (CC)', bcc: 'titkos
 export type Outcome = { ok: boolean; status: string; code?: string; message: string; jobId?: string; draftId: string };
 
 const REASON: Record<string, string> = {
-  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
+  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a levelezésben)',
   frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',

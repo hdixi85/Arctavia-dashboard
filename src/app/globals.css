@@ -656,3 +656,13 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 .fopen { position: absolute; inset: 0; z-index: 1; }
 .rbox .fplay { z-index: 3; }
 .p-video { position: relative; z-index: 1; margin-top: 10px; }
+
+/* „Következő lépés” a játéknál + „Még rád vár” a Ma oldalon (UX, Dani 2026-12-27) */
+.nextstep.inline { border-width: 1px 0 0; border-radius: 0; padding: 8px 0 0; }
+.steps { list-style: none; display: flex; gap: 6px; margin: 0; padding: 0; }
+.steps li { flex: 1; font-size: 12px; color: var(--muted); border-top: 3px solid var(--line); padding-top: 4px; }
+.steps li.done { border-color: var(--ok); }
+.steps li.on { border-color: var(--cta); color: var(--fg); font-weight: 700; }
+.waitline a { display: flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; color: inherit; border-top: 1px solid var(--line); }
+.waitline a:first-of-type { border-top: 0; }
+#dontes, #atnezes, #javasolt, #penzugy { scroll-margin-top: 110px; }

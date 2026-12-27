@@ -26,7 +26,7 @@ export function DiscoveryForm({ keys, canStart, active, quota }: { keys: { youtu
       <summary className="small"><b>Mély felderítés – hivatalos API, ingyenes</b> <span className="tiny muted">(YouTube {keys.youtube ? '✓' : '– kulcs még nincs'} · Twitch {keys.twitch ? '✓' : '– kulcs még nincs'})</span></summary>
       <div className="tiny muted">Az app maga gyűjt jelölteket a YouTube és a Twitch hivatalos API-jával – AI és költség nélkül. YouTube: a kulcsszavakra az utolsó 90 nap videói; csak az a csatorna kerül be,
         amelynek videócíme a célhardverre utal. Twitch: a megadott játékkategóriák elmúlt havi legnézettebb VOD-jai és élő adásai. Utána hivatalos követő- és nézettségmérés,
-        rangsor csatornánként, a legjobbak az Influencer-adatbázisba. Senkit nem keres meg. TikTok / Instagram / X-profiloknál a YouTube-csatornát is megkeresi (kereszthivatkozás) –
+        rangsor csatornánként, a legjobbak a Creator-adatbázisba. Senkit nem keres meg. TikTok / Instagram / X-profiloknál a YouTube-csatornát is megkeresi (kereszthivatkozás) –
         „megerősített” csak akkor, ha a YouTube-csatorna leírása a profilra hivatkozik.</div>
       <div className="tiny" data-testid="disc-quota">Mai YouTube-keret (csendes-óceáni nap): keresés {quota.searches} / {quota.limits.searches} · mérés {quota.units} / {quota.limits.units} egység · kereszthivatkozás {quota.xrefUnits} / {quota.limits.xref} egység</div>
       {active && <div className="alert info small" data-testid="disc-active">Fut egy felderítés ({HARDWARE_LABEL[active.hardware as Hardware] ?? active.hardware}) – <Link className="lnk" href={`/kreatorok/kereses/${active.id}`}>állapot ›</Link></div>}

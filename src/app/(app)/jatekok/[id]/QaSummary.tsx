@@ -11,7 +11,7 @@ export function QaSummary({ gameId, qa }: { gameId: string; qa: GameQa }) {
         {qa.reports.length === 0 ? <div className="muted" data-testid="game-qa-empty">Még nincs beküldött tesztelői értékelés.{qa.open ? ` Folyamatban: ${qa.open} feladat.` : ''}</div> : <>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <b style={{ fontSize: 20 }} data-testid="game-qa-median">{qa.scoreMedian}<span className="tiny muted">/100</span></b>
-            <span className="tiny muted">medián QA-pont, {qa.reports.length} értékelésből{qa.reports.length > 1 ? ` (átlag: ${qa.scoreMean})` : ''}{qa.open ? ` · folyamatban: ${qa.open}` : ''}</span>
+            <span className="tiny muted">medián tesztpont, {qa.reports.length} értékelésből{qa.reports.length > 1 ? ` (átlag: ${qa.scoreMean})` : ''}{qa.open ? ` · folyamatban: ${qa.open}` : ''}</span>
             {qa.critical > 0 && <span className="badge b-bad" data-testid="game-qa-critical">Kritikus hiba: {qa.critical}</span>}
           </div>
           {qa.dims.map((d) => (

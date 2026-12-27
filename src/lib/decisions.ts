@@ -33,7 +33,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   spam_gyanu: 'Spam-gyanú',
   szabaly_utkozes: 'Két szabály ellentmond egymásnak',
   lezaras_feltetel: 'Lezárás – a feltételei nem teljesülnek',
-  nincs_elutasitasi_alap: 'Elutasítás, de az előszűrés nem bukott el biztosan',
+  nincs_elutasitasi_alap: 'Elutasítás, de az első szűrés nem bukott el biztosan',
   build_elobb_feltetel: 'Van Steam- / Quest-build, vagy már kétszer kértük – te döntesz',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
