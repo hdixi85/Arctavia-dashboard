@@ -19,9 +19,9 @@ const D = '2026-12-22';
 const vals = (t: string) => Object.fromEntries(Object.entries(parseNote(t, D).answers).map(([k, v]) => [k, v!.value]));
 
 describe('a válasz beolvasása: csak az egyértelmű', () => {
-  it('pont: egész 1–10; tört, tartomány, mértékegység, 11 nem pont', () => {
+  it('pont: egész 0–10 (0 = játszhatatlan); tört, tartomány, mértékegység, 11 nem pont', () => {
     for (const [s, n] of [['8', 8], ['10', 10], ['8/10', 8], ['8 / 10', 8], ['7 pont', 7], ['8 - mert jó', 8], ['8, de néha akad', 8], ['8 mert jó', 8], ['9.', 9]] as const) expect(parseScore(s), s).toBe(n);
-    for (const s of ['7,5', '7.5', '8-9', '8–9', '3 perc után összeomlik', '11', '0', '100', 'nyolc', '', '8/5', '3 pontos hiba']) expect(parseScore(s), s).toBeNull();
+    for (const s of ['7,5', '7.5', '8-9', '8–9', '3 perc után összeomlik', '11', '0,5', '100', 'nyolc', '', '8/5', '3 pontos hiba']) expect(parseScore(s), s).toBeNull();
   });
   it('játékidő és dátum', () => {
     for (const [s, n] of [['40', 40], ['40 perc', 40], ['kb. 45 perc', 45], ['1,5 óra', 90], ['1 óra 20 perc', 80], ['2 óra', 120]] as const) expect(parseMinutes(s), s).toBe(n);

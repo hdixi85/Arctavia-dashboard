@@ -7,7 +7,7 @@ import { createAssignment, myAssignments, qaInbox } from '@/lib/qa';
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const Create = z.object({
   gameId: z.string().uuid(), testerId: z.string().uuid(), dueOn: day.nullable().optional(), platform: z.string().max(40).default(''),
-  build: z.string().max(120).default(''), buildUrl: z.string().max(500).default(''), brief: z.string().max(4000).default(''), retestOf: z.string().uuid().nullable().optional(),
+  build: z.string().max(120).default(''), buildUrl: z.string().max(500).default(''), brief: z.string().max(4000).default(''), retestOf: z.string().uuid().nullable().optional(), hasStory: z.boolean().optional(),
 });
 
 /** QA-beérkező (Admin/Csapattag) vagy a tesztelő saját feladatai. */

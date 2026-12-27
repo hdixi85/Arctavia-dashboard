@@ -29,7 +29,7 @@ type WaitingItem = import('@/lib/waiting').WaitingItem;
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ waitingItems = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { waitingItems?: WaitingItem[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -97,6 +97,12 @@ export function OverviewBoard({ waitingItems = [], data, briefing, syncState, ev
       {syncState && <SyncStatusLine s={syncState} busy={syncing} onRefresh={sync} />}
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
+
+      {doneTests.length > 0 && <div className="card small waitline" data-testid="ma-tests">
+        <Link href="/teszteles#atnezes" data-testid="waiting-teszt_atnezes"><b>{doneTests.length}</b><b>kész teszt – nézd át</b><span className="spacer" /><span aria-hidden>›</span></Link>
+        {doneTests.slice(0, 3).map((t) => <Link key={t.id} href={`/teszteles/${t.id}`} data-testid="ma-test"><span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{t.game} <span className="muted">– {t.tester}</span></span>
+          {t.critical && <span className="badge b-bad">Kritikus hiba</span>}<span className="badge b-info">{t.score}/100</span></Link>)}
+      </div>}
 
       <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>
       {k.projectDecisions > 0 && <Link href="/ma/lista/dontes" className="card small row dlink" data-testid="ov-project-decisions"><span><b>{k.projectDecisions} projekt-döntés</b> <span className="muted">– a többi {k.decisions - k.projectDecisions} levél itt lent</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}

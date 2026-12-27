@@ -2549,7 +2549,20 @@ try {
     check('tesztelő: a feladat tetején a játék bemutatása (videó vagy jelzés)', await p4.isVisible('[data-testid=qa-game-intro]') && (await p4.isVisible('[data-testid=qa-game-intro] [data-testid=thread-video]') || await p4.isVisible('[data-testid=qa-game-intro] [data-testid=no-video]')));
     check('mobilon nincs vízszintes túlcsordulás (tesztelő űrlap)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await p4.screenshot({ path: `${SHOTS}/71-teszteles-urlap.png`, fullPage: true });
-    check('beküldés gomb csak a „ténylegesen játszottam” megerősítés után aktív', await p4.isDisabled('[data-testid=qa-submit]'));
+    await p4.selectOption('[data-testid=qa-f-s_vr]', ''); await p4.locator('[data-testid=qa-submit]').dispatchEvent('click');
+    await p4.waitForSelector('[data-testid=qa-submit-errors]', { timeout: 5000 }).catch(() => null);
+    { const et = (await p4.textContent('[data-testid=qa-submit-errors]').catch(() => '')) ?? '';
+      check('hiányos beküldés: a gomb felett kiírja, mi hiányzik; megerősítés nélkül nem megy el', et.includes('Még nem ment el') && et.includes('VR-mechanika') && et.includes('ténylegesen játszottál') && (await one(`SELECT count(*)::int AS n FROM qa_reports WHERE assignment_id = $1`, [asg])).n === 0, et);
+      await p4.locator('[data-testid=qa-submit-errors]').scrollIntoViewIfNeeded(); await p4.screenshot({ path: `${SHOTS}/129-hianyzik.png` }); }
+    await p4.selectOption('[data-testid=qa-f-s_vr]', '9');
+    // értesítések az aloldalon és a főoldalon: a lap az egész képernyőt takarja, felette nincs más
+    for (const [path, nm] of [['/teszteles/' + asg, 'aloldal'], ['/teszteles', 'főoldal']]) {
+      const pb = await p4.context().newPage(); await pb.goto(BASE + path); await pb.waitForSelector('[data-testid=bell]');
+      await pb.evaluate(() => window.scrollTo(0, 0)); await pb.click('[data-testid=bell]'); await pb.waitForSelector('[role=dialog][aria-label="Értesítések"] a.card', { timeout: 8000 }).catch(() => null);
+      const okBell = await pb.evaluate(() => { const bg = document.querySelector('.sheet-bg').getBoundingClientRect(); const sh = document.querySelector('.sheet'); const r = sh.getBoundingClientRect(); let ok = bg.height >= innerHeight - 1 && r.height > 120 && r.bottom <= innerHeight + 1;
+        for (let y = Math.max(r.top, 0) + 12; y < innerHeight - 4; y += 24) for (const x of [30, innerWidth / 2, innerWidth - 30]) if (!sh.contains(document.elementFromPoint(x, y))) ok = false; return ok; });
+      check(`Értesítések (${nm}): a lap teljesen látszik, az oldal tartalma nem csúszik rá`, okBell); await pb.screenshot({ path: `${SHOTS}/129-ertesitesek-${nm}.png` }); await pb.close();
+    }
     await p4.check('[data-testid=qa-f-confirmed]');
     await p4.locator('[data-testid=qa-submit]').dispatchEvent('click');
     await p4.waitForSelector('[data-testid=qa-report]', { timeout: 10000 }).catch(() => null);
@@ -4007,11 +4020,12 @@ try {
     await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
       VALUES ($1, $2, $3, 8,8,8,8,8,8,8, 'a', 'b', 'c', 'd', 'e', 'Quest 3', 40, '1.0', current_date, true, false) RETURNING 1`, [ua.id, ug.id, ua.tester_id]);
     await one(`UPDATE qa_assignments SET status = 'submitted', submitted_at = now() WHERE id = $1 RETURNING 1`, [ua.id]);
-    await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ma-waiting]', { timeout: 10000 }).catch(() => null);
+    await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ma-tests]', { timeout: 10000 }).catch(() => null);
     const nSub = (await one(`SELECT count(*)::int AS n FROM qa_assignments WHERE status = 'submitted'`)).n;
-    check('Ma: „Még rád vár” – beküldött teszt átnézésre, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && await noOverflow());
-    await mid('[data-testid=ma-waiting]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
+    check('Ma: „kész teszt – nézd át”, névvel és ponttal, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && ((await page.textContent('[data-testid=ma-tests]')) ?? '').includes('80/100') && await noOverflow());
+    await mid('[data-testid=ma-tests]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
     await page.click('[data-testid=waiting-teszt_atnezes]'); await page.waitForURL('**/teszteles#atnezes'); await page.waitForSelector('#atnezes ~ [data-testid=qa-item]', { timeout: 10000 }).catch(() => null);
+    await page.locator('[data-testid=qa-results]').screenshot({ path: `${SHOTS}/129-kesz-tesztek.png` }).catch(() => null);
     check('Ma → Tesztelés: annyi átnézendő teszt van, amennyit a sor ír', await page.locator('#atnezes ~ [data-testid=qa-item]').count() === nSub, String(nSub));
     check('Következő lépés: teszt átnézése', await step('atnezes'));
     await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles/${ua.id}`);

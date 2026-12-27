@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CURRENT_ROUND } from './qa-round';
 import { audit } from './audit';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
@@ -668,7 +669,7 @@ export async function qaFor(gameId: string | null) {
   const r = await q1<{ n: number; med: number | null; critical: number }>(
     `SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY x.s) AS med, count(*) FILTER (WHERE x.critical)::int AS critical
        FROM (SELECT round((r.s_gameplay + r.s_visual + r.s_technical + r.s_vr + r.s_unique + r.s_replay + r.s_commercial) / 7.0 * 10) AS s, r.critical
-               FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = $1 AND a.status IN ('submitted', 'reviewed')) x`, [gameId]);
+               FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = $1 AND ${CURRENT_ROUND}) x`, [gameId]);
   return { reports: r?.n ?? 0, scoreMedian: r?.med === null || r?.med === undefined ? null : Number(r.med), critical: r?.critical ?? 0 };
 }
 /** A játék pénzügyi számítása (3 forgatókönyv): Arctavia-profit forgatókönyvenként; hiányos / hibás bemenetnél null. */

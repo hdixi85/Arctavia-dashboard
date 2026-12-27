@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { InstantResult } from '@/lib/qa-instant';
+import { Toggle } from '@/components/Toggle';
 import { GamePicker, type PickGame } from './GamePicker';
 import { instantText } from './instant-text';
 
@@ -15,15 +16,15 @@ export function QaNew({ testers, games, preset }: { testers: Tester[]; games: Pi
   const own = testers.filter((t) => t.role === 'tesztelo');
   const defTester = own.length === 1 ? own[0].id : '';                 // egyetlen tesztelőnél nem kell választani
   const urlOf = (id: string) => games.find((g) => g.id === id)?.url ?? '';
-  const [v, setV] = useState({ gameId: preset.gameId ?? '', testerId: preset.testerId ?? defTester, dueOn: '', platform: '', build: '', buildUrl: urlOf(preset.gameId ?? ''), brief: '' });
+  const [v, setV] = useState({ gameId: preset.gameId ?? '', testerId: preset.testerId ?? defTester, dueOn: '', platform: '', build: '', buildUrl: urlOf(preset.gameId ?? ''), brief: '', hasStory: false });
   const pick = (id: string) => setV({ ...v, gameId: id, buildUrl: !v.buildUrl || v.buildUrl === urlOf(v.gameId) ? urlOf(id) : v.buildUrl });
   const create = async () => {
     setBusy(true);
-    const r = await api<{ error?: string; dueOn?: string; instant?: InstantResult }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf });
+    const r = await api<{ error?: string; dueOn?: string; instant?: InstantResult }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf, hasStory: v.hasStory || (preset.retestOf ? undefined : false) });
     setBusy(false);
     if (r.ok) {
       setMsg(`Kiosztva: ${games.find((g) => g.id === v.gameId)?.name ?? 'játék'} → ${testers.find((t) => t.id === v.testerId)?.name ?? ''}, határidő: ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}`);
-      setV({ gameId: '', testerId: defTester, dueOn: '', platform: '', build: '', buildUrl: '', brief: '' });
+      setV({ gameId: '', testerId: defTester, dueOn: '', platform: '', build: '', buildUrl: '', brief: '', hasStory: false });
       router.refresh();
     } else setMsg(r.data?.error ?? 'Nem sikerült.');
   };
@@ -37,6 +38,7 @@ export function QaNew({ testers, games, preset }: { testers: Tester[]; games: Pi
           <label className="field"><span className="lbl">Ki tesztelje?</span>
             <select value={v.testerId} onChange={(e) => setV({ ...v, testerId: e.target.value })} data-testid="qa-new-tester"><option value="">– válassz –</option>{testers.map((t) => <option key={t.id} value={t.id}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</option>)}</select></label>
           {!own.length && <div className="tiny muted">Még nincs Tesztelő fiók: Csapat → Új ember meghívása → szerep: Tesztelő.</div>}
+          <Toggle on={v.hasStory} onChange={(on) => setV({ ...v, hasStory: on })} label="Van története a játéknak" note="Bekapcsolva a tesztelő a történetet is pontozza." testid="qa-new-story" />
           <details data-testid="qa-new-more"><summary className="small">Részletek (nem kötelező): határidő, build, leírás</summary>
             <div className="stack" style={{ gap: 8, marginTop: 8 }}>
               <div className="row" style={{ gap: 6 }}>

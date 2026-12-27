@@ -16,7 +16,8 @@ import { audit } from './audit';
 import { q, q1 } from './db';
 import { legalTerms, moneyOffer } from './draft-tags';
 import { CLEAR_PENDING } from './inbox';
-import { DIMENSIONS, type DimKey } from './qa-dims';
+import { DIMENSIONS, STORY, type DimKey } from './qa-dims';
+import { CURRENT_ROUND } from './qa-round';
 import { DIVERGENCE_POINTS } from './qa';
 import { isStopped } from './stops';
 import { quoteFound } from './tracking';
@@ -30,9 +31,9 @@ export const FEEDBACK_BLOCK_LABEL: Record<FeedbackBlock, string> = {
   kell: '„Kell” döntés van a játékra',
 };
 
-type Report = Record<DimKey, number> & { id: string; critical: boolean; strengths: string; weaknesses: string; bugs: string; suggestions: string; overall: string;
+type Report = Record<DimKey, number> & { s_story: number | null; id: string; critical: boolean; strengths: string; weaknesses: string; bugs: string; suggestions: string; overall: string;
   device: string; playtime_min: number; build: string; created_at: string };
-const ROUND = `a.status IN ('submitted', 'reviewed')`;
+const ROUND = CURRENT_ROUND;
 
 /** A játék jelenlegi tesztköre: a beküldött / átnézett értékelések (az újratesztre küldött és a visszavont kimarad). */
 async function roundReports(gameId: string): Promise<Report[]> {
@@ -74,7 +75,7 @@ export async function qaSummariesPending(limit = QA_SUMMARY_MAX_GAMES) {
       critical: reps.filter((r) => r.critical).length, divergent: divergent(reps),
       reports: reps.map((r) => ({
         reportId: r.id, critical: r.critical, device: r.device, playtimeMin: r.playtime_min, build: r.build,
-        scores: Object.fromEntries(DIMENSIONS.map((d) => [d.label, r[d.key]])),
+        scores: Object.fromEntries([...DIMENSIONS.map((d) => [d.label, r[d.key]]), ...(r.s_story !== null ? [[STORY.label, r.s_story]] : [])]),
         texts: { strengths: r.strengths, weaknesses: r.weaknesses, bugs: r.bugs, suggestions: r.suggestions, overall: r.overall },
       })),
     });
