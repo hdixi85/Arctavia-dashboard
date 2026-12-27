@@ -3494,6 +3494,15 @@ try {
     await page.reload();
     await page.waitForSelector('[data-testid=auto-item]:has-text("Próbaüzem")');
     check('önállóság: nincs vízszintes túlcsordulás', await noOverflow());
+    // Dani 2026-12-27: mennyi levél megy ki magától – hányadik levelünk szerint, időszak-választóval
+    await page.click('[data-testid=share-all]');
+    const sum = await page.textContent('[data-testid=share-sum]');
+    const ords = await page.$$eval('[data-testid=share-ordinal] tbody tr', (r) => r.map((x) => Number(x.children[1].textContent)));
+    check('kimutatás: a sorszám szerinti sorok összege = az összes levél', ords.length > 0 && ords.reduce((x, y) => x + y, 0) === Number(sum.match(/(\d+) levélből/)?.[1]), `${sum} | ${ords}`);
+    await page.click('[data-testid=auto-share] details summary');
+    check('kimutatás: nincs vízszintes túlcsordulás, a táblázat elfér a kártyán', await noOverflow()
+      && await page.$eval('[data-testid=auto-share]', (c) => [...c.querySelectorAll('table')].every((t) => t.getBoundingClientRect().right <= c.getBoundingClientRect().right + 1)));
+    await (await page.$('[data-testid=auto-share]')).screenshot({ path: `${SHOTS}/127-mennyi-megy-magatol.png` });
     await page.screenshot({ path: `${SHOTS}/104-onallo-valaszolas.png`, fullPage: true });
     await page.click('[data-testid=cat-store_link] [data-testid=cat-pause]');
     await page.waitForSelector('[data-testid=cat-store_link][data-mode=jovahagyas]');

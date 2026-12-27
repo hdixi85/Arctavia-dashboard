@@ -1564,7 +1564,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
 
-## 116. Kapott promókód felismerése – munkaágon, még nem élesítve (2026-12-26)
+## 116. Kapott promókód felismerése – élesben, PR #146 (2026-12-26)
 - Dani (Minta Stúdió, képernyőkép): „kaptunk promo kodot de megis qest buildet kerunk pedig anelkul is jatszhatnank csak a koddal ez igy egy kicsit osszekeverheto”.
 - **Ok:** az app csak a több kötőjeles Steam- / Quest-kulcsokat ismerte fel; a „Meta Store promo code …” formát nem. A Claude ezért úgy tudta, nincs mit kipróbálni, a kód pedig a kulcstárba sem került be, és kitakarva sem volt.
 - **Javítás:** névvel megadott kód bármilyen alakban (`labelledCodes` a `keys.ts`-ben; webshop-kedvezmény, belépési kód nem); a pendingben `receivedKeys` (platform + szövegkörnyezet, a kód nélkül) + utasítás; az app visszadobja azt a választ, amely buildet kér, de a kapott kódot nem említi (`ignoresReceivedKey`); a kód a kulcstárba kerül és tesztjavaslat lesz belőle.
@@ -1581,3 +1581,11 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Átírom”** a levél szövegéhez visz (`#valasz`).
 - **Sikeres küldés után** az ablak magától bezárul, „Elküldve” felirat (`src/components/Flash.tsx`), a levél oldaláról vissza a listára. Hibánál és bizonytalan eredménynél az ablak nyitva marad.
 - Migráció nincs. vitest 1358/1358, e2e 950/950. Valódi iPhone-on még nincs kipróbálva.
+
+## 117. Mennyi levél megy ki magától? – munkaágon, még nem élesítve (2026-12-27)
+- Dani (az állapotlista-szálon át): „Ellenorizd le a levelezest hogy mennyire automatikus (csinalj egy tablazatot. 1 levelbol mennyi automatikus 2. Levelbol 3. Bol stb...)” → „Igen, add át a hibajavító szálnak”.
+- Levelek → Önállóság: táblázat hányadik levelünk / válasz–emlékeztető / téma szerint, 7 nap / 30 nap / összes; összes · magától · ti küldtétek · átírva (`src/lib/auto-share.ts`, `AutoShareCard.tsx`).
+- A sorszámot a Gmailből küldött levél is foglalja, de a százalékba csak az appból küldött számít. Külön sorban: megkeresés (még nem írt a partner), nem az appból küldött, belső továbbítás, próbaüzem.
+- „Miért nektek kellett elküldeni?”: migráció 127 (`send_approvals.block_reasons`), a jóváhagyás pillanatában mentve (`blockReasonsAtApproval`); a régi leveleknél „nincs adat” (nem találjuk ki utólag).
+- Csak olvasó végpont darabszámokkal, név és szöveg nélkül: `GET /api/ingest/auto-share`. A küldés szabálya nem változott.
+- Ellenőrzés: vitest 1366/1366, e2e 952/952 (`tests/auto-share.test.ts`). Kép: `kepernyokepek-hibajavitas-1227/` (kitalált adat).
