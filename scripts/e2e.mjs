@@ -761,7 +761,7 @@ try {
     await page.reload();
     await page.waitForSelector('[data-testid=featured-card]', { timeout: 10000 }).catch(() => null);
     const fcText = (await page.textContent('[data-testid=featured-card] >> nth=0').catch(() => '')) ?? '';
-    check('Ma: kiemelt kártya a Publisher Score-ral (egy szám: 66–82 → 74), előszűréssel, erősséggel és kockázattal', fcText.includes('E2E Kiemelt Játék') && fcText.includes('74/100') && !fcText.includes('66–82') && fcText.includes('Előszűrés: átment')
+    check('Ma: kiemelt kártya a Publisher Score-ral (egy szám: 66–82 → 74), előszűréssel, erősséggel és kockázattal', fcText.includes('E2E Kiemelt Játék') && fcText.includes('74/100') && !fcText.includes('66–82') && fcText.includes('Első szűrés: átment')
       && fcText.includes('Erős VR-mechanika') && fcText.includes('Kicsi a csapat'), fcText.slice(0, 200));
     check('Ma: az előszűrésen elbukott játék nem kiemelt', !((await page.textContent('[data-testid=featured]')) ?? '').includes('E2E Elbukott Játék'));
     const allCard = (await page.textContent('[data-testid=featured-all]').catch(() => '')) ?? '';
@@ -897,7 +897,7 @@ try {
       await page.goto(`${BASE}/ma/lehetosegek?j=${evThread.id}`);
       await page.waitForSelector('[data-testid=needs-proof]', { timeout: 10000 }).catch(() => null);
       const card = ((await page.textContent('[data-testid=featured-deck]').catch(() => '')) ?? '');
-      check('Kiemelt (megnyitva): kiírja, hogy videó vagy build kell; „adat kell”', card.includes('Nincs gameplay-videó és kipróbálható build') && card.includes('57 / 79, küszöb 50') && card.includes('Előszűrés: adat kell'), card.slice(0, 300));
+      check('Kiemelt (megnyitva): kiírja, hogy videó vagy build kell; „adat kell”', card.includes('Nincs gameplay-videó és kipróbálható build') && card.includes('57 / 79, küszöb 50') && card.includes('Első szűrés: adat kell'), card.slice(0, 300));
       const gap = await page.evaluate(() => { const m = document.querySelector('[data-testid=featured-deck] .fimg[data-empty] > .tiny'), b = document.querySelector('[data-testid=featured-deck] [data-testid=featured-platform]');
         return m && b ? m.getBoundingClientRect().top - b.getBoundingClientRect().bottom : null; });
       check('Kép nélküli kártya: a „nincs kép” felirat nem takarja a PC / VR jelvényt', gap !== null && gap >= 0, String(gap));
@@ -1073,7 +1073,7 @@ try {
   check('adatlap: adat forrással és idézettel (a pitch deckből, ÁLLÍTÁS)', facts.includes('12,400') && facts.includes('ÁLLÍTÁS') && facts.includes('pitch deck') && facts.includes('Wishlists'), facts.slice(0, 160));
   // Dani 2026-12-16: a régi ötrészes pontszám helyett a Publisher Score (amíg nincs: „még nincs”)
   const gsText = (await page.textContent('[data-testid=game-score]')) ?? '';
-  check('adatlap: Publisher Score (a régi ötrészes pont nem látszik)', (await page.locator('[data-testid=score-part]').count()) === 0 && gsText.includes('PS: vár') && gsText.includes('Claude a következő futáskor'), gsText.slice(0, 160));
+  check('adatlap: Publisher Score (a régi ötrészes pont nem látszik)', (await page.locator('[data-testid=score-part]').count()) === 0 && gsText.includes('Pontozásra vár') && gsText.includes('Claude a következő futáskor'), gsText.slice(0, 160));
   check('adatlap: idővonal és állapot', await page.isVisible('[data-testid=game-timeline] >> text=Első megkeresés') && await page.isVisible('[data-testid=game-stage]'));
   check('mobilon nincs vízszintes túlcsordulás (adatlap)', await noOverflow());
   await page.screenshot({ path: `${SHOTS}/p16-jatek-adatlap.png`, fullPage: true });
@@ -1955,7 +1955,7 @@ try {
   check('tiltólistás creator nem jelenik meg', !(await page.isVisible('[data-testid=creator-card] >> text=Big Gamer')));
   {
     const rt = (await page.textContent('[data-testid=creator-refresh]').catch(() => '')) ?? '';
-    check('creatorlista: havi frissítés jelezve + „Kreatorlista frissítése” gomb (kulcs nélkül tiltva)', rt.includes('magától havonta egyszer') && rt.includes('Kreatorlista frissítése') && (!!process.env.YOUTUBE_API_KEY || rt.includes('YouTube-kulcs nélkül nem fut'))
+    check('creatorlista: havi frissítés jelezve + „Creator-lista frissítése” gomb (kulcs nélkül tiltva)', rt.includes('magától havonta egyszer') && rt.includes('Creator-lista frissítése') && (!!process.env.YOUTUBE_API_KEY || rt.includes('YouTube-kulcs nélkül nem fut'))
       && (await page.isDisabled('[data-testid=creator-refresh-btn]')) === !process.env.YOUTUBE_API_KEY, rt);
     const r = await page.request.post(BASE + '/api/creators/refresh', { data: {} });
     check('kézi frissítés kulcs nélkül: elutasítva (400)', process.env.YOUTUBE_API_KEY ? true : r.status() === 400, String(r.status()));
@@ -2063,6 +2063,8 @@ try {
   check('kontakt nélkül: kézi átvétel', await page.isVisible('[data-testid=outreach-card]:has-text("Quest Queen") [data-testid=outreach-status]:has-text("Kézi átvétel")'));
   const biz = page.locator('[data-testid=outreach-card]:has-text("VR Biz")');
   check('előnézet: feladó, címzett, tárgy', ((await biz.locator('[data-testid=outreach-preview]').textContent()) ?? '').includes('biz@vrbiz.example') && (await biz.locator('[data-testid=outreach-subject]').inputValue()).includes('Glacier Run'));
+  check('creator-levél: egy fő gomb („Elküldöm”), a külön jóváhagyás a ⋯ alatt', await biz.locator('[data-testid=outreach-send-now]').count() === 1 && await biz.locator('[data-testid=outreach-approve]').count() === 0);
+  await biz.locator('[data-testid=outreach-more]').dispatchEvent('click');
   await biz.locator('[data-testid=outreach-approve]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-status]:has-text("Jóváhagyva")', { timeout: 10000 }).catch(() => null);
   check('jóváhagyás a megtekintett verzióra', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'jovahagyva' AND d.approved_version = 1`)));
@@ -2072,6 +2074,7 @@ try {
   await page.waitForTimeout(1200);
   check('módosítás után a jóváhagyás elvész (új verzió)', !!(await one(`SELECT 1 AS x FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE c.name = 'VR Biz' AND d.status = 'piszkozat' AND d.version = 2 AND d.approved_version IS NULL`)));
   check('előnézet: Márk másolatban (CC), levehető', (await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-cc]').inputValue()).includes('mark.ablonczy@arctavia.games'));
+  await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-more]').dispatchEvent('click');
   await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-approve]').dispatchEvent('click');
   await page.waitForSelector('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-send]', { timeout: 10000 }).catch(() => null);
   await page.locator('[data-testid=outreach-card]:has-text("VR Biz") [data-testid=outreach-send]').dispatchEvent('click');
@@ -3586,10 +3589,10 @@ try {
     await first.locator('[data-testid=suggestion-accept]').click();
     await page.waitForSelector('[data-testid=task-suggestion]:has-text("E2E: döntés a kiadásról")', { state: 'detached' });
     const todo = await one(`SELECT t.source, t.source_ref, u.email FROM todos t LEFT JOIN users u ON u.id = t.owner_id WHERE t.title = 'E2E: döntés a kiadásról' AND t.deleted_at IS NULL`);
-    check('Elfogadom → feladat Márknak, forrás: levél', todo?.source === 'level' && todo?.source_ref === th.id && todo?.email === 'mark.ablonczy@arctavia.games');
+    check('Kiosztom → feladat Márknak, forrás: levél', todo?.source === 'level' && todo?.source_ref === th.id && todo?.email === 'mark.ablonczy@arctavia.games');
     await page.locator('[data-testid=task-suggestion]:has-text("E2E: build kipróbálása") [data-testid=suggestion-reject]').click();
     await page.waitForSelector('[data-testid=task-suggestions]', { state: 'detached' });
-    check('Elvetem → nincs belőle feladat, a javaslat elvetve', !(await one(`SELECT 1 AS x FROM todos WHERE title = 'E2E: build kipróbálása'`))
+    check('Nem kell → nincs belőle feladat, a javaslat elvetve', !(await one(`SELECT 1 AS x FROM todos WHERE title = 'E2E: build kipróbálása'`))
       && (await one(`SELECT status FROM task_suggestions WHERE title = 'E2E: build kipróbálása'`))?.status === 'elvetve');
     await page.goto(BASE + '/feladatok?n=ember');
     check('a feladatnál link a levelezésre', await page.isVisible(`[data-testid=task-thread-link][href="/levelek/${th.id}"]`));
@@ -3827,7 +3830,7 @@ try {
     check('Publisher Score: az első szűrés küszöbe (45) alatt „nem ment át” (a legjobb eset sem éri el)', r.results?.[0]?.ok === true && r.results[0].prescreen === 'nem_ment_at' && r.results[0].scoreMin === 11.4, JSON.stringify(r));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=publisher-score]');
-    check('levél oldala: egy szám (11,4–58,4 → 35, egyszer kerekítve), előzetes, „Előszűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '35/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
+    check('levél oldala: egy szám (11,4–58,4 → 35, egyszer kerekítve), előzetes, „Első szűrés: nem ment át”, adatbizalom', (await page.textContent('[data-testid=ps-value]')).trim() === '35/100' && /nem ment át/.test(await page.textContent('[data-testid=ps-prescreen]'))
       && /Adatbizalom/.test(await page.textContent('[data-testid=ps-trust]')) && (await page.locator('[data-testid=ps-dim]').count()) === 8);
     check('a hiányzó szempont „nincs adat”, nem nulla', await page.isVisible('[data-testid=ps-dim]:has-text("Fejlesztőcsapat") :text("nincs adat")'));
     check('PS4: lépcső-sor egy számmal (első szűrés: 53 pont ismert a 79-ből, 11,4 / 53 × 79 = 17, nem VR-játék: küszöb 50) és részpontok (a platform a bolti adatból)', /Első szűrés: 17 \/ 79 pont, küszöb 50.*67%-ára van adat, ezekből arányosan.*Nem VR-játék: ezért 50 a küszöb/.test(await page.textContent('[data-testid=ps-stage]')) && !/11,4–/.test(await page.textContent('[data-testid=ps-stage]'))
@@ -3848,8 +3851,8 @@ try {
       && g.howTo?.some((x) => /peers/.test(x)) && g.howTo?.some((x) => /legfeljebb 7/.test(x)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-gate]');
-    check('PS2: végső kapu – játék-adatlap / teszt nélkül „Emberi teszt kell”, 8 kapupont', /Emberi teszt kell/.test(await page.textContent('[data-testid=ps-gate-status]'))
-      && (await page.locator('[data-testid=ps-gate-item]').count()) === 8 && (await page.locator('[data-testid=ps-gate-item][data-ok="0"]:has-text("emberi QA")').count()) === 1);
+    check('PS2: végső kapu – játék-adatlap / teszt nélkül „Teszt kell”, 8 kapupont', /Teszt kell/.test(await page.textContent('[data-testid=ps-gate-status]'))
+      && (await page.locator('[data-testid=ps-gate-item]').count()) === 8 && (await page.locator('[data-testid=ps-gate-item][data-ok="0"]:has-text("Beküldött teszt")').count()) === 1);
     check('PS2: „Kell” emberi teszt nélkül nem adható (a QA-kapu nem kerülhető meg)', await page.isDisabled('[data-testid=ps-decide-kell]'));
     check('PS2: a szempontok forrása látszik (a fejlesztő állítása)', ((await page.textContent('[data-testid=ps-dim]:has-text("Zsáner piaci potenciál")')) ?? '').includes('fejlesztő állítása'));
     await page.fill('[data-testid=ps-reason]', 'E2E: kérjük a buildet és a wishlist-számot.');
@@ -3963,6 +3966,48 @@ try {
     check('3. rész: a döntés levelet nem küld', (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);
     await page.goto(BASE + '/ma');
     check('3. rész: elfogadás után a Ma oldalon nincs nyitott javaslat', (await page.locator('[data-testid=ma-proposals]').count()) === 0);
+
+    // UX (Dani 2026-12-27: „Mehet mind a 6”): a „Következő lépés” gombjai végigvisznek a teszttől az Asztalig + „Még rád vár” a Ma oldalon
+    const ug = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Lépések', 'e2e lepesek', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
+    const u0 = await one(`SELECT game_id, project_id FROM mail_threads WHERE id = $1`, [th.id]);
+    await one(`UPDATE mail_threads SET game_id = $2, project_id = NULL WHERE id = $1 RETURNING 1`, [th.id, ug.id]);
+    await one(`UPDATE publisher_scores SET prescreen = 'atment' WHERE thread_id = $1 RETURNING 1`, [th.id]);
+    const mid = (sel) => page.evaluate((x) => document.querySelector(x)?.scrollIntoView({ block: 'center' }), sel);
+    const step = async (k) => { await page.goto(BASE + `/levelek/${th.id}`); await page.waitForSelector(`[data-testid=next-step][data-step=${k}]`, { timeout: 10000 }).catch(() => null); return (await page.getAttribute('[data-testid=next-step]', 'data-step').catch(() => null)) === k; };
+    check('Következő lépés: teszt kiosztása', await step('kiosztas') && await noOverflow());
+    await mid('[data-testid=next-step]'); await page.screenshot({ path: `${SHOTS}/ux-1-kovetkezo-teszt.png` });
+    await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles?game=${ug.id}`); await page.waitForSelector('[data-testid=qa-new-game]');
+    check('Következő lépés → nyitott űrlap, a játék már kiválasztva', (await page.inputValue('[data-testid=qa-new-game]')) === ug.id && await page.isVisible('[data-testid=qa-new-save]'));
+    await page.selectOption('[data-testid=qa-new-tester]', { index: 1 }); await page.click('[data-testid=qa-new-save]'); await page.waitForSelector('[data-testid=qa-msg]:has-text("Kiosztva")');
+    const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);
+    check('Következő lépés: a teszt fut, nincs vele teendő', await step('fut'));
+    await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+      VALUES ($1, $2, $3, 8,8,8,8,8,8,8, 'a', 'b', 'c', 'd', 'e', 'Quest 3', 40, '1.0', current_date, true, false) RETURNING 1`, [ua.id, ug.id, ua.tester_id]);
+    await one(`UPDATE qa_assignments SET status = 'submitted', submitted_at = now() WHERE id = $1 RETURNING 1`, [ua.id]);
+    await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ma-waiting]', { timeout: 10000 }).catch(() => null);
+    const nSub = (await one(`SELECT count(*)::int AS n FROM qa_assignments WHERE status = 'submitted'`)).n;
+    check('Ma: „Még rád vár” – beküldött teszt átnézésre, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && await noOverflow());
+    await mid('[data-testid=ma-waiting]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
+    await page.click('[data-testid=waiting-teszt_atnezes]'); await page.waitForURL('**/teszteles#atnezes'); await page.waitForSelector('#atnezes ~ [data-testid=qa-item]', { timeout: 10000 }).catch(() => null);
+    check('Ma → Tesztelés: annyi átnézendő teszt van, amennyit a sor ír', await page.locator('#atnezes ~ [data-testid=qa-item]').count() === nSub, String(nSub));
+    check('Következő lépés: teszt átnézése', await step('atnezes'));
+    await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles/${ua.id}`);
+    await page.locator('[data-testid=qa-review-ok]').dispatchEvent('click');
+    for (let i = 0; i < 40 && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [ua.id])).status !== 'reviewed'; i++) await page.waitForTimeout(150);
+    check('Következő lépés: döntés; a gomb kinyitja és odagörget', await step('dontes'));
+    await page.evaluate(() => document.querySelector('[data-testid=publisher-score]').removeAttribute('open'));
+    await page.click('[data-testid=next-go]'); await page.waitForSelector('[data-testid=ps-decide-kell]', { state: 'visible' });
+    await page.fill('[data-testid=ps-reason]', 'E2E: mehet tovább'); await page.click('[data-testid=ps-decide-kell]');
+    await page.waitForSelector('[data-testid=next-go-inline]:has-text("Asztalra")', { timeout: 10000 }).catch(() => null);
+    check('„Kell” után a gombok alatt ott a folytatás: „Asztalra”, és nincs mellette másik, ellentmondó következő lépés', await page.isVisible('[data-testid=next-go-inline]') && await page.locator('[data-testid=ps-card-next]').count() === 0);
+    await mid('[data-testid=next-step-inline]'); await page.screenshot({ path: `${SHOTS}/ux-3-asztalra.png` });
+    await page.click('[data-testid=next-go-inline]'); await page.waitForSelector('[data-testid=next-step][data-step=asztalon]', { timeout: 10000 }).catch(() => null);
+    const up = await one(`SELECT p.id, p.kind FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [th.id]);
+    check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);
+    await one(`DELETE FROM lead_choices WHERE thread_id = $1 RETURNING 1`, [th.id]);
+    await one(`UPDATE mail_threads SET game_id = $2, project_id = $3 WHERE id = $1 RETURNING 1`, [th.id, u0.game_id, u0.project_id]);
+    if (up) await one(`UPDATE projects SET deleted_at = now() WHERE id = $1 RETURNING 1`, [up.id]);
+    await one(`UPDATE games SET deleted_at = now() WHERE id = $1 RETURNING 1`, [ug.id]);
   }
 
   // 28) Megjelenés utáni mérés (V1.8 7. és 15.): +7 / +30 / +90 / +365; eladás, kívánságlista, előrejelzés csak adminnak
@@ -4245,6 +4290,7 @@ try {
     await page.goto(BASE + '/jatekok/megkeresesek');
     await page.waitForSelector('[data-testid=devout-row]', { timeout: 10000 }).catch(() => null);
     const row = page.locator('[data-testid=devout-row]:has-text("E2E Dev Outreach")').first();
+    check('Megkeresések oldal: a levél van felül, a kapcsoló és a leírás alatta; a leírás az „Érdekel”-ről szól', await page.evaluate(() => { const y = (t) => document.querySelector(`[data-testid=${t}]`)?.getBoundingClientRect().top ?? -1; return y('devout-row') < y('devout-auto-settings') && y('devout-auto-settings') < y('devout-intro'); }) && /Érdekel/.test((await page.textContent('[data-testid=devout-intro]')) ?? ''));
     check('Megkeresések oldal: címzett + forrás, tárgy, szöveg, Márk CC, Elküldöm / Nem érdekel', ((await row.locator('[data-testid=devout-to]').inputValue().catch(() => '')) === 'biz@e2eforge.example')
       && /felderítés/i.test((await row.locator('[data-testid=devout-source]').textContent().catch(() => '')) ?? '') && /mark\.ablonczy/.test((await row.textContent()) ?? '')
       && await row.locator('[data-testid=devout-send]').isEnabled() && await row.locator('[data-testid=devout-no]').isVisible());

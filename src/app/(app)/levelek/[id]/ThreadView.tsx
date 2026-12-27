@@ -10,6 +10,7 @@ import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
 import { EvaluationPanel } from '@/components/EvaluationPanel';
+import { NextStepBox } from '@/components/NextStepBox';
 import { PublisherScorePanel, type PublisherScoreView } from '@/components/PublisherScorePanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
@@ -183,7 +184,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             setBusy(true);
             const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato', threadId: c.id });
             setBusy(false);
-            setMsg(r.ok ? { k: 'ok', t: 'Szabály mentve, a szál Tájékoztató lett. A Beállításokban visszavonható.' } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
+            setMsg(r.ok ? { k: 'ok', t: 'Szabály mentve, a levelezés Tájékoztató lett. A Beállításokban visszavonható.' } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
             router.refresh();
           };
           return (
@@ -218,6 +219,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       )}
       <SummaryCard c={c} messageCount={messages.length} />
       {quickReply}
+      {data.publisherScore && <NextStepBox s={data.publisherScore.next} threadId={data.card.id} />}
       {data.publisherScore && <PublisherScorePanel s={data.publisherScore} threadId={data.card.id} />}
       {!data.publisherScore && c.is_pitch && <div className="card small muted" data-testid="ps-pending"><b>Publisher Score:</b> még nincs – a Claude a következő futáskor pontozza.</div>}
       {data.evaluation && (
@@ -229,7 +231,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A „Nincs válasz” gombbal lezárhatod.</div>}
       {c.no_reply_suggested && c.state === 'nem_igenyel' && !c.state_overridden && <div className="alert info small">Az AI nem igénylőnek sorolta: {c.no_reply_reason || 'nincs mire válaszolni'}. Ha mégis válaszolnál, a „Visszasorolás” gombbal tervezet készül.</div>}
 
-      <div className="section-title">Szál előzményei ({messages.length})</div>
+      <div className="section-title">A levelezés előzményei ({messages.length})</div>
       <div className="stack" data-testid="messages">
         {messages.length > 2 && (
           <details className="card small" data-testid="older-messages"><summary className="muted">Korábbi levelek ({messages.length - 2})</summary>

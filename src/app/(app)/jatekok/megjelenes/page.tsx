@@ -30,7 +30,7 @@ export default async function Page() {
         {admin && v.summary && (
           <div className="card stack small" style={{ gap: 4 }} data-testid="release-summary">
             <b>Előrejelzés vs. tény (bizalmas)</b>
-            <div className="tiny muted">A megjelenés előtt készült utolsó Publisher Score előszűrése szerint: a +90. napi Steam-értékelésszám mediánja. Csoportonként legalább 3 játék kell, különben nem írunk számot.</div>
+            <div className="tiny muted">A megjelenés előtt készült utolsó Publisher Score szűrése szerint: a +90. napi Steam-értékelésszám mediánja. Csoportonként legalább 3 játék kell, különben nem írunk számot.</div>
             {v.summary.map((s) => (
               <div key={s.group} data-testid="release-summary-row">{s.group}: {s.median90 !== null ? <b>{nf.format(s.median90)} értékelés</b> : <span className="muted">kevés adat</span>} <span className="tiny muted">({s.n} játék)</span></div>
             ))}

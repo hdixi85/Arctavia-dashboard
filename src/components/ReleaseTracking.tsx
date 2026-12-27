@@ -83,7 +83,7 @@ export function ReleaseTracking({ r, admin, title = true }: { r: ReleaseRow; adm
             {a.wishlistAtRelease !== null && <div className="tiny">Kívánságlista a megjelenéskor: <b>{n(a.wishlistAtRelease)}</b> (a Steam napi adataiból)</div>}
             {pr ? (
               <div className="stack" style={{ gap: 2 }} data-testid="release-prediction">
-                <div>Megjelenés előtti Publisher Score ({pr.scoredAt.slice(0, 10)}): <b>{pr.score}</b> · előszűrés: {PRESCREEN[pr.prescreen] ?? pr.prescreen}</div>
+                <div>Megjelenés előtti Publisher Score ({pr.scoredAt.slice(0, 10)}): <b>{pr.score}</b> · szűrés: {PRESCREEN[pr.prescreen] ?? pr.prescreen}</div>
                 {pr.estimate && <div className="tiny">Becsült eladás akkor: {n(pr.estimate.units.pesszimista)} – {n(pr.estimate.units.alap)} – {n(pr.estimate.units.optimista)} db (pesszimista – alap – optimista)</div>}
                 {pr.verdict && <div data-testid="release-verdict">Tény a +365. napon: <b>{VERDICT_LABEL[pr.verdict]}</b></div>}
                 {pr.verdictNote && <div className="tiny muted">{pr.verdictNote}</div>}

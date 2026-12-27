@@ -12,7 +12,7 @@ import { trendKey } from '@/lib/games/topic-trend';
 const KIND: Record<string, string> = {
   erosseg: 'erősség', gyengeseg: 'gyengeség', igeny: 'játékosigény', hiba: 'hibajelzés (nem igazolt)', vasarlasi_akadaly: 'vásárlási akadály', dicseret: 'dicséret', marketing: 'marketingtéma',
 };
-const ACT_KIND: Record<string, string> = { fejlesztes: 'fejlesztés', qa: 'QA', marketing: 'marketing' };
+const ACT_KIND: Record<string, string> = { fejlesztes: 'fejlesztés', qa: 'teszt', marketing: 'marketing' };
 const LVL: Record<string, string> = { magas: 'magas', kozepes: 'közepes', alacsony: 'alacsony', kicsi: 'kicsi', nagy: 'nagy', ismeretlen: 'ismeretlen' };
 const FV: Record<string, string> = { van: 'van', reszleges: 'részleges', nincs: 'nincs', nem_ismert: 'nem ismert' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');

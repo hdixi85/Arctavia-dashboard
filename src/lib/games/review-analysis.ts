@@ -244,7 +244,7 @@ export async function actionToTodo(analysisId: string, idx: number, userId: stri
   const p = await q1<{ id: string }>(`SELECT id FROM projects WHERE game_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [a.game_id]);
   if (!p) throw new Error('Ehhez a játékhoz még nincs projekt – feladatot a projektben lehet felvenni.');
   if (d.todo_id && await q1(`SELECT 1 FROM todos WHERE id = $1 AND deleted_at IS NULL`, [d.todo_id])) return { todoId: d.todo_id, projectId: p.id };
-  const kind = act.kind === 'qa' ? 'QA' : act.kind === 'marketing' ? 'marketing' : 'fejlesztés';
+  const kind = act.kind === 'qa' ? 'teszt' : act.kind === 'marketing' ? 'marketing' : 'fejlesztés';
   const todoId = await addTodo({ projectId: p.id, title: `Versenytárs-javaslat (${kind}): ${act.title}`.slice(0, 300), owner: '', dueAt: null }, userId);
   await q(`UPDATE todos SET source = 'versenytars', source_ref = $2, kind = $3, updated_at = now() WHERE id = $1`, [todoId, analysisId, act.kind === 'qa' ? 'qa' : 'fejlesztesi_javaslat']);
   await q(`UPDATE competitor_action_decisions SET todo_id = $3 WHERE analysis_id = $1 AND idx = $2`, [analysisId, idx, todoId]);

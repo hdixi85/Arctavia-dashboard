@@ -123,7 +123,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
                 </select>
               </label>
             ))}
-            <div className="small" data-testid="qa-live-score">{liveScore !== null ? <>QA-pont most: <b>{liveScore}/100</b> <span className="tiny muted">(a 7 pont átlaga × 10)</span></> : <span className="muted">QA-pont: még {dims.length - given.length} pont hiányzik.</span>}</div>
+            <div className="small" data-testid="qa-live-score">{liveScore !== null ? <>Tesztpont most: <b>{liveScore}/100</b> <span className="tiny muted">(a 7 pont átlaga × 10)</span></> : <span className="muted">Tesztpont: még {dims.length - given.length} pont hiányzik.</span>}</div>
             {area('strengths', 'Erősségek')}
             {area('weaknesses', 'Gyengeségek')}
             {area('bugs', 'Hibák', 'lépésről lépésre, hogyan lehet előidézni')}
@@ -153,7 +153,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
           <div className="card stack small" style={{ gap: 6 }} data-testid="qa-report">
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <b style={{ fontSize: 20 }} data-testid="qa-report-score">{r.score}<span className="tiny muted">/100</span></b>
-              <span className="tiny muted">QA-pont: a 7 pont átlaga × 10</span>
+              <span className="tiny muted">Tesztpont: a 7 pont átlaga × 10</span>
               {r.critical && <span className="badge b-bad" data-testid="qa-report-critical">Kritikus probléma</span>}
             </div>
             {dims.map((d) => <div key={d.key} className="row" style={{ gap: 6 }} data-testid="qa-report-dim"><span style={{ flex: 1 }}>{d.label}</span><b>{(r as unknown as Record<string, number>)[d.key]}</b></div>)}
@@ -221,7 +221,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
           <div className="section-title">Slack (csak Admin)</div>
           <div className="card stack small" style={{ gap: 6 }} data-testid="qa-slack">
             {open && !v.slack.items.some((i) => i.kind === 'qa_main') && (v.keyState === 'nincs' || v.keyState === 'elerheto' || v.keyState === 'bevaltva') && (
-              <button className="btn small" disabled={busy} onClick={() => confirm('Elküldöd a tesztfeladatot a QA Slack-csatornába? (Kulcs és build-link nem kerül bele.)') && post({ action: 'slack_post' }, 'Slack-üzenet sorba téve.')} data-testid="qa-slack-post">Küldés Slackre</button>
+              <button className="btn small" disabled={busy} onClick={() => confirm('Elküldöd a tesztfeladatot a tesztelői Slack-csatornába? (Kulcs és build-link nem kerül bele.)') && post({ action: 'slack_post' }, 'Slack-üzenet sorba téve.')} data-testid="qa-slack-post">Küldés Slackre</button>
             )}
             {v.slack.items.length === 0 ? <div className="muted">Még nem ment Slack-üzenet ehhez a feladathoz. {v.keyState === 'jovahagyasra_var' ? 'A kulcskiadás jóváhagyása küldi.' : ''}</div> : v.slack.items.map((i) => (
               <div key={i.id} className="row" style={{ gap: 6 }} data-testid="qa-slack-item">

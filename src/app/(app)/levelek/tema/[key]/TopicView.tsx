@@ -32,7 +32,7 @@ export function TopicView({ data }: { data: Data }) {
       <section className="card stack" style={{ gap: 6 }}>
         <div className="row tiny" style={{ gap: 12 }}>
           <span className={waiting.length ? 'ball-n' : 'ball-p'}>{waiting.length ? 'Válaszolnunk kell' : 'Rájuk várunk'}</span>
-          <span className="muted">{data.threads.length} szál</span>
+          <span className="muted">{data.threads.length} levelezés</span>
           <span className="spacer" />
           {data.project
             ? <Link className="lnk" style={{ fontSize: 12 }} href={`/${data.project.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${data.project.id}`}>Projekt: {data.project.name}</Link>
@@ -59,7 +59,7 @@ export function TopicView({ data }: { data: Data }) {
                 <div className="gist" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{long && !open[m.id] ? txt.slice(0, 420) + '…' : txt}</div>
                 <div className="row tiny" style={{ gap: 14 }}>
                   {long && <button className="tbtn sub" style={{ minHeight: 28, fontSize: 12 }} onClick={() => setOpen({ ...open, [m.id]: !open[m.id] })}>{open[m.id] ? 'Kevesebb' : 'Tovább'}</button>}
-                  <Link className="muted" href={`/levelek/${m.thread_id}`}>Teljes szál</Link>
+                  <Link className="muted" href={`/levelek/${m.thread_id}`}>Teljes levelezés</Link>
                 </div>
               </div>
             </div>

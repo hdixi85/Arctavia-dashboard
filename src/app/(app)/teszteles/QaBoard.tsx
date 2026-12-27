@@ -75,15 +75,15 @@ export function QaBoard({ inbox, testers, games, keys, admin, preset }: {
         if (!items.length) return null;
         return (
           <div key={title} className="stack" style={{ gap: 6 }}>
-            <div className="section-title">{title} ({items.length})</div>
+            <div className="section-title" id={sts[0] === 'submitted' ? 'atnezes' : undefined}>{title} ({items.length})</div>
             {items.map((a) => (
               <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 4 }} data-testid="qa-item">
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><b style={{ flex: 1 }}>{a.game_name}</b>
                   {a.critical && <span className="badge b-bad" data-testid="qa-item-critical">Kritikus hiba</span>}
                   {a.overdue && <span className="badge b-bad">Lejárt</span>}
-                  {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">QA {a.score}/100</span>}
+                  {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">Tesztpont: {a.score}/100</span>}
                   {a.auto && <span className="badge" title="Automatikus kiosztás – felülbírálható: visszavonás + új kiosztás" data-testid="qa-item-auto">AUTO</span>}
-                  {a.slack_permalink && <span className="badge" title="A feladat kiment a QA Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
+                  {a.slack_permalink && <span className="badge" title="A feladat kiment a tesztelői Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
                   {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}
                   <span className="badge">{STATUS[a.status]}</span></div>
                 <div className="tiny muted">{a.tester_name} · határidő: {day(a.due_on)}{a.build ? ` · build: ${a.build}` : ''} · kulcs: {!a.has_key ? 'nincs' : a.key_approved ? `kiadva${a.key_hint ? ` (${a.key_hint})` : ''}` : 'jóváhagyásra vár'}</div>

@@ -108,7 +108,7 @@ describe('csapat-összefoglaló (Márk + info@, csak jóváhagyással)', () => {
     const id = await lantern();
     await q(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source) VALUES ($1, 'x', '', '{}', 62.4, 81, 70, 'atment', 'app')`, [id]);
     const d2 = await refreshDigest(null);
-    expect(d2.body).toContain('Lantern Drift – Publisher Score 72/100 (előszűrés: átment, adatbizalom 70/100)');
+    expect(d2.body).toContain('Lantern Drift – Publisher Score 72/100 (első szűrés: átment, adatbizalom 70/100)');
     expect(d2.items.find((i) => i.name === 'Lantern Drift')).toMatchObject({ score: 72 });   // egy szám: a várható pont (62,4–81 → 71,7)
     // előszűrésen elbukott játék: a tesztelési prioritás alacsony (akkor is, ha van kulcs)
     await q(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, created_at) VALUES ($1, 'y', '', '{}', 52, 58, 70, 'nem_ment_at', 'app', now() + interval '1 second')`, [id]);

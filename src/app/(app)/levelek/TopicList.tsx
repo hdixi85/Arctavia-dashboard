@@ -13,7 +13,7 @@ function Row({ t }: { t: TopicRow }) {
           <time className="p-time">{fmtShort(t.last_at)}</time>
           <Icon name="next" size={16} stroke={2} className="p-chev" />
         </div>
-        <div className="p-by">{[...(t.people ?? []).slice(0, 3), `${t.thread_count} szál`].join(' · ')}</div>
+        <div className="p-by">{[...(t.people ?? []).slice(0, 3), `${t.thread_count} levelezés`].join(' · ')}</div>
         <p className="p-sum"><b>{t.latest_out ? 'Arctavia' : (t.latest_from || '').split(' ')[0]}:</b> {t.latest_text}</p>
         <div className="p-tags">
           <span className={`ptag ${t.ball === 'nalunk' ? 'surgos' : 'info'}`}>{t.ball === 'nalunk' ? 'Válaszolnunk kell' : 'Rájuk várunk'}</span>
