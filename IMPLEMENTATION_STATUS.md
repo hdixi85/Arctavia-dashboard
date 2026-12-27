@@ -1600,7 +1600,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
-## 119. „Nem működik a kulcs”, pontosabb témák, keresős kiosztás – munkaágon, még nem élesítve (2026-12-27)
+## 119. „Nem működik a kulcs”, pontosabb témák, keresős kiosztás – élesben, PR #150 (2026-12-27)
 - Előzmény: a tesztelő képernyőképe („This isn't a valid code”), és Dani: „Nezd meg miert voltak tema nelkuli levelek” → „Igen, építsd meg a gombot és a két levéljavítást”.
 - **„Nem működik a kulcs”** (`src/lib/qa-key-broken.ts`, migráció 128): a kijelölt tesztelő jelzi az appban vagy a Slack privát kulcs-üzenetében. A kulcs „hibas”: többet senki nem kapja, a levelekből sem kerül vissza, és nem számít kapott hozzáférésnek.
   Van másik szabad kulcs → az első csere azonnali (az automatikus kulcskiadás minden feltételével), a többi a szokásos 12 órával / jóváhagyással. Nincs → az új kulcsot kérő levél tervezete a fejlesztő levelezésébe kerül („kulcs_hibas”: csak ember küldheti);
@@ -1608,4 +1608,4 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **Pontosabb téma:** a pending `rules` és a „koszono” leírása: „hol tart az értékelés?” és „küldöm a kulcsot / buildet” → „koszono”. Pénz, szerződés, szabály nélküli kérdés, saját levelünk javítása → ember dönt. A küldés szerveroldali védelmei nem változtak.
 - **A Claude indoklása megmarad** (`send_approvals.human_reason`): Önállóság → „A Claude indoklása levelenként”. A végpontban nincs benne.
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
-- Teszt: `tests/key-broken.test.ts`.
+- Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
