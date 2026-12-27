@@ -4,6 +4,7 @@ import { ConflictError } from '../errors';
 import type { Role } from '../permissions';
 import { DIMENSIONS } from '../qa-dims';
 import { loadDraft, reportProblems, revealKey, saveDraft, submitReport, type ReportInput } from '../qa';
+import { reportBrokenKey } from '../qa-key-broken';
 import { budapestDay } from '../time';
 import { slackApi, slackRespond } from './client';
 import { accessReply, draftFromState, formModal, previewModal, type FormDraft } from './messages';
@@ -129,7 +130,22 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
     }
     await audit({ userId: ok.u.id, action: 'qa_access_slack', entityType: 'qa_assignment', entityId: ok.a.id, details: { key: !!key, build: !!a.build_url } });
     await slackRespond(p.response_url, accessReply({ gameName: ok.a.game_name, key: key?.key ?? null, platform: key?.platform ?? null, expiresOn: key?.expiresOn ?? null, expired: key?.expired ?? false,
-      buildUrl: a.build_url || null, build: a.build, appUrl: (s.appUrl || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''), assignmentId: ok.a.id }));
+      buildUrl: a.build_url || null, build: a.build, appUrl: (s.appUrl || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''), assignmentId: ok.a.id, keyId: key?.keyId ?? null }));
+    return null;
+  }
+
+  if (p.type === 'block_actions' && p.actions?.[0]?.action_id === 'qa_key_broken') {
+    // „Nem működik a kulcs” (Dani 2026-12-27) – csak a kijelölt tesztelő; a válasz privát
+    if (s.channelId && p.channel?.id && p.channel.id !== s.channelId) return null;
+    const [id = '', keyId = ''] = (p.actions[0].value ?? '').split('|');
+    const say = async (text: string) => { if (p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: true, text }); };
+    const ok = await allowedTester(p, id, s);
+    if ('error' in ok || !UUID.test(keyId)) { await say('error' in ok ? ok.error : 'Ismeretlen kulcs.'); return null; }
+    try { await say((await reportBrokenKey(id, keyId, { id: ok.u.id, role: ok.u.role }, 'slack')).text); }
+    catch (e) {
+      if ((e as Error).name !== 'ConflictError' && !(e instanceof ConflictError)) { await say('Most nem sikerült rögzíteni – jelezd az appban, a feladat oldalán.'); throw e; }
+      await say((e as Error).message);
+    }
     return null;
   }
 

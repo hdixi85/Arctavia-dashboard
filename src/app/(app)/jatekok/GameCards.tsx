@@ -197,6 +197,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
                 <b>Hol tartunk:</b> {g.stageLabel}{g.ballLabel && g.ballLabel !== '—' ? ` · ${g.ballLabel}` : ''}
                 {g.nextStep ? ` · Következő lépés: ${g.nextStep}` : g.mail?.waitingFor ? ` · Mire várunk: ${g.mail.waitingFor}` : ''}
               </div>
+              {!g.scout && canDecide && <Link className="lnk small" href={`/teszteles?game=${g.id}`} data-testid="game-card-test">🧪 Kiadom tesztelésre ›</Link>}
               {!g.scout && <div className="p-line" data-testid="game-card-verdict"><b>Menjünk tovább?</b> <span className={`gverdict ${TONE[g.verdict.tone]}`}>{g.verdict.text}</span></div>}
             </div>
             {g.mail && g.mail.messages > 0 ? <Mail gameId={g.id} count={g.mail.messages} />

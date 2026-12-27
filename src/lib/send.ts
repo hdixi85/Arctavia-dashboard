@@ -194,9 +194,9 @@ export async function approveAndSend(args: {
       const queueSeconds = Math.max(0, Math.round((Date.now() - new Date(d.ready_at).getTime()) / 1000));
       const a = await c.query<{ id: string }>(
         `INSERT INTO send_approvals (draft_id, draft_version, thread_id, thread_last_message_id, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, body_sha256,
-           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds, optout_ack, auto_category, block_reasons)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
-        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds, pv.optedOut, args.auto ?? null, blockReasons],
+           approved_by, idempotency_key, batch_id, draft_edited, queue_seconds, optout_ack, auto_category, block_reasons, human_reason)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+        [draftId, d.version, t.id, t.last_message_id, pv.from, pv.to, pv.cc, pv.bcc, d.subject, sha256(d.body), userId, args.idempotencyKey, args.batchId ?? null, d.edited, queueSeconds, pv.optedOut, args.auto ?? null, blockReasons, args.auto ? null : humanReasonOf(t)],
       );
       // 5.3 mérés: ember hagyta jóvá egy besorolt tervezetet → ellenőrzött eset (kézi módosítás nélkül „jó”, különben „módosított”)
       if (!args.auto) await c.query(`INSERT INTO autonomy_cases (category, source, verdict, thread_id, ref_id, decided_by)
@@ -226,6 +226,12 @@ export async function approveAndSend(args: {
     throw e;
   }
   return executeJob(jobId, userId);
+}
+
+/** A Claude indoklása, miért kellett embernek döntenie – csak ha a mostani bejövő levélre szólt (Dani 2026-12-27; Önállóság oldal). */
+function humanReasonOf(t: ThreadRow & { ai_proposal?: { humanReason?: string; messageId?: string | null } | null }): string | null {
+  const p = t.ai_proposal;
+  return p && p.messageId === t.last_inbound_id && p.humanReason?.trim() ? p.humanReason.trim() : null;
 }
 
 async function jobByKey(key: string) {

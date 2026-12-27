@@ -4,7 +4,7 @@ import { Status } from '@/components/Toggle';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import type { AutoShare } from '@/lib/auto-share-types';
+import type { AutoShare, HumanReason } from '@/lib/auto-share-types';
 import type { CategoryStatus, Thresholds } from '@/lib/autonomy';
 import { fmtDateTime } from '@/lib/time';
 import { AutoShareCard } from './AutoShareCard';
@@ -17,7 +17,7 @@ type Data = {
   counts: { ai: number; ember: number };
   today: { received: number; auto: number; waiting: number };
   waiting: { threadId: string; subject: string; category: string | null; categoryLabel: string | null; reasons: { code: string; label: string }[]; lastTry: string | null }[];
-  share: AutoShare;
+  share: AutoShare; said: HumanReason[];
 };
 const SEND_STATUS: Record<string, [string, string]> = {
   proba: ['Próbaüzem – nem ment ki', 'b-muted'], elkuldve: ['Elküldve', 'b-ok'], ellenorzes_alatt: ['Ellenőrzés alatt', 'b-warn'],
@@ -55,7 +55,7 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
       {msg && <div className={`alert ${msg.k} small`} role="status">{msg.t}</div>}
 
       <div className="section-title">Mennyi levél megy ki magától?</div>
-      <AutoShareCard data={data.share} />
+      <AutoShareCard data={data.share} said={data.said} />
 
       <div className="section-title">Témák</div>
       {data.categories.map((c) => {

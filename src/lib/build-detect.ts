@@ -1,3 +1,4 @@
+import { keyHash } from './qa-key-hash';
 import { q } from './db';
 import { lastRealMessage } from './internal-out';
 import { getSendConfig } from './settings';
@@ -161,12 +162,18 @@ export const PC_QUEST_ERROR = 'PC-s játék: Quest-buildet / -kulcsot ne kérj, 
 // ---------------------------------------------------------------------------------------------
 // Már kaptunk kódot / kulcsot (Dani 2026-12-26, Minta Stúdió: „kaptunk promo kodot de megis quest buildet kerunk pedig anelkul is jatszhatnank csak a koddal”)
 // ---------------------------------------------------------------------------------------------
+/** Amelyik kulcsról a tesztelő jelezte, hogy nem működik (2026-12-27), az nem hozzáférés: a Claude ne úgy vegye, hogy ki tudjuk próbálni. */
+async function brokenHashes(): Promise<Set<string>> {
+  return new Set((await q<{ key_hash: string }>(`SELECT key_hash FROM game_keys WHERE status = 'hibas'`)).map((r) => r.key_hash));
+}
 /** A partner leveleiben kapott kódok / kulcsok platformja és szűk (kitakart) szövegkörnyezete – ebből látszik, MELYIK játékhoz szól. A kód maga nincs benne. */
 export async function receivedKeys(threadIds: string[]): Promise<Map<string, { platform: string; text: string }[]>> {
   const out = new Map<string, { platform: string; text: string }[]>();
   if (!threadIds.length) return out;
   const rows = await q<{ thread_id: string; text: string }>(`SELECT thread_id, coalesce(body_text, '') AS text FROM mail_messages WHERE thread_id = ANY($1) AND direction = 'in' ORDER BY sent_at DESC`, [threadIds]);
+  const broken = await brokenHashes();
   for (const r of rows) for (const k of detectKeysWithContext(stripQuoted(r.text))) {
+    if (broken.has(keyHash(k.code))) continue;
     const list = out.get(r.thread_id) ?? [];
     if (list.length < 5) out.set(r.thread_id, [...list, { platform: k.platform, text: maskKeys(k.context).split(k.code).join('[kulcs]').replace(/\s+/g, ' ').trim().slice(0, 260) }]);
   }
@@ -180,6 +187,8 @@ export const asksBuildDespiteKey = (reply: string): boolean => ASKS_BUILD.test(r
 export async function ignoresReceivedKey(threadId: string, reply: string): Promise<boolean> {
   if (!asksBuildDespiteKey(reply)) return false;
   const r = await q<{ id: string; text: string }>(`SELECT m.id, coalesce(m.body_text, '') AS text FROM mail_threads t JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId]);
-  return !!r[0] && (await lastRealMessage(threadId, (await getSendConfig()).fromAddress)) === r[0].id && detectKeys(stripQuoted(r[0].text)).length > 0;
+  if (!r[0] || (await lastRealMessage(threadId, (await getSendConfig()).fromAddress)) !== r[0].id) return false;
+  const broken = await brokenHashes();
+  return detectKeys(stripQuoted(r[0].text)).some((k) => !broken.has(keyHash(k.code)));
 }
 export const KEY_IGNORED_ERROR = 'A partner már küldött kódot / kulcsot: köszönd meg, írd, hogy azzal kipróbáljuk, és ahhoz a játékhoz ne kérj buildet (másik játékhoz csak a nevével)';

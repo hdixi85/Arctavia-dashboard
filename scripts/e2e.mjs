@@ -2471,13 +2471,14 @@ try {
     check('Projektek → Tesztelés fül (Admin): QA-beérkező, kiosztás, kulcstár', await page.isVisible('[data-testid=tab-teszteles][aria-current=page]') && await page.isVisible('[data-testid=qa-new]') && await page.isVisible('[data-testid=qa-keys]'));
     const teoId = (await one(`SELECT id FROM users WHERE email = 'teo@example.com'`)).id;
     await page.selectOption('[data-testid=qa-new-tester]', teoId);
+    await page.click('[data-testid=qa-new-more] summary');
     await page.fill('[data-testid=qa-new-build]', '0.9.1');
     await page.fill('[data-testid=qa-new-url]', 'https://store.steampowered.com/app/1/');
     await page.fill('[data-testid=qa-new-brief]', 'Az első két pálya, mozgás és komfort.');
     await page.locator('[data-testid=qa-new-save]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=qa-msg]:has-text("Kiosztva")', { timeout: 10000 }).catch(() => null);
     check('tesztfeladat kiosztva (alap határidő: 3 munkanap)', ((await page.textContent('[data-testid=qa-msg]').catch(() => '')) ?? '').includes('Kiosztva'));
-    await page.selectOption('[data-testid=qa-key-game]', ownGame);
+    check('kulcstár: a játék már kiválasztva', (await page.getAttribute('[data-testid=qa-key-game-picked]', 'data-value')) === ownGame);
     await page.fill('[data-testid=qa-key-text]', TKEY + '\n');
     await page.locator('[data-testid=qa-key-save]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=qa-key-hint]:has-text("WXYZ")', { timeout: 10000 }).catch(() => null);
@@ -3976,9 +3977,31 @@ try {
     const step = async (k) => { await page.goto(BASE + `/levelek/${th.id}`); await page.waitForSelector(`[data-testid=next-step][data-step=${k}]`, { timeout: 10000 }).catch(() => null); return (await page.getAttribute('[data-testid=next-step]', 'data-step').catch(() => null)) === k; };
     check('Következő lépés: teszt kiosztása', await step('kiosztas') && await noOverflow());
     await mid('[data-testid=next-step]'); await page.screenshot({ path: `${SHOTS}/ux-1-kovetkezo-teszt.png` });
-    await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles?game=${ug.id}`); await page.waitForSelector('[data-testid=qa-new-game]');
-    check('Következő lépés → nyitott űrlap, a játék már kiválasztva', (await page.inputValue('[data-testid=qa-new-game]')) === ug.id && await page.isVisible('[data-testid=qa-new-save]'));
+    await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles?game=${ug.id}`); await page.waitForSelector('[data-testid=qa-new-game-picked]');
+    check('Következő lépés → nyitott űrlap, a játék már kiválasztva', (await page.getAttribute('[data-testid=qa-new-game-picked]', 'data-value')) === ug.id && await page.isVisible('[data-testid=qa-new-save]'));
     await page.selectOption('[data-testid=qa-new-tester]', { index: 1 }); await page.click('[data-testid=qa-new-save]'); await page.waitForSelector('[data-testid=qa-msg]:has-text("Kiosztva")');
+    // Dani 2026-12-27: a játék keresővel, két betűvel is megvan (ékezet nélkül is)
+    await page.goto(BASE + '/teszteles'); await page.click('[data-testid=qa-new-box] > summary'); await page.waitForSelector('[data-testid=qa-new-game-search]');
+    await page.screenshot({ path: `${SHOTS}/128-kiosztas-ajanlott.png` });
+    await page.fill('[data-testid=qa-new-game-search]', 'e2e lepes');
+    check('kiosztás: a játék keresővel, ékezet nélkül is megvan, és jelzi, hogy már tesztelik', (await page.textContent(`[data-testid=qa-new-game-option][data-id="${ug.id}"]`)).includes('már teszteli') && await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/128-kiosztas-kereses.png` });
+    await page.click(`[data-testid=qa-new-game-option][data-id="${ug.id}"]`);
+    check('kiosztás: egy koppintással kiválasztva', (await page.getAttribute('[data-testid=qa-new-game-picked]', 'data-value')) === ug.id);
+    // Dani 2026-12-27: „Nem működik a kulcs” – a tesztelő jelzi, a kulcs félrekerül, az admin látja a kérő levelet
+    const kg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Hibás Kulcs', 'e2e hibas kulcs', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
+    const kapi = async (url, data) => { const r = await page.request.post(BASE + url, { data, headers: { origin: BASE } }); return r.ok() ? r.json() : { fail: r.status(), text: await r.text() }; };
+    await kapi('/api/qa/keys', { action: 'add', gameId: kg.id, platform: 'meta_quest', keys: 'E2EBR-OKEN1-AAAA1-BBBB2-CCCC3' });
+    const kt = await kapi('/api/qa', { gameId: kg.id, testerId: (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id, platform: 'Meta Quest 3' });
+    const kk = await one(`SELECT id FROM game_keys WHERE game_id = $1`, [kg.id]);
+    if (!(await one(`SELECT key_approved_at FROM qa_assignments WHERE id = $1`, [kt.id])).key_approved_at) { await kapi(`/api/qa/${kt.id}`, { action: 'attach_key', keyId: kk.id }); await kapi(`/api/qa/${kt.id}`, { action: 'approve_key' }); }
+    await page.goto(BASE + '/teszteles/' + kt.id); await page.click('[data-testid=qa-key-reveal]'); await page.waitForSelector('[data-testid=qa-key-broken]');
+    check('hibás kulcs: a gomb a kulcs mellett van', await noOverflow());
+    await page.locator('[data-testid=qa-key]').screenshot({ path: `${SHOTS}/128-kulcs-gomb.png` });
+    await page.click('[data-testid=qa-key-broken]'); await page.waitForSelector('[data-testid=qa-admin-key-problem]');
+    check('hibás kulcs: visszajelzés a tesztelőnek, a levél szövege a csapatnak másolható', (await page.textContent('[data-testid=qa-msg]')).includes('Köszönjük') && !!(await page.$('[data-testid=qa-key-letter]')));
+    check('hibás kulcs: a kulcstárban „Nem működik”', (await one(`SELECT status FROM game_keys WHERE id = $1`, [kk.id])).status === 'hibas');
+    await page.screenshot({ path: `${SHOTS}/128-kulcs-jelezve.png`, fullPage: true });
     const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);
     check('Következő lépés: a teszt fut, nincs vele teendő', await step('fut'));
     await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { type AutoShare, pct, PERIODS, type PeriodKey, type ShareRow } from '@/lib/auto-share-types';
+import Link from 'next/link';
+import { type AutoShare, type HumanReason, pct, PERIODS, type PeriodKey, type ShareRow } from '@/lib/auto-share-types';
 import { fmtDateTime } from '@/lib/time';
 
 const share = (n: number, p: number) => <>{n} <span className="muted">({p}%)</span></>;
@@ -22,10 +23,12 @@ function Rows({ head, rows, testid }: { head: string; rows: ShareRow[]; testid: 
 }
 
 /** Mennyire automatikus a levelezés (Dani 2026-12-27). Csak kimutatás. */
-export function AutoShareCard({ data }: { data: AutoShare }) {
+export function AutoShareCard({ data, said }: { data: AutoShare; said: HumanReason[] }) {
   const [p, setP] = useState<PeriodKey>('30');
   const s = data.periods[p];
   const r = s.reasons;
+  const [now] = useState(() => Date.now());
+  const mine = said.filter((x) => p === 'all' || new Date(x.at).getTime() >= now - Number(p) * 86_400_000);
   const other = [[s.other.outreach, 'megkeresés, amire még nem válaszoltak'], [s.other.outside, 'nem az appból küldött levél (pl. Gmail)'], [s.other.internal, 'belső továbbítás'], [s.other.dryRun, 'próbaüzem (nem ment ki)']]
     .filter(([n]) => n) as [number, string][];
   return (
@@ -42,6 +45,8 @@ export function AutoShareCard({ data }: { data: AutoShare }) {
           <b>Miért nektek kellett elküldeni?</b>
           {r.items.length > 0 && <><ul style={{ margin: 0, paddingLeft: 18 }}>{r.items.map((i) => <li key={i.code} data-code={i.code}>{i.label}: <b>{i.n}</b></li>)}</ul>
             <div className="tiny muted">{r.letters} levél alapján. Egy levélnek több oka is lehet.</div></>}
+          {mine.length > 0 && <details data-testid="share-said"><summary>A Claude indoklása levelenként ({mine.length})</summary>
+            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{mine.map((x) => <li key={x.id} style={{ overflowWrap: 'anywhere' }}><Link className="lnk" href={`/levelek/${x.threadId}`}>{x.subject}</Link>: {x.reason}</li>)}</ul></details>}
           {r.unknown > 0 && <div className="tiny muted">{r.unknown} levélnél nem volt megállapítható az ok.</div>}
           {r.noData > 0 && <div className="tiny muted" data-testid="share-nodata">{r.noData} levélnél nincs adat: az okot {data.reasonsSince ? `${fmtDateTime(data.reasonsSince)} óta` : 'csak mostantól'} mentjük.</div>}
         </div>}
