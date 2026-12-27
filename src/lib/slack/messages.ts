@@ -67,14 +67,21 @@ export function mainMessage(d: MainData) {
 }
 
 /** Privát (csak a kattintónak látszó, ideiglenes) válasz a „Kulcs / build lekérése” gombra. A kulcs csak itt, a naplóba / outboxba nem kerül. */
-export function accessReply(d: { gameName: string; key: string | null; platform: string | null; expiresOn: string | null; expired: boolean; buildUrl: string | null; build: string; appUrl: string; assignmentId: string }) {
+export function accessReply(d: { gameName: string; key: string | null; platform: string | null; expiresOn: string | null; expired: boolean; buildUrl: string | null; build: string; appUrl: string; assignmentId: string; keyId?: string | null }) {
   const lines = [`*${esc(d.gameName)}* – hozzáférés (csak te látod, és nem marad meg a csatornában):`];
   if (d.key) lines.push(`Kulcs${d.platform ? ` (${esc(d.platform)})` : ''}: \`${esc(d.key)}\`${d.expiresOn ? ` – lejár: ${d.expiresOn}${d.expired ? ' (LEJÁRT – szólj az adminnak)' : ''}` : ''}`);
   const url = safeUrl(d.buildUrl) ?? (d.buildUrl && /^http:\/\/[^\s<>|]+$/.test(d.buildUrl) ? d.buildUrl : null);
   if (url) lines.push(`Build${d.build ? ` (${esc(d.build)})` : ''}: <${url}|letöltés / megnyitás>`);
   lines.push(`Később az appban is megtalálod: <${d.appUrl}/teszteles/${d.assignmentId}|tesztfeladat>`);
   const text = lines.join('\n');
-  return { response_type: 'ephemeral', replace_original: false, unfurl_links: false, unfurl_media: false, text };
+  const base = { response_type: 'ephemeral', replace_original: false, unfurl_links: false, unfurl_media: false, text };
+  if (!d.key || !d.keyId) return base;
+  // Dani 2026-12-27: ha a bolt nem fogadja el a kódot, a tesztelő itt jelzi (a gomb ehhez a kulcshoz tartozik, egy későbbi másikat nem jelöl hibásnak)
+  return { ...base, blocks: [
+    { type: 'section', text: { type: 'mrkdwn', text } },
+    { type: 'actions', elements: [{ type: 'button', action_id: 'qa_key_broken', value: `${d.assignmentId}|${d.keyId}`, text: { type: 'plain_text', text: 'Nem működik a kulcs' },
+      confirm: { title: { type: 'plain_text', text: 'Nem működik a kulcs?' }, text: { type: 'plain_text', text: 'Másolva is megpróbáltad beváltani? Ha igen, félretesszük, és szerzünk másikat.' }, confirm: { type: 'plain_text', text: 'Igen, nem működik' }, deny: { type: 'plain_text', text: 'Mégsem' } } }] },
+  ] };
 }
 
 export function threadIntro(d: { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string }) {

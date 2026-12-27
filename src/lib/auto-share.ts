@@ -1,6 +1,6 @@
 import { AUTO_BLOCK_LABEL, type AutoBlock } from './autonomy';
 import { CAT_LABEL, CATEGORIES, type Category } from './autonomy-categories';
-import type { AutoShare, PeriodKey, Share, ShareRow, Tally } from './auto-share-types';
+import type { AutoShare, HumanReason, PeriodKey, Share, ShareRow, Tally } from './auto-share-types';
 import { q } from './db';
 import { BLOCK_SHORT } from './decisions';
 import { isInternalOut } from './internal-out';
@@ -66,6 +66,14 @@ export async function autoShare(now = new Date()): Promise<AutoShare> {
     reasonsSince: since[0]?.at ? new Date(since[0].at).toISOString() : null,
     periods,
   };
+}
+
+/** A jóváhagyott leveleknél a Claude indoklása, miért kellett ember (2026-12-27 óta mentve). Tárgy és indoklás van benne → csak az oldalra, a végpontba nem. */
+export async function humanReasons(limit = 40): Promise<HumanReason[]> {
+  return (await q<{ id: string; thread_id: string; subject: string; reason: string; at: string }>(`SELECT a.id, a.thread_id, t.subject, a.human_reason AS reason, a.approved_at AS at
+    FROM send_approvals a JOIN mail_threads t ON t.id = a.thread_id JOIN send_jobs j ON j.approval_id = a.id
+    WHERE a.auto_category IS NULL AND a.human_reason <> '' AND j.status = 'elkuldve' ORDER BY a.approved_at DESC LIMIT $1`, [limit]))
+    .map((r) => ({ id: r.id, threadId: r.thread_id, subject: r.subject, reason: r.reason, at: new Date(r.at).toISOString() }));
 }
 
 function tally(ls: Letter[]): Tally {

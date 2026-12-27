@@ -45,6 +45,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
   kuldes_sikertelen: 'A küldés nem sikerült – újrapróbálás kell',
+  kulcs_hibas: 'Nem működik a kapott kulcs – újat kérünk',
   belso_tovabbitas: 'Továbbítottad a csapatnak – te küldöd el',
   quest_pcs: 'PC-s játék, de a levél Quest-buildet kér',
   huzas_tovabb: 'Továbbvitted, de a kész levél elutasítás – írd át',

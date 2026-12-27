@@ -1,9 +1,9 @@
-import { createHmac } from 'node:crypto';
 import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { ConflictError } from './errors';
 import { isAdmin, isQaManager, type Who } from './permissions';
 import { pushToAll, pushToUsers } from './push';
+import { keyHash } from './qa-key-hash';
 import { decrypt, encrypt } from './secrets';
 import { budapestDay } from './time';
 import { budapestParts } from './tz';
@@ -31,7 +31,7 @@ export const PLATFORMS = { steam: 'Steam', meta_quest: 'Meta Quest', psvr2: 'PS 
 export type KeyPlatform = keyof typeof PLATFORMS;
 export const QA_STATUS = { assigned: 'Kiosztva', in_progress: 'Folyamatban', submitted: 'Beküldve', reviewed: 'Átnézve', retest_required: 'Újrateszt kell', cancelled: 'Visszavonva' } as const;
 export type QaStatus = keyof typeof QA_STATUS;
-export const KEY_STATUS = { szabad: 'Szabad', kiosztva: 'Csatolva (jóváhagyásra vár)', kiadva: 'Kiadva', bevaltva: 'Beváltva', visszavonva: 'Visszavonva' } as const;
+export const KEY_STATUS = { szabad: 'Szabad', kiosztva: 'Csatolva (jóváhagyásra vár)', kiadva: 'Kiadva', bevaltva: 'Beváltva', visszavonva: 'Visszavonva', hibas: 'Nem működik' } as const;
 /** Ezekben a szakaszokban számít „végleges publishing döntésnek” – emberi teszt nélkül figyelmeztetés jár. */
 export const DECISION_STAGES = ['finanszirozasi_targyalas', 'szerzodeses_targyalas', 'aktiv_egyuttmukodes'];
 /** Dimenzióeltérés-jelzés: ha két tesztelő pontja között legalább ennyi a különbség. */
@@ -65,7 +65,6 @@ const round1 = (x: number | null) => (x === null ? null : Math.round(x * 10) / 1
 export function normalizeKeys(text: string): string[] {
   return [...new Set(text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
 }
-const keyHash = (key: string) => createHmac('sha256', `${process.env.SESSION_SECRET ?? ''}:qa-key-hash`).update(key).digest('hex');
 const KEY_PURPOSE = 'qa-key';
 /** Egy kulcs titkosítva + az utolsó 4 karakter + HMAC (ismétlődés-szűréshez) – kézi feltöltés és levélből átvétel közösen. */
 export const sealKey = (key: string) => ({ box: encrypt(key, KEY_PURPOSE), hint: key.slice(-4), hash: keyHash(key) });
@@ -111,7 +110,10 @@ export function validUrl(s: string) {
 export type AssignInput = { gameId: string; testerId: string; dueOn?: string | null; platform?: string; build?: string; buildUrl?: string; brief?: string; retestOf?: string | null };
 export async function createAssignment(input: AssignInput, by: Actor) {
   needManager(by);
-  return insertAssignment(input, by.id);
+  const r = await insertAssignment(input, by.id);
+  // a „Tesztelésre javasolt” sorból is lekerül, ha az űrlapról osztják ki (2026-12-27)
+  await q(`UPDATE qa_suggestions SET status = 'kiosztva', assignment_id = $2, decided_by = $3, decided_at = now() WHERE game_id = $1 AND status = 'nyitott'`, [input.gameId, r.id, by.id]);
+  return r;
 }
 
 /** A kiosztás maga. byId = null: automatikus kiosztás (QA 2. rész, csak ha az admin bekapcsolta) – a jogosultságot a hívó ellenőrzi. */
@@ -169,6 +171,7 @@ export async function cancelAssignment(id: string, by: Actor) {
         await c.query(`UPDATE qa_assignments SET key_id = NULL, key_approved_at = NULL, key_approved_by = NULL WHERE id = $1`, [id]);
       }
     }
+    await c.query(`UPDATE qa_key_problems SET status = 'lezarva', closed_at = now() WHERE assignment_id = $1 AND status = 'nyitott'`, [id]);
     await audit({ userId: by.id, action: 'qa_cancelled', entityType: 'qa_assignment', entityId: id }, c);
   });
   await enqueueStatus(id, 'cancelled');
@@ -254,6 +257,10 @@ export async function releaseKey(assignmentId: string, byId: string | null, opts
     const closed = (await c.query<{ id: string }>(`UPDATE qa_key_proposals SET status = $2, decided_by = $3, decided_at = now()
       WHERE assignment_id = $1 AND status = 'nyitott' AND ($4::uuid IS NULL OR id = $4) RETURNING id`,
       [assignmentId, byId ? 'elfogadva' : 'magatol', byId, opts.proposalId ?? null])).rows;
+    // „Nem működik a kulcs” (2026-12-27): a jelzett hiba megoldva; ha napokig várt új kulcsra, a határidő innen számít
+    const pb = (await c.query<{ created_at: Date }>(`UPDATE qa_key_problems SET status = 'megoldva', closed_at = now() WHERE assignment_id = $1 AND status = 'nyitott' RETURNING created_at`, [assignmentId])).rows[0];
+    if (pb && budapestDay(pb.created_at) < today()) await c.query(`UPDATE qa_assignments SET due_on = GREATEST(due_on, $2::date), reminded_on = NULL, overdue_on = NULL WHERE id = $1`,
+      [assignmentId, addWorkdays(today(), DEFAULT_DUE_WORKDAYS)]);
     if (!byId && !closed.length) throw new ConflictError('NO_PROPOSAL', 'Nincs nyitott javaslat – automatikusan nem adható ki.');
     await audit({ userId: byId, action: byId ? 'qa_key_approved' : 'qa_key_auto_released', entityType: 'qa_assignment', entityId: assignmentId,
       details: byId ? (closed.length ? { proposalId: closed[0].id } : {}) : { auto: true, proposalId: closed[0].id } }, c);
@@ -266,7 +273,7 @@ export async function releaseKey(assignmentId: string, byId: string | null, opts
     // 8.1 (Dani döntése): a kulcskiadás jóváhagyása indítja a Slack-főüzenetet – feladatonként pontosan egyet (a nyers kulcs nem megy ki)
     slack = await enqueue('qa_main', assignmentId, `qa_main:${assignmentId}`, byId);
     // ha a főüzenet már a kiosztáskor kiment (2026-12-23), frissül: megjelenik rajta a „Kulcs / build lekérése” gomb
-    if (!slack) await enqueueStatus(assignmentId, 'kulcs');
+    if (!slack) await enqueueStatus(assignmentId, `kulcs:${out.key_id}`);
   }
   return { approved: !!out, slack };
 }
@@ -285,18 +292,18 @@ export async function postToSlack(assignmentId: string, by: Actor) {
 
 export async function revokeKey(keyId: string, by: Actor) {
   needKeyManager(by);
-  const r = await q(`UPDATE game_keys SET status = 'visszavonva', revoked_at = now(), revoked_by = $2 WHERE id = $1 AND status <> 'visszavonva' RETURNING id`, [keyId, by.id]);
+  const r = await q(`UPDATE game_keys SET status = 'visszavonva', revoked_at = now(), revoked_by = $2 WHERE id = $1 AND status NOT IN ('visszavonva', 'hibas') RETURNING id`, [keyId, by.id]);
   if (!r.length) throw new ConflictError('NOT_FOUND', 'Nincs ilyen (vissza nem vont) kulcs.');
   await audit({ userId: by.id, action: 'qa_key_revoked', entityType: 'game_key', entityId: keyId });
 }
 
 /** A kijelölt tesztelő megnézi a kulcsot (csak jóváhagyás után, a saját nyitott feladatánál). */
-export async function revealKey(assignmentId: string, u: Actor): Promise<{ key: string; platform: string; expiresOn: string | null; expired: boolean }> {
+export async function revealKey(assignmentId: string, u: Actor): Promise<{ keyId: string; key: string; platform: string; expiresOn: string | null; expired: boolean }> {
   const r = await revealTx(assignmentId, u);
   await enqueueStatus(assignmentId, 'in_progress');
   return r;
 }
-async function revealTx(assignmentId: string, u: Actor): Promise<{ key: string; platform: string; expiresOn: string | null; expired: boolean }> {
+async function revealTx(assignmentId: string, u: Actor): Promise<{ keyId: string; key: string; platform: string; expiresOn: string | null; expired: boolean }> {
   return tx(async (c) => {
     const a = (await c.query<AssignmentRow>(`SELECT * FROM qa_assignments WHERE id = $1 FOR UPDATE`, [assignmentId])).rows[0];
     if (!a || a.tester_id !== u.id) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladatod.');
@@ -307,7 +314,7 @@ async function revealTx(assignmentId: string, u: Actor): Promise<{ key: string; 
     await c.query(`UPDATE game_keys SET revealed_count = revealed_count + 1, first_revealed_at = coalesce(first_revealed_at, now()) WHERE id = $1`, [a.key_id]);
     if (a.status === 'assigned') await c.query(`UPDATE qa_assignments SET status = 'in_progress', started_at = now(), updated_at = now() WHERE id = $1`, [assignmentId]);
     await audit({ userId: u.id, action: 'qa_key_revealed', entityType: 'qa_assignment', entityId: assignmentId }, c);   // a kulcs nem kerül a naplóba
-    return { key: decrypt(k.key_box, KEY_PURPOSE), platform: k.platform, expiresOn: k.expires_on, expired: !!k.expires_on && k.expires_on < today() };
+    return { keyId: a.key_id, key: decrypt(k.key_box, KEY_PURPOSE), platform: k.platform, expiresOn: k.expires_on, expired: !!k.expires_on && k.expires_on < today() };
   });
 }
 
@@ -353,6 +360,7 @@ export async function submitReport(assignmentId: string, u: Actor, r: ReportInpu
       [a.id, a.game_id, u.id, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial,
         t(r.strengths), t(r.weaknesses), t(r.bugs), t(r.suggestions), t(r.overall), t(r.device, 120), r.playtimeMin, t(r.build, 120), r.testedOn, !!r.critical, opts.source ?? 'app']);
     await c.query(`DELETE FROM qa_report_drafts WHERE assignment_id = $1`, [a.id]);
+    await c.query(`UPDATE qa_key_problems SET status = 'lezarva', closed_at = now() WHERE assignment_id = $1 AND status = 'nyitott'`, [a.id]);
     await c.query(`UPDATE qa_assignments SET status = 'submitted', submitted_at = now(), started_at = coalesce(started_at, now()), updated_at = now() WHERE id = $1`, [a.id]);
     await audit({ userId: u.id, action: 'qa_submitted', entityType: 'qa_assignment', entityId: a.id, details: { critical: !!r.critical } }, c);
     return a;
@@ -423,6 +431,12 @@ export async function qaInbox(u: Who, f: { gameId?: string | null } = {}): Promi
   });
 }
 
+/** A feladat nyitott kulcs-hibája (a feladat oldalához). A levél szövege csak Adminnak / Csapattagnak. */
+export async function openKeyProblem(assignmentId: string, manager: boolean): Promise<{ at: Date; threadId: string | null; letter: string } | null> {
+  const p = await q1<{ created_at: Date; thread_id: string | null; letter: string }>(`SELECT created_at, thread_id, letter FROM qa_key_problems WHERE assignment_id = $1 AND status = 'nyitott'`, [assignmentId]);
+  return p ? { at: p.created_at, threadId: manager ? p.thread_id : null, letter: manager ? p.letter : '' } : null;
+}
+
 /** Egy feladat részletei. Tesztelő: csak a sajátja, üzleti adat nélkül. Admin/Csapattag: minden QA-adat. */
 export async function assignmentView(id: string, u: Actor) {
   const a = await q1<AssignmentRow & { game_name: string; tester_name: string; assigned_by_name: string | null; key_status: string | null; key_platform: string | null;
@@ -449,7 +463,7 @@ export async function assignmentView(id: string, u: Actor) {
     id: a.id, gameId: a.game_id, gameName: a.game_name, testerId: a.tester_id, testerName: a.tester_name, assignedBy: a.assigned_by_name, status: a.status, dueOn: a.due_on,
     overdue: OPEN.includes(a.status) && a.due_on < today(), platform: a.platform, build: a.build, buildUrl: a.build_url, brief: a.brief, retestOf: a.retest_of,
     reviewNote: a.review_note, reviewedAt: a.reviewed_at, submittedAt: a.submitted_at,
-    keyState, keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: manager ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
+    keyState, keyId: mine && a.key_approved_at ? a.key_id : null, keySeen: mine && (a.revealed_count ?? 0) > 0, keyProblem: await openKeyProblem(id, manager), keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: manager ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
     report: report ? { ...report, score: qaScore(report) } : null,
     mine, manager, admin: isAdmin(u),
     slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, draftSaved: mine && !!md?.saved, thread, slack,
@@ -498,6 +512,8 @@ export async function stageWarning(gameId: string, stage: string): Promise<strin
 // ---------------------------------------------------------------------------------------------
 // Emlékeztetők (worker) – budapesti 8 és 20 óra között, naponta legfeljebb egyszer feladatonként
 // ---------------------------------------------------------------------------------------------
+/** Akinél nem működött a kulcs, és még nem kapott másikat (build-link sincs), azt nem sürgetjük – nem rajta múlik. */
+const NOT_WAITING_KEY = `NOT (a.build_url = '' AND EXISTS (SELECT 1 FROM qa_key_problems kp WHERE kp.assignment_id = a.id AND kp.status = 'nyitott'))`;
 export async function runQaReminders(now = new Date()): Promise<{ reminded: number; overdue: number }> {
   const h = budapestParts(now).h;
   if (h < 8 || h >= 20) return { reminded: 0, overdue: 0 };
@@ -505,7 +521,7 @@ export async function runQaReminders(now = new Date()): Promise<{ reminded: numb
   const tomorrow = addDays(day, 1);
   const soon = await q<{ id: string; tester_id: string; due_on: string; game_name: string }>(
     `UPDATE qa_assignments a SET reminded_on = $1 FROM games g
-     WHERE g.id = a.game_id AND a.status IN ('assigned','in_progress') AND a.due_on IN ($1::date, $2::date) AND a.reminded_on IS DISTINCT FROM $1::date
+     WHERE g.id = a.game_id AND a.status IN ('assigned','in_progress') AND ${NOT_WAITING_KEY} AND a.due_on IN ($1::date, $2::date) AND a.reminded_on IS DISTINCT FROM $1::date
      RETURNING a.id, a.tester_id, a.due_on, g.name AS game_name`, [day, tomorrow]);
   for (const a of soon) {
     await notifyUsers([a.tester_id], 'Tesztfeladat határideje', `${a.game_name} – határidő: ${a.due_on === day ? 'ma' : 'holnap'}`, `/teszteles/${a.id}`);
@@ -513,7 +529,7 @@ export async function runQaReminders(now = new Date()): Promise<{ reminded: numb
   }
   const late = await q<{ id: string; tester_id: string; assigned_by: string | null; due_on: string; game_name: string; tester_name: string }>(
     `UPDATE qa_assignments a SET overdue_on = $1 FROM games g, users t
-     WHERE g.id = a.game_id AND t.id = a.tester_id AND a.status IN ('assigned','in_progress') AND a.due_on < $1::date AND a.overdue_on IS NULL
+     WHERE g.id = a.game_id AND t.id = a.tester_id AND a.status IN ('assigned','in_progress') AND ${NOT_WAITING_KEY} AND a.due_on < $1::date AND a.overdue_on IS NULL
      RETURNING a.id, a.tester_id, a.assigned_by, a.due_on, g.name AS game_name, t.name AS tester_name`, [day]);
   for (const a of late) {
     await notifyUsers([a.tester_id], 'Lejárt tesztfeladat', `${a.game_name} – a határidő ${a.due_on} volt.`, `/teszteles/${a.id}`);

@@ -12,3 +12,4 @@ export type Share = {
 };
 export type AutoShare = { firstLetter: string | null; reasonsSince: string | null; periods: Record<PeriodKey, Share> };
 export const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
+export type HumanReason = { id: string; threadId: string; subject: string; reason: string; at: string };

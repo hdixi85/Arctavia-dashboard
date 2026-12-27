@@ -16,7 +16,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [key, setKey] = useState<{ key: string; platform: string; expired: boolean } | null>(null);
+  const [key, setKey] = useState<{ keyId: string; key: string; platform: string; expired: boolean } | null>(null);
   const [pick, setPick] = useState('');
   const [note, setNote] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
@@ -36,9 +36,18 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   };
   const reveal = async () => {
     setBusy(true);
-    const r = await api<{ error?: string; key?: string; platform?: string; expired?: boolean }>(`/api/qa/${v.id}`, 'POST', { action: 'reveal' });
+    const r = await api<{ error?: string; keyId?: string; key?: string; platform?: string; expired?: boolean }>(`/api/qa/${v.id}`, 'POST', { action: 'reveal' });
     setBusy(false);
-    if (r.ok && r.data?.key) setKey({ key: r.data.key, platform: r.data.platform ?? '', expired: !!r.data.expired }); else setMsg(r.data?.error ?? 'Nem sikerült.');
+    if (r.ok && r.data?.key) setKey({ keyId: r.data.keyId ?? '', key: r.data.key, platform: r.data.platform ?? '', expired: !!r.data.expired }); else setMsg(r.data?.error ?? 'Nem sikerült.');
+  };
+  const broken = async () => {
+    const keyId = key?.keyId || v.keyId;
+    if (!keyId || !confirm('Nem működik a kulcs? Ha begépelted, előbb próbáld bemásolni. Ha így sem jó, félretesszük, és szerzünk másikat.')) return;
+    setBusy(true);
+    const r = await api<{ error?: string; text?: string }>(`/api/qa/${v.id}`, 'POST', { action: 'key_broken', keyId });
+    setBusy(false);
+    setMsg(r.ok ? r.data?.text ?? 'Rögzítve.' : r.data?.error ?? 'Nem sikerült.');
+    if (r.ok) { setKey(null); router.refresh(); }
   };
   const submit = async () => {
     const report: Record<string, unknown> = { ...f, playtimeMin: Number(f.playtimeMin) };
@@ -95,6 +104,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         <>
           <div className="section-title">Tesztkulcs</div>
           <div className="card stack small" style={{ gap: 6 }} data-testid="qa-key">
+            {v.keyProblem && v.keyState === 'nincs' && <div className="alert info small" data-testid="qa-key-problem">Jelezted, hogy a kulcs nem működik ({day(String(v.keyProblem.at))}). Másikat szerzünk, és szólunk, amint megvan – addig a határidő miatt ne aggódj.</div>}
             <div>{KEY[v.keyState]}{v.keyPlatform ? ` (${PLAT[v.keyPlatform] ?? v.keyPlatform}${v.keyExpiresOn ? `, lejár: ${day(v.keyExpiresOn)}` : ''})` : ''}</div>
             {open && (v.keyState === 'elerheto' || v.keyState === 'bevaltva') && !key && <button className="btn" disabled={busy} onClick={reveal} data-testid="qa-key-reveal">Kulcs megjelenítése</button>}
             {key && <>
@@ -103,6 +113,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
               <div className="tiny muted">Ne oszd meg senkivel, ne másold be csetbe vagy e-mailbe. Kizárólag neked adtuk ki.</div>
               {v.keyState === 'elerheto' && <button className="btn small" disabled={busy} onClick={() => post({ action: 'redeemed' }, 'Rögzítve: beváltottad.')} data-testid="qa-key-redeemed">Beváltottam</button>}
             </>}
+            {open && (v.keyState === 'elerheto' || v.keyState === 'bevaltva') && (key?.keyId || (v.keySeen && v.keyId)) && <button className="btn ghost small" disabled={busy} onClick={broken} data-testid="qa-key-broken">Nem működik a kulcs</button>}
           </div>
         </>
       )}
@@ -201,6 +212,11 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         <>
           <div className="section-title">Kulcs</div>
           <div className="card stack small" style={{ gap: 6 }} data-testid="qa-admin-key">
+            {v.keyProblem && <div className="alert warn small stack" style={{ gap: 6 }} data-testid="qa-admin-key-problem">
+              <div><b>{v.testerName} jelezte: nem működik a kulcs</b> ({day(String(v.keyProblem.at))}). A hibás kulcsot félretettük.</div>
+              {v.keyProblem.threadId ? <Link className="btn small" href={`/levelek/${v.keyProblem.threadId}`} data-testid="qa-key-letter-link">Az új kulcsot kérő levél ›</Link>
+                : v.keyProblem.letter ? <details><summary>Levél a fejlesztőnek (másolható)</summary><div style={{ whiteSpace: 'pre-wrap', userSelect: 'all' }} data-testid="qa-key-letter">{v.keyProblem.letter}</div></details> : null}
+            </div>}
             <div>{KEY[v.keyState].replace('beváltottad', 'a tesztelő beváltotta')}{v.keyHint ? ` Kulcs: ${v.keyHint}.` : ''}{v.keyRevealed ? ` Megnézve: ${v.keyRevealed}×.` : ''}</div>
             {v.keyState === 'nincs' || v.keyState === 'jovahagyasra_var' ? (
               <div className="row" style={{ gap: 6 }}>

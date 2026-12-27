@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { badId, body, route } from '@/lib/http';
 import { isAdmin, isQaManager } from '@/lib/permissions';
+import { reportBrokenKey } from '@/lib/qa-key-broken';
 import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, startAssignment, submitReport } from '@/lib/qa';
 
 const pt = z.number().int().min(1).max(10);
@@ -15,6 +16,7 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
   z.object({ action: z.literal('reveal') }),
   z.object({ action: z.literal('redeemed') }),
+  z.object({ action: z.literal('key_broken'), keyId: z.string().uuid() }),
   z.object({ action: z.literal('submit'), report: Report }),
   z.object({ action: z.literal('review'), outcome: z.enum(['reviewed', 'retest_required']), note: z.string().max(2000).default('') }),
   z.object({ action: z.literal('cancel') }),
@@ -36,6 +38,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
     case 'start': await startAssignment(id, u); break;
     case 'reveal': return Response.json({ ok: true, ...(await revealKey(id, u)) }, { headers: { 'cache-control': 'no-store' } });
     case 'redeemed': await markRedeemed(id, u); break;
+    case 'key_broken': return Response.json({ ok: true, ...(await reportBrokenKey(id, a.keyId, u)) });
     case 'submit': await submitReport(id, u, a.report); break;
     case 'review': await reviewAssignment(id, u, a.outcome, a.note); break;
     case 'cancel': await cancelAssignment(id, u); break;
