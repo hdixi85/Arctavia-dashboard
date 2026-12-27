@@ -1,8 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/components/api';
+import { Toggle } from '@/components/Toggle';
+import { looksLikePromo, PROMO_HINT } from '@/lib/qa-code-hint';
+import { SCALE, STORY } from '@/lib/qa-dims';
 import type { AssignmentView } from '@/lib/qa';
 import { OUTBOX_KIND, OUTBOX_STATUS, RESENDABLE } from '@/lib/slack/labels';
 
@@ -10,13 +13,19 @@ const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Fol
 const KEY: Record<string, string> = { nincs: 'Ehhez a feladathoz nincs kulcs csatolva.', jovahagyasra_var: 'A kulcs csatolva, a kiadás jóváhagyásra vár.', elerheto: 'A kulcs elérhető.', bevaltva: 'A kulcsot beváltottad.', visszavonva: 'A kulcsot visszavonták.' };
 const PLAT: Record<string, string> = { steam: 'Steam', meta_quest: 'Meta Quest', psvr2: 'PS VR2', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length === 10 ? s + 'T12:00:00Z' : s)) : '—');
+const when = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
 type Dim = { key: string; label: string };
 
 export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentView; dims: Dim[]; today: string; freeKeys: { id: string; label: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [key, setKey] = useState<{ keyId: string; key: string; platform: string; expired: boolean } | null>(null);
+  const [key, setKey] = useState<{ keyId: string; key: string; platform: string; expired: boolean; forGame: string | null } | null>(null);
+  const [errs, setErrs] = useState<{ key: string; text: string }[]>([]);
+  const top = useRef<HTMLDivElement>(null);
+  // a visszaigazolás a frissített oldalon jelenik meg – csak akkor görgetünk oda, amikor már ott van
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (sent && v.status === 'submitted') top.current?.scrollIntoView({ block: 'start' }); }, [sent, v.status]);
   const [pick, setPick] = useState('');
   const [note, setNote] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
@@ -25,6 +34,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
     for (const [k, x] of Object.entries(dr)) if (k === 'confirmed') continue; else if (typeof x === 'boolean') base[k] = x; else if (x !== null && x !== undefined && x !== '') base[k] = String(x);   // mentett piszkozat (appból vagy Slackből)
     return base;
   });
+  const scored: Dim[] = v.hasStory ? [...dims, STORY] : dims;
   const open = v.status === 'assigned' || v.status === 'in_progress';
   const post = async (b: object, ok: string) => {
     setBusy(true);
@@ -36,9 +46,9 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   };
   const reveal = async () => {
     setBusy(true);
-    const r = await api<{ error?: string; keyId?: string; key?: string; platform?: string; expired?: boolean }>(`/api/qa/${v.id}`, 'POST', { action: 'reveal' });
+    const r = await api<{ error?: string; keyId?: string; key?: string; platform?: string; expired?: boolean; forGame?: string | null }>(`/api/qa/${v.id}`, 'POST', { action: 'reveal' });
     setBusy(false);
-    if (r.ok && r.data?.key) setKey({ keyId: r.data.keyId ?? '', key: r.data.key, platform: r.data.platform ?? '', expired: !!r.data.expired }); else setMsg(r.data?.error ?? 'Nem sikerült.');
+    if (r.ok && r.data?.key) setKey({ keyId: r.data.keyId ?? '', key: r.data.key, platform: r.data.platform ?? '', expired: !!r.data.expired, forGame: r.data.forGame ?? null }); else setMsg(r.data?.error ?? 'Nem sikerült.');
   };
   const broken = async () => {
     const keyId = key?.keyId || v.keyId;
@@ -50,13 +60,34 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
     if (r.ok) { setKey(null); router.refresh(); }
   };
   const submit = async () => {
-    const report: Record<string, unknown> = { ...f, playtimeMin: Number(f.playtimeMin) };
-    for (const d of dims) report[d.key] = Number(f[d.key] ?? 0);
-    const missing = dims.filter((d) => !f[d.key]).map((d) => d.label);
-    if (missing.length) { setMsg(`Hiányzó pont: ${missing.join(', ')}.`); return; }
+    // ami hiányzik, azt itt, a gomb mellett írjuk ki (2026-12-27: az oldal tetején megjelenő hibát a tesztelő nem látta, kétszer hiába küldte be)
+    const str = (k: string) => String(f[k] ?? '').trim();
+    const minutes = Number(f.playtimeMin);
+    const bad = [
+      ...scored.filter((d) => str(d.key) === '').map((d) => ({ key: d.key, text: `${d.label}: válassz pontot` })),
+      ...(f.critical && !str('bugs') ? [{ key: 'bugs', text: 'Hibák: kritikus problémánál írd le, mi történt' }] : []),
+      ...(!str('overall') ? [{ key: 'overall', text: 'Összbenyomás: írj legalább egy mondatot' }] : []),
+      ...(!str('device') ? [{ key: 'device', text: 'Eszköz: min játszottál' }] : []),
+      ...(!Number.isInteger(minutes) || minutes < 1 || minutes > 10000 ? [{ key: 'playtime', text: 'Játékidő: egész perc, legalább 1' }] : []),
+      ...(!str('build') ? [{ key: 'build', text: 'Tesztelt build: ha nem tudod, írd be: nem ismert' }] : []),
+      ...(!str('testedOn') || str('testedOn') > today ? [{ key: 'date', text: 'Teszt dátuma: a mai vagy korábbi nap' }] : []),
+      ...(!f.confirmed ? [{ key: 'confirmed', text: 'Jelöld be, hogy ténylegesen játszottál' }] : []),
+    ];
+    setErrs(bad);
+    if (bad.length) return;
     if (!confirm('Beküldöd az értékelést? Beküldés után nem módosítható.')) return;
-    await post({ action: 'submit', report }, 'Köszönjük! Az értékelést beküldted.');
+    const report: Record<string, unknown> = { ...f, playtimeMin: minutes };
+    for (const d of scored) report[d.key] = Number(f[d.key]);
+    if (!v.hasStory) delete report[STORY.key];
+    setBusy(true);
+    const r = await api<{ error?: string }>(`/api/qa/${v.id}`, 'POST', { action: 'submit', report }).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) { setErrs([{ key: 'submit', text: r?.data?.error ?? 'Nem sikerült elküldeni – nézd meg az internetet, és próbáld újra. Amit beírtál, megmaradt.' }]); return; }
+    setMsg(''); setSent(true);
+    router.refresh();
   };
+  const jump = (k: string) => { const el = document.querySelector<HTMLElement>(`[data-testid="qa-f-${k}"]`); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); };
+  const isBad = (k: string) => errs.some((e) => e.key === k) || undefined;
   const saveDraft = async () => {
     const report: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(f)) {
@@ -74,16 +105,19 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const tq = (v.thread?.quotes ?? {}) as Record<string, string>;
   const fromSlack = (k: string) => (tq[k] ? <span className="tiny muted" style={{ display: 'block', overflowWrap: 'anywhere' }} data-testid={`qa-q-${k}`}>Slack: „{tq[k].length > 120 ? tq[k].slice(0, 119) + '…' : tq[k]}”</span> : null);
-  const given = dims.filter((d) => f[d.key]);
+  const given = dims.filter((d) => String(f[d.key] ?? '') !== '');
   const liveScore = given.length === dims.length ? Math.round((dims.reduce((a, d) => a + Number(f[d.key]), 0) / dims.length) * 10) : null;   // ugyanaz a képlet, mint a qaScore
   const area = (k: string, label: string, hint = '') => (
     <label className="field"><span className="lbl">{label}{hint && <span className="tiny muted"> – {hint}</span>}</span>
-      <textarea style={{ minHeight: 70 }} value={String(f[k] ?? '')} onChange={set(k)} data-testid={`qa-f-${k}`} />{tq[k] && <span className="tiny muted">Slackből beolvasva</span>}</label>
+      <textarea style={{ minHeight: 70 }} value={String(f[k] ?? '')} onChange={set(k)} data-testid={`qa-f-${k}`} aria-invalid={isBad(k)} />{tq[k] && <span className="tiny muted">Slackből beolvasva</span>}</label>
   );
   const r = v.report;
   return (
     <div className="stack" data-testid="qa-detail">
-      {msg && <div className="card small" role="status" data-testid="qa-msg">{msg}</div>}
+      <div ref={top} style={{ scrollMarginTop: 90 }} hidden={!msg && !(v.mine && r)}>
+        {msg && <div className="card small" role="status" data-testid="qa-msg">{msg}</div>}
+        {v.mine && r && v.status === 'submitted' && <div className="alert ok" role="status" data-testid="qa-sent"><b>✓ Beküldve, megkaptuk{v.submittedAt ? ` (${when(String(v.submittedAt))})` : ''}.</b> Most a csapat nézi át, neked ezzel nincs több teendőd.</div>}
+      </div>
       <div className="card stack" style={{ gap: 6 }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="badge b-info" data-testid="qa-status">{STATUS[v.status]}</span>
@@ -109,6 +143,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             {open && (v.keyState === 'elerheto' || v.keyState === 'bevaltva') && !key && <button className="btn" disabled={busy} onClick={reveal} data-testid="qa-key-reveal">Kulcs megjelenítése</button>}
             {key && <>
               <code style={{ fontSize: 18, userSelect: 'all', overflowWrap: 'anywhere' }} data-testid="qa-key-value">{key.key}</code>
+              {key.forGame && <div data-testid="qa-key-game">Ehhez a játékhoz szól: <b>{key.forGame}</b></div>}
+              {looksLikePromo(key.key, key.platform) && <div className="alert info small" data-testid="qa-key-promo">{PROMO_HINT}</div>}
               {key.expired && <div className="alert warn small">A kulcs lejárati dátuma elmúlt – ha nem működik, szólj az adminnak.</div>}
               <div className="tiny muted">Ne oszd meg senkivel, ne másold be csetbe vagy e-mailbe. Kizárólag neked adtuk ki.</div>
               {v.keyState === 'elerheto' && <button className="btn small" disabled={busy} onClick={() => post({ action: 'redeemed' }, 'Rögzítve: beváltottad.')} data-testid="qa-key-redeemed">Beváltottam</button>}
@@ -125,12 +161,12 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
           <div className="card stack" style={{ gap: 8 }} data-testid="qa-form">
             {v.status === 'assigned' && <button className="btn small" disabled={busy} onClick={() => post({ action: 'start' }, 'Jelölve: elkezdted.')} data-testid="qa-start">Elkezdtem a tesztet</button>}
             {v.thread && Object.keys(tq).length > 0 && <div className="alert info small" data-testid="qa-thread-filled">A Slackben írt válaszaidat beírtuk. Ellenőrizd, javítsd, ha kell, és küldd be – addig nem végleges.{v.thread.missing.length > 0 && <> Még hiányzik: <b>{v.thread.missing.join(', ')}</b>.</>}</div>}
-            <div className="tiny muted">Mind a 7 pont kötelező, egész szám 1-től 10-ig (1 = nagyon gyenge, 5 = átlagos, 10 = kivételes).</div>
-            {dims.map((d) => (
+            <div className="tiny muted">Minden pont kötelező, egész szám 0-tól 10-ig ({SCALE}).</div>
+            {scored.map((d) => (
               <label key={d.key} className="row small" style={{ gap: 8 }}>
                 <span style={{ flex: 1, minWidth: 0 }}>{d.label}{fromSlack(d.key)}</span>
-                <select style={{ width: 90 }} value={String(f[d.key] ?? '')} onChange={set(d.key)} data-testid={`qa-f-${d.key}`} aria-label={d.label}>
-                  <option value="">–</option>{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+                <select style={{ width: 90 }} value={String(f[d.key] ?? '')} onChange={set(d.key)} data-testid={`qa-f-${d.key}`} aria-label={d.label} aria-invalid={isBad(d.key)}>
+                  <option value="">–</option>{Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
             ))}
@@ -141,18 +177,19 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
             {area('suggestions', 'Javaslatok')}
             {area('overall', 'Összbenyomás (kötelező)')}
             <div className="row" style={{ gap: 6 }}>
-              <label className="field" style={{ flex: 2 }}><span className="lbl">Eszköz</span><input type="text" value={String(f.device)} placeholder="pl. Quest 3" onChange={set('device')} data-testid="qa-f-device" /></label>
-              <label className="field" style={{ flex: 1 }}><span className="lbl">Játékidő (perc)</span><input type="number" min={1} value={String(f.playtimeMin)} onChange={set('playtimeMin')} data-testid="qa-f-playtime" /></label>
+              <label className="field" style={{ flex: 2 }}><span className="lbl">Eszköz</span><input type="text" value={String(f.device)} placeholder="pl. Quest 3" onChange={set('device')} data-testid="qa-f-device" aria-invalid={isBad('device')} /></label>
+              <label className="field" style={{ flex: 1 }}><span className="lbl">Játékidő (perc)</span><input type="number" min={1} value={String(f.playtimeMin)} onChange={set('playtimeMin')} data-testid="qa-f-playtime" aria-invalid={isBad('playtime')} /></label>
             </div>
             <div className="row" style={{ gap: 6 }}>
-              <label className="field" style={{ flex: 1 }}><span className="lbl">Tesztelt build</span><input type="text" value={String(f.build)} onChange={set('build')} data-testid="qa-f-build" /></label>
-              <label className="field" style={{ flex: 1 }}><span className="lbl">Teszt dátuma</span><input type="date" max={today} value={String(f.testedOn)} onChange={set('testedOn')} data-testid="qa-f-date" /></label>
+              <label className="field" style={{ flex: 1 }}><span className="lbl">Tesztelt build</span><input type="text" value={String(f.build)} onChange={set('build')} data-testid="qa-f-build" aria-invalid={isBad('build')} /></label>
+              <label className="field" style={{ flex: 1 }}><span className="lbl">Teszt dátuma</span><input type="date" max={today} value={String(f.testedOn)} onChange={set('testedOn')} data-testid="qa-f-date" aria-invalid={isBad('date')} /></label>
             </div>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => setF({ ...f, confirmed: e.target.checked })} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
             {v.draftSaved && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
             <button className="btn" disabled={busy} onClick={saveDraft} data-testid="qa-draft-save">Piszkozat mentése</button>
-            <button className="btn primary" disabled={busy || !f.confirmed} onClick={submit} data-testid="qa-submit">Értékelés beküldése</button>
+            {errs.length > 0 && <div className="alert bad small" role="alert" data-testid="qa-submit-errors"><b>Még nem ment el.</b> {errs[0].key === 'submit' ? errs[0].text : <>Ez hiányzik (koppints rá):{errs.map((e) => <button key={e.key} type="button" className="errline" onClick={() => jump(e.key)}>{e.text} ›</button>)}</>}</div>}
+            <button className="btn primary" disabled={busy} onClick={submit} data-testid="qa-submit">{busy ? 'Küldés…' : 'Értékelés beküldése'}</button>
           </div>
         </>
       )}
@@ -168,6 +205,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
               {r.critical && <span className="badge b-bad" data-testid="qa-report-critical">Kritikus probléma</span>}
             </div>
             {dims.map((d) => <div key={d.key} className="row" style={{ gap: 6 }} data-testid="qa-report-dim"><span style={{ flex: 1 }}>{d.label}</span><b>{(r as unknown as Record<string, number>)[d.key]}</b></div>)}
+            {r.s_story !== null && <div className="row" style={{ gap: 6 }} data-testid="qa-report-story"><span style={{ flex: 1 }}>{STORY.label} <span className="tiny muted">(külön, a tesztpontba nem számít)</span></span><b>{r.s_story}</b></div>}
             {([['strengths', 'Erősségek'], ['weaknesses', 'Gyengeségek'], ['bugs', 'Hibák'], ['suggestions', 'Javaslatok'], ['overall', 'Összbenyomás']] as const).map(([k, l]) =>
               r[k] ? <div key={k} style={{ whiteSpace: 'pre-wrap' }}><b>{l}:</b> {r[k]}</div> : null)}
             <div className="tiny muted">{r.tester_name} · {r.device} · {r.playtime_min} perc · build: {r.build} · teszt: {day(r.tested_on)} · a tesztelő megerősítette, hogy játszott. Az eredeti értékelés nem módosítható.</div>
@@ -249,6 +287,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
           </div>
         </>
       )}
+      {v.manager && open && <div className="card"><Toggle on={v.hasStory} busy={busy} onChange={(on) => post({ action: 'story', on }, on ? 'A tesztelő a történetet is pontozza.' : 'A történetet nem kérjük.')} label="Van története a játéknak" note="Bekapcsolva a tesztelő a történetet is pontozza (0–10). Ez külön pont, a tesztpontba nem számít." testid="qa-story-toggle" /></div>}
       {v.manager && open && <button className="btn ghost small" disabled={busy} onClick={() => confirm('Visszavonod ezt a tesztfeladatot?') && post({ action: 'cancel' }, 'Feladat visszavonva.')} data-testid="qa-cancel">Feladat visszavonása</button>}
     </div>
   );

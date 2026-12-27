@@ -21,7 +21,7 @@ export function QaSummary({ gameId, qa }: { gameId: string; qa: GameQa }) {
               <b>{d.median}</b>{qa.reports.length > 1 && <span className="tiny muted">átl. {d.mean}</span>}
             </div>
           ))}
-          <div className="tiny muted">Pontok dimenziónként: medián (1–10). Eltérés jelzése: ha két tesztelő pontja legalább 4-gyel tér el. A vélemények külön, változatlanul olvashatók:</div>
+          <div className="tiny muted">Pontok dimenziónként: medián (0–10). Eltérés jelzése: ha két tesztelő pontja legalább 4-gyel tér el. A vélemények külön, változatlanul olvashatók:</div>
           {qa.reports.map((r) => (
             <Link key={r.id} href={`/teszteles/${r.assignment_id}`} className="row dlink" style={{ gap: 6 }} data-testid="game-qa-report">
               <span style={{ flex: 1 }}>{r.tester_name} · {r.device} · {r.playtime_min} perc · build {r.build}</span>

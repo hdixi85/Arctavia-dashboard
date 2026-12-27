@@ -1,4 +1,5 @@
-import { AUTO_BRIEF, DIMENSIONS, qaScore, type DimKey } from '../qa-dims';
+import { looksLikePromo, PROMO_HINT } from '../qa-code-hint';
+import { AUTO_BRIEF, AUTO_BRIEF_OLD, DIMENSIONS, isPoint, qaScore, SCALE, STORY, type DimKey } from '../qa-dims';
 import { QUESTIONS } from '../qa-thread-parse';
 
 /**
@@ -36,7 +37,7 @@ export function shortBlurb(s: string): string {
 const safeUrl = (u: string | null | undefined) => (u && /^https:\/\/[^\s<>|]+$/.test(u) ? u : null);
 
 export function mainMessage(d: MainData) {
-  const blurb = d.blurb?.trim() === AUTO_BRIEF ? '' : shortBlurb(d.blurb ?? '');
+  const blurb = [AUTO_BRIEF, AUTO_BRIEF_OLD].includes(d.blurb?.trim() ?? '') ? '' : shortBlurb(d.blurb ?? '');
   const about = shortBlurb(d.description ?? '');
   const video = safeUrl(d.videoUrl);
   const lines = [
@@ -66,10 +67,13 @@ export function mainMessage(d: MainData) {
   };
 }
 
+const PLAT: Record<string, string> = { steam: 'Steam', meta_quest: 'Meta Quest', psvr2: 'PS VR2', egyeb: 'Egyéb' };
 /** Privát (csak a kattintónak látszó, ideiglenes) válasz a „Kulcs / build lekérése” gombra. A kulcs csak itt, a naplóba / outboxba nem kerül. */
-export function accessReply(d: { gameName: string; key: string | null; platform: string | null; expiresOn: string | null; expired: boolean; buildUrl: string | null; build: string; appUrl: string; assignmentId: string; keyId?: string | null }) {
+export function accessReply(d: { gameName: string; key: string | null; platform: string | null; expiresOn: string | null; expired: boolean; buildUrl: string | null; build: string; appUrl: string; assignmentId: string; keyId?: string | null; forGame?: string | null }) {
   const lines = [`*${esc(d.gameName)}* – hozzáférés (csak te látod, és nem marad meg a csatornában):`];
-  if (d.key) lines.push(`Kulcs${d.platform ? ` (${esc(d.platform)})` : ''}: \`${esc(d.key)}\`${d.expiresOn ? ` – lejár: ${d.expiresOn}${d.expired ? ' (LEJÁRT – szólj az adminnak)' : ''}` : ''}`);
+  if (d.key) lines.push(`Kulcs${d.platform ? ` (${esc(PLAT[d.platform] ?? d.platform)})` : ''}: \`${esc(d.key)}\`${d.expiresOn ? ` – lejár: ${d.expiresOn}${d.expired ? ' (LEJÁRT – szólj az adminnak)' : ''}` : ''}`);
+  if (d.key && d.forGame) lines.push(`Ehhez a játékhoz szól: *${esc(d.forGame)}*`);
+  if (d.key && looksLikePromo(d.key, d.platform ?? '')) lines.push(`ℹ️ ${PROMO_HINT}`);
   const url = safeUrl(d.buildUrl) ?? (d.buildUrl && /^http:\/\/[^\s<>|]+$/.test(d.buildUrl) ? d.buildUrl : null);
   if (url) lines.push(`Build${d.build ? ` (${esc(d.build)})` : ''}: <${url}|letöltés / megnyitás>`);
   lines.push(`Később az appban is megtalálod: <${d.appUrl}/teszteles/${d.assignmentId}|tesztfeladat>`);
@@ -80,17 +84,17 @@ export function accessReply(d: { gameName: string; key: string | null; platform:
   return { ...base, blocks: [
     { type: 'section', text: { type: 'mrkdwn', text } },
     { type: 'actions', elements: [{ type: 'button', action_id: 'qa_key_broken', value: `${d.assignmentId}|${d.keyId}`, text: { type: 'plain_text', text: 'Nem működik a kulcs' },
-      confirm: { title: { type: 'plain_text', text: 'Nem működik a kulcs?' }, text: { type: 'plain_text', text: 'Másolva is megpróbáltad beváltani? Ha igen, félretesszük, és szerzünk másikat.' }, confirm: { type: 'plain_text', text: 'Igen, nem működik' }, deny: { type: 'plain_text', text: 'Mégsem' } } }] },
+      confirm: { title: { type: 'plain_text', text: 'Nem működik a kulcs?' }, text: { type: 'plain_text', text: 'Másolva is megpróbáltad? (Rövid promóciós kódnál: vásárláskor, a fizetésnél.) Ha igen, félretesszük, és szerzünk másikat.' }, confirm: { type: 'plain_text', text: 'Igen, nem működik' }, deny: { type: 'plain_text', text: 'Mégsem' } } }] },
   ] };
 }
 
-export function threadIntro(d: { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string }) {
+export function threadIntro(d: { assignmentId: string; testerSlack: string | null; testerName: string; appUrl: string; story?: boolean }) {
   const line = (from: number, to: number) => QUESTIONS.slice(from, to).map((x, i) => `*${from + i + 1}.* ${x.label} – ${x.ask}`).join('\n');
   return {
     text: 'Kérlek, próbáld ki a játékot, és válaszolj itt a threadben a kérdésekre a sorszámukkal.',
     blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: `${mention(d.testerSlack, d.testerName)} Kérlek, próbáld ki a játékot, és *válaszolj ide, a threadbe*. Minden válasz elé írd oda a kérdés sorszámát, új sorba – például:\n>1. 8\n>2. 7\n>8. Jó a mozgás és a hangok.\nTöbb üzenetben is írhatod.` } },
-      { type: 'section', text: { type: 'mrkdwn', text: `*Pontozd 1-től 10-ig, egész számmal* (1 = nagyon gyenge, 5 = átlagos, 10 = kivételes):\n${line(0, 7)}` } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*Pontozd 0-tól 10-ig, egész számmal* (${SCALE}):\n${line(0, 7)}${d.story ? `\n${line(17, 18)}` : ''}` } },
       { type: 'section', text: { type: 'mrkdwn', text: `*Írd le röviden:*\n${line(7, 12)}` } },
       { type: 'section', text: { type: 'mrkdwn', text: `*A tesztről:*\n${line(12, 17)}` } },
       { type: 'section', text: { type: 'mrkdwn', text: 'A válaszaidat beírom az értékelő űrlapba. A végén te ellenőrzöd, javítasz, ha kell, és te küldöd be. Ha egyszerűbb, az űrlapot egyben is kitöltheted:' } },
@@ -143,19 +147,19 @@ export function testMessage() {
 // ---------------------------------------------------------------------------------------------
 // Értékelő modal (views.open) – két lépés: űrlap → előnézet (push) → végleges beküldés
 // ---------------------------------------------------------------------------------------------
-export type FormDraft = Partial<Record<DimKey, number>> & { strengths?: string; weaknesses?: string; bugs?: string; suggestions?: string; overall?: string;
+export type FormDraft = Partial<Record<DimKey | 's_story', number>> & { strengths?: string; weaknesses?: string; bugs?: string; suggestions?: string; overall?: string;
   device?: string; playtimeMin?: number; build?: string; testedOn?: string; critical?: boolean; confirmed?: boolean };
 const TEXTS = [['strengths', 'Erősségek', false], ['weaknesses', 'Gyengeségek', false], ['bugs', 'Hibák (lépésről lépésre)', false], ['suggestions', 'Javaslatok', false], ['overall', 'Összbenyomás', true]] as const;
-const opt = (n: number) => ({ text: { type: 'plain_text', text: String(n) }, value: String(n) });
+const opt = (n: number) => ({ text: { type: 'plain_text', text: n === 0 ? '0 – játszhatatlan' : String(n) }, value: String(n) });
 
-export function formModal(a: { assignmentId: string; gameName: string; build: string; platform: string; today: string }, draft: FormDraft = {}) {
+export function formModal(a: { assignmentId: string; gameName: string; build: string; platform: string; today: string; story?: boolean }, draft: FormDraft = {}) {
   const blocks: unknown[] = [
-    { type: 'context', elements: [{ type: 'mrkdwn', text: 'Mind a 7 pont kötelező (1 = nagyon gyenge, 5 = átlagos, 10 = kivételes). A következő lépésben előnézetet kapsz, csak ott küldöd be véglegesen.' }] },
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `Minden pont kötelező (${SCALE}). A következő lépésben előnézetet kapsz, csak ott küldöd be véglegesen.` }] },
   ];
-  for (const d of DIMENSIONS) {
+  for (const d of [...DIMENSIONS, ...(a.story ? [STORY] : [])]) {
     const v = draft[d.key];
     blocks.push({ type: 'input', block_id: d.key, label: { type: 'plain_text', text: d.label },
-      element: { type: 'static_select', action_id: 'v', placeholder: { type: 'plain_text', text: '1–10' }, options: Array.from({ length: 10 }, (_, i) => opt(i + 1)), ...(v ? { initial_option: opt(v) } : {}) } });
+      element: { type: 'static_select', action_id: 'v', placeholder: { type: 'plain_text', text: '0–10' }, options: Array.from({ length: 11 }, (_, i) => opt(i)), ...(isPoint(v) ? { initial_option: opt(v) } : {}) } });
   }
   for (const [k, label, req] of TEXTS) {
     blocks.push({ type: 'input', block_id: k, optional: !req, label: { type: 'plain_text', text: label },
@@ -184,7 +188,7 @@ type StateValues = Record<string, Record<string, { type: string; value?: string 
 export function draftFromState(values: StateValues): FormDraft {
   const g = (b: string) => values[b]?.v;
   const out: FormDraft = {};
-  for (const d of DIMENSIONS) { const v = Number(g(d.key)?.selected_option?.value); if (Number.isInteger(v) && v >= 1 && v <= 10) out[d.key] = v; }
+  for (const d of [...DIMENSIONS, STORY]) { const v = g(d.key)?.selected_option?.value; if (v && isPoint(Number(v))) out[d.key] = Number(v); }
   for (const [k] of TEXTS) { const v = g(k)?.value; if (v) out[k] = v; }
   const dev = g('device')?.value; if (dev) out.device = dev;
   const pt = Number(g('playtimeMin')?.value); if (Number.isFinite(pt) && pt > 0) out.playtimeMin = Math.round(pt);
@@ -196,9 +200,10 @@ export function draftFromState(values: StateValues): FormDraft {
   return out;
 }
 
-export function previewModal(a: { assignmentId: string; gameName: string; version: string }, d: Required<FormDraft>) {
+export function previewModal(a: { assignmentId: string; gameName: string; version: string }, d: Required<Omit<FormDraft, 's_story'>> & { s_story?: number | null }) {
   const lines = [
     ...DIMENSIONS.map((x) => `${x.label}: *${d[x.key]}*`),
+    isPoint(d.s_story) ? `${STORY.label}: *${d.s_story}* (külön, az átlagba nem számít)` : '',
     `QA-átlag: *${qaScore(d as Record<DimKey, number>)}/100*`,
     ...TEXTS.filter(([k]) => d[k]).map(([k, l]) => `*${l}:* ${esc(String(d[k]).slice(0, 400))}${String(d[k]).length > 400 ? '…' : ''}`),
     `Eszköz: ${esc(d.device)} · Játékidő: ${d.playtimeMin} perc · Build: ${esc(d.build)} · Dátum: ${d.testedOn}`,

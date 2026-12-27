@@ -6,7 +6,7 @@ import { chooseLead } from '@/lib/lead-choice';
 import { pickStep } from '@/lib/next-step';
 import { decide } from '@/lib/publisher-score';
 import { createAssignment, reviewAssignment } from '@/lib/qa';
-import { waitingItems } from '@/lib/waiting';
+import { doneTests, waitingItems } from '@/lib/waiting';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 import { scoreSeedPitches } from './_scored-pitches';
@@ -84,8 +84,10 @@ describe('Ma: „Még rád vár”', () => {
     await q(`INSERT INTO qa_suggestions (game_id, access, build_url) VALUES ($1, 'link', 'https://example.com/build')`, [gid]);
     const a = await createAssignment({ gameId: gid, testerId: dani.id } as never, dani as never);
     await submit(a.id); await q(`UPDATE qa_suggestions SET status = 'nyitott'`);
-    expect((await waitingItems(dani)).map((x) => [x.key, x.n])).toEqual([['fejlesztok', 1], ['creatorok', 1], ['teszt_atnezes', 1], ['tesztre', 1]]);
-    expect((await waitingItems({ role: 'csapattag' })).map((x) => x.key)).toEqual(['creatorok', 'teszt_atnezes', 'tesztre']);
+    expect((await waitingItems(dani)).map((x) => [x.key, x.n])).toEqual([['fejlesztok', 1], ['creatorok', 1], ['tesztre', 1]]);
+    expect((await waitingItems({ role: 'csapattag' })).map((x) => x.key)).toEqual(['creatorok', 'tesztre']);
     expect(await waitingItems({ role: 'olvaso' })).toEqual([]);
+    expect((await doneTests(dani)).map((x) => x.id)).toEqual([a.id]);   // a kész teszt külön, névvel (2026-12-27)
+    expect(await doneTests({ role: 'olvaso' })).toEqual([]);
   });
 });

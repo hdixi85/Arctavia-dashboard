@@ -8,7 +8,7 @@ import { pickGames } from '@/lib/qa-pick';
 import { listKeys, listTesters, myAssignments, qaInbox, QA_STATUS } from '@/lib/qa';
 import { fmtDate } from '@/lib/time';
 import { autoAssignEnabled, DEVICES, openSuggestions, testerCandidates } from '@/lib/qa-auto';
-import { QaBoard } from './QaBoard';
+import { QaBoard, QaResults } from './QaBoard';
 import { QaNew } from './QaNew';
 import { ThreadVideo } from '@/components/ThreadVideo';
 import { testerGames } from '@/lib/qa-game';
@@ -18,6 +18,9 @@ import { keyImportSettings } from '@/lib/qa-key-import';
 import { getSlackSettings } from '@/lib/slack/settings';
 
 export const dynamic = 'force-dynamic';
+
+/** A tesztelő feladatai állapot szerint (a tesztelő kérése, 2026-12-27: az állapot a feladat előtt legyen). */
+const MINE: [string, string[]][] = [['Új feladatok', ['assigned']], ['Folyamatban', ['in_progress']], ['Beküldve – átnézésre vár', ['submitted']], ['Lezárva', ['reviewed', 'retest_required']]];
 
 type SP = { game?: string; retest?: string; tester?: string };
 /** 8. QA & Playtesting: Admin/Csapattag – QA-beérkező, kiosztás, kulcstár (csak Admin); Tesztelő – a saját feladatai. */
@@ -34,15 +37,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
           <div className="tiny muted">Itt látod a neked kiosztott játékteszteket. Nyisd meg a feladatot: ott a leírás, a build, a kulcs (ha már kiadták) és az értékelő űrlap.</div>
           <MyAvailability userId={u.id} available={prof[0]?.available ?? true} hasProfile={!!prof[0]} />
           {mine.length === 0 && <div className="card small muted" data-testid="qa-mine-empty">Most nincs kiosztott tesztfeladatod.</div>}
-          {mine.map((a) => (
+          {MINE.map(([title, sts]) => { const items = mine.filter((a) => sts.includes(a.status)); return items.length > 0 && <div key={title} className="stack" style={{ gap: 6 }} data-testid="qa-mine-group">
+          <div className="section-title">{title} ({items.length})</div>
+          {items.map((a) => (
             <div key={a.id} className="card small stack" style={{ gap: 6 }}>
             {!!(info.get(a.game_id)?.videos.length || info.get(a.game_id)?.image) && <ThreadVideo m={info.get(a.game_id)!} />}
             <Link href={`/teszteles/${a.id}`} className="dlink stack" style={{ gap: 4 }} data-testid="qa-mine-item">
-              <div className="row" style={{ gap: 6 }}><b style={{ flex: 1 }}>{a.game_name}</b><span className={`badge ${a.overdue ? 'b-bad' : 'b-info'}`}>{a.overdue ? 'Lejárt' : QA_STATUS[a.status]}</span></div>
+              <div className="stack" style={{ gap: 4, justifyItems: 'start' }}><span className={`badge ${a.overdue ? 'b-bad' : a.status === 'submitted' || a.status === 'reviewed' ? 'b-ok' : 'b-info'}`} data-testid="qa-mine-status">{a.overdue ? 'Lejárt' : QA_STATUS[a.status]}</span><b style={{ overflowWrap: 'anywhere' }}>{a.game_name}</b></div>
               <div className="tiny muted">Határidő: {fmtDate(a.due_on)}{a.platform ? ` · ${a.platform}` : ''}{a.build ? ` · build: ${a.build}` : ''}{a.key_ready ? ' · kulcs elérhető' : ''}</div>
             </Link>
             </div>
           ))}
+          </div>; })}
         </div>
       </>
     );
@@ -62,6 +68,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     <>
       <TopBar title="Tesztelés" tabs={projectTabs(u, 'teszteles')} />
       <div className="stack">
+      <QaResults items={JSON.parse(JSON.stringify(inbox.filter((a) => a.status === 'submitted')))} />
       <QaNew key={`${gameId}:${sp.retest ?? ''}`} testers={testers} games={games}
         preset={{ gameId, retestOf: sp.retest && /^[0-9a-f-]{36}$/i.test(sp.retest) ? sp.retest : null, testerId: sp.tester && /^[0-9a-f-]{36}$/i.test(sp.tester) ? sp.tester : null }} />
       <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />

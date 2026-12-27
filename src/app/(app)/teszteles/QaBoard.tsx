@@ -10,7 +10,29 @@ const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Fol
 const KEY_STATUS: Record<string, string> = { szabad: 'Szabad', kiosztva: 'Csatolva – jóváhagyásra vár', kiadva: 'Kiadva', bevaltva: 'Beváltva', visszavonva: 'Visszavonva', hibas: 'Nem működik' };
 const PLATFORMS: [string, string][] = [['steam', 'Steam'], ['meta_quest', 'Meta Quest'], ['psvr2', 'PS VR2'], ['egyeb', 'Egyéb']];
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length === 10 ? s + 'T12:00:00Z' : s)) : '—');
-const GROUPS: [string, string[]][] = [['Átnézésre vár', ['submitted']], ['Folyamatban / kiosztva', ['in_progress', 'assigned']], ['Újrateszt kell', ['retest_required']], ['Átnézve', ['reviewed']], ['Visszavonva', ['cancelled']]];
+const GROUPS: [string, string[]][] = [['Folyamatban / kiosztva', ['in_progress', 'assigned']], ['Újrateszt kell', ['retest_required']], ['Átnézve', ['reviewed']], ['Visszavonva', ['cancelled']]];
+
+/** Beküldött, átnézésre váró tesztek – a Tesztelés oldal legtetején (Dani 2026-12-27: „nem látom azt, ha a tesztelő letesztelt egy játékot”). */
+export function QaResults({ items }: { items: InboxItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="stack" style={{ gap: 6 }} data-testid="qa-results">
+      <div className="section-title" id="atnezes">Kész tesztek – nézd át ({items.length})</div>
+      {items.map((a) => (
+        <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 6 }} data-testid="qa-item">
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <span className="badge b-ok">✓ Letesztelve</span>
+            {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">Tesztpont: {a.score}/100</span>}
+            {a.critical && <span className="badge b-bad" data-testid="qa-item-critical">Kritikus hiba</span>}
+          </div>
+          <b style={{ overflowWrap: 'anywhere' }}>{a.game_name}</b>
+          {a.overall && <div style={{ overflowWrap: 'anywhere' }}>„{a.overall}{a.overall.length >= 240 ? '…' : ''}”</div>}
+          <div className="row tiny muted"><span>{a.tester_name}{a.submitted_at ? ` · ${day(String(a.submitted_at))}` : ''}</span><span className="spacer" /><b>Eredmény megnyitása ›</b></div>
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 export function QaBoard({ inbox, games, keys, presetGame }: { inbox: InboxItem[]; games: PickGame[]; keys: KeyListItem[]; presetGame: string | null }) {
   const router = useRouter();
@@ -38,17 +60,16 @@ export function QaBoard({ inbox, games, keys, presetGame }: { inbox: InboxItem[]
         if (!items.length) return null;
         return (
           <div key={title} className="stack" style={{ gap: 6 }}>
-            <div className="section-title" id={sts[0] === 'submitted' ? 'atnezes' : undefined}>{title} ({items.length})</div>
+            <div className="section-title">{title} ({items.length})</div>
             {items.map((a) => (
               <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 4 }} data-testid="qa-item">
-                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><b style={{ flex: 1 }}>{a.game_name}</b>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><span className="badge" data-testid="qa-item-status">{STATUS[a.status]}</span><b style={{ flex: 1 }}>{a.game_name}</b>
                   {a.critical && <span className="badge b-bad" data-testid="qa-item-critical">Kritikus hiba</span>}
                   {a.overdue && <span className="badge b-bad">Lejárt</span>}
                   {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">Tesztpont: {a.score}/100</span>}
                   {a.auto && <span className="badge" title="Automatikus kiosztás – felülbírálható: visszavonás + új kiosztás" data-testid="qa-item-auto">AUTO</span>}
                   {a.slack_permalink && <span className="badge" title="A feladat kiment a tesztelői Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
-                  {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}
-                  <span className="badge">{STATUS[a.status]}</span></div>
+                  {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}</div>
                 <div className="tiny muted">{a.tester_name} · határidő: {day(a.due_on)}{a.build ? ` · build: ${a.build}` : ''} · kulcs: {!a.has_key ? 'nincs' : a.key_approved ? `kiadva${a.key_hint ? ` (${a.key_hint})` : ''}` : 'jóváhagyásra vár'}</div>
               </Link>
             ))}
