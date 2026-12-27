@@ -1598,4 +1598,4 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **Fejlesztő-megkeresések:** a levelek felül, a kapcsoló és a leírás alattuk; a leírás az „Érdekel”-ről szól. **Creator-levél:** egy fő gomb („Elküldöm”), a külön jóváhagyás, másolás, elvetés a ⋯ alatt; új „Rád vár” szűrő.
 - **Nevek:** Creatorok (nem Influencerek), Első szűrés – beküldött teszt után Félúti ellenőrzés – (nem Előszűrés; `screenName`), Teszt (nem QA), Kiosztom / Nem kell a feladat-javaslatoknál, „Pontozásra vár”, „levelezés” (nem szál). A Claude-nak szóló utasítások és a Slack-üzenetek szövege nem változott.
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
-- Migráció nincs. A teljes vitest + e2e még fut. Valódi iPhone-on még nincs kipróbálva.
+- Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
