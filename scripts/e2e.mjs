@@ -3963,9 +3963,10 @@ try {
     const u0 = await one(`SELECT game_id, project_id FROM mail_threads WHERE id = $1`, [th.id]);
     await one(`UPDATE mail_threads SET game_id = $2, project_id = NULL WHERE id = $1 RETURNING 1`, [th.id, ug.id]);
     await one(`UPDATE publisher_scores SET prescreen = 'atment' WHERE thread_id = $1 RETURNING 1`, [th.id]);
+    const mid = (sel) => page.evaluate((x) => document.querySelector(x)?.scrollIntoView({ block: 'center' }), sel);
     const step = async (k) => { await page.goto(BASE + `/levelek/${th.id}`); await page.waitForSelector(`[data-testid=next-step][data-step=${k}]`, { timeout: 10000 }).catch(() => null); return (await page.getAttribute('[data-testid=next-step]', 'data-step').catch(() => null)) === k; };
     check('Következő lépés: teszt kiosztása', await step('kiosztas') && await noOverflow());
-    await page.locator('[data-testid=next-step]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/ux-1-kovetkezo-teszt.png` });
+    await mid('[data-testid=next-step]'); await page.screenshot({ path: `${SHOTS}/ux-1-kovetkezo-teszt.png` });
     await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles?game=${ug.id}`); await page.waitForSelector('[data-testid=qa-new-game]');
     check('Következő lépés → nyitott űrlap, a játék már kiválasztva', (await page.inputValue('[data-testid=qa-new-game]')) === ug.id && await page.isVisible('[data-testid=qa-new-save]'));
     await page.selectOption('[data-testid=qa-new-tester]', { index: 1 }); await page.click('[data-testid=qa-new-save]'); await page.waitForSelector('[data-testid=qa-msg]:has-text("Kiosztva")');
@@ -3977,9 +3978,9 @@ try {
     await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ma-waiting]', { timeout: 10000 }).catch(() => null);
     const nSub = (await one(`SELECT count(*)::int AS n FROM qa_assignments WHERE status = 'submitted'`)).n;
     check('Ma: „Még rád vár” – beküldött teszt átnézésre, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && await noOverflow());
-    await page.locator('[data-testid=ma-waiting]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
-    await page.click('[data-testid=waiting-teszt_atnezes]'); await page.waitForURL('**/teszteles#atnezes');
-    check('Ma → Tesztelés: annyi átnézendő teszt van, amennyit a sor ír', await page.locator('#atnezes ~ [data-testid=qa-item]').count() === nSub);
+    await mid('[data-testid=ma-waiting]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
+    await page.click('[data-testid=waiting-teszt_atnezes]'); await page.waitForURL('**/teszteles#atnezes'); await page.waitForSelector('#atnezes ~ [data-testid=qa-item]', { timeout: 10000 }).catch(() => null);
+    check('Ma → Tesztelés: annyi átnézendő teszt van, amennyit a sor ír', await page.locator('#atnezes ~ [data-testid=qa-item]').count() === nSub, String(nSub));
     check('Következő lépés: teszt átnézése', await step('atnezes'));
     await page.click('[data-testid=next-go]'); await page.waitForURL(`**/teszteles/${ua.id}`);
     await page.locator('[data-testid=qa-review-ok]').dispatchEvent('click');
@@ -3989,8 +3990,8 @@ try {
     await page.click('[data-testid=next-go]'); await page.waitForSelector('[data-testid=ps-decide-kell]', { state: 'visible' });
     await page.fill('[data-testid=ps-reason]', 'E2E: mehet tovább'); await page.click('[data-testid=ps-decide-kell]');
     await page.waitForSelector('[data-testid=next-go-inline]:has-text("Asztalra")', { timeout: 10000 }).catch(() => null);
-    check('„Kell” után a gombok alatt ott a folytatás: „Asztalra”', await page.isVisible('[data-testid=next-go-inline]'));
-    await page.locator('[data-testid=next-step-inline]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/ux-3-asztalra.png` });
+    check('„Kell” után a gombok alatt ott a folytatás: „Asztalra”, és nincs mellette másik, ellentmondó következő lépés', await page.isVisible('[data-testid=next-go-inline]') && await page.locator('[data-testid=ps-card-next]').count() === 0);
+    await mid('[data-testid=next-step-inline]'); await page.screenshot({ path: `${SHOTS}/ux-3-asztalra.png` });
     await page.click('[data-testid=next-go-inline]'); await page.waitForSelector('[data-testid=next-step][data-step=asztalon]', { timeout: 10000 }).catch(() => null);
     const up = await one(`SELECT p.id, p.kind FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [th.id]);
     check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);

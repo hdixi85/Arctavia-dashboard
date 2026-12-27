@@ -131,7 +131,7 @@ function DecisionExtras({ c, s, busy, onAccept }: { c: CardExtras; s: PublisherS
         {c.qaSummary && <div className="muted">{c.qaSummary}</div>}</div>
       <div className="tiny" data-testid="ps-card-comp"><b>Versenytársak:</b> {c.competitors.length ? c.competitors.join(', ') : <span className="muted">nincs felvéve (játék adatlapja → Versenytársak)</span>}</div>
       <div className="tiny" data-testid="ps-card-similar"><b>Hasonló játékok:</b> {s.facts?.peers?.used?.length ? <>{s.facts.peers.used.map((x) => x.name).join(', ')} <span className="muted">(számok fent, a táblázatban)</span></> : <span className="muted">még nincs</span>}</div>
-      {p && <div className="tiny" data-testid="ps-card-next"><b>Következő lépés:</b> {p.next_step}</div>}
+      {p && !['asztal', 'asztalon'].includes(s.next.key) && <div className="tiny" data-testid="ps-card-next"><b>A javaslat folytatása:</b> {p.next_step}</div>}
     </div>
   );
 }
