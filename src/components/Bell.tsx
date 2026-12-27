@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api';
 import { fmtShort } from '@/lib/time';
 import { Icon } from './Icon';
@@ -17,8 +18,9 @@ export function Bell() {
       <button className="iconbtn" aria-label={`Értesítések${unread ? `, ${unread} olvasatlan` : ''}`} data-testid="bell" onClick={() => { setOpen(true); load(); }}>
         <Icon name="bell" />{unread > 0 && <span className="ibadge" data-testid="bell-count">{unread > 99 ? '99+' : unread}</span>}
       </button>
-      {open && (
-        <div className="sheet-bg" onClick={() => setOpen(false)}>
+      {/* a lap az oldal legfelső rétegébe kerül, nem a fejlécbe: ott az oldal tartalma rácsúszott, Safariban az aloldali fejléc elmosása be is zárta (2026-12-27) */}
+      {open && createPortal(
+        <div className="sheet-bg top" onClick={() => setOpen(false)}>
           <div className="sheet" role="dialog" aria-label="Értesítések" onClick={(e) => e.stopPropagation()}>
             <div className="row"><h2>Értesítések</h2><span className="spacer" />
               {unread > 0 && <button className="btn small ghost" onClick={async () => { await api('/api/notifications/read', 'POST', {}); load(); }}>Mind olvasott</button>}
@@ -32,8 +34,7 @@ export function Bell() {
               </Link>
             ))}
           </div>
-        </div>
-      )}
+        </div>, document.body)}
     </>
   );
 }

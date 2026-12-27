@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/components/api';
 import { Toggle } from '@/components/Toggle';
 import { looksLikePromo, PROMO_HINT } from '@/lib/qa-code-hint';
@@ -23,6 +23,9 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   const [key, setKey] = useState<{ keyId: string; key: string; platform: string; expired: boolean; forGame: string | null } | null>(null);
   const [errs, setErrs] = useState<{ key: string; text: string }[]>([]);
   const top = useRef<HTMLDivElement>(null);
+  // a visszaigazolás a frissített oldalon jelenik meg – csak akkor görgetünk oda, amikor már ott van
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (sent && v.status === 'submitted') top.current?.scrollIntoView({ block: 'start' }); }, [sent, v.status]);
   const [pick, setPick] = useState('');
   const [note, setNote] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
@@ -80,9 +83,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
     const r = await api<{ error?: string }>(`/api/qa/${v.id}`, 'POST', { action: 'submit', report }).catch(() => null);
     setBusy(false);
     if (!r?.ok) { setErrs([{ key: 'submit', text: r?.data?.error ?? 'Nem sikerült elküldeni – nézd meg az internetet, és próbáld újra. Amit beírtál, megmaradt.' }]); return; }
-    setMsg('');
+    setMsg(''); setSent(true);
     router.refresh();
-    top.current?.scrollIntoView({ block: 'start' });
   };
   const jump = (k: string) => { const el = document.querySelector<HTMLElement>(`[data-testid="qa-f-${k}"]`); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); };
   const isBad = (k: string) => errs.some((e) => e.key === k) || undefined;
@@ -112,7 +114,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   const r = v.report;
   return (
     <div className="stack" data-testid="qa-detail">
-      <div ref={top} style={{ scrollMarginTop: 80 }} hidden={!msg && !(v.mine && r)}>
+      <div ref={top} style={{ scrollMarginTop: 90 }} hidden={!msg && !(v.mine && r)}>
         {msg && <div className="card small" role="status" data-testid="qa-msg">{msg}</div>}
         {v.mine && r && v.status === 'submitted' && <div className="alert ok" role="status" data-testid="qa-sent"><b>✓ Beküldve, megkaptuk{v.submittedAt ? ` (${when(String(v.submittedAt))})` : ''}.</b> Most a csapat nézi át, neked ezzel nincs több teendőd.</div>}
       </div>

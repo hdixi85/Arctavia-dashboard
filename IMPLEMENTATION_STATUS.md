@@ -1600,6 +1600,21 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
+## 120. A tesztelő visszajelzése (Dani 2026-12-27) – munkaágon
+
+| Jelzés | Ok | Javítás |
+|---|---|---|
+| Az értesítések lapja rácsúszik az oldalra, teszt közben eltűnik | a lap a fejlécen belül volt: a fejléc saját rétege az oldal elemei alá szorította, Safariban az elmosás be is zárhatta (ez utóbbi innen nem mérhető) | `Bell.tsx`: a lap `document.body`-ba kerül |
+| „Az első 2 leadásra nem sikerült”, nincs visszaigazolás | a hibaüzenet az oldal tetején jelent meg, a gomb az alján van (valószínű ok; a két hibás kérés naplóját nem láttuk) | a hiányzó mezők a gomb felett, koppintásra odaugrik; siker után „✓ Beküldve, megkaptuk” a képernyőn |
+| 0 pont | 1–10 volt | 0–10, 0 = játszhatatlan (app, Slack, adatbázis); a hiányzó pont nem lesz 0 |
+| Történet pontozása | nem volt | kapcsoló a kiosztásnál / a feladatnál; külön pont, a tesztpontba nem számít; Slackben 18. kérdés |
+| Az állapot a feladat előtt legyen | a cím után állt | állapot szerinti csoportok, a jelvény a név előtt |
+| „Túl rövid a kód” | a Meta promóciós kódja rövid (előtag + véletlen végződés), vásárláskor kell beírni | magyarázat a kulcsnál (app, Slack), és ha a levélből egyértelmű: melyik játékhoz szól (`qa-code-hint.ts`) |
+| Dani nem látja a kész tesztet | csak értesítésben és egy számként látszott | „Kész teszt – nézd át” a Ma és a Tesztelés oldal elején, névvel, ponttal |
+| Kritikus, „Átnézve” teszt az újrateszt után is zárta a kaput (UX szál találta) | a régi értékelés is számított | a beküldött újrateszt leváltja (`qa-round.ts`) |
+
+Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyokepek-hibajavitas-1227b/`. Levelet nem küld.
+
 ## 119. „Nem működik a kulcs”, pontosabb témák, keresős kiosztás – élesben, PR #150 (2026-12-27)
 - Előzmény: a tesztelő képernyőképe („This isn't a valid code”), és Dani: „Nezd meg miert voltak tema nelkuli levelek” → „Igen, építsd meg a gombot és a két levéljavítást”.
 - **„Nem működik a kulcs”** (`src/lib/qa-key-broken.ts`, migráció 128): a kijelölt tesztelő jelzi az appban vagy a Slack privát kulcs-üzenetében. A kulcs „hibas”: többet senki nem kapja, a levelekből sem kerül vissza, és nem számít kapott hozzáférésnek.

@@ -668,7 +668,7 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 #dontes, #atnezes, #javasolt, #penzugy { scroll-margin-top: 110px; }
 
 /* Lap (értesítések, menü) a fejlécből nyitva: a fejléc saját rétege az oldal tartalma alá szorította, az aloldali fejléc elmosása pedig a fejlécbe zárta (2026-12-27) */
-.topbar:has(.sheet-bg) { z-index: 50; }
+.sheet-bg.top, .topbar:has(.sheet-bg) { z-index: 50; }
 .topbar.compact:has(.sheet-bg) { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--bg); }
 .topbar .sheet { color: var(--ink); text-align: left; }
 [aria-invalid=true] { border-color: var(--bad) !important; box-shadow: 0 0 0 1px var(--bad); }

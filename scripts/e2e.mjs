@@ -2566,6 +2566,8 @@ try {
     await p4.check('[data-testid=qa-f-confirmed]');
     await p4.locator('[data-testid=qa-submit]').dispatchEvent('click');
     await p4.waitForSelector('[data-testid=qa-report]', { timeout: 10000 }).catch(() => null);
+    await p4.waitForTimeout(300);
+    { const bb = await p4.locator('[data-testid=qa-sent]').boundingBox().catch(() => null); check('beküldés után a „✓ Beküldve, megkaptuk” a képernyőn látszik', !!bb && bb.y >= 40 && bb.y + bb.height < 640, JSON.stringify(bb)); }
     const score = ((await p4.textContent('[data-testid=qa-report-score]').catch(() => '')) ?? '');
     check('értékelés beküldve; QA-pont = a 7 pont átlaga × 10 (51/7×10 → 73)', score.startsWith('73') && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [asg])).status === 'submitted', score);
     const again = await p4.evaluate(async (id) => (await fetch('/api/qa/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reveal' }) })).status, asg);
@@ -2633,7 +2635,7 @@ try {
     await p4.waitForSelector('[data-testid=qa-thread-filled]', { timeout: 10000 }).catch(() => null);
     check('Slack-válaszok: a tesztelő űrlapja kitöltve, idézettel; a hiányzó kiírva; megerősítés üres', await p4.inputValue('[data-testid=qa-f-s_gameplay]') === '8' && await p4.inputValue('[data-testid=qa-f-playtime]') === '40'
       && await p4.isVisible('[data-testid=qa-q-s_gameplay]:has-text("1. 8")') && await p4.isVisible('[data-testid=qa-thread-filled]:has-text("Kereskedelmi")')
-      && await p4.isVisible('[data-testid=qa-live-score]:has-text("1 pont hiányzik")') && !(await p4.isChecked('[data-testid=qa-f-confirmed]')) && await p4.isDisabled('[data-testid=qa-submit]'));
+      && await p4.isVisible('[data-testid=qa-live-score]:has-text("1 pont hiányzik")') && !(await p4.isChecked('[data-testid=qa-f-confirmed]')));
     await p4.selectOption('[data-testid=qa-f-s_commercial]', '7');
     await p4.selectOption('[data-testid=qa-f-s_gameplay]', '9');
     check('Slack-válaszok: javítás után a QA-pont azonnal újraszámolva (71/100)', await p4.isVisible('[data-testid=qa-live-score]:has-text("71/100")'), (await p4.textContent('[data-testid=qa-live-score]').catch(() => '')) ?? '');
