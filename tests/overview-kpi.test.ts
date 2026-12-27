@@ -68,6 +68,16 @@ async function romlik(name: string, quote: string) {
 }
 
 describe('csempe = lista (ugyanaz a lekérdezés)', () => {
+  it('„rád vár”: csak az a projekt-döntés számít, amelyben nálunk kell dönteni (Dani 2026-12-27)', async () => {
+    const p = (await q1<{ id: string }>(`INSERT INTO projects (name, partner, kind, status) VALUES ('Frost Döntés', 'Partner', 'futo', 'aktiv') RETURNING id`))!.id;
+    const before = await kpis();
+    for (const side of ['nalunk', 'naluk', 'kulso']) await q(`INSERT INTO project_decisions (project_id, title, side) VALUES ($1, $2, $2)`, [p, side]);
+    const after = await kpis();
+    expect([after.projectDecisions - before.projectDecisions, after.decisions - before.decisions]).toEqual([1, 1]);
+    expect((await kpiList('dontes')).filter((r) => r.title === 'Frost Döntés').map((r) => r.sub)).toEqual(['nalunk']);
+    await q(`DELETE FROM projects WHERE id = $1`, [p]);
+  });
+
   it('minden csempe száma pontosan annyi, ahány sor a listájában van', async () => {
     await romlik('Frost Hollow', 'We would need exclusivity.');
     const del = await romlik('Törölt projekt', 'unpaid');
