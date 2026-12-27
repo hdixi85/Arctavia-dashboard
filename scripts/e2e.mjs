@@ -3989,7 +3989,7 @@ try {
     await page.click(`[data-testid=qa-new-game-option][data-id="${ug.id}"]`);
     check('kiosztás: egy koppintással kiválasztva', (await page.getAttribute('[data-testid=qa-new-game-picked]', 'data-value')) === ug.id);
     // Dani 2026-12-27: „Nem működik a kulcs” – a tesztelő jelzi, a kulcs félrekerül, az admin látja a kérő levelet
-    const kg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Hibás Kulcs', 'e2e hibas kulcs', 'kezi', 'uj') RETURNING id`);
+    const kg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Hibás Kulcs', 'e2e hibas kulcs', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
     const kapi = async (url, data) => { const r = await page.request.post(BASE + url, { data, headers: { origin: BASE } }); return r.ok() ? r.json() : { fail: r.status(), text: await r.text() }; };
     await kapi('/api/qa/keys', { action: 'add', gameId: kg.id, platform: 'meta_quest', keys: 'E2EBR-OKEN1-AAAA1-BBBB2-CCCC3' });
     const kt = await kapi('/api/qa', { gameId: kg.id, testerId: (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id, platform: 'Meta Quest 3' });
