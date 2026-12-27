@@ -70,6 +70,7 @@ textarea { min-height: 220px; line-height: 1.5; resize: vertical; }
 .alert.bad { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .alert.warn { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .alert.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.flash { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar) + 72px + env(safe-area-inset-bottom)); z-index: 60; margin: 0 auto; max-width: 420px; padding: 12px 14px; border-radius: 12px; text-align: center; font-weight: 600; color: var(--ok); border: 1px solid var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); pointer-events: none; }
 .alert.info { color: var(--info); border-color: var(--info); background: color-mix(in srgb, var(--info) 8%, transparent); }
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--bg); width: 100%; max-width: 760px; max-height: 92dvh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; grid-auto-rows: max-content; align-content: start; }

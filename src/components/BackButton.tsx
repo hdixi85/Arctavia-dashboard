@@ -15,12 +15,17 @@ export function NavTracker() {
   return null;
 }
 
+/** Oda lép vissza, ahonnan az appon belül jöttél; közvetlenül megnyitott oldalnál a megadott szülőoldalra. */
+export function goBack(router: { back(): void; push(h: string): void }, href: string) {
+  if (steps > 1 && window.history.length > 1) { steps -= 2; router.back(); } else router.push(href);
+}
+
 export function BackButton({ href }: { href: string }) {
   const router = useRouter();
   return (
     <a className="iconbtn" href={href} aria-label="Vissza" data-testid="back" onClick={(e) => {
       e.preventDefault();
-      if (steps > 1 && typeof window !== 'undefined' && window.history.length > 1) { steps -= 2; router.back(); } else router.push(href);
+      goBack(router, href);
     }}><Icon name="back" size={24} /></a>
   );
 }

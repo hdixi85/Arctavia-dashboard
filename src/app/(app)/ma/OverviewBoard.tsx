@@ -172,7 +172,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
               {tasks && <li><b>saját feladat</b> – a nyitott feladatok, amelyeknek te vagy a felelőse. Mindenki a sajátját látja.</li>}
               {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; a még megválaszolatlan levélből jövő javaslat magától feladat lesz, a többi elfogadás után. Alatta, hány kész feladat vár arra, hogy kioszd (divíziónak vagy embernek). Ez közös lista (Admin és Csapattag).</li>}
-              <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése.</li>
+              <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése, amelyben nálunk kell dönteni.</li>
               <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
               <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A következő futásakor a Claude átnézi, és a téves jelzést elveti.</li>
@@ -203,6 +203,8 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
   const [fwd, setFwd] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const risky = (c.draft_risk_flags ?? []).length > 0;
+  // ezt a listából úgysem lehet elküldeni (külön jóváhagyás a levélnél) – a gomb rögtön a levélhez visz (Dani 2026-12-27)
+  const atLetter = risky || c.draft_source === 'kezi';
   const color = risky ? 'r' : c.priority === 'surgos' ? 'h' : c.priority === 'fontos' ? 'm' : 'l';
 
   const act = async (a: Record<string, unknown>, done: string) => {
@@ -268,8 +270,9 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 
       <div className="row" style={{ gap: 6 }}>
         {/* Dani 2026-12-20: Elküldöm · Átírom · Nincs válasz minden kártyán; a ritkábbak (Később, Továbbítás, Törlés) a ⋯ alatt */}
-        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.auto && !c.decision ? 'Elküldöm most' : 'Elküldöm'}</button>}
-        <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
+        {c.draft_id && atLetter && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) router.push(`/levelek/${c.id}`); }} data-testid="ov-view">Megnézem</button>}
+        {c.draft_id && !atLetter && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.auto && !c.decision ? 'Elküldöm most' : 'Elküldöm'}</button>}
+        <Link className="tbtn sub" href={`/levelek/${c.id}#valasz`} data-testid="ov-rewrite">Átírom</Link>
         <button className="tbtn sub" disabled={busy} onClick={() => confirm('Lezárod válasz nélkül? Eltűnik a listából (a Gmailben semmi nem törlődik).') && act({ type: 'nem_igenyel' }, 'Lezárva – nem válaszolunk.')} data-testid="ov-noreply">Nincs válasz</button>
         <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more"><Icon name="more" size={22} /></button>
       </div>
