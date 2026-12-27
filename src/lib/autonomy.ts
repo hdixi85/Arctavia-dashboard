@@ -622,6 +622,23 @@ export async function autoBlockNow(draftId: string): Promise<AutoBlock[]> {
   return autoBlockReasons(d, active, 0).filter((r) => r !== 'varakozas');
 }
 
+/**
+ * Dani 2026-12-27: ha ember hagy jóvá egy levelet, eltesszük, miért nem ment ki magától. Ha nem állná semmi útját (vagy csak a várakozási idő),
+ * az ok „varakozas”: magától is kiment volna. Üres lista: nem megállapítható. A küldést soha nem akadályozhatja.
+ */
+export async function blockReasonsAtApproval(draftId: string): Promise<AutoBlock[]> {
+  try {
+    const active = (await q<{ key: Category }>(`SELECT key FROM autonomy_categories WHERE mode = 'auto'`)).map((c) => c.key);
+    const d = (await candidates(draftId))[0];
+    if (!d) return [];
+    const r = autoBlockReasons(d, active, 0);
+    return r.length ? r : ['varakozas'];
+  } catch (e) {
+    console.error('[autonomy] a jóváhagyás oka nem állapítható meg:', (e as Error).message);
+    return [];
+  }
+}
+
 export async function autoSendTick(now = new Date()): Promise<{ sent: number; dry: number; rejected: number }> {
   const res = { sent: 0, dry: 0, rejected: 0 };
   const cats = await q<{ key: Category; dry_run: boolean; changed_by: string | null }>(`SELECT key, dry_run, changed_by FROM autonomy_categories WHERE mode = 'auto'`);

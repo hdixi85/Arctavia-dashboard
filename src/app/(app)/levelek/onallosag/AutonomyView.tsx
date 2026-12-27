@@ -4,8 +4,10 @@ import { Status } from '@/components/Toggle';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import type { AutoShare } from '@/lib/auto-share-types';
 import type { CategoryStatus, Thresholds } from '@/lib/autonomy';
 import { fmtDateTime } from '@/lib/time';
+import { AutoShareCard } from './AutoShareCard';
 
 type Data = {
   categories: CategoryStatus[]; thresholds: Thresholds; help: Record<string, string>; calibOpen: string[]; degrading: string[];
@@ -15,6 +17,7 @@ type Data = {
   counts: { ai: number; ember: number };
   today: { received: number; auto: number; waiting: number };
   waiting: { threadId: string; subject: string; category: string | null; categoryLabel: string | null; reasons: { code: string; label: string }[]; lastTry: string | null }[];
+  share: AutoShare;
 };
 const SEND_STATUS: Record<string, [string, string]> = {
   proba: ['Próbaüzem – nem ment ki', 'b-muted'], elkuldve: ['Elküldve', 'b-ok'], ellenorzes_alatt: ['Ellenőrzés alatt', 'b-warn'],
@@ -50,6 +53,9 @@ export function AutonomyView({ data, admin }: { data: Data; admin: boolean }) {
         <div className="tiny muted" style={{ marginTop: 4 }}>Az agent csak olyan témában válaszol magától, amit admin bekapcsolt. A magától kimenő válasz soha nem ígér pénzt, feltételt vagy szerződést; új címzett, futó tárgyalás, aláírandó szerződés és kétes megkeresés mindig eléd kerül. Ha a partner kér pénzt, a köszönő, az elutasító és a „előbb build kell” válasz ettől még kimehet.</div>
       </div>
       {msg && <div className={`alert ${msg.k} small`} role="status">{msg.t}</div>}
+
+      <div className="section-title">Mennyi levél megy ki magától?</div>
+      <AutoShareCard data={data.share} />
 
       <div className="section-title">Témák</div>
       {data.categories.map((c) => {
