@@ -1600,7 +1600,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
-## 120. A tesztelő visszajelzése (Dani 2026-12-27) – munkaágon
+## 120. A tesztelő visszajelzése – élesben, PR #151 (2026-12-27)
 
 | Jelzés | Ok | Javítás |
 |---|---|---|
