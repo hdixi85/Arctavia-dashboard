@@ -18,5 +18,5 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const [user, games, states] = await Promise.all([currentUser(),
     q<{ id: string; name: string }>(`SELECT id, name FROM games WHERE (merged_into IS NULL AND deleted_at IS NULL AND stage <> 'felderitve' AND origin <> 'versenytars') OR id = $1 ORDER BY updated_at DESC LIMIT 101`, [d.search.game_id ?? null]),
     okStates(d.rows.map((r) => r.id))]);
-  return (<><TopBar title="Influencerek" back="/kreatorok/kereses" /><ResultsView d={JSON.parse(JSON.stringify(d))} sp={sp} games={games} okStates={states} canOk={!!user && canSendMail(user)} /></>);
+  return (<><TopBar title="Talált creatorok" back="/kreatorok/kereses" /><ResultsView d={JSON.parse(JSON.stringify(d))} sp={sp} games={games} okStates={states} canOk={!!user && canSendMail(user)} /></>);
 }

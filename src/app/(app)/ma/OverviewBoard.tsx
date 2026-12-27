@@ -25,10 +25,11 @@ const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.se
 
 /** Ennyi rád váró levél látszik a Ma oldalon; a többi a csempe listájában. */
 const TOP = 5;
+type WaitingItem = import('@/lib/waiting').WaitingItem;
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+export function OverviewBoard({ waitingItems = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { waitingItems?: WaitingItem[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -112,6 +113,11 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       {mine.slice(0, TOP).map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {mine.length > TOP && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">További {mine.length - TOP} levél, ami rád vár ›</Link>}
       {mine.length <= TOP && letters > mine.length && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">Mind a {letters} levél, ami rád vár ›</Link>}
+
+      {waitingItems.length > 0 && <div className="card small waitline" data-testid="ma-waiting">
+        <b>Még rád vár</b>
+        {waitingItems.map((w) => <Link key={w.key} href={w.href} data-testid={`waiting-${w.key}`}><b>{w.n}</b><span>{w.text}</span><span className="spacer" /><span aria-hidden>›</span></Link>)}
+      </div>}
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>

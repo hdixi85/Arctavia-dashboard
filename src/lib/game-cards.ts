@@ -85,7 +85,7 @@ export function goFurther(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell
   if (ps.prescreen === 'adat_kell') return { tone: 'warn', text: `Még nem dönthető el – több adat kell${st ? ` (${stageText(st)})` : ''}.` };
   if (!st || st.stage === 3) return { tone: 'ok', text: 'Javaslat: igen – a végső kapun átment, a döntés a tiéd („Kell” / „Nem kell”).' };
   if (st.stage === 2) return { tone: 'ok', text: `Javaslat: igen, tovább – a végső kapuhoz még adat kell (${stageText(st)}).` };
-  return { tone: 'ok', text: `Javaslat: igen, tovább – a félúti ellenőrzéshez a játék kipróbálása (QA) kell (${stageText(st)}).` };
+  return { tone: 'ok', text: `Javaslat: igen, tovább – a félúti ellenőrzéshez teszt kell (${stageText(st)}).` };
 }
 
 type ThreadRow = { id: string; game_id: string; store_check: StoreCheck | null; links: { label: string; url: string }[] | null; recap: { text?: string } | null;

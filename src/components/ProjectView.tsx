@@ -7,6 +7,7 @@ import { ProjectForm, type ProjectFormValues } from './ProjectForm';
 import { FinanceEditor, type FinanceProps } from './FinanceEditor';
 import { MarketAnalysis } from './MarketAnalysis';
 import { EvaluationPanel } from './EvaluationPanel';
+import { screenName } from '@/lib/ps-subs';
 import { PsBadge, prescreenLabel, psBand, type PsBrief } from './PsBadge';
 import { BALL_LABEL, EVENT_LABEL, PRIORITY_LABEL, RECURRENCE_LABEL, STATUS_LABEL, localToIso } from '@/lib/labels';
 import { budapestDay, fmtDate, fmtDateTime, fmtShort } from '@/lib/time';
@@ -138,7 +139,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
           <h2 className="section-title" id="sec-ertekeles">Publisher Score</h2>
           <div className="card row" style={{ gap: 8 }} data-testid="project-ps">
             <PsBadge ps={data.ps ?? null} />
-            {data.ps ? <span className="small">Előszűrés: {prescreenLabel(data.ps.prescreen)} · adatbizalom {data.ps.trust}/100 · <a className="lnk" href={`/levelek/${data.ps.threadId}`}>részletek és döntés a levelezésnél</a></span>
+            {data.ps ? <span className="small">{screenName(data.ps.stage)}: {prescreenLabel(data.ps.prescreen)} · adatbizalom {data.ps.trust}/100 · <a className="lnk" href={`/levelek/${data.ps.threadId}`}>részletek és döntés a levelezésnél</a></span>
               : <span className="small muted">Még nincs – a Claude a következő futáskor pontozza.</span>}
           </div>
           {data.evaluation && <div className="card"><EvaluationPanel e={data.evaluation} threadId={data.evaluation.thread_id} /></div>}
@@ -234,7 +235,7 @@ export function ProjectView({ data, finance }: { data: ProjectData; finance?: Fi
       {finance && <FinanceEditor {...finance} readOnly={deleted} />}
 
       <h2 className="section-title" id="sec-levelek">Kapcsolt levelek ({data.threads.length})</h2>
-      {data.threads.length === 0 && <div className="small muted">Nincs kapcsolt levél. A Levelek fülön egy szálat projekthez lehet kapcsolni.</div>}
+      {data.threads.length === 0 && <div className="small muted">Nincs kapcsolt levél. A Levelek fülön egy levelezést projekthez lehet kapcsolni.</div>}
       {data.threads.map((t) => (
         <Link key={t.id} href={`/levelek/${t.id}`} className="card small" style={{ textDecoration: 'none' }}>
           <div className="ellipsis bold">{t.subject}</div><div className="tiny muted">{fmtShort(t.last_message_at)}</div></Link>

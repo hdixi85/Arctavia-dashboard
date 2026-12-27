@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Icon } from '@/components/Icon';
 import type { OutreachDraft } from '@/lib/outreach';
 
 const GOAL: Record<string, string> = GOAL_LABEL;
@@ -13,7 +14,7 @@ export const STATUS: Record<string, [string, string]> = {
 };
 const BRAND: Record<string, string> = { arctavia: 'Arctavia', xreal: 'XREAL Games' };
 const CH: Record<string, string> = { email: 'E-mail', x: 'X (Twitter)', instagram: 'Instagram', discord: 'Discord', tiktok: 'TikTok', egyeb: 'Egyéb' };
-const FILTERS: [string, string][] = [['', 'Mind'], ['piszkozat', 'Piszkozat'], ['jovahagyva', 'Jóváhagyva'], ['sorban', 'Sorban'], ['elkuldve', 'Elküldve'], ['valaszolt', 'Válaszolt'],
+const FILTERS: [string, string][] = [['', 'Mind'], ['teendo', 'Rád vár'], ['piszkozat', 'Piszkozat'], ['jovahagyva', 'Jóváhagyva'], ['sorban', 'Sorban'], ['elkuldve', 'Elküldve'], ['valaszolt', 'Válaszolt'],
   ['gond', 'Gond'], ['kezi_atvetel', 'Kézi átvétel']];
 const LOCKED = ['sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt', 'visszapattant'];
 const MISSING = '[[HIÁNYZIK: ';
@@ -39,6 +40,10 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
     setMsg(!r.ok ? r.data?.error ?? 'Nem sikerült.' : r.data.queued?.length ? 'Jóváhagyva és sorba állítva – hamarosan kimegy (napi limit szerint).' : `Nem ment ki: ${r.data.skipped?.map((x) => x.reason).join(' ') || 'ismeretlen ok'}`);
     router.refresh();
   };
+  // egy gomb: „Elküldöm” (jóváhagyás + küldés); a külön jóváhagyás, a másolás és az elvetés a ⋯ alatt (Dani 2026-12-27)
+  const [more, setMore] = useState(false);
+  const oneTap = canSend && !dirty && d.status === 'piszkozat' && !missing && d.channel === 'email' && !!d.to_email;
+  const canApprove = !dirty && d.status === 'piszkozat' && !missing;
   const [label, cls] = STATUS[d.status] ?? [d.status, 'b-info'];
   const canSelect = canSend && !locked && d.channel === 'email' && (d.status === 'piszkozat' || d.status === 'jovahagyva' || d.status === 'sikertelen');
   return (
@@ -78,10 +83,10 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
       {msg && <div className="tiny" role="status">{msg}</div>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {!locked && dirty && <button className="btn" disabled={busy} onClick={() => call(`/api/outreach/${d.id}`, 'PUT', { expectedVersion: d.version, subject, body, keyNote, cc: cc.split(/[,;\s]+/).filter(Boolean) }, 'Mentve új verzióként – a jóváhagyás elvész.')} data-testid="outreach-save">Mentés</button>}
-        {canSend && !dirty && d.status === 'piszkozat' && !missing && d.channel === 'email' && d.to_email && <button className="btn" disabled={busy} data-testid="outreach-send-now"
+        {oneTap && <button className="btn primary" disabled={busy} data-testid="outreach-send-now"
           onClick={() => confirm(`Elküldöm ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nEzzel jóváhagyod ezt a verziót (v${d.version}); sorba kerül, és a napi limit szerint megy ki.`)
             && sendNow()}>Elküldöm</button>}
-        {!dirty && d.status === 'piszkozat' && !missing && <button className={d.channel === 'email' && d.to_email ? 'btn ghost small' : 'btn'} disabled={busy} onClick={() => confirm(`Jóváhagyod ezt a verziót (v${d.version})? Ezzel még nem megy ki.`) && call(`/api/outreach/${d.id}/approve`, 'POST', { version: d.version }, 'Jóváhagyva. Még nem ment ki.')} data-testid="outreach-approve">Jóváhagyás (v{d.version})</button>}
+        {canApprove && (!oneTap || more) && <button className={d.channel === 'email' && d.to_email ? 'btn ghost small' : 'btn'} disabled={busy} onClick={() => confirm(`Jóváhagyod ezt a verziót (v${d.version})? Ezzel még nem megy ki.`) && call(`/api/outreach/${d.id}/approve`, 'POST', { version: d.version }, 'Jóváhagyva. Még nem ment ki.')} data-testid="outreach-approve">Jóváhagyás (v{d.version})</button>}
         {canSend && !dirty && d.channel === 'email' && (d.status === 'jovahagyva' || d.status === 'sikertelen') && d.approved_version === d.version && <button className="btn" disabled={busy} data-testid="outreach-send"
           onClick={() => confirm(`Elküldöd ezt a levelet?\n\nFeladó: ${from}\nCímzett: ${d.to_email}${d.cc.length ? `\nMásolat: ${d.cc.join(', ')}` : ''}\nTárgy: ${d.subject}\n\nSorba kerül, és a napi limit szerint megy ki.`)
             && call('/api/outreach/queue', 'POST', { items: [{ id: d.id, version: d.version }], confirm: true }, 'Sorba állítva – hamarosan kimegy.')}>{d.status === 'sikertelen' ? 'Újra sorba' : 'Küldés'}</button>}
@@ -93,8 +98,9 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
         </>}
         {d.status === 'ellenorizendo' && <button className="btn" disabled={busy} onClick={() => call(`/api/outreach/${d.id}/reconcile`, 'POST', {}, 'Visszaellenőrizve.')} data-testid="outreach-reconcile">Visszaellenőrzés</button>}
         {d.reminder_due && <button className="btn ghost small" disabled={busy} onClick={() => call(`/api/outreach/${d.id}/reminder`, 'POST', {}, 'Emlékeztető-piszkozat készült (lent, piszkozatként).')} data-testid="outreach-reminder">Emlékeztető-piszkozat</button>}
-        {(d.status === 'piszkozat' || d.status === 'kezi_atvetel') && <button className="btn ghost small" disabled={busy} onClick={() => { navigator.clipboard?.writeText(`${subject}\n\n${body}`); setMsg('Kimásolva.'); }}>Másolás</button>}
-        {!locked && <button className="btn ghost small" disabled={busy} onClick={() => confirm('Elveted ezt a megkeresést?') && call(`/api/outreach/${d.id}/discard`, 'POST', {}, 'Elvetve.')}>Elvetés</button>}
+        {more && (d.status === 'piszkozat' || d.status === 'kezi_atvetel') && <button className="btn ghost small" disabled={busy} onClick={() => { navigator.clipboard?.writeText(`${subject}\n\n${body}`); setMsg('Kimásolva.'); }}>Másolás</button>}
+        {!locked && !more && <button type="button" className="btn ghost small" aria-label="További műveletek" aria-expanded={false} style={{ marginLeft: 'auto' }} onClick={() => setMore(true)} data-testid="outreach-more"><Icon name="more" size={20} /></button>}
+        {!locked && more && <button className="btn ghost small" disabled={busy} onClick={() => confirm('Elveted ezt a megkeresést?') && call(`/api/outreach/${d.id}/discard`, 'POST', {}, 'Elvetve.')}>Elvetés</button>}
       </div>
     </article>
   );

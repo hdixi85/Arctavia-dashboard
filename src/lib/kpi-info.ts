@@ -28,7 +28,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   projekt: { label: 'projekt-hír', period: '24 óra', title: 'Projekt-hírek',
     explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” listán van.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
-    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el Nem 24 órás szám. A Ma oldal játékkártyái ennél többet mutatnak: ott az elmúlt 45 nap már megválaszolt játékai is szerepelnek.' },
+    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az első szűrésen nem bukott el. Nem 24 órás szám. A Ma oldal játékkártyái ennél többet mutatnak: ott az elmúlt 45 nap már megválaszolt játékai is szerepelnek.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
 };

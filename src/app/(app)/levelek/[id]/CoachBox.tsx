@@ -90,7 +90,7 @@ export function CoachBox({ threadId, items, suggestions, history, quick, admin, 
           value={text} onChange={(e) => setText(e.target.value)} data-testid="coach-text" />
         <div className="row"><span className="tiny muted">A következő ütemezett feldolgozáskor (H–P 2 óránként) készül el, vagy azonnal, ha a chatben kéred. Semmi nem megy ki jóváhagyás nélkül.</span>
           <span className="spacer" /><button className="tbtn" disabled={busy || text.trim().length < 2} onClick={() => send(text)} data-testid="coach-send">Kérés</button></div>
-      </> : <div className="tiny muted">Ehhez a levélhez most nem kérhető változtatás (lezárt vagy belső szál).</div>}
+      </> : <div className="tiny muted">Ehhez a levélhez most nem kérhető változtatás (lezárt vagy belső levelezés).</div>}
       {history.length > 1 && (
         <details className="small" data-testid="draft-history"><summary className="muted">Tervezet változatai ({history.length})</summary>
           <div className="stack" style={{ gap: 6, marginTop: 6 }}>

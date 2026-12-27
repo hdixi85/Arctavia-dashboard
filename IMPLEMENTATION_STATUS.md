@@ -1573,7 +1573,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Az emlékeztetőt nem érinti (ha a kódos levélre már feleltünk). Teszt: `tests/promo-code.test.ts` (kitalált névvel és kóddal).
 - A nyilvános repó miatt a partner és a játékai neve itt is kitalált (Dani 2026-12-26: „mehet a névcsere”).
 
-## 117. Kevesebb koppintás a napi úton (UX szál) – munkaágon, még nem élesítve (2026-12-27)
+## 117. Kevesebb koppintás a napi úton (UX szál) – összevonva, PR #147 (2026-12-27; a Render-élesítés 08:23 UTC-ig nem indult el)
 - Dani: „Nézd végig iPhone-nézetben a napi utamat … hol kell feleslegesen koppintani, és mi nem egyértelmű” → lista → „Igen, építsd meg, az Érdekel mindenhol kérjen levelet” (a lista 1–5. pontja; a 6–8. nincs jóváhagyva).
 - **Ma, külön jóváhagyást kérő levél (pénzügyi / jogi, kézzel átírt):** az „Elküldöm” helyett „Megnézem”, rögtön a levélhez – a listából ez eddig sem volt küldhető. A küldés szabálya és a megerősítés nem változott.
 - **„Érdekel” mindenhol levelet kér:** a kártya gombja ugyanazt teszi, mint a jobbra húzás, és kiírja, hol lesz a levél (`useSwipeDecide` a `SwipeDecide.tsx`-ben). Megkeresést továbbra is csak admin kérhet; Csapattagnál csak jelölés. A levél kiküldésének szabálya (Elküldöm, illetve a 12 órás automatika) nem változott.
@@ -1581,3 +1581,13 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Átírom”** a levél szövegéhez visz (`#valasz`).
 - **Sikeres küldés után** az ablak magától bezárul, „Elküldve” felirat (`src/components/Flash.tsx`), a levél oldaláról vissza a listára. Hibánál és bizonytalan eredménynél az ablak nyitva marad.
 - Migráció nincs. vitest 1358/1358, e2e 950/950. Valódi iPhone-on még nincs kipróbálva.
+
+## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – munkaágon, még nem élesítve (2026-12-27)
+- Dani: „Azt is nezd at hogy van e meg gyorsito ut vagy az elnevezesek eleg vilagosak e es ha van valminteendo es tobb lepes akkor megfeleloen vegigvezet e a rendszer” → 6 pontos lista → „Mehet mind a 6”.
+- **„Következő lépés” a játékos levélnél** (`src/lib/next-step.ts`, `NextStepBox.tsx`): Teszt → Átnézés → Döntés → Asztal; mindig csak a soron következő gomb. Csak eligazít: teszt nélkül „Kell” továbbra sem adható, dönteni és az Asztalra tenni csak admin tud
+  (a meglévő `lead-choice` „tovabb” útvonalon), levelet nem küld. A kapu hiányzó pontjai (teszt, pénzügyi számítás) linkek.
+- **Ma: „Még rád vár”** (`src/lib/waiting.ts`): megírt fejlesztő- (csak admin) és creator-levél, átnézendő teszt, tesztre javasolt játék; a szám a megnyíló lista száma. A „Rád vár” számába nem tartozik bele.
+- **Fejlesztő-megkeresések:** a levelek felül, a kapcsoló és a leírás alattuk; a leírás az „Érdekel”-ről szól. **Creator-levél:** egy fő gomb („Elküldöm”), a külön jóváhagyás, másolás, elvetés a ⋯ alatt; új „Rád vár” szűrő.
+- **Nevek:** Creatorok (nem Influencerek), Első szűrés – beküldött teszt után Félúti ellenőrzés – (nem Előszűrés; `screenName`), Teszt (nem QA), Kiosztom / Nem kell a feladat-javaslatoknál, „Pontozásra vár”, „levelezés” (nem szál). A Claude-nak szóló utasítások és a Slack-üzenetek szövege nem változott.
+- Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
+- Migráció nincs. A teljes vitest + e2e még fut. Valódi iPhone-on még nincs kipróbálva.

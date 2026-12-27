@@ -208,7 +208,7 @@ export async function releaseOverview(admin: boolean): Promise<ReleaseOverview> 
     const checks = released.flatMap((r) => r.admin?.prediction?.checks ?? []);
     forecast = { stats: errorStats(checks), curve: checks.some((c) => c.offset !== 365 && c.share !== null) || !!(await ownLaunchCurve().catch(() => null)) };
     // a megjelenés előtti előszűrés szerint: a +90. napi Steam-értékelésszám mediánja (legalább 3 játék csoportonként, különben nincs szám)
-    const groups: [string, (p: Prediction) => boolean][] = [['Előszűrésen átment', (p) => p.prescreen === 'atment'], ['Nem ment át', (p) => p.prescreen === 'nem_ment_at'], ['Adat kellett még', (p) => p.prescreen === 'adat_kell']];
+    const groups: [string, (p: Prediction) => boolean][] = [['A szűrésen átment', (p) => p.prescreen === 'atment'], ['Nem ment át', (p) => p.prescreen === 'nem_ment_at'], ['Adat kellett még', (p) => p.prescreen === 'adat_kell']];
     summary = groups.map(([group, f]) => {
       const m = medianIf(released.filter((r) => r.admin?.prediction && f(r.admin.prediction)).map((r) => r.points.find((p) => p.offset === 90)?.steam?.total ?? null), 3);
       return { group, n: m.n, median90: m.median };

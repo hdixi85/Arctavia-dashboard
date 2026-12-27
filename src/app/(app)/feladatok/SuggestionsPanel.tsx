@@ -5,7 +5,7 @@ import { api } from '@/components/api';
 
 type S = { id: string; thread_id: string; thread_title: string; title: string; reason: string; kind: string; priority: string; owner_id: string | null; owner_name: string | null;
   due_on: string | null; due_quote: string | null; open: boolean };
-const KIND: Record<string, string> = { feladat: 'Feladat', adatbekeres: 'Adatbekérés', qa: 'QA', bug: 'Hiba', fejlesztesi_javaslat: 'Fejlesztési javaslat', dontes_elokeszites: 'Döntés' };
+const KIND: Record<string, string> = { feladat: 'Feladat', adatbekeres: 'Adatbekérés', qa: 'Teszt', bug: 'Hiba', fejlesztesi_javaslat: 'Fejlesztési javaslat', dontes_elokeszites: 'Döntés' };
 const PRIO: Record<string, string> = { magas: 'Magas', kozepes: 'Közepes', alacsony: 'Alacsony' };
 
 /** 16.1: a levelekből javasolt teendők – feladat csak elfogadás után lesz belőlük (jóváhagyásos mód). */
@@ -19,7 +19,7 @@ export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: 
     const r = await api<{ error?: string }>(`/api/tasks/suggestions/${s.id}`, 'POST', action === 'elfogad' ? { action, ownerId: owner[s.id] || null } : { action });
     setBusy(null);
     if (!r.ok) { setMsg(r.data?.error ?? 'Nem sikerült.'); return; }
-    setMsg(action === 'elfogad' ? 'Feladat felvéve.' : 'Elvetve.'); router.refresh();
+    setMsg(action === 'elfogad' ? (owner[s.id] ? 'Kiosztva – feladat lett belőle.' : 'Feladat lett belőle, de még nincs felelőse.') : 'Lezárva – nem kell.'); router.refresh();
   };
   const open = items.filter((s) => s.open), done = items.filter((s) => !s.open);
   const card = (s: S) => (
@@ -33,15 +33,15 @@ export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: 
               <option value="">Nincs felelős</option>
               {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <button className="btn primary small" disabled={busy === s.id} onClick={() => decide(s, 'elfogad')} data-testid="suggestion-accept">Elfogadom</button>
-            <button className="btn ghost small" disabled={busy === s.id} onClick={() => decide(s, 'elvet')} data-testid="suggestion-reject">Elvetem</button>
+            <button className="btn primary small" disabled={busy === s.id} onClick={() => decide(s, 'elfogad')} data-testid="suggestion-accept">Kiosztom</button>
+            <button className="btn ghost small" disabled={busy === s.id} onClick={() => decide(s, 'elvet')} data-testid="suggestion-reject">Nem kell</button>
           </div>
         </div>
       );
   return (
     <div className="stack" data-testid="task-suggestions" style={{ marginTop: 16 }}>
       <div className="section-title">💡 Javaslatok a levelekből · {items.length}</div>
-      <div className="tiny muted">A még megválaszolatlan levelekből magától feladat lesz (fent, „Kiosztásra vár”). A már megválaszoltakról te döntesz; az elvetett nem jön vissza.</div>
+      <div className="tiny muted">A még megválaszolatlan levelekből magától feladat lesz (fent, „Kiosztásra vár”). A már megválaszoltakról te döntesz; amire „Nem kell”-t nyomsz, nem jön vissza.</div>
       {open.length > 0 && <div className="mailgroup-h" data-testid="suggestions-open">Még megválaszolatlan levélből ({open.length})</div>}
       {open.map(card)}
       {done.length > 0 && (

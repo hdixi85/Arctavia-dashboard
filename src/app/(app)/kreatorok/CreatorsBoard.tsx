@@ -46,7 +46,7 @@ export function CreatorsBoard({ sp, data, games, youtube, templates, refresh, ca
           <span>Creatorlista utolsó teljes frissítése: <b>{refresh.lastSuccessAt ? new Date(refresh.lastSuccessAt).toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' }) : 'még nem volt'}</b>
             {' '}· magától havonta egyszer (a hónap 1-jétől){refresh.pending > 0 && youtube ? ` · ${refresh.requested ? 'kézi frissítés folyamatban' : 'frissítésre vár'}: ${refresh.pending} csatorna` : ''}{!youtube ? ' · YouTube-kulcs nélkül nem fut' : ''}</span>
           {canRefresh && <button className="btn ghost small" disabled={busy || !youtube} title={youtube ? '' : 'YOUTUBE_API_KEY kell'} data-testid="creator-refresh-btn"
-            onClick={() => run(api('/api/creators/refresh', 'POST', {}), () => 'A frissítés elindult – adagokban, a YouTube-keretet kímélve.')}>↻ Kreatorlista frissítése</button>}
+            onClick={() => run(api('/api/creators/refresh', 'POST', {}), () => 'A frissítés elindult – adagokban, a YouTube-keretet kímélve.')}>↻ Creator-lista frissítése</button>}
         </div>
       )}
       <div className="chips2" role="group" aria-label="Profil">

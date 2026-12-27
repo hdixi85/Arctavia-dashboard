@@ -62,7 +62,7 @@ function Topic({ s }: { s: Item }) {
           <Link href={`/levelek/tema/${encodeURIComponent(s.key)}`} className="dlink stack" style={{ gap: 4 }}>
             <div className="row" style={{ alignItems: 'baseline', gap: 6, flexWrap: 'nowrap' }}>
               <b className="ellipsis" style={{ fontSize: 16, flex: 1 }}>{s.name}</b>
-              <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{s.thread_count} szál</span>
+              <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{s.thread_count} levelezés</span>
             </div>
             {s.domain && <span className="tiny muted ellipsis">{s.domain}</span>}
             {s.gist && <div className="gist">{s.gist}</div>}
