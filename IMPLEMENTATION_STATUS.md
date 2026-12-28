@@ -1600,6 +1600,24 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
+## 121. Kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28) – munkaágon
+
+**Miért kellett:** a tesztelés utáni visszajelzés csak akkor készült el, ha a pontozás „átment” / „nem ment át” volt; „adat kell” mellett soha, kritikus hibánál csak kézi átnézés után, és a hibákat csak általánosan említhette.
+
+| Gomb | Teszt állapota | Levél | Egyéb |
+|---|---|---|---|
+| Javítást kérünk | újrateszt kell | hibák + javított build kérése | új build → „Tesztelésre javasolt” → újrateszt |
+| Nem folytatjuk (admin) | átnézve | hibák + most nem folytatjuk | „Nem kell” döntés |
+| Folytatjuk (kritikus hibánál nem) | átnézve | köszönet + következő lépés | |
+| Újrateszt, levél nélkül | újrateszt kell | – | a kiosztó űrlap nyílik |
+
+- A kérés a tesztelő szövegéből áll össze (`letterRequest`), kulcs kitakarva, név és pont nélkül; a Claude a `coachRequests` úton írja, a gomb rögtön indítja. A tervezet kézinek számít → magától nem megy ki.
+- Egy fejlesztő nem kap két levelet: a rendes feldolgozás és a `prepareQaFeedback` kihagyja, amíg új levél / új teszt nem jön.
+- Korábban „Átnézve” jelölt tesztnél is kérhető a levél, ha azóta nem írtunk.
+- Kritikus vagy újratesztre küldött teszt után az új feladat magától újrateszt (`insertAssignment`), így a jó teszt nyitja a tesztkaput (UX szál jelzése).
+
+Migráció 130. Teszt: `tests/qa-decision.test.ts`, `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyokepek-hibajavitas-1228/`.
+
 ## 120. A tesztelő visszajelzése – élesben, PR #151 (2026-12-27)
 
 | Jelzés | Ok | Javítás |

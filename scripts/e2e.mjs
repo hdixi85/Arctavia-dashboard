@@ -4040,7 +4040,9 @@ try {
       await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-decision][data-letter=kesz]', { timeout: 10000 }).catch(() => null);
       await mid('[data-testid=qa-decision]'); await page.locator('[data-testid=qa-decision]').screenshot({ path: `${SHOTS}/130-dontes-kesz.png` });
       await page.click('[data-testid=qa-decision-letter]'); await page.waitForURL(`**/levelek/${dt.id}#valasz`);
-      check('kész levél: a gomb a levélhez visz, ott a szöveg átnézhető', (await page.content()).includes('gets stuck in the wall') && await noOverflow());
+      await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some((x) => x.value.includes('gets stuck in the wall')), null, { timeout: 10000 }).catch(() => null);
+      const seen = await page.evaluate(() => [...document.querySelectorAll('textarea')].some((x) => x.value.includes('gets stuck in the wall'))), fits = await noOverflow();
+      check('kész levél: a gomb a levélhez visz, ott a szöveg átnézhető', seen && fits, `szöveg: ${seen}, kilógás nélkül: ${fits}`);
       await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/130-level.png` });
       await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
     }
