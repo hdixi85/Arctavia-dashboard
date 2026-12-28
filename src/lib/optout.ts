@@ -89,6 +89,12 @@ export async function optedOutAmong(addrs: string[]): Promise<string[]> {
   const hit = new Set(rows.map((r) => r.pattern));
   return list.filter((a) => hit.has(a) || hit.has('@' + a.split('@')[1]));
 }
+/** Van-e a címre még eldöntetlen leiratkozási kérés – magától induló levél addig nem mehet neki (2026-12-28). */
+export async function isOptoutSuggested(addr: string | null): Promise<boolean> {
+  if (!addr) return false;
+  const a = normEmail(addr);
+  return !!(await q1(`SELECT 1 FROM contact_optouts WHERE status = 'javaslat' AND pattern = ANY($1::text[])`, [[a, '@' + a.split('@')[1]]]));
+}
 export async function isOptedOut(addr: string): Promise<boolean> { return (await optedOutAmong([addr])).length > 0; }
 /** A creator e-mail-címe(i) közül van-e leiratkozott (üzleti cím, ill. e-mailnek látszó egyéb kontakt). */
 export async function creatorOptedOut(creatorId: string): Promise<string | null> {

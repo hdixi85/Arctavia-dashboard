@@ -3397,6 +3397,22 @@ try {
         check('„Kiadom tesztelésre” a kiosztáshoz visz, a játékkal', page.url().includes(`/teszteles?game=${gt.game}`), page.url());
         const as = await page.request.post(BASE + '/api/qa', { data: { gameId: gt.game, testerId: me.id } });
         check('a kiadott teszt lezárja a „próbáld ki” feladatot', as.ok() && (await one(`SELECT status FROM todos WHERE id = $1`, [td.id])).status === 'kesz', String(as.status()));
+        // félretett feladat: teszt alatt a döntés a „Várakozik” fülön áll, kézzel is félretehető és visszavehető
+        {
+          await db.query(`INSERT INTO todos (title, kind, source, source_ref, status) VALUES ('E2E Dönts a finanszírozási kérésről', 'dontes_elokeszites', 'level', $1, 'uj'), ('E2E Kérj képernyőképeket', 'adatbekeres', 'level', $1, 'uj')`, [gt.thread]);
+          await page.goto(BASE + '/feladatok?n=kiosztas');
+          const dT = page.locator('[data-testid=task]:has-text("E2E Dönts a finanszírozási")'), dK = page.locator('[data-testid=task]:has-text("E2E Kérj képernyőképeket")');
+          check('teszt alatt lévő játék döntése nincs a kiosztásra várók között', await dT.count() === 0 && await dK.count() === 1);
+          await dK.locator('[data-testid=task-park]').click(); await dK.waitFor({ state: 'detached', timeout: 10000 }).catch(() => null);
+          await page.click('[data-testid=tab-var]'); await dT.waitFor({ timeout: 10000 }).catch(() => null);
+          check('„Várakozik” fül: mindkettő ott van, az okkal', /teszt alatt van/.test((await dT.textContent().catch(() => '')) ?? '') && /Félretetted/.test((await dK.textContent().catch(() => '')) ?? ''));
+          check('„Várakozik” fül: nincs vízszintes túlcsordulás', await noOverflow());
+          await page.screenshot({ path: `${SHOTS}/p62-varakozik.png` });
+          await dK.locator('[data-testid=task-unpark]').click(); await dK.waitFor({ state: 'detached', timeout: 10000 }).catch(() => null);
+          await page.goto(BASE + '/feladatok?n=kiosztas');
+          check('visszavett feladat újra a teendők között', await dK.count() === 1);
+          await db.query(`DELETE FROM todos WHERE title IN ('E2E Dönts a finanszírozási kérésről', 'E2E Kérj képernyőképeket')`);
+        }
         const asg0 = await one(`SELECT id FROM qa_assignments WHERE game_id = $1`, [gt.game]);
         if (asg0) { await page.goto(BASE + `/teszteles/${asg0.id}`); await db.query(`UPDATE qa_assignments SET status = 'cancelled' WHERE id = $1`, [asg0.id]); }
         // Játékok: húzás

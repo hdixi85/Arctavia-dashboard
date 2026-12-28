@@ -13,6 +13,7 @@ import { type Evaluation } from './evaluation';
 import { autoNotes, humanDecisions, type AutoNote, type DecisionInfo } from './decisions';
 import { waitingOwners } from './waiting-owners';
 import { isMine, type Viewer, type WaitingTopic } from './waiting-topics';
+import { DECISION_CONFLICT_SQL, REWRITE_OPEN_SQL } from './send';
 import { statusForThreads, type ThreadStatus } from './thread-status';
 import { gameThreads, mediaForThreads, type ThreadMedia } from './thread-media';
 import { weekCounts, type WeekCounts } from './week-tiles';
@@ -159,7 +160,7 @@ export const BATCH_MAX = 50;
 export async function readyDrafts(except: string[] = []): Promise<{ ids: string[]; total: number }> {
   const rows = await q<{ id: string }>(`SELECT d.id FROM drafts d JOIN mail_threads t ON t.id = d.thread_id
      WHERE d.status = 'aktiv' AND t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND t.id <> ALL($1::uuid[])
-       AND NOT coalesce(t.no_reply_suggested, false) AND cardinality(d.risk_flags) = 0 AND d.source IS DISTINCT FROM 'kezi'
+       AND NOT coalesce(t.no_reply_suggested, false) AND cardinality(d.risk_flags) = 0 AND d.source IS DISTINCT FROM 'kezi' AND NOT ${DECISION_CONFLICT_SQL} AND NOT ${REWRITE_OPEN_SQL}
        -- spam- / kétes-gyanús levélre (a Claude jelezte) csak egyenként – „Minden OK”-val nem
        AND NOT (t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL)
        -- leiratkozott címzettnek csak egyenként, megerősítéssel lehet válaszolni – kötegben nem
@@ -170,7 +171,7 @@ export async function readyDrafts(except: string[] = []): Promise<{ ids: string[
 }
 
 /** „Minden OK” mellé: a válaszra váró levelezések közül ami NEM megy vele, és miért (egyenként kell megnyitni). */
-export type NotReady = { reason: 'nincs_valasz' | 'kockazat' | 'kezi' | 'leiratkozott' | 'nem_kell' | 'spam_gyanu'; n: number };
+export type NotReady = { reason: 'nincs_valasz' | 'kockazat' | 'kezi' | 'leiratkozott' | 'nem_kell' | 'spam_gyanu' | 'dontes' | 'atiras'; n: number };
 export async function notReadyCounts(except: string[] = []): Promise<NotReady[]> {
   const r = await q<{ reason: NotReady['reason']; n: number }>(`SELECT reason, count(*)::int AS n FROM (
       SELECT CASE WHEN coalesce(t.no_reply_suggested, false) THEN 'nem_kell'
@@ -178,6 +179,8 @@ export async function notReadyCounts(except: string[] = []): Promise<NotReady[]>
                   WHEN d.id IS NULL THEN 'nincs_valasz'
                   WHEN cardinality(d.risk_flags) > 0 THEN 'kockazat'
                   WHEN d.source = 'kezi' THEN 'kezi'
+                  WHEN ${DECISION_CONFLICT_SQL} THEN 'dontes'
+                  WHEN ${REWRITE_OPEN_SQL} THEN 'atiras'
                   WHEN EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) a JOIN contact_optouts o ON o.status = 'aktiv'
                         AND (o.pattern = lower(a) OR o.pattern = '@' || split_part(lower(a), '@', 2))) THEN 'leiratkozott'
                   ELSE NULL END AS reason

@@ -6,7 +6,7 @@ import { leadSql, listGames } from '@/lib/games';
 import { chooseLead, undoLead } from '@/lib/lead-choice';
 import { cancelAssignment, createAssignment } from '@/lib/qa';
 import { closeTriedTasks, taskGames } from '@/lib/task-test';
-import { listFlow, taskEvents } from '@/lib/tasks';
+import { flowCounts, listFlow, taskCounts, taskEvents, updateTask } from '@/lib/tasks';
 import { briefForGame, statusForThreads } from '@/lib/thread-status';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -107,5 +107,42 @@ describe('Húzás a Játékoknál', () => {
     await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'kell', 'Jó.', 'OK')`, [th]);
     expect((await gameCards(await listGames({ id: game }), true))[0].lead).toBeNull();
     expect(leadSql()).toContain('visszavonva');
+  });
+});
+
+describe('Félretett feladat (Dani 2026-12-28: „nem tudok dönteni, mert teszt alatt van … de nem akarom, hogy addig ott legyen”)', () => {
+  const task = async (title: string, kind = 'dontes_elokeszites') => (await q1<{ id: string }>(`INSERT INTO todos (title, kind, source, source_ref, status, created_at) VALUES ($1, $2, 'level', $3, 'uj', now() - interval '1 hour') RETURNING id`, [title, kind, th]))!.id;
+  const flow = async (id: string) => { for (const f of ['kiosztas', 'var', 'ember', 'divizio', 'kesz'] as const) { const t = (await listFlow(f, dani.id)).find((x) => x.id === id); if (t) return t.park_why ? `${f}:${t.park_why}` : f; } return null; };
+  const mail = () => q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, subject, body_text, attachments, is_automated, sent_at, created_at)
+    VALUES ($1, gen_random_uuid()::text, 'in', 'dev@melytenger.example', '', ARRAY['info@arctavia.games'], '{}', '{}', 'x', 'New build is up.', '[]', false, now() + interval '1 second', now() + interval '1 second')`, [th]);
+  it('teszt alatt lévő játék döntése várakozik, nem számít a teendők közé; a beküldött teszt után visszajön; megbukott tesztnél a fejlesztő levelére', async () => {
+    const id = await task('Dönts a Kitalált Mélytenger finanszírozási kéréséről'), legal = await task('Dönts a szerződés aláírásáról'), other = await task('Kérj be képernyőképeket', 'adatbekeres');
+    expect(await flow(id)).toBe('kiosztas');
+    const a = await createAssignment({ gameId: game, testerId: dani.id }, dani);
+    expect([await flow(id), await flow(legal), await flow(other)]).toEqual(['var:teszt', 'kiosztas', 'kiosztas']);
+    expect((await flowCounts()).var).toBe(1);
+    const mine = (await taskCounts(dani.id)).nekem;   // a mintaadat saját feladatai
+    await q(`UPDATE todos SET owner_id = $2 WHERE id = $1`, [id, dani.id]);
+    expect((await taskCounts(dani.id)).nekem).toBe(mine);
+    await q(`UPDATE qa_assignments SET status = 'submitted' WHERE id = $1`, [a.id]);
+    expect(await flow(id)).toBe('ember');
+    expect((await taskCounts(dani.id)).nekem).toBe(mine + 1);
+    await q(`UPDATE qa_assignments SET status = 'retest_required', reviewed_at = now() WHERE id = $1`, [a.id]);
+    expect(await flow(id)).toBe('var:build');
+    await mail();
+    expect(await flow(id)).toBe('ember');
+  });
+  it('kézzel félretéve új levélig; kézzel visszavéve az app nem teszi félre újra; kézi feladatot nem lehet', async () => {
+    const id = await task('Döntsd el, érdekel-e a mobilos koncepció');
+    await updateTask(id, { parked: true }, dani.id);
+    expect(await flow(id)).toBe('var:kezi');
+    await mail();
+    expect(await flow(id)).toBe('kiosztas');
+    await createAssignment({ gameId: game, testerId: dani.id }, dani);
+    expect(await flow(id)).toBe('var:teszt');
+    await updateTask(id, { parked: false }, dani.id);
+    expect(await flow(id)).toBe('kiosztas');
+    const own = (await q1<{ id: string }>(`INSERT INTO todos (title, kind, source, status) VALUES ('Kézi', 'feladat', 'kezi', 'uj') RETURNING id`))!.id;
+    await expect(updateTask(own, { parked: true }, dani.id)).rejects.toThrow('Félretenni csak');
   });
 });

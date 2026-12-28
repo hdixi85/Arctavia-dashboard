@@ -65,7 +65,8 @@ export async function decideAfterTest(assignmentId: string, choice: QaChoice, no
   const t = choice === 'ujrateszt' ? null : await devThread(a.game_id);
   if (t) {
     if (await q1(`SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv' AND ${SENDING}`, [t.id])) throw new ConflictError('SENDING', 'Ebben a levelezésben épp megy ki egy levél – próbáld pár perc múlva.');
-    if (await q1(`SELECT 1 FROM lead_choices WHERE thread_id = $1 AND choice = 'elutasit' AND status NOT IN ('visszavonva', 'sikertelen')`, [t.id])) throw new ConflictError('REJECTED', 'Ezt a játékot már elutasítottad (húzással) – előbb azt vond vissza.');
+    // a már kiment elutasítás után lehet újra dönteni (2026-12-28)
+    if (await q1(`SELECT 1 FROM lead_choices WHERE thread_id = $1 AND choice = 'elutasit' AND status IN ('level_keszul', 'varakozik', 'kuldes')`, [t.id])) throw new ConflictError('REJECTED', 'Ezt a játékot már elutasítottad (húzással) – előbb azt vond vissza.');
   }
   // előbb a foglalás: dupla koppintásnál csak az egyik jut tovább
   const row = await q1<{ id: string }>(`INSERT INTO qa_decisions (assignment_id, choice, note, user_id, thread_id, inbound_message_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (assignment_id) DO NOTHING RETURNING id`,
@@ -108,7 +109,8 @@ export type QaDecisionView = { choice: QaChoice; label: string; at: string; by: 
 export async function decisionOf(assignmentId: string): Promise<QaDecisionView | null> {
   const d = await q1<{ choice: QaChoice; created_at: string; by: string | null; note: string; thread_id: string | null; coach: string | null; draft: boolean; sent: boolean }>(
     `SELECT d.choice, d.created_at, u.name AS by, d.note, d.thread_id, c.status AS coach,
-        EXISTS (SELECT 1 FROM drafts x WHERE x.thread_id = d.thread_id AND x.status = 'aktiv') AS draft,
+        -- a döntés SAJÁT levele (a levelezés más tervezete nem az – 2026-12-28)
+        EXISTS (SELECT 1 FROM drafts x JOIN draft_versions v ON v.draft_id = x.id WHERE v.coach_request_id = d.coach_request_id AND x.status = 'aktiv') AS draft,
         EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = d.thread_id AND m.direction = 'out' AND m.sent_at > d.created_at) AS sent
        FROM qa_decisions d LEFT JOIN users u ON u.id = d.user_id LEFT JOIN coach_requests c ON c.id = d.coach_request_id WHERE d.assignment_id = $1`, [assignmentId]);
   if (!d) return null;

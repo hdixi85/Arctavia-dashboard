@@ -4,6 +4,7 @@ import { q, q1 } from './db';
 import { legalTerms, moneyOffer } from './draft-tags';
 import { isFreeMailDomain } from './email';
 import { ConflictError } from './errors';
+import { unseenInMailbox } from './inbox';
 import { createProject, trashProject } from './projects';
 import { decide, latestScore } from './publisher-score';
 import { approveAndSend } from './send';
@@ -18,7 +19,8 @@ import { emailStopped } from './stops';
  */
 export const REJECT_DELAY_MIN = 10;
 export type LeadChoice = 'tovabb' | 'elutasit';
-export type LeadState = { choice: LeadChoice; status: string; text: string; undo: boolean };
+export type LeadState = { choice: LeadChoice; status: string; text: string; undo: boolean;
+  /** már kiment elutasítás: továbbvihető */ again?: boolean };
 type Who = { id: string; role: string };
 type Row = { id: string; thread_id: string; user_id: string; choice: LeadChoice; status: string; project_id: string | null; project_created: boolean; coach_request_id: string | null;
   draft_id: string | null; draft_version: number | null; last_message_id: string | null; prev_category: string | null; execute_at: string | null; result: string };
@@ -35,7 +37,7 @@ export function leadText(r: Pick<Row, 'choice' | 'status' | 'execute_at' | 'draf
   if (r.status === 'kuldes') return 'Elutasítjuk – a levél épp megy ki';
   return r.result || 'Elutasítva';
 }
-const toState = (r: Row): LeadState => ({ choice: r.choice, status: r.status, text: leadText(r), undo: ['kesz', 'level_keszul', 'varakozik'].includes(r.status) });
+const toState = (r: Row): LeadState => ({ choice: r.choice, status: r.status, text: leadText(r), undo: ['kesz', 'level_keszul', 'varakozik'].includes(r.status), again: r.choice === 'elutasit' && r.status === 'elkuldve' });
 
 /** Az élő választások a megadott levelezésekhez (a lista jelöléséhez). */
 export async function leadChoicesFor(threadIds: string[]): Promise<Map<string, LeadState>> {
@@ -51,6 +53,8 @@ export async function chooseLead(threadId: string, choice: LeadChoice, u: Who): 
   if (!t || t.hidden || t.internal) throw new ConflictError('NOT_FOUND', 'Nincs ilyen levelezés.');
   const s = await latestScore(threadId);
   if (!s) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
+  // 2026-12-28: a már kiment elutasítás után is meg lehet gondolni magunkat (továbbvisszük) – a régi döntés a naplóban marad
+  if (choice === 'tovabb') await q(`UPDATE lead_choices SET status = 'visszavonva', result = result || ' (felülbírálva: továbbvisszük)', updated_at = now() WHERE thread_id = $1 AND choice = 'elutasit' AND status = 'elkuldve'`, [threadId]);
   if (await q1(`SELECT 1 FROM lead_choices WHERE thread_id = $1 AND ${LIVE_SQL}`, [threadId])) throw new ConflictError('ALREADY', 'Erről a játékról már döntöttél – előbb vond vissza.');
   const ins = async (f: Partial<Row>) => {
     try {
@@ -106,7 +110,7 @@ export async function undoLead(threadId: string, u: Who): Promise<void> {
     WHERE thread_id = $1 AND status IN ('kesz', 'level_keszul', 'varakozik') RETURNING *`, [threadId]);
   if (!r) throw new ConflictError('TOO_LATE', 'Már nem vonható vissza (a levél kiment, vagy nincs mit visszavonni).');
   if (r.coach_request_id) await q(`UPDATE coach_requests SET status = 'visszavonva', answered_at = now() WHERE id = $1 AND status = 'var'`, [r.coach_request_id]);
-  if (r.draft_id && r.prev_category) await q(`UPDATE drafts SET auto_category = $2 WHERE id = $1 AND status = 'aktiv' AND version = $3 AND auto_category IS NULL`, [r.draft_id, r.prev_category, r.draft_version]);
+  // 2026-12-28: a visszavont elutasítás levele NEM kapja vissza az önálló-küldés témáját – különben percek múlva magától kiment volna, amit épp visszavontál
   if (r.choice === 'tovabb' && r.project_created && r.project_id) {
     // csak amit a húzás hozott létre: a projekt a kukába (visszaállítható), a levelezés leválik róla
     await trashProject(r.project_id, u.id).catch((e) => { if (!(e instanceof ConflictError)) throw e; });
@@ -127,6 +131,13 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
     await tell(r, 'Az elutasítás nem ment ki', why);
     out.failed++;
   };
+  // 0) a húzás után „Kell” döntés született → az elutasítás tárgytalan, levél nem megy ki (2026-12-28)
+  for (const r of await q<Row>(`UPDATE lead_choices l SET status = 'visszavonva', result = 'Visszavonva: közben „Kell” döntés született.', updated_at = now()
+      WHERE l.choice = 'elutasit' AND l.status IN ('level_keszul', 'varakozik')
+        AND (SELECT pd.decision = 'kell' AND pd.created_at > l.created_at FROM publisher_decisions pd WHERE pd.thread_id = l.thread_id ORDER BY pd.created_at DESC LIMIT 1) RETURNING *`)) {
+    if (r.coach_request_id) await q(`UPDATE coach_requests SET status = 'visszavonva', answered_at = now() WHERE id = $1 AND status = 'var'`, [r.coach_request_id]);
+    await tell(r, 'Az elutasítás nem megy ki', 'Közben „Kell” döntés született erre a játékra.');
+  }
   // 1) elkészült-e a levél
   for (const r of await q<Row & { coach: string | null; d_id: string | null; d_version: number | null; d_body: string | null; last_msg: string | null; fresh: boolean | null }>(
     `SELECT l.*, c.status AS coach, d.id AS d_id, d.version AS d_version, d.body AS d_body, t.last_message_id AS last_msg, d.reply_to_message_id = t.last_inbound_id AS fresh
@@ -151,6 +162,8 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
     const already = r.draft_id ? (await q1<{ status: string }>(`SELECT status FROM drafts WHERE id = $1`, [r.draft_id]))?.status === 'elkuldve' : false;
     if (already) msg = 'Elutasítva – a levél kiment';   // közben kézzel elküldték
     else if (r.draft_id) {
+      // jött-e a postafiókba új levél, amit az app még nem látott → előbb a szinkron hozza be, utána újra sorra kerül
+      if (await unseenInMailbox(r.thread_id)) { await q(`UPDATE lead_choices SET status = 'varakozik', execute_at = now() + interval '1 minute', updated_at = now() WHERE id = $1`, [r.id]); continue; }
       const s = await approveAndSend({ userId: r.user_id, draftId: r.draft_id, version: Number(r.draft_version), expectedLastMessageId: String(r.last_message_id), idempotencyKey: 'lead_' + r.id.replace(/-/g, ''), mode: 'egyedi' })
         .catch((e: Error) => ({ ok: false, status: 'sikertelen', message: e.message }));
       // „ellenőrzés alatt”: a szolgáltató nem válaszolt időben – a küldési sor visszaellenőrzi, itt nem próbáljuk újra

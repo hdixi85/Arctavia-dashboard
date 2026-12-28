@@ -54,11 +54,13 @@ export const isListKind = (k: string): k is ListKind => (ALL_KPI as string[]).in
 /** Az „OK mindegyik” és a Teendők magyarázata (a magyarázó mezőben). */
 export const OK_ALL_EXPLAIN = 'Minden válaszra váró levelezés (az olvasott is) kész, kockázat nélküli választerve – egy gombbal jóváhagyhatod (egyszerre legfeljebb 50). A kockázatos, a kézi és a leiratkozott címzettnek szóló tervezet nincs benne; ami kimarad, a gomb alatt látszik, okkal.';
 /** „Minden OK” alatt: miért marad ki egy válaszra váró levelezés. */
-export const NOT_READY_LABEL: Record<'nincs_valasz' | 'kockazat' | 'kezi' | 'leiratkozott' | 'nem_kell' | 'spam_gyanu', string> = {
+export const NOT_READY_LABEL: Record<'nincs_valasz' | 'kockazat' | 'kezi' | 'leiratkozott' | 'nem_kell' | 'spam_gyanu' | 'dontes' | 'atiras', string> = {
   nincs_valasz: 'még nincs kész válasz (a Claude a következő futáskor írja meg)',
   kockazat: 'kockázatos jelölés – egyenként nézd meg',
   kezi: 'kézi tervezet – egyenként küldd',
   leiratkozott: 'leiratkozott címzett – csak egyenként, megerősítéssel',
+  dontes: 'a döntésed mást mond, mint a kész levél',
+  atiras: 'átírást kértél, a Claude még dolgozik rajta',
   nem_kell: '„Nem igényel választ” javaslat',
   spam_gyanu: 'spam-gyanús (Levelek → Spam-ellenőrzés)',
 };

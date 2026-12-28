@@ -97,8 +97,10 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     // 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás (az info@-ról) nem válasz (PR #90) – különben a chat válasza minden futásban elveszne
     // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél a visszajelzés létrejötte ELŐTT küldött levelünk (pl. „kipróbáljuk”) nem válasz rá
     const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[] }>(
-      `SELECT from_addr, to_addrs, cc_addrs, bcc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)`,
-      [threadId, lastIn.sent_at, fbAt])).rows : [];
+      `SELECT from_addr, to_addrs, cc_addrs, bcc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)
+          -- 2026-12-28: a partner levele előtt rögzített levelünk nem válasz rá (egyszerre írtunk, vagy a levele a spamből került elő)
+          AND created_at >= (SELECT li.created_at FROM mail_messages li WHERE li.id = $4)`,
+      [threadId, lastIn.sent_at, fbAt, lastIn.id])).rows : [];
     const realReply = outs.some((m) => !isInternalOut({ ...m, direction: 'out' }, cfg.fromAddress));
     if (realReply || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);

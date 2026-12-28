@@ -21,6 +21,11 @@ export async function autoCloseQuiet(now = new Date()): Promise<number> {
       -- Dani 2026-12-17 (1A): kézzel írt / átírt tervezetes levelezés nem zárul le magától (a tervezet megmarad)
       AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' AND (d.edited OR d.source = 'kezi'))
       AND NOT EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = t.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt'))
+      -- 2026-12-28 (működési átnézés): amin a Claude az ember kérésére épp dolgozik, vagy amiről az ember döntött, de a levél még nem ment ki, nem zárul le magától
+      AND NOT EXISTS (SELECT 1 FROM coach_requests r WHERE r.status = 'var' AND (r.thread_id = t.id OR t.id = ANY(r.targets)))
+      AND NOT EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND l.status IN ('level_keszul', 'varakozik', 'kuldes'))
+      AND NOT EXISTS (SELECT 1 FROM qa_decisions qd WHERE qd.thread_id = t.id AND qd.coach_request_id IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out' AND m.sent_at > qd.created_at))
     RETURNING t.id`, [now, String(days)]);
   if (r.length) {
     await q(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE status = 'aktiv' AND NOT edited AND source <> 'kezi' AND thread_id = ANY($1)`, [r.map((x) => x.id)]);

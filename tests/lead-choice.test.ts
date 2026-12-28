@@ -98,11 +98,11 @@ describe('balra: elutasítás', () => {
     await expect(undoLead(tid, dani)).rejects.toThrow('Már nem vonható vissza');
     await leadChoiceTick(); expect(await outN()).toBe(n + 1);
   });
-  it('visszavonva semmi nem megy ki, a tervezet visszakapja a témáját, döntés nem marad', async () => {
+  it('visszavonva semmi nem megy ki, a tervezet nem kapja vissza a témáját (magától nem mehet ki), döntés nem marad', async () => {
     await rejectDraft(); const n = await outN();
     await chooseLead(tid, 'elutasit', dani); await undoLead(tid, dani); await due(); await leadChoiceTick();
     expect(await outN()).toBe(n); expect(await decisions()).toEqual([]);
-    expect((await q1<{ c: string | null }>(`SELECT auto_category AS c FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [tid]))!.c).toBe('elutasitas');
+    expect((await q1<{ c: string | null }>(`SELECT auto_category AS c FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [tid]))!.c).toBeNull();   // 2026-12-28: a visszavont elutasítás nem mehet ki magától
     expect((await leadChoicesFor([tid])).size).toBe(0);
   });
   it('nincs elutasító tervezet: most semmi nem megy ki; a Claude levele után indul a 10 perc, értesítéssel', async () => {

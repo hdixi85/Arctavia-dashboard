@@ -11,7 +11,7 @@ import { listSuggestions } from '@/lib/task-suggestions';
 
 export const dynamic = 'force-dynamic';
 
-const TAB: Record<TaskFlow, string> = { kiosztas: 'Kiosztásra vár', divizio: 'Divízióknál', ember: 'Emberre vár', kesz: 'Kész' };
+const TAB: Record<TaskFlow, string> = { kiosztas: 'Kiosztásra vár', divizio: 'Divízióknál', ember: 'Emberre vár', var: 'Várakozik', kesz: 'Kész' };
 /** A régi nézetek linkjei (értesítés, könyvjelző) az új nézetekre visznek. */
 const OLD: Record<string, TaskFlow> = { nekem: 'ember', elakadt: 'ember', csapat: 'kiosztas' };
 

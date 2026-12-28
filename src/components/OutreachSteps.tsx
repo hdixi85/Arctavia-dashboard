@@ -15,11 +15,12 @@ export function outreachText(status: string, autoAt: string | null): string {
   if (status === 'elkuldve') return 'A levél kiment. Ha a fejlesztő válaszol, a játék átkerül a Játékok fülre.';
   if (status === 'valaszolt') return 'A fejlesztő válaszolt – a játék már a Játékok fülön van.';
   if (status === 'visszapattant') return 'A levél visszapattant: rossz cím. A levélnél megadhatsz másikat.';
+  if (status === 'kihagyva') return 'A Claude nem írt levelet (az okot a megkeresésnél látod) – ott kérheted újra.';
   return 'A levél nem ment ki – nézd meg a levélnél, mi a gond.';
 }
 
 export function OutreachSteps({ gameId, status, autoAt = null, link = true }: { gameId: string; status: string; autoAt?: string | null; link?: boolean }) {
-  const cur = at(status), bad = ['nincs_cim', 'sikertelen', 'ellenorizendo', 'visszapattant'].includes(status);
+  const cur = at(status), bad = ['nincs_cim', 'sikertelen', 'ellenorizendo', 'visszapattant', 'kihagyva'].includes(status);
   return (
     <div className="osteps" data-testid="outreach-steps" data-status={status}>
       <ol>{STEPS.map((s, i) => <li key={s} className={i < cur ? 'done' : i === cur ? `now${bad ? ' bad' : ''}` : ''} aria-current={i === cur ? 'step' : undefined}>{i < cur ? '✓ ' : ''}{s}</li>)}</ol>

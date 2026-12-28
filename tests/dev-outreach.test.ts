@@ -145,6 +145,7 @@ describe('folyamat: kérés → Claude → piszkozat → Elküldöm → küldés
 
     // jó forrás → elfogadja
     const g3 = await scoutGame('Bright Hollow', null);
+    await q(`UPDATE games SET developer = 'Hollow Works' WHERE id = $1`, [g3]);   // más stúdió (ugyanannak két első levél nem menne)
     const b = await requestDevOutreach(g3, userId);
     r = await ingestDevOutreach([{ requestId: b.id, ...GOOD, contact: { email: 'hello@other.example', url: 'https://other.example/contact', quote: 'For business inquiries contact hello@other.example any time.' }, skip: false, reason: '' }], keyId);
     expect(await row(b.id)).toMatchObject({ status: 'piszkozat', to_email: 'hello@other.example', email_source: 'claude' });
@@ -375,5 +376,48 @@ describe('jogosultság és kártya', () => {
     const cards = await gameCards(await listGames({ scout: 'erdekel' }), true);
     const card = cards.find((c) => c.id === gameId)!;
     expect(card.scout!.outreach).toMatchObject({ status: 'chatre_var', label: 'A Claude írja' });
+  });
+});
+
+describe('Működési átnézés (2026-12-28)', () => {
+  const ready = async (g: string) => { const { id } = await requestDevOutreach(g, userId); await ingestDevOutreach([{ requestId: id, ...GOOD, contact: null, skip: false, reason: '' }], keyId); return id; };
+  it('ugyanaz a stúdió / cím nem kap két „első levelet”; más stúdió igen', async () => {
+    const id = await ready(gameId); await sendDevOutreach(id, (await row(id))!.version, userId);
+    expect(await devOutreachSendTick()).toBe('kuldve');
+    const second = await scoutGame('Ember Tide 2', 'biz@novaforge.example');
+    await expect(requestDevOutreach(second, userId)).rejects.toThrow('már írtunk (Ember Tide)');
+    await q(`UPDATE games SET developer = 'Más Stúdió' WHERE id = $1`, [second]);
+    const id2 = await ready(second);
+    expect((await row(id2))!.note).toContain('Erre a címre már írtunk');
+    await expect(sendDevOutreach(id2, (await row(id2))!.version, userId)).rejects.toThrow('Erre a címre már írtunk');
+    await updateDevOutreach(id2, (await row(id2))!.version, { toEmail: 'hello@masstudio.example' }, userId);
+    await expect(sendDevOutreach(id2, (await row(id2))!.version, userId)).resolves.toEqual({ already: false });
+  });
+  it('sorba állítás után „Érdekel” visszavonva vagy levelezés indult → nem megy ki', async () => {
+    const id = await ready(gameId); await sendDevOutreach(id, (await row(id))!.version, userId);
+    await q(`UPDATE mail_threads SET game_id = $1 WHERE id = (SELECT id FROM mail_threads LIMIT 1)`, [gameId]);
+    expect(await devOutreachSendTick()).toBe('hiba');
+    expect((await row(id))!.last_error).toContain('levelezés indult');
+    expect(await sentMails()).toHaveLength(0);
+  });
+  it('kihagyott levél látszik, szól róla, és újra kérhető; kiment levél állapotát a „Nem érdekel” nem írja felül', async () => {
+    const { id } = await requestDevOutreach(gameId, userId);
+    await ingestDevOutreach([{ requestId: id, subject: '', body: '', contact: null, skip: true, reason: 'Nincs elég adat a játékról.' }], keyId);
+    expect((await listDevOutreach()).map((x) => [x.id, x.status, x.note])).toEqual([[id, 'kihagyva', 'Nincs elég adat a játékról.']]);
+    expect(await q(`SELECT 1 FROM notifications WHERE title LIKE 'Nem készült megkereső levél%'`)).not.toHaveLength(0);
+    const id2 = await ready(gameId); expect((await listDevOutreach()).map((x) => x.id)).toEqual([id2]);
+    await sendDevOutreach(id2, (await row(id2))!.version, userId); await devOutreachSendTick();
+    await notInterestedDev(id2, userId);
+    expect((await row(id2))!.status).toBe('elkuldve');
+    expect((await q1<{ d: string }>(`SELECT scout_decision AS d FROM games WHERE id = $1`, [gameId]))!.d).toBe('nem_erdekel');
+  });
+  it('visszaellenőrzött megkeresés szála is rögzül, hogy a válasz a játékhoz kerüljön', async () => {
+    const id = await ready(gameId); await sendDevOutreach(id, (await row(id))!.version, userId);
+    const demo = new DemoMailProvider();
+    setMailProviderForTests(Object.assign(Object.create(demo), { send: async (m: Parameters<DemoMailProvider['send']>[0]) => { await demo.send(m); throw new ProviderTimeoutError('lassú'); } }));
+    expect(await devOutreachSendTick()).toBe('hiba');
+    await q(`UPDATE dev_outreach SET updated_at = now() - interval '6 minutes'`);
+    expect(await recoverStuckDevOutreach()).toMatchObject({ reconciled: 1 });
+    expect(await row(id)).toMatchObject({ status: 'elkuldve', provider_thread_id: expect.stringMatching(/^sent-/) });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withoutMail } from '@/lib/projects';
+import { cardsWithoutMail, withoutMail } from '@/lib/projects';
 import { gameWithoutMail } from '@/lib/games';
 
 // 2026-12-17, kódátnézés: „Leveleket csak Admin és Csapattag lát” – a Közreműködő / Olvasó a játék- és projektoldalon sem láthat levéltartalmat.
@@ -34,5 +34,18 @@ describe('levél-jog nélküli nézet', () => {
     expect(v.facts.map((f) => f.source_type)).toEqual(['store', 'kezi', 'csv']);
     expect(v.contacts).toEqual([]);
     expect(v.game).toEqual({ name: 'X', stage_quote: '' });
+  });
+  it('levélben kapott link, stúdióméret, szakasz-indok és összevonási javaslat sem látszik; a bolti link marad (2026-12-28)', () => {
+    const v = gameWithoutMail({ threads: [], events: [], facts: [], contacts: [], merges: [{ id: 'm' }],
+      links: [{ source_type: 'email', kind: 'build' }, { source_type: 'email', kind: 'steam' }, { source_type: 'kezi', kind: 'egyeb' }],
+      game: { stage_quote: 'x', stage_reason: 'azt írta, hogy…', studio_size: { usd: 5 } } });
+    expect(v.links).toEqual([{ source_type: 'email', kind: 'steam' }, { source_type: 'kezi', kind: 'egyeb' }]);
+    expect(v.merges).toEqual([]);
+    expect(v.game).toEqual({ stage_quote: '', stage_reason: '', studio_size: null });
+  });
+  it('projektkártya: a levélből kiemelt döntés kérdése nem látszik, a kézi igen', () => {
+    const c = (source: string) => ({ next_decision_source: source, next_decision_title: 'Elfogadjuk az ajánlatot?', next_decision_decider: 'Dani' });
+    expect(cardsWithoutMail([c('ai'), c('kezi')], false).map((x) => x.next_decision_title)).toEqual([null, 'Elfogadjuk az ajánlatot?']);
+    expect(cardsWithoutMail([c('ai')], true)[0].next_decision_title).toBe('Elfogadjuk az ajánlatot?');
   });
 });

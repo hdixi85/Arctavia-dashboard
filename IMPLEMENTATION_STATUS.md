@@ -1786,3 +1786,16 @@ Dani 2026-12-28 (képernyőkép: elakadt „Próbáld ki…” feladat): „nem 
 - **Játékok:** a levélből jött, pontozott játék húzható (csak admin; ugyanaz a döntés, mint a Kiemelt lehetőségeknél: `lead_choices`). A húzással eldöntött játék lekerül az alaplistáról; „Továbbvitt” és „Elutasított” szűrő darabszámmal, onnan visszavonható (`leadSql`).
 - **Egy összefoglaló:** a levélkártyák „Állás” sora, a játékkártya, a feladat és a teszt oldala ugyanabból a függvényből (`statusForThreads` / `briefForGame`) mutatja az első mondatot, „Bővebben” alatt a teljeset és amit a Claude előkészített (`BriefMore`). Csak Admin / Csapattag; a tesztelő nem kapja meg.
 - Migráció nincs. Tesztek: `tests/task-test.test.ts`, e2e.
+
+## 139. Működési átnézés, 1. csomag + félretett feladat – munkaágon (2026-12-28)
+
+Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt alatt van ami megbukott es kerunk uj buildet tole de nem akarom h addig ott legyen ez a dolog”.
+- **Félretett feladat** (Feladatok → „Várakozik”; migráció 135, `PARK_WHY` a `tasks.ts`-ben): a levélből lett döntés, amíg a játék teszt alatt van, vagy új buildre várunk, nem számít a teendők közé. Beküldött tesztre, ill. a fejlesztő levelére magától visszajön. Szerződésről / aláírásról szóló feladat nem kerül félre magától. Kézzel bármelyik levélből jött feladat félretehető („Félreteszem, amíg új levél jön”) és visszavehető.
+- **Elsikló levél** (`missed-inbound.ts`): a mi levelünkkel egy időben írt (vagy a spamből visszakerült) partnerlevél eddig „megválaszolt” és olvasott lett. Most nyitva marad, a Claude `lateInbound` jelzéssel kapja; a worker egyszer visszanyitja az utolsó 21 nap ilyen levelezéseit. Magától induló levél előtt az app a postafiókban is megnézi, jött-e új levél.
+- **Magától nem megy ki:** átírás kérése után, ha nem lett új változat; közös utasítás alatt; a teszt utáni döntés levele előtt; „Nem kell” után nem elutasító levél; eldöntetlen leiratkozási kérésnél; szerződés a korábbi levélben, tárgyban, mellékletben; visszavont elutasítás; „Kell” döntés után az elutasítás; későbbre tett levél ébredésekor.
+- **Kétszer küldés ellen:** bizonytalan Gmail-hiba után visszaellenőrzés; a creator- és fejlesztő-megkeresésnél is; egy stúdió nem kap két „első levelet”.
+- **„Minden OK” és a csendes lezárás** kihagyja, amin a Claude dolgozik, vagy amiről az ember mást döntött.
+- **Megkeresések:** a kihagyott levél látszik és újra kérhető; „Nem érdekel” nem írja felül a kiment levél állapotát. Kiment elutasítás után is lehet új döntés; „Nem folytatjuk” után a játék az Elutasítottba kerül.
+- **Szerepek:** Olvasó / Közreműködő nem lát levélből származó témát, döntést, linket, stúdióméretet, feladattörténetet; játékot összevonni és creatort tiltani csak Admin / Csapattag tud.
+- **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
+- Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
