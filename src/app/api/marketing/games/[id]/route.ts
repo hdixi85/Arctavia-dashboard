@@ -14,6 +14,6 @@ export const PUT = route<P>(async (req, u, { params }) => {
 export const POST = route<P>(async (_req, _u, { params }) => {
   const { id } = await params;
   if (badId(id)) return Response.json({ error: 'Érvénytelen bemenet.' }, { status: 400 });
-  if (!(await refreshStoreFacts(id))) return Response.json({ error: 'Nincs Steam-link a játékhoz, vagy a Steam most nem válaszolt.' }, { status: 409 });
+  if (!(await refreshStoreFacts(id))) return Response.json({ error: 'Nincs Steam- vagy Quest-link a játékhoz, vagy a bolt most nem válaszolt.' }, { status: 409 });
   return Response.json({ ok: true });
 });

@@ -6,6 +6,7 @@ import { BriefMore } from '@/components/StatusLine';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import type { TaskGame } from '@/lib/task-test';
 import { DIVISIONS, DIVISION_LABEL, isDivision, suggestDivision, type Division } from '@/lib/division-util';
+import { personLabel, TesterHint, type Person } from './people';
 
 type Task = {
   id: string; title: string; reason: string; kind: string; source: string; source_ref: string | null; project_id: string | null; project_name: string | null;
@@ -43,7 +44,7 @@ const PARK: Record<string, string> = {
 };
 
 export function TasksBoard({ view, games, items, people, projects, me, canEdit, mayAssign }: {
-  view: string; games: Record<string, TaskGame>; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
+  view: string; games: Record<string, TaskGame>; items: Task[]; people: Person[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -65,12 +66,14 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
     const bad = r.data.results?.filter((x) => !x.ok) ?? [];
     setSel([]); setMsg(bad.length ? `${list.length - bad.length} kiosztva, ${bad.length} nem sikerült: ${bad[0].reason}` : ok); router.refresh();
   };
+  const isTester = (v: string | null) => people.some((p) => p.id === v && p.role === 'tesztelo');
+  const [msgTo, setMsgTo] = useState<Record<string, string>>({});   // üzenet a tesztelőnek, feladatonként
   const nameOf = (v: string) => (isDivision(v) ? DIVISION_LABEL[v] : people.find((p) => p.id === v)?.name ?? '');
   const picker = (t: Task) => (
     <select value={target(t)} disabled={busy} onChange={(e) => setTo({ ...to, [t.id]: e.target.value })} aria-label={`Kinek: ${t.title}`} data-testid="task-target">
       {view !== 'kiosztas' && <option value="">– újra kiosztom –</option>}
       <optgroup label="Divízió">{DIVISIONS.map((d) => <option key={d} value={d}>{DIVISION_LABEL[d]}</option>)}</optgroup>
-      <optgroup label="Ember">{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+      <optgroup label="Ember">{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</optgroup>
     </select>
   );
 
@@ -118,13 +121,14 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
             <textarea placeholder="Rövid indok / részletek (nem kötelező)" value={nf.reason} rows={2} maxLength={2000} onChange={(e) => setNf({ ...nf, reason: e.target.value })} aria-label="Indok" />
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <select value={nf.ownerId} onChange={(e) => setNf({ ...nf, ownerId: e.target.value })} aria-label="Felelős" data-testid="task-owner">
-                <option value="">Kiosztásra vár</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                <option value="">Kiosztásra vár</option>{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
               <input type="date" value={nf.due} onChange={(e) => setNf({ ...nf, due: e.target.value })} aria-label="Határidő" data-testid="task-due" />
               <select value={nf.priority} onChange={(e) => setNf({ ...nf, priority: e.target.value })} aria-label="Prioritás">{PRIO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <select value={nf.kind} onChange={(e) => setNf({ ...nf, kind: e.target.value })} aria-label="Típus">{KIND.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <select value={nf.projectId} onChange={(e) => setNf({ ...nf, projectId: e.target.value })} aria-label="Projekt">
                 <option value="">– projekt nélkül –</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
             </div>
+            {isTester(nf.ownerId) && <TesterHint reason />}
             <button className="btn primary" disabled={busy || !nf.title.trim()} onClick={create} data-testid="task-create">Felvétel</button>
           </div>
         </details>
@@ -171,10 +175,13 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
               <div className="tiny muted" data-testid="task-suggested">Javaslat: <b>{DIVISION_LABEL[suggestDivision(t).division]}</b> – {suggestDivision(t).why}</div>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 {picker(t)}
-                <button className="btn primary small" disabled={busy} onClick={() => assign([{ id: t.id, to: target(t) }], `Kiosztva: ${nameOf(target(t))}.`)} data-testid="task-assign">Kiosztom</button>
+                <button className="btn primary small" disabled={busy} onClick={() => assign([{ id: t.id, to: target(t), ...(isTester(target(t)) && msgTo[t.id]?.trim() ? { note: msgTo[t.id] } : {}) }], `Kiosztva: ${nameOf(target(t))}.`)} data-testid="task-assign">Kiosztom</button>
                 <button className="btn ghost small" disabled={busy} onClick={() => upd(t, { status: 'elutasitott' }, 'Lezárva – nem kell.')} data-testid="task-drop">Nem kell</button>
                 {park(t)}
               </div>
+              {isTester(target(t)) && <>
+                <input placeholder="Üzenet a tesztelőnek: mit csináljon? (nem kötelező)" value={msgTo[t.id] ?? ''} maxLength={1000} onChange={(e) => setMsgTo({ ...msgTo, [t.id]: e.target.value })} aria-label="Üzenet a tesztelőnek" data-testid="task-tester-note" />
+                <TesterHint reason={t.source === 'kezi'} /></>}
             </div>
           )}
           {view === 'divizio' && mayAssign && <button className="btn ghost small" style={{ marginTop: 6 }} disabled={busy} onClick={() => assign([{ id: t.id, to: 'vissza' }], 'Visszavéve – újra kiosztásra vár.')} data-testid="task-back">Visszaveszem</button>}
@@ -196,20 +203,20 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
           {open === t.id && (
             <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-detail">
               {t.reason && <div className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.reason}</div>}
-              {mayAssign && (view === 'ember' || view === 'kesz') && <Reassign picker={picker(t)} ready={!!target(t)} busy={busy} onAssign={(note) => assign([{ id: t.id, to: target(t), note }], `Újra kiosztva: ${nameOf(target(t))}.`)} />}
+              {mayAssign && (view === 'ember' || view === 'kesz') && <Reassign picker={picker(t)} ready={!!target(t)} busy={busy} hint={isTester(target(t)) ? <TesterHint reason={t.source === 'kezi'} /> : null} onAssign={(note) => assign([{ id: t.id, to: target(t), note }], `Újra kiosztva: ${nameOf(target(t))}.`)} />}
               {canEdit && (
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                   <select value={t.status} disabled={busy} onChange={(e) => setStatus(t, e.target.value)} aria-label="Státusz" data-testid="task-status">
                     {STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   <select value={t.owner_id ?? ''} disabled={busy} onChange={(e) => upd(t, { ownerId: e.target.value || null })} aria-label="Felelős" data-testid="task-owner-edit">
-                    <option value="">– nincs felelős –</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+                    <option value="">– nincs felelős –</option>{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
                   <input type="date" defaultValue={day(t.due_at)} disabled={busy} onBlur={(e) => { if (e.target.value !== day(t.due_at)) upd(t, { due: e.target.value || null }); }} aria-label="Határidő" />
                   <select value={t.priority} disabled={busy} onChange={(e) => upd(t, { priority: e.target.value })} aria-label="Prioritás">{PRIO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   <input type="number" min={0} step={0.5} placeholder="Óra" title="Tényleges ráfordított óra" defaultValue={t.actual_hours ?? ''} disabled={busy} style={{ width: 120 }}
                     onBlur={(e) => { const v = e.target.value === '' ? null : Number(e.target.value); if (v !== t.actual_hours) upd(t, { actualHours: v }); }} aria-label="Tényleges óra" />
                 </div>
               )}
-              {canEdit && <NoteBox onSave={(note) => upd(t, { note }, 'Megjegyzés mentve.')} busy={busy} />}
+              {canEdit && <NoteBox onSave={(note) => upd(t, { note }, 'Megjegyzés mentve.')} busy={busy} tester={isTester(t.owner_id)} />}
               <div className="tiny muted" data-testid="task-events">
                 <b>Napló</b>
                 {events.map((e) => <div key={e.id}>{when(e.at)} · {e.user_name ?? 'rendszer'} · {EV[e.kind] ?? e.kind}
@@ -226,24 +233,25 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
   );
 }
 
-function NoteBox({ onSave, busy }: { onSave: (s: string) => void; busy: boolean }) {
+function NoteBox({ onSave, busy, tester }: { onSave: (s: string) => void; busy: boolean; tester: boolean }) {
   const [v, setV] = useState('');
   return (
     <div className="row" style={{ gap: 6 }}>
-      <input placeholder="Megjegyzés a naplóba" value={v} maxLength={1000} onChange={(e) => setV(e.target.value)} style={{ flex: 1 }} aria-label="Megjegyzés" data-testid="task-note" />
+      <input placeholder={tester ? 'Megjegyzés (a tesztelő is látja)' : 'Megjegyzés a naplóba'} value={v} maxLength={1000} onChange={(e) => setV(e.target.value)} style={{ flex: 1 }} aria-label="Megjegyzés" data-testid="task-note" />
       <button className="btn small" disabled={busy || !v.trim()} onClick={() => { onSave(v); setV(''); }} data-testid="task-note-save">Hozzáír</button>
     </div>
   );
 }
 
 /** Újra kiosztás (elakadt vagy kész feladat): kinek + mit javítson. A megjegyzést a divízió megkapja. */
-function Reassign({ picker, ready, busy, onAssign }: { picker: ReactNode; ready: boolean; busy: boolean; onAssign: (note: string) => void }) {
+function Reassign({ picker, ready, busy, hint, onAssign }: { picker: ReactNode; ready: boolean; busy: boolean; hint: ReactNode; onAssign: (note: string) => void }) {
   const [note, setNote] = useState('');
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="task-reassign">
       <input placeholder="Mit javítson vagy mire figyeljen? (nem kötelező)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a kiosztáshoz" data-testid="task-reassign-note" />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{picker}
         <button className="btn small" disabled={busy || !ready} onClick={() => onAssign(note)} data-testid="task-reassign-ok">Újra kiosztom</button></div>
+      {hint}
     </div>
   );
 }

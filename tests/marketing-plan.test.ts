@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
-import { createGame, mergeGames } from '@/lib/games';
+import { gameWatchTick } from '@/lib/game-watch';
+import { addLink, createGame, mergeGames, SCOUT_BASE_SQL } from '@/lib/games';
 import { setMarketGapForTests } from '@/lib/market/sources';
 import { setMarketFetchForTests } from './_steam-reviews';
 import { pendingForChat } from '@/lib/ingest';
 import {
   addAsset, addEvent, addItem, addProfile, activationMissing, canonical, composePost, gameMarketing, ingestMarketing, ItemFields, itemAction, itemProblems, manifestHash, marketingForChat, MarketingIngest, marketingOpen, marketingOverview,
-  marketingTick, packageAction, packageProblems, pilotTick, refreshStoreFacts, requestPackage, trackedLink, unsourced, updateAsset, updateProfile, weekBounds, weekOf, type CheckCtx, type CheckItem,
+  marketingTick, packageAction, packageProblems, pilotTick, refreshStoreFacts, requestPackage, studioTick, trackedLink, unsourced, updateAsset, updateProfile, weekBounds, weekOf, type CheckCtx, type CheckItem,
 } from '@/lib/marketing-plan';
 import { apiDenied, hasArea, pageArea } from '@/lib/permissions';
 import { migrate } from '../scripts/migrate';
@@ -161,6 +162,86 @@ describe('adatbázis', () => {
     expect(await refreshStoreFacts(p!.game_id)).toBe(true);
     expect(await n(`SELECT count(*) AS n FROM marketing_assets`)).toBe(1);
     expect(await n(`SELECT count(*) AS n FROM games WHERE name = 'COVR'`)).toBe(1);
+  });
+
+  const STEAM: Record<string, string> = { 2719740: 'Zero Caliber 2 Remastered', 877200: 'Zero Caliber VR', 578210: 'A-Tech Cybernetic VR', 1736120: 'Gambit!', 4541330: 'COVR' };
+  const QUEST: Record<string, string> = { '6072194326150034': 'Zero Caliber 2', '3591949650852844': 'Zero Caliber: Reloaded', '28977152765262966': 'Zero Caliber: Shooting Range', '34514476308197715': 'Zero Caliber: Frostbite', '8056825784439685': 'Battle Chicks' };
+  const SOON = ['34514476308197715', '8056825784439685'];
+  const vrdbPage = (id: string, name: string) => `<link rel="canonical" href="https://vrdb.app/game/own-game/${id}"/><div>Release Date: ${SOON.includes(id) ? 'Coming Soon' : 'May 1, 2025'} Developer: Own</div>
+    <script type="application/ld+json">{"@type":"BreadcrumbList"}</script><script type="application/ld+json">${JSON.stringify({ '@type': ['VideoGame', 'SoftwareApplication'], name, genre: ['Shooter', 'Action'], author: { name: 'XREAL Games' }, publisher: { name: 'XREAL Games' } })}</script>
+    <script>x={internet_connection:"Not required",description:"# ABOUT\\n\\nA *free* range with 40 guns. Don't \\"blink\\"."}</script>`;
+  const studioStores = (down: string[] = []) => setMarketFetchForTests((async (u: string) => {
+    const s = /appids=(\d+)/.exec(u)?.[1] ?? '', v = /vrdb\.app\/game\/x\/(\d+)/.exec(u)?.[1] ?? '';
+    if (down.includes(s || v)) return new Response('', { status: 500 });
+    if (STEAM[s]) return new Response(JSON.stringify({ [s]: { success: true, data: { ...steamData, name: STEAM[s], movies: [] } } }));
+    return QUEST[v] ? new Response(vrdbPage(v, QUEST[v])) : new Response('', { status: 404 });
+  }) as unknown as typeof fetch);
+  const again = () => q(`UPDATE app_settings SET value = value - 'triedAt' WHERE key = 'marketing.studio'`);
+
+  it('a stúdió játékai a listában: egyik sem indul el magától, a ZC2 elöl, a meglévő profil érintetlen, semmi nem duplázódik (Dani 2026-12-28)', async () => {
+    studioStores(['1736120', '6072194326150034']);
+    await pilotTick();
+    const covr = (await q1<{ id: string }>(`SELECT id FROM games WHERE name = 'COVR'`))!.id;
+    // egy játék már megvan kézzel, link nélkül; egy versenytársként, egy „talált” játékként, a bolti linkjével; egy pedig levélből
+    const old = await createGame({ name: 'Zero Caliber VR', origin: 'csv' });
+    const comp = await createGame({ name: 'A-Tech Cybernetic VR', origin: 'versenytars' });
+    await addLink(comp, 'https://store.steampowered.com/app/578210/', { sourceType: 'kezi' });
+    const found = await createGame({ name: 'Zero Caliber: Frostbite', origin: 'scout', stage: 'felderitve', platforms: ['Quest'], vr: true });
+    await addLink(found, 'https://www.meta.com/experiences/34514476308197715/', { sourceType: 'scout' });
+    const mail = await createGame({ name: 'Battle Chicks', origin: 'pitch' });
+    expect(await studioTick()).toBe(7);                      // a Gambit! és a Quest-es ZC2 boltja hibás → később; a COVR már megvan
+    expect(await studioTick()).toBe(0);                      // óránként egy próbálkozás
+    studioStores();
+    await again();
+    expect(await studioTick()).toBe(2);
+    await again();
+    expect(await studioTick()).toBe(0);                      // kész, többször nem fut
+    const o = await marketingOverview(NOW), row = (name: string) => o.find((x) => x.name === name)!;
+    // a sorrend: a két ZC2, a megjelentek, a készülők; csoporton belül az ábécé az adatbázis nyelvétől függ
+    expect(o.slice(0, 2).map((x) => x.name)).toEqual(['Zero Caliber 2 Remastered', 'Zero Caliber 2']);
+    expect(o.slice(2, 7).map((x) => x.name).sort()).toEqual(['A-Tech Cybernetic VR', 'Gambit!', 'Zero Caliber VR', 'Zero Caliber: Reloaded', 'Zero Caliber: Shooting Range']);
+    expect(o.slice(7).map((x) => x.name).sort()).toEqual(['Battle Chicks', 'COVR', 'Zero Caliber: Frostbite']);
+    expect(o.filter((x) => x.started || x.writing).map((x) => x.name)).toEqual(['COVR']);
+    expect([row('Zero Caliber VR').gameId, row('A-Tech Cybernetic VR').gameId, row('Zero Caliber: Frostbite').gameId, row('Battle Chicks').gameId, row('COVR').gameId]).toEqual([old, comp, found, mail, covr]);
+    expect(row('Gambit!').platforms.sort()).toEqual(['PC VR', 'Quest']);
+    expect(row('Zero Caliber: Reloaded').platforms).toEqual(['Quest', 'PS VR']);
+    expect(row('Zero Caliber: Shooting Range').state).toBe('megjelent');
+    expect(o[0].missing).toContain('célközönség');
+    expect((await q<{ origin: string; stage: string }>(`SELECT origin, stage FROM games WHERE id = ANY($1) ORDER BY name`, [[comp, found]])).map((x) => x.origin)).toEqual(['kezi', 'kezi']);
+    expect(await n(`SELECT count(*) AS n FROM games WHERE id = '${found}' AND ${SCOUT_BASE_SQL.replace(/g\./g, 'games.')}`)).toBe(0);   // a saját játék nem „talált” játék
+    expect(await n(`SELECT count(*) AS n FROM games WHERE name = ANY('{"Zero Caliber VR","A-Tech Cybernetic VR","Gambit!","Battle Chicks","COVR","Zero Caliber: Frostbite"}')`)).toBe(6);
+    // a csak Questen lévő játék bolti szövege is megvan, a formázás nélkül
+    const facts = (await q1<{ f: { url: string; description: string; comingSoon: boolean } }>(`SELECT store_facts AS f FROM marketing_profiles WHERE game_id = $1`, [found]))!.f;
+    expect(facts).toMatchObject({ url: 'https://www.meta.com/experiences/34514476308197715/', description: 'ABOUT A free range with 40 guns. Don\'t "blink".', comingSoon: true });
+    // a Claude és a Játékfigyelő csak az elindítottat kapja meg; saját játék nem kerül a tesztkiosztási vagy pontozási sorba
+    expect((await marketingForChat(NOW)).profiles.map((x) => x.game)).toEqual(['COVR']);
+    await gameWatchTick(NOW);
+    expect((await q<{ name: string }>(`SELECT g.name FROM game_watch w JOIN games g ON g.id = w.game_id`)).map((x) => x.name)).toEqual(['COVR']);
+    expect(await n(`SELECT count(*) AS n FROM publisher_scores s JOIN marketing_profiles p ON p.game_id = s.game_id`)).toBe(0);
+    expect(await n(`SELECT count(*) AS n FROM qa_suggestions s JOIN marketing_profiles p ON p.game_id = s.game_id`)).toBe(0);
+    // indítani csak admin tud; indítás után a Claude megkapja, de aktív és jogosult ettől nem lesz
+    const zc2 = o[0].gameId;
+    expect((await err(updateProfile(zc2, { askAi: true }, team)))?.message).toBeTruthy();
+    await updateProfile(zc2, { tone: 'katonás' }, team);
+    expect((await marketingOverview(NOW))[0].started).toBe(false);
+    await updateProfile(zc2, { askAi: true }, admin);
+    expect((await marketingOverview(NOW))[0]).toMatchObject({ started: true, status: 'uj', writing: 1 });
+    expect((await marketingForChat(NOW)).profiles.map((x) => x.game).sort()).toEqual(['COVR', 'Zero Caliber 2 Remastered']);
+    expect(await n(`SELECT count(*) AS n FROM marketing_profiles WHERE status = 'aktiv' OR rights_ok`)).toBe(0);
+  });
+
+  it('stúdió-lista: ha a bolti azonosító egy más nevű adatlapon van, vagy két játékunk egy adatlapon, nem találgat, hanem szól', async () => {
+    studioStores();
+    await pilotTick();
+    const other = await createGame({ name: 'Moon Cargo', origin: 'pitch' });
+    await addLink(other, 'https://store.steampowered.com/app/877200/', { sourceType: 'kezi' });
+    const both = await createGame({ name: 'Zero Caliber 2', origin: 'kezi' });
+    await addLink(both, 'https://store.steampowered.com/app/2719740/', { sourceType: 'kezi' });
+    await addLink(both, 'https://www.meta.com/experiences/6072194326150034/', { sourceType: 'kezi' });
+    expect(await studioTick()).toBe(7);
+    expect(await n(`SELECT count(*) AS n FROM marketing_profiles WHERE game_id = $1`, [other])).toBe(0);
+    expect(await n(`SELECT count(*) AS n FROM notifications WHERE title LIKE '%: Zero Caliber VR'`)).toBeGreaterThan(0);
+    expect(await n(`SELECT count(*) AS n FROM notifications WHERE title LIKE '%: Zero Caliber 2'`)).toBeGreaterThan(0);
   });
 
   it('a Claude profil-javaslata: idézet nélküli állítás és forrás nélküli szám kiesik, ember szövegét nem írja felül, semmi nem lesz magától elfogadva', async () => {

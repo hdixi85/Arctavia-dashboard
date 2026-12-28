@@ -367,6 +367,8 @@ try {
   await page.waitForSelector('text=Elemzés mentve');
   const ver1 = (await one(`SELECT max(version) AS v FROM finance_versions f JOIN projects p ON p.id = f.project_id WHERE p.name = 'Skyline Couriers'`)).v;
   check('pénzügyi elemzés új verzióként mentve', ver1 === ver0 + 1);
+  await page.waitForSelector(`[data-testid=finance-result]:has-text("${ver1}. verzió ·")`);   // az oldal már az új verzióval épült újra
+  check('pénzügy: a mentés visszaigazolása az oldal frissülése után is látszik (a szakasz nyitva marad)', await page.isVisible('text=Elemzés mentve') && await page.isVisible('[data-testid=finance-save]'));
   check('mobilon nincs vízszintes túlcsordulás (pénzügy)', await noOverflow());
   await shot('p2-penzugy');
 
@@ -1297,6 +1299,19 @@ try {
     await page.click('[data-testid=tab-csomag]');
     await page.waitForSelector('[data-testid=marketing]');
     check('Marketing: üresen „Még nincs játék”', await page.isVisible('[data-testid=mk-empty]'));
+    // a stúdió saját játéka csak a listában van, amíg admin el nem indítja (Dani 2026-12-28)
+    const own = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, release_state) VALUES ('E2E Saját Játék', 'e2e sajat jatek', 'kezi', 'aktiv_egyuttmukodes', '{PC VR,PS VR}', 'megjelent') RETURNING id`);
+    await one(`INSERT INTO marketing_profiles (game_id, started_at, sort) VALUES ('${own.id}', NULL, 1) RETURNING game_id`);
+    await page.reload();
+    await wait('[data-testid=mk-game][data-started=false]');
+    check('Heti csomag: a saját játék „Nem indult”, kiírja, mi kell még, és van „Marketing indítása” gomb', (await tx('[data-testid=mk-game]')).includes('Nem indult') && (await tx('[data-testid=mk-game-where]')).trim() === 'Megjelent · PC VR, PS VR' && (await tx('[data-testid=mk-game-missing]')).includes('célközönség') && await page.isVisible('[data-testid=mk-start]'));
+    await shot('p32-marketing-sajat-jatek');
+    await page.click('[data-testid=mk-start]');
+    await wait('[data-testid=mk-ai-wait]');
+    const st = await one(`SELECT started_at IS NOT NULL AS s, ai_pending, status, rights_ok FROM marketing_profiles WHERE game_id = '${own.id}'`);
+    check('„Marketing indítása”: a profil nyílik, a Claude megkapja; aktív és jogosult magától nem lesz', page.url().includes(own.id) && st.s && st.ai_pending && st.status === 'uj' && !st.rights_ok, JSON.stringify(st));
+    await one(`DELETE FROM games WHERE id = '${own.id}' RETURNING id`);
+    await page.goto(BASE + '/marketing');
     await page.click('[data-testid=mk-add] > summary');
     await page.selectOption('[data-testid=mk-add-game]', grId);
     await page.click('[data-testid=mk-add-save]');
@@ -1367,7 +1382,7 @@ try {
     await page.waitForSelector('[data-testid=mk-game]');
     check('Marketing lista: 3 poszt jóváhagyásra vár', (await tx('[data-testid=mk-game]')).includes('3 poszt jóváhagyásra vár'));
     await shot('p33-marketing-lista');
-    await page.click('[data-testid=mk-game]');
+    await page.click('[data-testid=mk-game-open]');
     await page.waitForSelector('[data-testid=mk-item]');
     const it = (c) => page.locator(`[data-testid=mk-item][data-channel=${c}]`);
     check('Marketing csomag: videó nélküli TikTok jelezve, „Ilyen anyag kellene” leírással; a jó posztok külön jóváhagyhatók', (await it('tiktok').locator('[data-testid=mk-item-problems]').textContent()).includes('nincs hozzá videó')
@@ -2446,6 +2461,7 @@ try {
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());
   await p2.goto(BASE + '/beallitasok');
+  await p2.waitForSelector('[data-testid=my-role]', { timeout: 10000 }).catch(() => null);   // az oldal betöltő-nézettel indul
   check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=set-team-link]')));
   check('mobilon nincs vízszintes túlcsordulás (meghívott)', await p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await p2.goto(link);
@@ -2935,6 +2951,39 @@ try {
       check('játék adatlap: a tesztek összefoglalója és a visszajelzés-állapot itt is (Admin)', await page.isVisible('[data-testid=qa-summary]') && await page.isVisible('[data-testid=qa-feedback]'));
       const leakSum = await (await p4.request.get(BASE + '/teszteles/' + asg, { maxRedirects: 0 })).text();
       check('Tesztelő: az összefoglalót és a fejlesztői visszajelzést nem látja', !/qa-summary|qa-feedback|ígéretes, de rövid/.test(leakSum));
+    }
+    // Dani 2026-12-28: a Tesztelő is kaphat sima feladatot – a Tesztelés oldalán látja, a levél tartalma nélkül
+    {
+      const teo = (await one(`SELECT id FROM users WHERE email = 'teo@example.com'`)).id;
+      const lt = await one(`INSERT INTO todos (title, reason, source, source_ref) SELECT 'E2E tesztelőnek: kapott kód kipróbálása', 'TITKOS levélrészlet az árról', 'level', id::text FROM mail_threads LIMIT 1 RETURNING id`);
+      await page.goto(BASE + '/feladatok?n=kiosztas');
+      const c = page.locator('[data-testid=task]:has-text("E2E tesztelőnek")');
+      check('kiosztás: a tesztelő is választható, szereppel jelölve', (await c.locator(`[data-testid=task-target] option[value="${teo}"]`).textContent()) === 'Teo Tesztelő (Tesztelő)');
+      await c.locator('[data-testid=task-target]').selectOption(teo);
+      check('kiosztás tesztelőnek: kiírja, hogy a levelet nem látja', ((await c.locator('[data-testid=tester-hint]').textContent()) ?? '').includes('a levelet nem'));
+      await c.locator('[data-testid=task-tester-note]').fill('Indítsd el, és írd meg, működik-e.');
+      check('kiosztás tesztelőnek: nincs vízszintes túlcsordulás', await noOverflow());
+      await page.screenshot({ path: `${SHOTS}/98a-feladat-tesztelonek.png` });
+      await c.locator('[data-testid=task-assign]').click();
+      await page.waitForSelector('[data-testid=tasks-msg]:has-text("Kiosztva: Teo")');
+      await p4.goto(BASE + '/teszteles'); await p4.waitForSelector('[data-testid=tester-task]');
+      const html = await (await p4.request.get(BASE + '/teszteles')).text();
+      const tt = p4.locator('[data-testid=tester-task]:has-text("E2E tesztelőnek")');
+      check('Tesztelő: „Feladataim” – a cím és az üzenet látszik, a levél tartalma sehol', ((await tt.textContent()) ?? '').includes('Indítsd el, és írd meg') && !html.includes('TITKOS levélrészlet') && !html.includes('/levelek/'));
+      check('Tesztelő: a feladatról értesítést kapott', !!(await one(`SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'Új feladatod van'`, [teo])));
+      check('Tesztelő: a Feladatok oldal továbbra is zárva', !(await (await p4.request.get(BASE + '/feladatok')).text()).includes('TITKOS') && (await p4.request.get(BASE + `/api/tasks/${lt.id}`)).status() === 403);
+      await tt.locator('[data-testid=tester-task-stuck]').click();
+      check('Tesztelő: „Elakadtam” ok nélkül nem küldhető', await tt.locator('[data-testid=tester-task-send]').isDisabled());
+      await tt.locator('[data-testid=tester-task-text]').fill('A kódot nem fogadja el a bolt.');
+      check('mobilon nincs vízszintes túlcsordulás (tesztelő feladatai)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+      await p4.screenshot({ path: `${SHOTS}/98b-tesztelo-feladatai.png` });
+      await tt.locator('[data-testid=tester-task-send]').click(); await p4.waitForSelector('[data-testid=tester-task-is-stuck]');
+      check('Tesztelő: az elakadás visszaigazolva a képernyőn', await p4.isVisible('[data-testid=send-result]'));
+      await page.goto(BASE + '/feladatok?n=ember');
+      check('Emberre vár: a tesztelő elakadása az okkal látszik', ((await page.textContent('[data-testid=task]:has-text("E2E tesztelőnek") [data-testid=task-stuck]')) ?? '').includes('nem fogadja el a bolt'));
+      await tt.locator('[data-testid=tester-task-done]').click(); await tt.locator('[data-testid=tester-task-send]').click();
+      await p4.waitForSelector('[data-testid=tester-tasks-done]');
+      check('Tesztelő: „Kész” → a feladat lezárva, a kiosztó értesítést kap', (await one(`SELECT status FROM todos WHERE id = $1`, [lt.id])).status === 'kesz' && !!(await one(`SELECT 1 FROM notifications WHERE title = 'Teo Tesztelő kész a feladattal'`)));
     }
     await ctx4.close();
   }
@@ -4556,6 +4605,8 @@ try {
     await page.fill('[data-testid=mail-search]', 'Agreement');
     await page.check('[data-testid=mail-ido]');
     await Promise.all([page.waitForURL(/q=Agreement/), page.click('[data-testid=mail-filter-go]')]);
+    // az oldal darabokban érkezik: a kártyák már a DOM-ban lehetnek, mielőtt a képernyőn látszanának
+    await page.waitForSelector('[data-testid=mail-filters-on]', { state: 'visible', timeout: 10000 }).catch(() => null);
     const subs = await page.locator('[data-testid=mail-card] .subj').allTextContents();
     check('Levelek: keresés („Agreement”) → csak a találat, „szűrve” jelzés', subs.length >= 1 && subs.every((x) => x.includes('Agreement')) && await page.isVisible('[data-testid=mail-filters-on]'), subs.join(' | '));
     check('Levelek: az URL-ben a nézet, a keresés és az időrend', /f=osszes/.test(page.url()) && /rend=ido/.test(page.url()));

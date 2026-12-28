@@ -43,6 +43,17 @@ export const Note = ({ msg, id }: { msg: Msg; id: string }) => (msg ? <div class
 // ---------------------------------------------------------------------------------------------
 // Új játék
 // ---------------------------------------------------------------------------------------------
+/** A listába felvett saját játék marketingjének indítása (csak admin): a Claude javaslatot kap feladatul, utána a profil nyílik meg. Posztolni ettől semmi nem posztol. */
+export function MarketingStart({ gameId }: { gameId: string }) {
+  const router = useRouter();
+  const { busy, msg, act } = useAct();
+  return (
+    <>
+      <button className="btn primary" disabled={busy} onClick={async () => { if (await act(`/api/marketing/games/${gameId}`, 'PUT', { askAi: true }, 'Elindítva.')) router.push(`/marketing/${gameId}?n=profil`); }} data-testid="mk-start">Marketing indítása</button>
+      <Note msg={msg} id="mk-start-msg" />
+    </>
+  );
+}
 export function MarketingAdd({ games }: { games: { id: string; name: string }[] }) {
   const router = useRouter();
   const { busy, msg, setMsg } = useAct();
@@ -325,11 +336,13 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
   return (
     <div className="stack" data-testid="mk-profile">
       <div className="card stack" style={{ gap: 8 }}>
-        <div className="row"><b>Állapot</b><span className="spacer" /><span className={`badge ${p.status === 'aktiv' ? 'b-ok' : 'b-warn'}`} data-testid="mk-status">{PROFILE_STATUS_LABEL[p.status]}</span></div>
+        <div className="row"><b>Állapot</b><span className="spacer" /><span className={`badge ${p.status === 'aktiv' ? 'b-ok' : 'b-warn'}`} data-testid="mk-status">{p.started_at ? PROFILE_STATUS_LABEL[p.status] : 'Nem indult'}</span></div>
+        {!p.started_at && <div className="small" data-testid="mk-not-started">Ez a játék még csak a listában van, a Claude nem dolgozik rajta.</div>}
+        {!p.started_at && admin && <MarketingStart gameId={p.game_id} />}
         {p.ai_pending ? <div className="small muted" data-testid="mk-ai-wait">A Claude a következő munkanapi futásában javaslatot ír az üres mezőkbe, a hivatalos bolti oldal alapján.</div> : p.ai_note && <div className="small muted">{p.ai_note}</div>}
         {p.status !== 'aktiv' && m.missing.length > 0 && <div className="alert warn small" data-testid="mk-missing">Az indításhoz még kell: {m.missing.join(', ')}.</div>}
         <Note msg={msg} id="mk-profile-msg" />
-        {approver && (p.status === 'aktiv'
+        {approver && p.started_at && (p.status === 'aktiv'
           ? <button className="btn small" disabled={busy} onClick={() => act(url, 'PUT', { status: 'szunetel' }, 'Szünetel – semmi nem készül és semmit nem kell kitenni.')} data-testid="mk-pause">Szüneteltetem</button>
           : <button className="btn primary" disabled={busy || m.missing.length > 0} onClick={() => act(url, 'PUT', { status: 'aktiv' }, 'Aktív. A heti csomagot csütörtökönként kéri az app, vagy kérd most a „Heti csomag” nézetben.')} data-testid="mk-activate">Aktiválom</button>)}
       </div>
@@ -362,9 +375,9 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
         <div className="field"><label htmlFor="pf-a">Tiltott szavak, témák (soronként egy)</label><textarea id="pf-a" rows={2} style={{ minHeight: 70 }} value={f.avoid} disabled={!approver} onChange={(e) => setF({ ...f, avoid: e.target.value })} data-testid="mk-p-avoid" /></div>
         <Note msg={msg} id="mk-profile-msg2" />
         <button className="btn primary" disabled={busy} onClick={save} data-testid="mk-p-save">Mentés</button>
-        {!p.ai_pending && <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'PUT', { askAi: true }, 'Kérve – a Claude csak az üres mezőket tölti ki.')} data-testid="mk-ask-ai">Javaslatot kérek a Claude-tól az üres mezőkhöz</button>}
+        {!p.ai_pending && p.started_at && <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'PUT', { askAi: true }, 'Kérve – a Claude csak az üres mezőket tölti ki.')} data-testid="mk-ask-ai">Javaslatot kérek a Claude-tól az üres mezőkhöz</button>}
       </div>
-      {p.store_facts && <details className="card box"><summary>Hivatalos bolti adatok</summary><div className="stack small" style={{ marginTop: 6 }}><div>{p.store_facts.description}</div><div className="muted">Megjelenés a Steamen: {p.store_facts.releaseText ?? 'nincs megadva'}</div><a href={p.store_facts.url} target="_blank" rel="noopener noreferrer">Steam-oldal ↗</a>
+      {p.store_facts && <details className="card box"><summary>{p.store_facts.url.includes('steampowered') ? 'Hivatalos bolti adatok' : 'A Meta-oldal adatai (a vrdb.app másolatából)'}</summary><div className="stack small" style={{ marginTop: 6 }}><div>{p.store_facts.description}</div><div className="muted">Megjelenés a boltban: {p.store_facts.releaseText ?? 'nincs megadva'}</div><a href={p.store_facts.url} target="_blank" rel="noopener noreferrer">Bolti oldal ↗</a>
         <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'POST', {}, 'Frissítve.')}>Frissítés most</button></div></details>}
     </div>
   );

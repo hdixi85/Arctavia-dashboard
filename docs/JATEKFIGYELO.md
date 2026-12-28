@@ -20,4 +20,4 @@ Hol: **Játékok → Játékfigyelő** (Admin és Csapattag). Játékonként egy
 - Az app semmire nem válaszol, és nem posztol.
 
 ## Melyik játékot figyeli
-A marketingprofillal rendelkező játékok maguktól bekerülnek. Másikat: „+ Másik játékunk figyelése”. Leállítás a kártya alján; a leállított magától nem jön vissza.
+Az elindított marketingű játékok maguktól bekerülnek. Másikat: „+ Másik játékunk figyelése”. Leállítás a kártya alján; a leállított magától nem jön vissza.

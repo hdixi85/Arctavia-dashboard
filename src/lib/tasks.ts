@@ -1,6 +1,7 @@
 import { q, q1, tx } from './db';
 import { audit } from './audit';
 import { ConflictError } from './errors';
+import { maskKeys } from './keys';
 import type { Division } from './division-util';
 
 /**
@@ -42,6 +43,8 @@ export const PARK_WHY = `(CASE
                     WHERE px.game_id = pt.game_id AND pm.direction = 'in' AND pm.created_at > coalesce(pa.reviewed_at, pa.updated_at)) THEN 'build' END
         FROM mail_threads pt JOIN qa_assignments pa ON pa.game_id = pt.game_id AND pa.status <> 'cancelled' WHERE pt.id = ${TASK_THREAD} ORDER BY pa.created_at DESC LIMIT 1)
   END)`;
+/** A félretétel naplósorai – a Tesztelőnek nem üzenet (tester-tasks.ts). */
+export const PARK_NOTES = { be: 'Félretéve: új levélre vagy beküldött tesztre magától visszajön.', vissza: 'Visszavéve a várakozók közül.' };
 export type ParkWhy = 'kezi' | 'teszt' | 'build';
 
 /** Hol tart a feladat (Dani 2026-12-22): kiosztásra vár → divíziónál → kész, vagy elakadva emberre vár; „var”: félretéve (2026-12-28). */
@@ -136,11 +139,27 @@ export type Assignee = { id: string; name: string; role: string };
 export async function assignees(): Promise<Assignee[]> {
   return q<Assignee>(`SELECT id, name, role FROM users WHERE active AND role IN ('admin', 'csapattag') ORDER BY role = 'admin' DESC, name`);
 }
+/** Kiosztáskor választható emberek: a fentiek + a Tesztelők (Dani 2026-12-28: „Igen”). A Tesztelő csak a saját feladatát látja, a Tesztelés oldalán (tester-tasks.ts);
+ *  levélhez, közösségi fiókhoz, elakadt divízióhoz tartozó felelős továbbra is csak az assignees() egyike lehet. */
+export async function taskPeople(): Promise<Assignee[]> {
+  return q<Assignee>(`SELECT id, name, role FROM users WHERE active AND role IN ('admin', 'csapattag', 'tesztelo') ORDER BY role = 'admin' DESC, role = 'tesztelo', name`);
+}
 async function checkOwner(ownerId: string | null) {
   if (!ownerId) return;
-  if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role IN ('admin', 'csapattag')`, [ownerId])))
-    throw new ConflictError('BAD_OWNER', 'Feladatot csak aktív Admin vagy Csapattag kaphat.');
+  if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role IN ('admin', 'csapattag', 'tesztelo')`, [ownerId])))
+    throw new ConflictError('BAD_OWNER', 'Feladatot csak aktív Admin, Csapattag vagy Tesztelő kaphat.');
 }
+export const TESTER_TASKS_URL = '/teszteles#feladataim';
+/** A Tesztelő a Feladatok oldalt nem látja, ezért értesítést kap. Az értesítésben csak a cím van; hibája a feladatot nem érinti. */
+export async function tellTester(ownerId: string | null | undefined, heading: string, titles: string[]) {
+  if (!ownerId || !titles.length) return;
+  try {
+    if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role = 'tesztelo'`, [ownerId]))) return;
+    const { notifyUsers } = await import('./qa');
+    await notifyUsers([ownerId], heading, titles.slice(0, 3).map(maskKeys).join(' · '), TESTER_TASKS_URL);
+  } catch (e) { console.error('Tesztelő értesítése nem sikerült:', (e as Error).message); }
+}
+export const newTasksHeading = (n: number) => (n === 1 ? 'Új feladatod van' : `${n} új feladatod van`);
 const dayOk = (s: string | null | undefined) => s === null || s === undefined || /^\d{4}-\d{2}-\d{2}$/.test(s);
 /** A nap végén (Budapest) jár le. */
 const dueTs = (d: string | null | undefined) => (d ? `${d} 23:59:59 Europe/Budapest` : null);
@@ -154,7 +173,7 @@ export async function createTask(t: NewTask, userId: string): Promise<string> {
   if (!dayOk(t.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
   await checkOwner(t.ownerId ?? null);
   if (t.projectId && !(await q1(`SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL`, [t.projectId]))) throw new ConflictError('BAD_INPUT', 'Nincs ilyen projekt.');
-  return tx(async (c) => {
+  const newId = await tx(async (c) => {
     const r = await c.query<{ id: string }>(`INSERT INTO todos (project_id, title, reason, kind, priority, owner_id, owner, due_at, source, source_ref, est_hours, created_by, division_hint, division_why)
       VALUES ($1,$2,$3,$4,$5,$6, coalesce((SELECT name FROM users WHERE id = $6), ''), $7::timestamptz, $8, $9, $10, $11, $12, $13) RETURNING id`,
     [t.projectId ?? null, title, (t.reason ?? '').trim().slice(0, 2000), t.kind ?? 'feladat', t.priority ?? 'kozepes', t.ownerId ?? null, dueTs(t.due),
@@ -164,16 +183,19 @@ export async function createTask(t: NewTask, userId: string): Promise<string> {
     await audit({ userId, action: 'task_created', entityType: 'todo', entityId: id, details: { ownerId: t.ownerId ?? null } }, c);
     return id;
   });
+  if (t.ownerId !== userId) await tellTester(t.ownerId, newTasksHeading(1), [title]);
+  return newId;
 }
 
 export type TaskPatch = { /** félretétel / visszavétel */ parked?: boolean; title?: string; reason?: string; status?: TaskStatus; blockedReason?: string | null; ownerId?: string | null; priority?: TaskPriority;
   due?: string | null; kind?: TaskKind; dependsOn?: string | null; estHours?: number | null; actualHours?: number | null; note?: string; version?: string };
 
-/** Módosítás mezőnként naplózva. `version` = az utoljára látott updated_at: ha közben más módosította, ütközés (nem írjuk felül csendben). */
-export async function updateTask(id: string, p: TaskPatch, userId: string) {
+/** Módosítás mezőnként naplózva. `version` = az utoljára látott updated_at: ha közben más módosította, ütközés (nem írjuk felül csendben).
+ *  `quiet`: a hívó maga értesíti a Tesztelőt (több feladat egyszerre → egy értesítés). Visszaad: kihez és milyen feladat került most. */
+export async function updateTask(id: string, p: TaskPatch, userId: string, quiet = false): Promise<{ given: string | null; title: string } | null> {
   if (!dayOk(p.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
   if (p.ownerId !== undefined) await checkOwner(p.ownerId);
-  await tx(async (c) => {
+  const r = await tx(async (c) => {
     const t = (await c.query<{ id: string; title: string; reason: string; status: TaskStatus; owner_id: string | null; priority: string; due_at: Date | null; kind: string;
       depends_on: string | null; est_hours: string | null; actual_hours: string | null; deleted_at: Date | null; updated_at: Date; project_id: string | null; blocked_reason: string | null; source: string }>(
       `SELECT * FROM todos WHERE id = $1 FOR UPDATE`, [id])).rows[0];
@@ -230,18 +252,24 @@ export async function updateTask(id: string, p: TaskPatch, userId: string) {
     if (p.parked !== undefined) {
       if (p.parked && t.source !== 'level') throw new ConflictError('BAD_INPUT', 'Félretenni csak levélből jött feladatot lehet – másnak adj határidőt vagy zárd le.');
       set.push(p.parked ? 'parked_at = now(), unparked_at = NULL' : 'parked_at = NULL, unparked_at = now()');
-      ev.push(['megjegyzes', null, null, p.parked ? 'Félretéve: új levélre vagy beküldött tesztre magától visszajön.' : 'Visszavéve a várakozók közül.']);
+      ev.push(['megjegyzes', null, null, p.parked ? PARK_NOTES.be : PARK_NOTES.vissza]);
     }
     const note = (p.note ?? '').trim().slice(0, 1000);
     if (note) ev.push(['megjegyzes', null, null, note]);
-    if (!set.length && !note) return;
+    if (!set.length && !note) return null;
     if (set.length) await c.query(`UPDATE todos SET ${set.join(', ')}, updated_at = now() WHERE id = $1`, vals);
     else await c.query(`UPDATE todos SET updated_at = now() WHERE id = $1`, [id]);
     for (const [kind, from, to, n] of ev)
       await c.query(`INSERT INTO todo_events (todo_id, user_id, kind, from_value, to_value, note) VALUES ($1,$2,$3,$4,$5,$6)`, [id, userId, kind, from, to, n ?? '']);
     if (p.status === 'kesz') await c.query(`UPDATE reminders SET status = 'lefutott' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [id]);
     await audit({ userId, action: 'task_updated', entityType: 'todo', entityId: id, details: { fields: ev.map((e) => e[0]) } }, c);
+    const owner = p.ownerId !== undefined ? p.ownerId : t.owner_id, closed = (s: string) => s === 'kesz' || s === 'elutasitott';
+    const open = !closed(p.status ?? t.status), given = open && !!owner && (owner !== t.owner_id || closed(t.status));
+    return { title: ev.some((e) => e[0] === 'cim') ? p.title!.trim().slice(0, 300) : t.title, owner: open && owner !== userId ? owner : null, given, note: !!note };
   });
+  if (!r) return null;
+  if (!quiet && (r.given || r.note)) await tellTester(r.owner, r.given ? newTasksHeading(1) : 'Új megjegyzés egy feladatodnál', [r.title]);
+  return { given: r.given ? r.owner : null, title: r.title };
 }
 
 export async function deleteTask(id: string, userId: string) {

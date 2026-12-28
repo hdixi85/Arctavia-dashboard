@@ -15,6 +15,8 @@ import { testerGames } from '@/lib/qa-game';
 import { filterOn, parseQaFilter, qaMatch, taskTags } from '@/lib/qa-filter';
 import { gameTags, NO_TAGS } from '@/lib/qa-filter-data';
 import { QaFilterBar } from './QaFilterBar';
+import { TesterTasks } from './TesterTasks';
+import { testerTasks } from '@/lib/tester-tasks';
 import { MyAvailability, QaKeyImport, QaKeyRelease, QaSuggestions, QaTesters } from './QaAuto';
 import { autoKeyHolds, autoKeySettings, openKeyProposals } from '@/lib/qa-key-auto';
 import { keyImportSettings } from '@/lib/qa-key-import';
@@ -31,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const sp = await searchParams;
   const u = await requirePageUser();
   if (!isQaManager(u)) {
-    const [mine, prof] = await Promise.all([myAssignments(u), q<{ available: boolean }>(`SELECT available FROM qa_tester_profiles WHERE user_id = $1`, [u.id])]);
+    const [mine, own, prof] = await Promise.all([myAssignments(u), testerTasks(u.id), q<{ available: boolean }>(`SELECT available FROM qa_tester_profiles WHERE user_id = $1`, [u.id])]);
     const info = await testerGames([...new Set(mine.map((a) => a.game_id))]);
     return (
       <>
@@ -39,6 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
         <div className="stack" data-testid="qa-mine">
           <div className="tiny muted">Itt látod a neked kiosztott játékteszteket. Nyisd meg a feladatot: ott a leírás, a build, a kulcs (ha már kiadták) és az értékelő űrlap.</div>
           <MyAvailability userId={u.id} available={prof[0]?.available ?? true} hasProfile={!!prof[0]} />
+          <TesterTasks items={JSON.parse(JSON.stringify(own))} />
           {mine.length === 0 && <div className="card small muted" data-testid="qa-mine-empty">Most nincs kiosztott tesztfeladatod.</div>}
           {MINE.map(([title, sts]) => { const items = mine.filter((a) => sts.includes(a.status)); return items.length > 0 && <div key={title} className="stack" style={{ gap: 6 }} data-testid="qa-mine-group">
           <div className="section-title">{title} ({items.length})</div>
