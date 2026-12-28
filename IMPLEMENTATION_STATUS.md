@@ -1682,7 +1682,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
 - Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
 
-## 126. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+## 128. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
 - Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).
 - **Szűrő** az oldal tetején (`QaFilterBar.tsx`, `src/lib/qa-filter.ts`, `qa-filter-data.ts`): platform (Quest / PC VR / PC / egyéb vagy nem ismert), Publisher Score és tesztpont (80 vagy több / 60–79 / 60 alatt / még nincs). Egyszerre szűri a kész teszteket, a javasolt játékokat és a feladatokat;
   a választás a címben van, ezért egy feladatból visszalépve megmarad. Tesztpont-sávnál a javasolt játékok nem látszanak (nincs tesztpontjuk).
@@ -1690,7 +1690,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
 - Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
 
-## 127. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
 - Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
 - **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
 - **Fülek a játék útja szerint:** Kereső · Játékok · Tesztelés · Projektek, mindegyik tetején egy mondat (`FlowNote.tsx`). Az alsó menü nyitóoldala nem változott (`tabsFor`).
