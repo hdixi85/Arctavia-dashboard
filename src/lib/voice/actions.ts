@@ -7,7 +7,7 @@ import { incompleteParts } from '../placeholders';
 import { approveAndSend, preview } from '../send';
 import { updateDraft, threadAction } from '../inbox';
 import { createRule } from '../coach';
-import { assignees, createTask, PRIORITIES, type TaskPriority } from '../tasks';
+import { createTask, PRIORITIES, taskPeople, type TaskPriority } from '../tasks';
 import { decide, DECISION_LABEL } from '../publisher-score';
 import { decideInboxSpam } from '../spam';
 import { addEvent } from '../games';
@@ -154,7 +154,7 @@ export async function propose(name: string, a: Json, ctx: Ctx): Promise<{ id: st
       let ownerId: string | null = null, ownerName = '';
       const who = str(a.felelos, 100).toLowerCase();
       if (who) {
-        const hit = (await assignees()).filter((x) => x.name.toLowerCase().includes(who) || who.includes(x.name.toLowerCase().split(' ')[0]));
+        const hit = (await taskPeople()).filter((x) => x.name.toLowerCase().includes(who) || who.includes(x.name.toLowerCase().split(' ')[0]));
         if (hit.length !== 1) throw new ConflictError('OWNER', hit.length ? `Több ilyen nevű felhasználó van: ${hit.map((h) => h.name).join(', ')}.` : `Nincs „${a.felelos}” nevű aktív felhasználó.`);
         ownerId = hit[0].id; ownerName = hit[0].name;
       }

@@ -568,3 +568,4 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    (3) tesztek a GitHubon minden feltöltésnél, élesítés- és oldalfigyelés, visszaállítási próba (`docs/TESZTEK-FIGYELES-MENTES.md`); (5) talált játékok: régi pontok átszámolása Claude nélkül, videó nélküliek félretéve (a napi 12 marad);
    (8) Játékfigyelő: Játékok → Játékfigyelő (`docs/JATEKFIGYELO.md`, migráció 132; semmire nem válaszol, nincs scraping); (12) „Döntések” képernyő nem készül: a szabály-ütközés és a spam a Ma oldal „Még rád vár” részébe kerül.
    Következő szabad migrációszám: 134.
+54. **Sima feladat a Tesztelőnek (Dani 2026-12-28: „Igen.”)** – kész a munkaágon (állapot `IMPLEMENTATION_STATUS.md` 137.): Feladatok → a Tesztelő is választható (`taskPeople`), a Tesztelés oldal „Feladataim” részében látja (`src/lib/tester-tasks.ts`), a levél tartalma nélkül; új, levelet látó felelős-választóba továbbra is az `assignees()` kell. Migráció nincs. Összevonás csak Dani engedélyével.

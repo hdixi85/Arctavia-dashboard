@@ -2862,6 +2862,39 @@ try {
       const leakSum = await (await p4.request.get(BASE + '/teszteles/' + asg, { maxRedirects: 0 })).text();
       check('Tesztelő: az összefoglalót és a fejlesztői visszajelzést nem látja', !/qa-summary|qa-feedback|ígéretes, de rövid/.test(leakSum));
     }
+    // Dani 2026-12-28: a Tesztelő is kaphat sima feladatot – a Tesztelés oldalán látja, a levél tartalma nélkül
+    {
+      const teo = (await one(`SELECT id FROM users WHERE email = 'teo@example.com'`)).id;
+      const lt = await one(`INSERT INTO todos (title, reason, source, source_ref) SELECT 'E2E tesztelőnek: kapott kód kipróbálása', 'TITKOS levélrészlet az árról', 'level', id::text FROM mail_threads LIMIT 1 RETURNING id`);
+      await page.goto(BASE + '/feladatok?n=kiosztas');
+      const c = page.locator('[data-testid=task]:has-text("E2E tesztelőnek")');
+      check('kiosztás: a tesztelő is választható, szereppel jelölve', (await c.locator(`[data-testid=task-target] option[value="${teo}"]`).textContent()) === 'Teo Tesztelő (Tesztelő)');
+      await c.locator('[data-testid=task-target]').selectOption(teo);
+      check('kiosztás tesztelőnek: kiírja, hogy a levelet nem látja', ((await c.locator('[data-testid=tester-hint]').textContent()) ?? '').includes('a levelet nem'));
+      await c.locator('[data-testid=task-tester-note]').fill('Indítsd el, és írd meg, működik-e.');
+      check('kiosztás tesztelőnek: nincs vízszintes túlcsordulás', await noOverflow());
+      await page.screenshot({ path: `${SHOTS}/98a-feladat-tesztelonek.png` });
+      await c.locator('[data-testid=task-assign]').click();
+      await page.waitForSelector('[data-testid=tasks-msg]:has-text("Kiosztva: Teo")');
+      await p4.goto(BASE + '/teszteles'); await p4.waitForSelector('[data-testid=tester-task]');
+      const html = await (await p4.request.get(BASE + '/teszteles')).text();
+      const tt = p4.locator('[data-testid=tester-task]:has-text("E2E tesztelőnek")');
+      check('Tesztelő: „Feladataim” – a cím és az üzenet látszik, a levél tartalma sehol', ((await tt.textContent()) ?? '').includes('Indítsd el, és írd meg') && !html.includes('TITKOS levélrészlet') && !html.includes('/levelek/'));
+      check('Tesztelő: a feladatról értesítést kapott', !!(await one(`SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'Új feladatod van'`, [teo])));
+      check('Tesztelő: a Feladatok oldal továbbra is zárva', !(await (await p4.request.get(BASE + '/feladatok')).text()).includes('TITKOS') && (await p4.request.get(BASE + `/api/tasks/${lt.id}`)).status() === 403);
+      await tt.locator('[data-testid=tester-task-stuck]').click();
+      check('Tesztelő: „Elakadtam” ok nélkül nem küldhető', await tt.locator('[data-testid=tester-task-send]').isDisabled());
+      await tt.locator('[data-testid=tester-task-text]').fill('A kódot nem fogadja el a bolt.');
+      check('mobilon nincs vízszintes túlcsordulás (tesztelő feladatai)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+      await p4.screenshot({ path: `${SHOTS}/98b-tesztelo-feladatai.png` });
+      await tt.locator('[data-testid=tester-task-send]').click(); await p4.waitForSelector('[data-testid=tester-task-is-stuck]');
+      check('Tesztelő: az elakadás visszaigazolva a képernyőn', await p4.isVisible('[data-testid=send-result]'));
+      await page.goto(BASE + '/feladatok?n=ember');
+      check('Emberre vár: a tesztelő elakadása az okkal látszik', ((await page.textContent('[data-testid=task]:has-text("E2E tesztelőnek") [data-testid=task-stuck]')) ?? '').includes('nem fogadja el a bolt'));
+      await tt.locator('[data-testid=tester-task-done]').click(); await tt.locator('[data-testid=tester-task-send]').click();
+      await p4.waitForSelector('[data-testid=tester-tasks-done]');
+      check('Tesztelő: „Kész” → a feladat lezárva, a kiosztó értesítést kap', (await one(`SELECT status FROM todos WHERE id = $1`, [lt.id])).status === 'kesz' && !!(await one(`SELECT 1 FROM notifications WHERE title = 'Teo Tesztelő kész a feladattal'`)));
+    }
     await ctx4.close();
   }
 

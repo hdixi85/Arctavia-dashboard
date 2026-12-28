@@ -66,8 +66,8 @@ describe('Közös feladatkezelő (16.1)', () => {
     expect((await taskEvents(id)).length).toBe(6);
   });
 
-  it('felelős csak aktív Admin vagy Csapattag; függés saját magától és körbe tiltva', async () => {
-    await expect(createTask({ title: 'X', ownerId: reader }, dani)).rejects.toThrow(/Admin vagy Csapattag/);
+  it('felelős csak aktív Admin, Csapattag vagy Tesztelő (Olvasó nem); függés saját magától és körbe tiltva', async () => {
+    await expect(createTask({ title: 'X', ownerId: reader }, dani)).rejects.toThrow(/aktív Admin, Csapattag vagy Tesztelő/);
     await expect(createTask({ title: '  ' }, dani)).rejects.toThrow(/címét/);
     const a = await createTask({ title: 'A' }, dani);
     const b = await createTask({ title: 'B' }, dani);
