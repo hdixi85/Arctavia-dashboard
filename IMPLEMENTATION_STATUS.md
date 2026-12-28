@@ -1643,7 +1643,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 125. Tesztek kiosztása a chatből, fontossági sorrendben – munkaágon (2026-12-28)
+## 126. Tesztek kiosztása a chatből, fontossági sorrendben – munkaágon (2026-12-28)
 - Dani: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak” → „Igen”.
 - `GET/POST /api/ingest/qa-assign` (`src/lib/chat-qa-assign.ts`): tesztelők + a levélből jött VR-játékok; kiosztás ugyanazon az úton, mint az appban (feladat, értesítés, Slack, szabad kulcs kiadása a tesztelőnek). A sorrendet a növekvő határidő adja.
 - Csak admin kulccsal, Dani chatben adott utasítására, indokkal naplózva; ütemezett futásban soha (a pendingben nincs benne). Kulcs / build-link nélkül nem oszt ki; a link csak a játék leveleiből jöhet; nyers kulcsot nem ad vissza; levelet nem küld.
