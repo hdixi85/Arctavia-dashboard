@@ -12,7 +12,9 @@ export type TaskTest = { id: string; tester: string; due: string; status: string
 export type TaskGame = { gameId: string | null; gameName: string; media: ThreadMedia | null; brief: ThreadStatus | null; test: TaskTest | null };
 
 /** A feladat, amelyet egy kiadott teszt elvégez: a játék kipróbálása. Más „Teszt” típusú feladatot (pl. kulcs bekérése) nem zárunk le magától. */
-export const TRY_GAME = '(próbál|teszteld|tesztel[ée]s|játsz)';
+export const TRY_GAME = '(próbáld|próbálj|kipróbál|teszteld|tesztelje|tesztelése|játszd|végigjátsz)';
+/** Ami csak előkészíti a kipróbálást (kulcs kérése, eszköz beszerzése, időpont), azt a kiadott teszt nem végzi el. */
+export const NOT_TRY = '(kérj|kérd|kérés|kérünk|bekér|beszerez|beszerz|szerezz|tesztelésre|teszteléshez|kipróbáláshoz|egyeztess)';
 
 const THREAD = `t.source = 'level' AND t.source_ref ~ '^[0-9a-f-]{36}$'`;
 
@@ -46,12 +48,29 @@ export async function closeTriedTasks(gameId?: string): Promise<number> {
         JOIN LATERAL (SELECT x.id, x.tester_id FROM qa_assignments x WHERE x.game_id = m.game_id AND x.status <> 'cancelled'
             AND (x.status IN ('assigned', 'in_progress', 'submitted') OR x.created_at > t.created_at) ORDER BY x.created_at DESC LIMIT 1) a ON true
         JOIN users u ON u.id = a.tester_id
-       WHERE t.deleted_at IS NULL AND t.kind = 'qa' AND t.title ~* $1 AND ${FLOW} <> 'kesz' AND ($2::uuid IS NULL OR m.game_id = $2) FOR UPDATE OF t SKIP LOCKED`, [TRY_GAME, gameId ?? null])).rows;
+       WHERE t.deleted_at IS NULL AND t.kind = 'qa' AND t.title ~* $1 AND t.title !~* $3 AND ${FLOW} <> 'kesz' AND ($2::uuid IS NULL OR m.game_id = $2) FOR UPDATE OF t SKIP LOCKED`, [TRY_GAME, gameId ?? null, NOT_TRY])).rows;
     for (const r of rows) {
       await c.query(`UPDATE todos SET status = 'kesz', done_at = now(), updated_at = now() WHERE id = $1`, [r.id]);
       await c.query(`INSERT INTO todo_events (todo_id, kind, from_value, to_value, note) VALUES ($1, 'statusz', $2, 'kesz', $3)`, [r.id, r.status, `A teszt ki van adva: ${r.tester}. A Tesztelés oldalon megy tovább.`]);
       await c.query(`UPDATE reminders SET status = 'lefutott' WHERE target_type = 'todo' AND target_id = $1 AND status = 'aktiv'`, [r.id]);
       await audit({ action: 'task_closed_by_test', entityType: 'todo', entityId: r.id, details: { assignmentId: r.test_id } }, c);
+    }
+    return rows.length;
+  });
+}
+
+/** Visszavont kiosztás: amit az zárt le, az újra teendő – különben a játék kipróbálása eltűnne. Csak ha azóta más nem nyúlt a feladathoz, és nincs másik futó teszt. */
+export async function reopenTriedTasks(assignmentId: string): Promise<number> {
+  return tx(async (c) => {
+    const rows = (await c.query<{ id: string; prev: string }>(`SELECT t.id, e.from_value AS prev FROM todos t
+        JOIN LATERAL (SELECT x.kind, x.user_id, x.from_value, x.to_value FROM todo_events x WHERE x.todo_id = t.id ORDER BY x.at DESC, x.id DESC LIMIT 1) e ON e.kind = 'statusz' AND e.user_id IS NULL AND e.to_value = 'kesz'
+       WHERE t.status = 'kesz' AND t.deleted_at IS NULL
+         AND EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'task_closed_by_test' AND a.entity_id = t.id::text AND a.details->>'assignmentId' = $1)
+         AND NOT EXISTS (SELECT 1 FROM qa_assignments q1 JOIN qa_assignments q2 ON q2.game_id = q1.game_id AND q2.id <> q1.id WHERE q1.id = $1::uuid AND q2.status IN ('assigned', 'in_progress', 'submitted'))
+       FOR UPDATE OF t`, [assignmentId])).rows;
+    for (const r of rows) {
+      await c.query(`UPDATE todos SET status = $2, done_at = NULL, updated_at = now() WHERE id = $1`, [r.id, r.prev]);
+      await c.query(`INSERT INTO todo_events (todo_id, kind, from_value, to_value, note) VALUES ($1, 'statusz', 'kesz', $2, 'A teszt kiosztását visszavonták – a játékot még ki kell próbálni.')`, [r.id, r.prev]);
     }
     return rows.length;
   });

@@ -191,6 +191,7 @@ export async function cancelAssignment(id: string, by: Actor) {
     await audit({ userId: by.id, action: 'qa_cancelled', entityType: 'qa_assignment', entityId: id }, c);
   });
   await enqueueStatus(id, 'cancelled');
+  await import('./task-test').then((m) => m.reopenTriedTasks(id)).catch((e) => console.error('tesztfeladat újranyitása', e));
 }
 
 // ---------------------------------------------------------------------------------------------

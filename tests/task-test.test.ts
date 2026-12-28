@@ -49,6 +49,16 @@ describe('Elakadt „Próbáld ki a játékot” feladat', () => {
     const g = (await taskGames(await listFlow('kesz', dani.id))).get(id)!;
     expect(g.test).toMatchObject({ status: 'assigned' });
   });
+  it('az előkészítő feladatot (kulcs kérése, eszköz beszerzése) nem zárja le; a kiosztás visszavonása újranyitja, amit lezárt', async () => {
+    const tried = await Promise.all(['Próbáld ki a játékot a kapott kulccsal', 'Build kipróbálása: Kitalált Mélytenger', 'Kitalált Mélytenger tesztelése'].map((t) => todo(t)));
+    const prep = await Promise.all(['Kérj tesztelésre kulcsot a fejlesztőtől', 'Teszteléshez headset beszerzése', 'Egyeztess időpontot a kipróbáláshoz'].map((t) => todo(t)));
+    const a = await createAssignment({ gameId: game, testerId: dani.id }, dani);
+    expect(await Promise.all(tried.map(status))).toEqual(['kesz', 'kesz', 'kesz']);
+    expect(await Promise.all(prep.map(status))).toEqual(['blokkolt', 'blokkolt', 'blokkolt']);
+    await q(`INSERT INTO todo_events (todo_id, user_id, kind, note) VALUES ($1, $2, 'megjegyzes', 'Nem kell már')`, [tried[2], dani.id]);
+    await cancelAssignment(a.id, dani);
+    expect(await Promise.all(tried.map(status))).toEqual(['blokkolt', 'blokkolt', 'kesz']);
+  });
   it('régi, már lezárt vagy visszavont teszt nem zárja le az új feladatot; a már futó teszt pótlólag igen', async () => {
     const a = await createAssignment({ gameId: game, testerId: dani.id }, dani);
     await q(`UPDATE qa_assignments SET status = 'reviewed', created_at = now() - interval '9 days' WHERE id = $1`, [a.id]);
