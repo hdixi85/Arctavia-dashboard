@@ -3699,6 +3699,8 @@ try {
     // 2026-12-20: az első pitch-válasz csak Publisher Score után megy ki magától – a mintaadat beküldése „már pontozott”
     await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen)
       SELECT d.thread_id, 'e2e', '', '{}', 0, 100, 0, 'adat_kell' FROM drafts d WHERE d.id = $1 AND NOT EXISTS (SELECT 1 FROM publisher_scores s WHERE s.thread_id = d.thread_id)`, [d.id]);
+    // 2026-12-28: a korábbi lépésből nyitott, cél nélküli közös utasítás alatt helyesen semmi nem megy ki – itt lezárjuk
+    await db.query(`UPDATE coach_requests SET status = 'visszavonva' WHERE status = 'var' AND thread_id IS NULL`);
     const tick = execSync(`npx tsx -e "import('./src/lib/autonomy.ts').then(m => m.autoSendTick()).then((r) => { console.log('TICK=' + JSON.stringify(r)); process.exit(0); })"`, { stdio: 'pipe' }).toString().match(/TICK=(\S+)/)[1];
     check('próbaüzem: rögzítette, mit küldene', JSON.parse(tick).dry === 1 && JSON.parse(tick).sent === 0, tick);
     await page.reload();

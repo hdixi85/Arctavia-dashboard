@@ -158,6 +158,9 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
       SELECT id FROM lead_choices WHERE status = 'varakozik' AND execute_at <= now() ORDER BY execute_at LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING *`, [limit])) {
     const u = await q1<{ role: string; active: boolean }>(`SELECT role, active FROM users WHERE id = $1`, [r.user_id]);
     if (!u?.active || u.role !== 'admin') { await fail(r, 'A döntéshozó már nem aktív admin.'); continue; }
+    // a küldés utolsó pillanatában is: közben „Kell” döntés → nem megy ki
+    const now = await q1<{ kell: boolean }>(`SELECT decision = 'kell' AND created_at > (SELECT created_at FROM lead_choices WHERE id = $2) AS kell FROM publisher_decisions WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [r.thread_id, r.id]);
+    if (now?.kell) { await q(`UPDATE lead_choices SET status = 'visszavonva', result = 'Visszavonva: közben „Kell” döntés született.', updated_at = now() WHERE id = $1`, [r.id]); await tell(r, 'Az elutasítás nem megy ki', 'Közben „Kell” döntés született erre a játékra.'); continue; }
     let msg = 'Elutasítva – levél nem ment, mert nem vártak tőlünk választ.';
     const already = r.draft_id ? (await q1<{ status: string }>(`SELECT status FROM drafts WHERE id = $1`, [r.draft_id]))?.status === 'elkuldve' : false;
     if (already) msg = 'Elutasítva – a levél kiment';   // közben kézzel elküldték

@@ -102,6 +102,8 @@ export async function ingestThread(providerName: string, t: ProviderThread, opts
     await scanThreadForOptOuts(r.threadId, { notify: !opts.imported }).catch((e) => console.error('optout scan', e));
   }
   const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
+  // az elsikló levélről külön szólunk: a levelezés vége a mi levelünk, a listában könnyen megválaszoltnak tűnne
+  if (r.late && !opts.imported) await notifyLateMail(r.threadId).catch((e) => console.error('elsiklott levél jelzése:', (e as Error).message));
   // teszt utáni, még el nem küldött levél: az új levéllel együtt íratjuk újra (Dani 2026-12-28)
   if (r.changed) await (await import('./qa-decision')).renewLetter(r.threadId).catch((e) => console.error('teszt utáni levél frissítése:', (e as Error).message));
   // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
@@ -240,7 +242,12 @@ export async function unseenInMailbox(threadId: string): Promise<boolean> {
   }
 }
 
-async function upsertThread(provider: string, t: ProviderThread, imported = false): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
+async function notifyLateMail(threadId: string) {
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT u.id, 'Egyszerre írtatok: a partner levele válaszra vár', left(t.subject, 200) || ' – a partner a mi levelünkkel egy időben írt, erre még nem válaszoltunk.', '/levelek/' || t.id
+    FROM mail_threads t, users u WHERE t.id = $1 AND t.state = 'valaszra_var' AND t.category = 'normal' AND u.active AND u.role IN ('admin', 'csapattag')`, [threadId]);
+}
+
+async function upsertThread(provider: string, t: ProviderThread, imported = false): Promise<{ threadId: string; newMessages: number; changed: boolean; late: boolean }> {
   return tx(async (c) => {
     const ins = await c.query<{ id: string }>(
       `INSERT INTO mail_threads (provider, provider_thread_id, subject, imported) VALUES ($1,$2,$3,$4)
@@ -272,7 +279,7 @@ async function upsertThread(provider: string, t: ProviderThread, imported = fals
     await c.query(`UPDATE mail_threads SET unread = EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = $1 AND unread), internal = $2 WHERE id = $1`, [threadId, internal]);
     const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
     const a = await recomputeThread(c, threadId);
-    return { threadId, newMessages, changed: late || before.rows[0].last_message_id !== a.last_id };
+    return { threadId, newMessages, late, changed: late || before.rows[0].last_message_id !== a.last_id };
   });
 }
 

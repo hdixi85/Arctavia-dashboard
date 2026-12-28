@@ -56,6 +56,7 @@ describe('Elsikló partnerlevél', () => {
     expect(a).toMatchObject({ state: 'valaszra_var', unread: true });
     const p = (await pendingForChat()).threads.find((x) => x.providerThreadId === t.provider_thread_id) as { lateInbound?: boolean } | undefined;
     expect(p?.lateInbound).toBe(true);
+    expect(await q(`SELECT 1 FROM notifications WHERE user_id = $1 AND title LIKE 'Egyszerre írtatok%' AND url = '/levelek/' || $2`, [dani.id, t.id])).toHaveLength(1);
   }, 60_000);
   it('régi elsiklott levelezés egyszer újranyílik; az egyszerre betöltött levelek és a már megválaszolt levél nem', async () => {
     const t = await T();
