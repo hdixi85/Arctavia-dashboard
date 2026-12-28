@@ -2675,6 +2675,32 @@ try {
       check('Tesztelők panel: az automatikus kiosztás alapból KI', await page.isVisible('[data-testid=qa-testers]') && !(await page.isChecked('[data-testid=qa-auto-toggle]'))
         && (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.auto_assign'`))?.e === 'false');
       await shot('75-teszteles-javasolt');
+      // szűrő platformra, Publisher Score-ra és tesztpontra + videó a javasoltaknál (Dani 2026-12-28)
+      const vis = async () => (await page.locator('[data-testid=qa-sugg]').count()) + (await page.locator('[data-testid=qa-item]').count());
+      const settled = (t) => page.waitForFunction((x) => { const u = new URL(location.href).searchParams; return Object.entries(x).every(([k, v]) => (u.get(k) ?? '') === v); }, t, { timeout: 10000 }).catch(() => null).then(() => page.waitForLoadState('networkidle')).then(() => page.waitForTimeout(400));
+      const allN = await vis();
+      check('Tesztelésre javasolt: minden kártyán videó / kép, vagy kiírja, hogy nincs videó', await page.locator('[data-testid=qa-sugg]').evaluateAll((els) => els.length > 0 && els.every((e) => e.querySelector('[data-testid=thread-video], [data-testid=no-video]'))));
+      let okPlat = true, sumMin = 0;
+      for (const [k, l] of [['quest', 'Quest'], ['pcvr', 'PC VR'], ['pc', 'PC'], ['egyeb', '']]) {
+        await page.selectOption('[data-testid=qa-f-plat]', k); await settled({ plat: k });
+        const n = await vis(); sumMin += n;
+        const tags = await page.locator('[data-testid=qa-tag-plat]').allTextContents();
+        if (tags.length !== n || (l && tags.some((t) => !t.includes(l))) || !(await page.locator('[data-testid=qa-f-count]').textContent()).includes(n ? `${allN} közül ${n} látszik` : 'nincs találat')) okPlat = false;
+      }
+      check('Platform-szűrő: csak a választott platform látszik, a darabszám egyezik, és semmi nem vész el', okPlat && sumMin >= allN, `${sumMin} / ${allN}`);
+      await page.click('[data-testid=qa-f-clear]'); await settled({ plat: '' });
+      for (const [key, tid, name] of [['ps', 'qa-tag-ps', 'Publisher Score'], ['tp', 'qa-item-score', 'Tesztpont']]) {
+        let sum = 0, ok = true;
+        for (const [k, lo, hi] of [['magas', 80, 100], ['kozepes', 60, 79], ['alacsony', 0, 59], ['nincs', -1, -1]]) {
+          await page.selectOption(`[data-testid=qa-f-${key}]`, k); await settled({ [key]: k });
+          const n = await vis(); sum += n;
+          const nums = (await page.locator(`[data-testid=${tid}]`).allTextContents()).map((t) => Number(/(\d+)\/100/.exec(t)?.[1] ?? -1)).filter((x) => x >= 0);
+          if (k === 'nincs' ? nums.length : nums.length !== n || nums.some((x) => x < lo || x > hi)) ok = false;
+        }
+        check(`${name}-szűrő: a sávok pontosan felosztják a listát`, ok && sum === allN, `${sum} / ${allN}`);
+        await page.click('[data-testid=qa-f-clear]'); await settled({ [key]: '' });
+      }
+      check('Szűrő törlése: újra minden látszik', await vis() === allN);
       const s3 = page.locator('[data-testid=qa-sugg]', { hasText: (await one(`SELECT name FROM games WHERE id = $1`, [g3])).name }).first();
       if (await s3.locator(`[data-testid=qa-sugg-tester] option[value="${teoId}"]`).count()) await s3.locator('[data-testid=qa-sugg-tester]').selectOption(teoId);
       await s3.locator('[data-testid=qa-sugg-assign]').dispatchEvent('click');

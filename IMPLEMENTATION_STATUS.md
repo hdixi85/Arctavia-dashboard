@@ -1631,3 +1631,11 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
 - **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
 - Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.
+
+## 124. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+- Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).
+- **Szűrő** az oldal tetején (`QaFilterBar.tsx`, `src/lib/qa-filter.ts`, `qa-filter-data.ts`): platform (Quest / PC VR / PC / egyéb vagy nem ismert), Publisher Score és tesztpont (80 vagy több / 60–79 / 60 alatt / még nincs). Egyszerre szűri a kész teszteket, a javasolt játékokat és a feladatokat;
+  a választás a címben van, ezért egy feladatból visszalépve megmarad. Tesztpont-sávnál a javasolt játékok nem látszanak (nincs tesztpontjuk).
+- Platform: a feladatnál megadott eszköz, ha nincs, a játék saját bolti adata, utána az adatlap szövege. Egy játék több platformnál is látszhat. A kártyákon platform és Publisher Score.
+- **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
+- Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
