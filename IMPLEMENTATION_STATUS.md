@@ -1764,7 +1764,7 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - A kártyán (Admin / Csapattag) „Hivatalos cégadatok”: cég, ország, alapítás, létszám, bevétel forráslinkkel; ami nincs, „nem található”.
 - Migráció 134 (`studio_checks`). Teszt: `tests/studio-check.test.ts`, e2e.
 
-## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – kész a munkaágon (2026-12-28)
+## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – élesben, PR #163 (2026-12-28)
 - Dani: „A feladatoknal miert nincs ott tamas vagy mark neve mint ember …”; a tervre (a Tesztelés oldalán, a levelek tartalma nélkül): „Igen.”
 - **Kiosztás:** a Feladatok oldalon a Tesztelő is választható („név (Tesztelő)”, `taskPeople()`), üzenettel; kiírja, mit fog látni. Levél-témák gazdája, közösségi fiók és elakadt divízió felelőse továbbra is csak Admin / Csapattag (`assignees()`).
 - **A Tesztelő oldala:** Tesztelés → „Feladataim” (`TesterTasks.tsx`, `src/lib/tester-tasks.ts`): Kész · Elakadtam (okkal) · Megjegyzés. Látja: cím, határidő, a kézzel írt feladat részletei, és ami azóta került hozzá megjegyzésként, hogy az övé.
@@ -1809,7 +1809,7 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
 - Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
 
-## 140. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
+## 140. Heti csomag: a stúdió minden saját játéka a listában – élesben, PR #163 (2026-12-28)
 - Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
 - Tíz játék, a bolti azonosítók ellenőrizve (Steam hivatalos adat, Quest: vrdb.app; fejlesztő vagy kiadó XREAL Games / Arctavia Interactive): Zero Caliber 2 Remastered (PC VR, PS VR), Zero Caliber 2 (Quest), Zero Caliber VR (PC VR), Zero Caliber: Reloaded (Quest, PS VR), Gambit! (Quest, PC VR), A-Tech Cybernetic VR (PC VR, PS VR), Zero Caliber: Shooting Range (Quest, ingyenes); készül: COVR, Zero Caliber: Frostbite, Battle Chicks.
 - **Eltérés Dani listájától, rákérdezve:** „zero caliber 2 (pc vr)” – a boltokban a Zero Caliber 2 csak Questen, PC-n és PS VR2-n a Remastered van fent → a listában Quest. A PS VR-jelölés Dani közlése; a vrdb.app a Zero Caliber VR-t is mutatja PS VR-on.
@@ -1819,6 +1819,6 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - Meglévő adatlapot nem dupláz (bolti azonosító, vagy pontosan azonos nevű saját adatlap; két adatlapnál összevonási javaslat); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint. A listán lévő saját játék nem „talált” játék (nem pontozzuk, nem keressük meg).
 - Teszt: `tests/marketing-plan.test.ts` (2 eset), e2e.
 
-## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – kész a munkaágon (2026-12-28)
+## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – élesben, PR #163 (2026-12-28)
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
