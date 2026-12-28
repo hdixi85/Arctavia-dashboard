@@ -37,6 +37,13 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [newName, setNewName] = useState(g.name);
+  const [nameMsg, setNameMsg] = useState('');
+  const rename = async () => {
+    setBusy(true); setNameMsg('');
+    const r = await api<{ error?: string }>(`/api/games/${g.id}/name`, 'POST', { name: newName.trim() });
+    setBusy(false); setNameMsg(r.ok ? 'Átnevezve.' : r.data?.error ?? 'Nem sikerült – próbáld újra.');
+    if (r.ok) router.refresh();
+  };
   const [stage, setStage] = useState<Stage>(g.stage);
   const [ball, setBall] = useState(g.ball);
   const [next, setNext] = useState(g.next_step);
@@ -73,9 +80,9 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
         <div className="row" style={{ gap: 6, marginTop: 8 }}>
           <input type="text" style={{ flex: 1, minWidth: 0 }} aria-label="A játék neve" maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="game-rename-input" />
           <button className="btn small" disabled={busy || newName.trim().length < 2 || newName.trim() === g.name} data-testid="game-rename-save"
-            onClick={() => act(`/api/games/${g.id}/name`, { name: newName.trim() }, 'Átnevezve – a tesztelő Slack-üzenetében is.')}>Mentés</button>
+            onClick={rename}>Mentés</button>
         </div>
-        {msg && <div className="muted" role="status" style={{ marginTop: 6 }}>{msg}</div>}</details>}
+        {nameMsg && <div className="muted" role="status" style={{ marginTop: 6 }}>{nameMsg}</div>}</details>}
 
       <div className="sec">Publisher Score</div>
       {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}

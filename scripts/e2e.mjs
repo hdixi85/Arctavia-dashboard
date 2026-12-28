@@ -4060,8 +4060,9 @@ try {
       // Dani 2026-12-28: a rossz játéknév a játék oldalán javítható
       await page.goto(BASE + '/jatekok/' + dg.id); await page.click('[data-testid=game-rename] summary'); await page.fill('[data-testid=game-rename-input]', 'E2E Labda Aréna');
       await page.click('[data-testid=game-rename-save]'); await page.waitForFunction(() => document.querySelector('[data-testid=game-rename]')?.textContent?.includes('Átnevezve'), null, { timeout: 10000 }).catch(() => null);
+      await page.waitForFunction(() => document.querySelector('header, .topbar')?.textContent?.includes('E2E Labda Aréna') || document.querySelector('h1')?.textContent?.includes('E2E Labda Aréna'), null, { timeout: 10000 }).catch(() => null);
       const ren = await one(`SELECT name, name_by FROM games WHERE id = $1`, [dg.id]);
-      check('játék átnevezése: új név a fejlécben és az adatbázisban, a gombnál visszaigazolás', ren.name === 'E2E Labda Aréna' && ren.name_by === 'kezi' && ((await page.textContent('[data-testid=game-rename]')) ?? '').includes('Átnevezve') && ((await page.textContent('body')) ?? '').includes('E2E Labda Aréna') && await noOverflow(), JSON.stringify(ren));
+      check('játék átnevezése: új név a fejlécben és az adatbázisban, a gombnál visszaigazolás', ren.name === 'E2E Labda Aréna' && ren.name_by === 'kezi' && ((await page.textContent('[data-testid=game-rename]')) ?? '').includes('Átnevezve') && ((await page.textContent('h1')) ?? '').includes('E2E Labda Aréna') && await noOverflow(), JSON.stringify({ ...ren, h1: await page.textContent('h1').catch(() => null) }));
       await mid('[data-testid=game-rename]'); await page.screenshot({ path: `${SHOTS}/131-atnevezes.png` });
       await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
     }
