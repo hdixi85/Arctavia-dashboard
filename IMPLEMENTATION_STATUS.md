@@ -1764,6 +1764,15 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - A kártyán (Admin / Csapattag) „Hivatalos cégadatok”: cég, ország, alapítás, létszám, bevétel forráslinkkel; ami nincs, „nem található”.
 - Migráció 134 (`studio_checks`). Teszt: `tests/studio-check.test.ts`, e2e.
 
+## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – kész a munkaágon (2026-12-28)
+- Dani: „A feladatoknal miert nincs ott tamas vagy mark neve mint ember …”; a tervre (a Tesztelés oldalán, a levelek tartalma nélkül): „Igen.”
+- **Kiosztás:** a Feladatok oldalon a Tesztelő is választható („név (Tesztelő)”, `taskPeople()`), üzenettel; kiírja, mit fog látni. Levél-témák gazdája, közösségi fiók és elakadt divízió felelőse továbbra is csak Admin / Csapattag (`assignees()`).
+- **A Tesztelő oldala:** Tesztelés → „Feladataim” (`TesterTasks.tsx`, `src/lib/tester-tasks.ts`): Kész · Elakadtam (okkal) · Megjegyzés. Látja: cím, határidő, a kézzel írt feladat részletei, és ami azóta került hozzá megjegyzésként, hogy az övé.
+  Nem látja: levél, indoklás (nem kézzel írt feladatnál), a divízió eredménye és elakadási oka, projekt, más feladata, korábbi megjegyzések. A Feladatok oldal és a `/api/tasks` neki zárva maradt; saját végpont: `POST /api/qa/tasks/[id]`.
+- **Értesítés:** a Tesztelő az új feladatról és a hozzá írt megjegyzésről (több feladat egyszerre = egy értesítés); a kiosztó, ha a Tesztelő készre jelöli, elakad vagy ír. Admin / Csapattag kiosztásról továbbra sem kap külön értesítést.
+- Migráció nincs. Teszt: `tests/tester-tasks.test.ts`, e2e.
+- Kézzel félretett feladat (PR #162) a Tesztelőnél sem látszik, amíg vissza nem jön; a félretétel naplósora nem megy át neki üzenetként.
+
 ## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
 - Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
 - **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
@@ -1799,3 +1808,17 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - **Szerepek:** Olvasó / Közreműködő nem lát levélből származó témát, döntést, linket, stúdióméretet, feladattörténetet; játékot összevonni és creatort tiltani csak Admin / Csapattag tud.
 - **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
 - Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
+
+## 140. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
+- Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
+- Tíz játék, a bolti azonosítók ellenőrizve (Steam hivatalos adat, Quest: vrdb.app; fejlesztő vagy kiadó XREAL Games / Arctavia Interactive): Zero Caliber 2 Remastered (PC VR, PS VR), Zero Caliber 2 (Quest), Zero Caliber VR (PC VR), Zero Caliber: Reloaded (Quest, PS VR), Gambit! (Quest, PC VR), A-Tech Cybernetic VR (PC VR, PS VR), Zero Caliber: Shooting Range (Quest, ingyenes); készül: COVR, Zero Caliber: Frostbite, Battle Chicks.
+- **Eltérés Dani listájától, rákérdezve:** „zero caliber 2 (pc vr)” – a boltokban a Zero Caliber 2 csak Questen, PC-n és PS VR2-n a Remastered van fent → a listában Quest. A PS VR-jelölés Dani közlése; a vrdb.app a Zero Caliber VR-t is mutatja PS VR-on.
+- Migráció 136: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi őket. Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
+- Csak Questen lévő játéknál a leírás, műfaj, állapot a Meta-oldal másolatából jön (`questStorePage`), a felület ezt kiírja.
+- Semmi nem indul magától: elindításig a Claude nem kap feladatot, és a Játékfigyelőbe sem kerül a játék. „Marketing indítása” csak admin; a jogot és az aktiválást is ember kapcsolja.
+- Meglévő adatlapot nem dupláz (bolti azonosító, vagy pontosan azonos nevű saját adatlap; két adatlapnál összevonási javaslat); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint. A listán lévő saját játék nem „talált” játék (nem pontozzuk, nem keressük meg).
+- Teszt: `tests/marketing-plan.test.ts` (2 eset), e2e.
+
+## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – kész a munkaágon (2026-12-28)
+- A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
+- Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.

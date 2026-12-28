@@ -10,7 +10,7 @@ import { reopenMissedOnce } from '../src/lib/missed-inbound';
 import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
-import { marketingTick, pilotTick } from '../src/lib/marketing-plan';
+import { marketingTick, pilotTick, studioTick } from '../src/lib/marketing-plan';
 import { videoTick } from '../src/lib/marketing-video';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
@@ -306,6 +306,8 @@ async function reminders() {
   try {
     // marketing (V1.8 12.; Dani 2026-12-22): heti csomag kérése, „Ki kell tenni” értesítés – semmit nem publikál
     if (await pilotTick()) console.log(new Date().toISOString(), 'marketing: a pilot-játék profilja létrejött');
+    const st = await studioTick();
+    if (st) console.log(new Date().toISOString(), `marketing: ${st} saját játék a listában (egyik sem indult el)`);
     const mk = await marketingTick();
     if (mk.requested || mk.due || mk.missed || mk.reminded) console.log(new Date().toISOString(), 'marketing:', JSON.stringify(mk));
     const mv = await videoTick();

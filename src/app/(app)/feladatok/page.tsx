@@ -2,7 +2,7 @@ import { TopBar } from '@/components/TopBar';
 import { maTabs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { canEdit, hasArea } from '@/lib/permissions';
-import { assignees, flowCounts, FLOWS, listFlow, maskMailTask, type TaskFlow } from '@/lib/tasks';
+import { flowCounts, FLOWS, listFlow, maskMailTask, taskPeople, type TaskFlow } from '@/lib/tasks';
 import { q } from '@/lib/db';
 import { taskGames } from '@/lib/task-test';
 import { TasksBoard } from './TasksBoard';
@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   const n = (await searchParams).n ?? '';
   const mayAssign = user.role === 'admin' || user.role === 'csapattag';
   const view: TaskFlow = (FLOWS as readonly string[]).includes(n) ? (n as TaskFlow) : OLD[n] ?? (mayAssign ? 'kiosztas' : 'ember');
-  const [items, counts, people, projects] = await Promise.all([listFlow(view, user.id), flowCounts(), assignees(),
+  const [items, counts, people, projects] = await Promise.all([listFlow(view, user.id), flowCounts(), taskPeople(),
     q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL AND status = 'aktiv' ORDER BY name`)]);
   const mail = hasArea(user, 'levelek');
   // videó, összefoglaló és a teszt állása a játékos feladatokhoz – levélből készült, ezért csak levél-joggal

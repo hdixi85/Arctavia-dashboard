@@ -8,7 +8,7 @@ import { ConflictError } from './errors';
 import { maskKeys } from './keys';
 import { incompleteParts } from './placeholders';
 import { isStopped } from './stops';
-import { assignees, FLOW, updateTask } from './tasks';
+import { assignees, FLOW, newTasksHeading, tellTester, updateTask } from './tasks';
 import { quoteAtUrl } from './web-verify';
 
 /**
@@ -49,9 +49,14 @@ export type AssignItem = { id: string; to: string; note?: string };
 /** Kiosztás: `to` = divízió, egy felhasználó azonosítója, vagy „vissza” (visszavétel a divíziótól). Feladatonként külön eredmény. */
 export async function assignTasks(items: AssignItem[], userId: string) {
   const results: { id: string; ok: boolean; reason?: string }[] = [];
+  const given = new Map<string, string[]>();   // kinek mi jutott – a Tesztelő egy értesítést kap, nem feladatonként egyet
   for (const it of items) {
     try {
-      if (it.to !== 'vissza' && !isDivision(it.to)) { await assignPerson(it.id, it.to, it.note, userId); results.push({ id: it.id, ok: true }); continue; }
+      if (it.to !== 'vissza' && !isDivision(it.to)) {
+        const r = await assignPerson(it.id, it.to, it.note, userId);
+        if (r?.given) given.set(r.given, [...(given.get(r.given) ?? []), r.title]);
+        results.push({ id: it.id, ok: true }); continue;
+      }
       await assignDivision(it.id, it.to as Division | 'vissza', it.note, userId);
       results.push({ id: it.id, ok: true });
     } catch (e) {
@@ -59,12 +64,13 @@ export async function assignTasks(items: AssignItem[], userId: string) {
       results.push({ id: it.id, ok: false, reason: e.message });
     }
   }
+  for (const [who, titles] of given) await tellTester(who, newTasksHeading(titles.length), titles);
   return results;
 }
 
 async function assignPerson(id: string, ownerId: string, note: string | undefined, userId: string) {
   const t = await q1<{ status: string }>(`SELECT status FROM todos WHERE id = $1 AND deleted_at IS NULL`, [id]);
-  await updateTask(id, { ownerId, note, ...(t && ['kesz', 'elutasitott'].includes(t.status) ? { status: 'uj' as const } : {}) }, userId);
+  return updateTask(id, { ownerId, note, ...(t && ['kesz', 'elutasitott'].includes(t.status) ? { status: 'uj' as const } : {}) }, userId, true);
 }
 
 async function assignDivision(id: string, to: Division | 'vissza', note: string | undefined, userId: string) {

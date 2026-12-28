@@ -59,8 +59,8 @@ const unesc = (s: string) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").rep
 
 export async function gameWatchTick(now = new Date()): Promise<{ added: number; stores: number; videos: number }> {
   const out = { added: 0, stores: 0, videos: 0 };
-  // a marketingprofillal rendelkező (saját) játékok maguktól; amit ember kikapcsolt, az kikapcsolva marad
-  out.added = (await q(`INSERT INTO game_watch (game_id) SELECT p.game_id FROM marketing_profiles p JOIN games g ON g.id = p.game_id AND ${LIVE} ON CONFLICT DO NOTHING RETURNING game_id`)).length;
+  // az elindított marketingű (saját) játékok maguktól; amit ember kikapcsolt, az kikapcsolva marad
+  out.added = (await q(`INSERT INTO game_watch (game_id) SELECT p.game_id FROM marketing_profiles p JOIN games g ON g.id = p.game_id AND ${LIVE} WHERE p.started_at IS NOT NULL ON CONFLICT DO NOTHING RETURNING game_id`)).length;
   await purgeYoutube(now);
   // heti bolti pillanatkép (értékelésszám, arány), hogy a „mi változott” számolható legyen
   const st = await q<{ id: string }>(`SELECT g.id FROM game_watch w JOIN games g ON g.id = w.game_id AND ${LIVE} WHERE w.active

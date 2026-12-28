@@ -670,7 +670,7 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 .steps li.on { border-color: var(--cta); color: var(--fg); font-weight: 700; }
 .waitline a { display: flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; color: inherit; border-top: 1px solid var(--line); }
 .waitline a:first-of-type { border-top: 0; }
-#dontes, #atnezes, #javasolt, #penzugy { scroll-margin-top: 110px; }
+#dontes, #atnezes, #javasolt, #penzugy, #feladataim { scroll-margin-top: 110px; }
 
 /* Lap (értesítések, menü) a fejlécből nyitva: a fejléc saját rétege az oldal tartalma alá szorította, az aloldali fejléc elmosása pedig a fejlécbe zárta (2026-12-27) */
 .sheet-bg.top, .topbar:has(.sheet-bg) { z-index: 50; }
