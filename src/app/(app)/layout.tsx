@@ -2,6 +2,7 @@ import { requirePageUser } from '@/lib/auth';
 import { TabBar } from '@/components/TabBar';
 import { AppMenu } from '@/components/AppMenu';
 import { LiveRefresh } from '@/components/LiveRefresh';
+import { Flash } from '@/components/Flash';
 import { NavTracker } from '@/components/BackButton';
 import { counts } from '@/lib/inbox';
 import { q1 } from '@/lib/db';
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="shell">{stopped.length > 0 && <a href="/beallitasok#veszleallitas" className="alert small" data-testid="stop-banner" style={{ display: 'block', marginBottom: 8, borderColor: 'var(--bad)', color: 'var(--bad)' }}>⛔ Vészleállítás: {stopped.join(', ')} leállítva. Feloldás: Beállítások → Vészleállítás (csak admin).</a>}{!canEdit(user) && <div className="alert small" data-testid="readonly-banner" style={{ marginBottom: 8 }}>{ROLE_LABEL[user.role]}: csak olvasási jogod van – módosítani nem tudsz.</div>}{children}</main>
       <LiveRefresh />
       <NavTracker />
+      <Flash />
       <TabBar areas={areasOf(user)} role={user.role} badges={{ '/levelek': c.uj ?? 0, '/projektek': late?.n ?? 0 }} />
       <AppMenu areas={areasOf(user)} role={user.role} />
     </>

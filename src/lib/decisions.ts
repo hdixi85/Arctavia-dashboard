@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { q } from './db';
 import { autoWaiting, type AutoBlock } from './autonomy';
+import { topicOf, type WaitingTopic } from './waiting-topics';
 
 /**
  * Döntési kártya (Dani 2026-12-17: „legyen ott, miért nekem kell válaszolni, és 1-2 szóban mit válaszolnál – pl. elutasítanám, mert …,
@@ -33,7 +34,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   spam_gyanu: 'Spam-gyanú',
   szabaly_utkozes: 'Két szabály ellentmond egymásnak',
   lezaras_feltetel: 'Lezárás – a feltételei nem teljesülnek',
-  nincs_elutasitasi_alap: 'Elutasítás, de az előszűrés nem bukott el biztosan',
+  nincs_elutasitasi_alap: 'Elutasítás, de az első szűrés nem bukott el biztosan',
   build_elobb_feltetel: 'Van Steam- / Quest-build, vagy már kétszer kértük – te döntesz',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
@@ -45,6 +46,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   mar_megprobalta: 'Magától nem sikerült kiküldeni',
   kuldes_folyamatban: 'Küldés folyamatban',
   kuldes_sikertelen: 'A küldés nem sikerült – újrapróbálás kell',
+  kulcs_hibas: 'Nem működik a kapott kulcs – újat kérünk',
   belso_tovabbitas: 'Továbbítottad a csapatnak – te küldöd el',
   quest_pcs: 'PC-s játék, de a levél Quest-buildet kér',
   huzas_tovabb: 'Továbbvitted, de a kész levél elutasítás – írd át',
@@ -65,6 +67,8 @@ export type DecisionInfo = {
   /** „Javaslatom” – a Claude javaslata (label: 1-2 szó, why: rövid ok) */
   proposal: { label: string; why: string } | null;
   risky: boolean;
+  /** téma – ez dönti el, kinél vár (waiting-topics.ts) */
+  topic: WaitingTopic;
 };
 
 type Stored = { action: ProposalAction; why: string; humanReason: string; messageId: string | null };
@@ -95,7 +99,9 @@ async function humanDecisionsRaw(): Promise<Map<string, DecisionInfo>> {
   const waiting = (await autoWaiting()).filter((w) => w.reasons.length > 0 && w.reasons.some((r) => !TRANSIENT.has(r.code)) && !decided(w));
   const out = new Map<string, DecisionInfo>();
   if (!waiting.length) return out;
-  const extra = await q<{ id: string; draft_id: string; risky: boolean; proposal: Stored | null; fresh: boolean; suggested: string | null }>(`SELECT t.id,
+  const extra = await q<{ id: string; draft_id: string; risky: boolean; proposal: Stored | null; fresh: boolean; suggested: string | null;
+    mail_kind: string | null; is_pitch: boolean; has_game: boolean; project_kind: string | null }>(`SELECT t.id, t.mail_kind, coalesce(t.is_pitch, false) AS is_pitch, t.game_id IS NOT NULL AS has_game,
+      (SELECT p.kind FROM projects p WHERE p.id = t.project_id AND p.deleted_at IS NULL AND p.status = 'aktiv') AS project_kind,
       (SELECT d.id FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' ORDER BY d.updated_at DESC LIMIT 1) AS draft_id,
       coalesce((SELECT cardinality(d.risk_flags) > 0 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv' ORDER BY d.updated_at DESC LIMIT 1), false) AS risky,
       t.ai_proposal AS proposal, (t.ai_proposal->>'messageId') IS NOT DISTINCT FROM t.last_inbound_id::text AS fresh,
@@ -111,7 +117,8 @@ async function humanDecisionsRaw(): Promise<Map<string, DecisionInfo>> {
     const why = p?.humanReason?.trim() || (main.length ? main : codes).map((c) => BLOCK_SHORT[c]).join(' · ');
     const proposal = p ? { label: ACTION_LABEL[p.action] ?? ACTION_LABEL.egyeb, why: p.why }
       : e.suggested ? { label: ACTION_LABEL.egyeb, why: shorten(e.suggested, 140) } : null;
-    out.set(w.threadId, { threadId: w.threadId, draftId: e.draft_id, why, proposal, risky: e.risky });
+    out.set(w.threadId, { threadId: w.threadId, draftId: e.draft_id, why, proposal, risky: e.risky,
+      topic: topicOf({ codes, category: w.category, mailKind: e.mail_kind, isPitch: e.is_pitch, hasGame: e.has_game, projectKind: e.project_kind }) });
   }
   return out;
 }

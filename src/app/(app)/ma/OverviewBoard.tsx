@@ -25,10 +25,11 @@ const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.se
 
 /** Ennyi rád váró levél látszik a Ma oldalon; a többi a csempe listájában. */
 const TOP = 5;
+type WaitingItem = import('@/lib/waiting').WaitingItem;
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -97,6 +98,12 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
+      {doneTests.length > 0 && <div className="card small waitline" data-testid="ma-tests">
+        <Link href="/teszteles#atnezes" data-testid="waiting-teszt_atnezes"><b>{doneTests.length}</b><b>kész teszt – nézd át</b><span className="spacer" /><span aria-hidden>›</span></Link>
+        {doneTests.slice(0, 3).map((t) => <Link key={t.id} href={`/teszteles/${t.id}`} data-testid="ma-test"><span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{t.game} <span className="muted">– {t.tester}</span></span>
+          {t.critical && <span className="badge b-bad">Kritikus hiba</span>}<span className="badge b-info">{t.score}/100</span></Link>)}
+      </div>}
+
       <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>
       {k.projectDecisions > 0 && <Link href="/ma/lista/dontes" className="card small row dlink" data-testid="ov-project-decisions"><span><b>{k.projectDecisions} projekt-döntés</b> <span className="muted">– a többi {k.decisions - k.projectDecisions} levél itt lent</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
       {(ready.ids.length > 0 || nrTotal > 0) && (
@@ -112,6 +119,13 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
       {mine.slice(0, TOP).map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {mine.length > TOP && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">További {mine.length - TOP} levél, ami rád vár ›</Link>}
       {mine.length <= TOP && letters > mine.length && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">Mind a {letters} levél, ami rád vár ›</Link>}
+
+      {k.others > 0 && <Link href="/ma/lista/dontes?masnal=1" className="card small row dlink" data-testid="ov-others"><span><b>Másnál vár: {k.others}</b> <span className="muted">– nem a te teendőd</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
+
+      {waitingItems.length > 0 && <div className="card small waitline" data-testid="ma-waiting">
+        <b>Még rád vár</b>
+        {waitingItems.map((w) => <Link key={w.key} href={w.href} data-testid={`waiting-${w.key}`}><b>{w.n}</b><span>{w.text}</span><span className="spacer" /><span aria-hidden>›</span></Link>)}
+      </div>}
 
       {data.featured.length > 0 && <>
         <div className="sec" data-testid="ov-featured-title">Kiemelt lehetőségek</div>
@@ -172,7 +186,7 @@ export function OverviewBoard({ data, briefing, syncState, evening, finance, tas
               {KPI_KINDS.map((kind) => <li key={kind}><b>{KPI_INFO[kind].label}{KPI_INFO[kind].period ? ` (${KPI_INFO[kind].period})` : ''}</b> – {KPI_INFO[kind].explain}</li>)}
               {tasks && <li><b>saját feladat</b> – a nyitott feladatok, amelyeknek te vagy a felelőse. Mindenki a sajátját látja.</li>}
               {tasks && tasks.suggestions !== null && <li><b>javaslat</b> – a Claude által a levelekből javasolt feladatok; a még megválaszolatlan levélből jövő javaslat magától feladat lesz, a többi elfogadás után. Alatta, hány kész feladat vár arra, hogy kioszd (divíziónak vagy embernek). Ez közös lista (Admin és Csapattag).</li>}
-              <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése.</li>
+              <li><b>rád vár: levél + döntés</b> – a levél válaszra vagy jóváhagyásra vár tőled, a döntés egy projekt nyitott kérdése, amelyben nálunk kell dönteni.</li>
               <li><b>Levelek a Ma oldalon</b> – {ITEMS_EXPLAIN}</li>
               <li><b>Minden OK</b> – {OK_ALL_EXPLAIN}</li>
               <li><b>Negatív fejlemény címkéje</b> – 1–3 szó arról, mi a gond (pl. alacsonyabb díj, kizárólagosság), alatta a levélből idézett mondat. A következő futásakor a Claude átnézi, és a téves jelzést elveti.</li>
@@ -203,6 +217,8 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
   const [fwd, setFwd] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const risky = (c.draft_risk_flags ?? []).length > 0;
+  // ezt a listából úgysem lehet elküldeni (külön jóváhagyás a levélnél) – a gomb rögtön a levélhez visz (Dani 2026-12-27)
+  const atLetter = risky || c.draft_source === 'kezi';
   const color = risky ? 'r' : c.priority === 'surgos' ? 'h' : c.priority === 'fontos' ? 'm' : 'l';
 
   const act = async (a: Record<string, unknown>, done: string) => {
@@ -268,8 +284,9 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
 
       <div className="row" style={{ gap: 6 }}>
         {/* Dani 2026-12-20: Elküldöm · Átírom · Nincs válasz minden kártyán; a ritkábbak (Később, Továbbítás, Törlés) a ⋯ alatt */}
-        {c.draft_id && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.auto && !c.decision ? 'Elküldöm most' : 'Elküldöm'}</button>}
-        <Link className="tbtn sub" href={`/levelek/${c.id}`} data-testid="ov-rewrite">Átírom</Link>
+        {c.draft_id && atLetter && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) router.push(`/levelek/${c.id}`); }} data-testid="ov-view">Megnézem</button>}
+        {c.draft_id && !atLetter && <button className="tbtn" disabled={busy} onClick={async () => { if (await save()) onSend(); }} data-testid="ov-ok">{c.auto && !c.decision ? 'Elküldöm most' : 'Elküldöm'}</button>}
+        <Link className="tbtn sub" href={`/levelek/${c.id}#valasz`} data-testid="ov-rewrite">Átírom</Link>
         <button className="tbtn sub" disabled={busy} onClick={() => confirm('Lezárod válasz nélkül? Eltűnik a listából (a Gmailben semmi nem törlődik).') && act({ type: 'nem_igenyel' }, 'Lezárva – nem válaszolunk.')} data-testid="ov-noreply">Nincs válasz</button>
         <button className="tbtn sub" aria-label="További műveletek" onClick={() => setMore(true)} data-testid="ov-more"><Icon name="more" size={22} /></button>
       </div>

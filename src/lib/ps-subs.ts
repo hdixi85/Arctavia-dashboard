@@ -196,6 +196,8 @@ export function stageShown(st: StageBrief): number {
   return p < st.threshold && Math.round(p) >= st.threshold ? Math.floor(p) : Math.round(p);
 }
 export const STAGE_SHORT: Record<number, string> = { 1: 'Első szűrés', 2: 'Félúti ellenőrzés', 3: 'Végső kapu' };
+/** Mire vonatkozik az „átment / adat kell / nem ment át”: emberi teszt után a félúti ellenőrzésre, előtte az első szűrésre (egy név mindenhol, Dani 2026-12-27). */
+export const screenName = (st: { stage: number } | null | undefined): string => STAGE_SHORT[st?.stage ?? 1] ?? STAGE_SHORT[1];
 /**
  * Dani 2026-12-17 (4A): a 100-as szám mellé az aktuális lépés pontja is kell – az első szűrésnél még nem minden pont szerezhető meg,
  * a küszöb ehhez a lépés-ponthoz mérődik (pl. „Első szűrés: 48 / 79, küszöb 45”). Az első szűrésnél arányos pont (ha legalább a fele ismert), különben várható pont (a hiányzó részpont fele).

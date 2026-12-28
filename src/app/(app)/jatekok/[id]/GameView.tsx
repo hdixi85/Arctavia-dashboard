@@ -20,6 +20,7 @@ import type { GameQa } from '@/lib/qa';
 import type { MonthRow } from '@/lib/own-data';
 import { PLATFORM_LABEL, type PostRow } from '@/lib/content/shared';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, type Stage } from '@/lib/games/util';
+import { screenName } from '@/lib/ps-subs';
 import { PsBadge, prescreenLabel } from '@/components/PsBadge';
 import { ReleaseTracking } from '@/components/ReleaseTracking';
 import type { ReleaseRow } from '@/lib/release-tracking';
@@ -70,7 +71,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
       {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
       <div className="card row" style={{ gap: 8 }} data-testid="game-score">
         <PsBadge ps={d.ps ?? null} />
-        {d.ps ? <span className="small">Előszűrés: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
+        {d.ps ? <span className="small">{screenName(d.ps.stage)}: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
           : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
       </div>
 
@@ -112,7 +113,7 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
         <Link className="lnk tiny" href={`/tartalmak?game=${g.id}`} data-testid="game-content-link">Összes tartalom és új felvétele →</Link>
       </div>
 
-      {finance && <div data-testid="game-finance"><FinanceEditor {...finance} /></div>}
+      {finance && <div id="penzugy" data-testid="game-finance"><FinanceEditor {...finance} /></div>}
       {marketing && <MarketingBudgetCard gameId={g.id} admin={admin} initial={marketing} />}
       <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
 

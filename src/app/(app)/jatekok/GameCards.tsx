@@ -3,16 +3,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
-import { SwipeDecide } from '@/components/SwipeDecide';
+import { SwipeDecide, useSwipeDecide } from '@/components/SwipeDecide';
 import { api } from '@/components/api';
-import { stageText } from '@/lib/ps-subs';
+import { screenName, stageText } from '@/lib/ps-subs';
 import type { GameCard, ScoutCard } from '@/lib/game-cards';
 
 /**
  * Játékok fül (Dani 2026-12-17): minden játék kártya, mint a Ma kiemelt lehetőségeinél – a videó hang nélkül indul, amikor a kártya látszik;
  * alatta „Mit tudunk róla”; rákattintva lenyílik a teljes levelezés (csak Admin / Csapattag).
  */
-const PRE = { atment: { t: 'Előszűrés: átment', cls: 'b-ok' }, adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn' }, nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad' } } as const;
+const PRE = { atment: { t: 'átment', cls: 'b-ok' }, adat_kell: { t: 'adat kell', cls: 'b-warn' }, nem_ment_at: { t: 'nem ment át', cls: 'b-bad' } } as const;
 const TONE = { ok: 'b-ok', warn: 'b-warn', bad: 'b-bad', muted: 'b-muted' } as const;
 const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
 
@@ -23,13 +23,15 @@ const Src = ({ f }: { f: { url: string; quote: string } }) => <> (<a className="
 
 /**
  * Projektkereső (Dani 2026-12-17): Projekt-pont (100; külön pontozás, a hiányzó adat 0), alatta a Publisher Score első szűrése („szerzett / 60”), potenciál-mondat, fejlesztő és kiadó külön,
- * forrás-linkek; Érdekel / Nem érdekel – módosítható, levelet nem ír és nem küld. Minden állítás forrással (az app szó szerint ellenőrizte).
+ * forrás-linkek; Érdekel / Nem érdekel – módosítható, adminnál az „Érdekel” a megkereső levelet is kéri a Claude-tól. Minden állítás forrással (az app szó szerint ellenőrizte).
  */
 function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: ScoutCard; canDecide: boolean; canOutreach: boolean }) {
   const router = useRouter();
+  const swipe = useSwipeDecide();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const decide = async (decision: 'erdekel' | 'nem_erdekel' | null) => {
+    if (decision && swipe) return swipe(decision);   // ugyanaz, mint a húzás: adminnál az „Érdekel” levelet is kér, és visszavonható
     setBusy(true); setMsg('');
     const r = await api(`/api/games/${gameId}/scout`, 'POST', { decision });
     setBusy(false);
@@ -174,7 +176,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
                 {!g.scout && g.stage && g.stage.stage < 3 && <span data-testid="game-card-stage">{stageText(g.stage)}</span>}</div>
             )}
             <div className="p-tags">
-              {!g.scout && g.prescreen && <span className={`ptag ${PRE[g.prescreen].cls.replace('b-', '')}`}>{PRE[g.prescreen].t}</span>}
+              {!g.scout && g.prescreen && <span className={`ptag ${PRE[g.prescreen].cls.replace('b-', '')}`}>{screenName(g.stage)}: {PRE[g.prescreen].t}</span>}
               {g.hasDemo && <span className="ptag">demó</span>}
               {g.qaSuggested && <Link href="/teszteles#javasolt" className="ptag info" style={{ textDecoration: 'none' }} title="Build / kulcs érkezett levélben – egy kattintással kiosztható" data-testid="game-card-qa-sugg">🧪 Tesztelésre javasolt</Link>}
               {g.steam && <span className="ptag" title="Az értékelés nem eladás">Steam: {g.steam}</span>}
@@ -195,6 +197,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
                 <b>Hol tartunk:</b> {g.stageLabel}{g.ballLabel && g.ballLabel !== '—' ? ` · ${g.ballLabel}` : ''}
                 {g.nextStep ? ` · Következő lépés: ${g.nextStep}` : g.mail?.waitingFor ? ` · Mire várunk: ${g.mail.waitingFor}` : ''}
               </div>
+              {!g.scout && canDecide && <Link className="lnk small" href={`/teszteles?game=${g.id}`} data-testid="game-card-test">🧪 Kiadom tesztelésre ›</Link>}
               {!g.scout && <div className="p-line" data-testid="game-card-verdict"><b>Menjünk tovább?</b> <span className={`gverdict ${TONE[g.verdict.tone]}`}>{g.verdict.text}</span></div>}
             </div>
             {g.mail && g.mail.messages > 0 ? <Mail gameId={g.id} count={g.mail.messages} />

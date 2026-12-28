@@ -1,31 +1,34 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Decision, Dim, GateItem, GateStatus, PublisherScore } from '@/lib/publisher-score';
-import { needsProof, PROOF_TEXT, shownScore, stageShown } from '@/lib/ps-subs';
+import { needsProof, PROOF_TEXT, screenName, shownScore, stageShown } from '@/lib/ps-subs';
 import type { CardExtras } from '@/lib/ps-proposal';
 import { similarView } from '@/lib/similar-view';
 import { Media } from './FeaturedGames';
+import type { NextStep } from '@/lib/next-step';
+import { NextStepBox } from './NextStepBox';
 import { SimilarGames } from './SimilarGames';
 
 /** V1.8 9. Publisher Score + végső kapu + döntési kártya – a levél oldalán. A számot a szerver számolja; hiányzó szempont „nincs adat”, nem nulla. */
 export type PublisherScoreView = PublisherScore & {
   thresholds: { prescreen: number; prescreenNonVr?: number; midpoint?: number; final: number }; dimsMeta: { key: string; label: string; weight: number }[]; autoMeta: { key: string; label: string; weight: number }[];
-  gate: { status: GateStatus; items: GateItem[] }; canDecide: boolean; rightsOk: boolean; businessNa: string;
+  gate: { status: GateStatus; items: GateItem[]; gameId: string | null }; next: NextStep; canDecide: boolean; rightsOk: boolean; businessNa: string;
   decisions: { id: string; decision: Decision; reason: string; gate_status: GateStatus; against_gate: boolean; snapshot: { scoreMin: number; scoreMax: number; trust: number }; created_at: string; by_name: string | null; auto?: boolean }[];
   /** 3. rész (Dani 2026-12-21): USD, 30k ±10%, javaslat + 24 óra, QA, versenytársak, videó – csak admin */
   card?: CardExtras | null;
 };
 
 const PRESCREEN: Record<PublisherScore['prescreen'], { t: string; cls: string; help: string }> = {
-  atment: { t: 'Előszűrés: átment', cls: 'b-ok', help: 'Eléri az aktuális lépcső küszöbét – mehet tovább. Az első szűrésnél az ismert adatokból arányosan számolunk, ha legalább a pontok fele ismert.' },
-  nem_ment_at: { t: 'Előszűrés: nem ment át', cls: 'b-bad', help: 'A legjobb esetben sem éri el az aktuális lépcső küszöbét – udvarias elutasító választerv készül (bekapcsolt „Pitch elutasítása” témánál magától kimegy).' },
-  adat_kell: { t: 'Előszűrés: adat kell', cls: 'b-warn', help: 'A hiányzó adatoktól függ – a válasz bekéri a hiányzó anyagot.' },
+  atment: { t: 'átment', cls: 'b-ok', help: 'Eléri az aktuális lépcső küszöbét – mehet tovább. Az első szűrésnél az ismert adatokból arányosan számolunk, ha legalább a pontok fele ismert.' },
+  nem_ment_at: { t: 'nem ment át', cls: 'b-bad', help: 'A legjobb esetben sem éri el az aktuális lépcső küszöbét – udvarias elutasító választerv készül (bekapcsolt „Pitch elutasítása” témánál magától kimegy).' },
+  adat_kell: { t: 'adat kell', cls: 'b-warn', help: 'A hiányzó adatoktól függ – a válasz bekéri a hiányzó anyagot.' },
 };
 export const GATE: Record<GateStatus, { t: string; cls: string; help: string }> = {
   DONTESRE_KESZ: { t: 'Döntésre kész', cls: 'b-ok', help: 'Minden kötelező kapupont teljesül – dönthetsz.' },
   NEEDS_DATA: { t: 'Adat kell', cls: 'b-warn', help: 'Hiányzik egy kötelező adat (lent a lista) – ez még nem ajánlás.' },
-  QA: { t: 'Emberi teszt kell', cls: 'b-warn', help: 'Valós emberi QA nélkül (vagy kritikus hibával) nincs végleges döntés – ez a kapu nem kerülhető meg.' },
+  QA: { t: 'Teszt kell', cls: 'b-warn', help: 'Beküldött teszt nélkül (vagy kritikus hibával) nincs végleges döntés – ez a kapu nem kerülhető meg.' },
   PAUSED: { t: 'Felfüggesztve', cls: 'b-warn', help: 'A játék adatlapja „felfüggesztett” szakaszban van.' },
   KUSZOB_ALATT: { t: 'Küszöb alatt', cls: 'b-bad', help: 'Minden adat megvan, de a pont (vagy az Automation Score) a végleges küszöb alatt.' },
 };
@@ -128,7 +131,7 @@ function DecisionExtras({ c, s, busy, onAccept }: { c: CardExtras; s: PublisherS
         {c.qaSummary && <div className="muted">{c.qaSummary}</div>}</div>
       <div className="tiny" data-testid="ps-card-comp"><b>Versenytársak:</b> {c.competitors.length ? c.competitors.join(', ') : <span className="muted">nincs felvéve (játék adatlapja → Versenytársak)</span>}</div>
       <div className="tiny" data-testid="ps-card-similar"><b>Hasonló játékok:</b> {s.facts?.peers?.used?.length ? <>{s.facts.peers.used.map((x) => x.name).join(', ')} <span className="muted">(számok fent, a táblázatban)</span></> : <span className="muted">még nincs</span>}</div>
-      {p && <div className="tiny" data-testid="ps-card-next"><b>Következő lépés:</b> {p.next_step}</div>}
+      {p && !['asztal', 'asztalon'].includes(s.next.key) && <div className="tiny" data-testid="ps-card-next"><b>A javaslat folytatása:</b> {p.next_step}</div>}
     </div>
   );
 }
@@ -161,7 +164,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
     <details className="card" data-testid="publisher-score" open={s.prescreen !== 'atment' || s.gate.status === 'DONTESRE_KESZ'}>
       <summary className="small">
         <b>Publisher Score</b> <span className="badge" data-testid="ps-value">{scoreText(s)}</span> <span className="tiny muted">{s.complete ? 'teljes' : 'előzetes'}</span>{' '}
-        <span className={`badge ${p.cls}`} data-testid="ps-prescreen">{p.t}</span>{' '}
+        <span className={`badge ${p.cls}`} data-testid="ps-prescreen">{screenName(f.stage)}: {p.t}</span>{' '}
         <span className={`badge ${g.cls}`} data-testid="ps-gate-status">{g.t}</span>
       </summary>
       <div className="stack" style={{ gap: 8, marginTop: 8 }}>
@@ -169,7 +172,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
           {!s.complete && ' A pont előzetes: néhány részpontra még nincs adat – ezek átlagosnak (5/10) számítanak, amíg meg nem jön az adat.'}</div>
         {f.stage && (
           <div className="tiny" data-testid="ps-stage"><b>{STAGE_NAME[f.stage.stage]}:</b> {stageShown(f.stage)} / {fmt(f.stage.available)} pont, küszöb {f.stage.threshold}
-            <span className="muted"> – {f.stage.stage !== 1 ? 'az emberi teszt után magasabb a küszöb.'
+            <span className="muted"> – {f.stage.stage !== 1 ? 'a teszt után magasabb a küszöb.'
               : f.stage.prop === undefined ? 'az elején még nincs kipróbált build, ezért kevesebb pont érhető el, és a küszöb is alacsonyabb.'
               : `a pontok ${knownPct(f.stage)}%-ára van adat${f.stage.prop === null ? ' – ez kevesebb, mint a fele, ezért még több adat kell.' : ', ezekből arányosan számolva.'}`}{f.stage.limit === 'nem_vr' ? ` Nem VR-játék: ezért ${f.stage.threshold} a küszöb.` : f.stage.limit === 'ismeretlen' ? ` Még nem tudjuk, VR-játék-e: addig ${f.stage.threshold} a küszöb.` : ''}</span></div>
         )}
@@ -180,7 +183,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
           <b>Végső kapu: {g.t}</b> <span className="muted">– {g.help}</span>
           <ul style={{ margin: '4px 0 0 0', paddingLeft: 0, listStyle: 'none' }}>
             {s.gate.items.map((i) => (
-              <li key={i.key} data-testid="ps-gate-item" data-ok={i.ok ? '1' : '0'} style={{ overflowWrap: 'anywhere' }}>{i.ok ? '✅' : '⬜'} {i.label} <span className="muted">– {i.detail}</span></li>
+              <li key={i.key} data-testid="ps-gate-item" data-ok={i.ok ? '1' : '0'} style={{ overflowWrap: 'anywhere' }}>{i.ok ? '✅' : '⬜'} {i.label} <span className="muted">– {i.detail}</span>{!i.ok && i.key === 'qa' && s.next.href?.startsWith('/teszteles') && <> <Link className="lnk" href={s.next.href} data-testid="ps-gate-go-qa">{s.next.button} ›</Link></>}{!i.ok && i.key === 'finance' && s.gate.gameId && <> <Link className="lnk" href={`/jatekok/${s.gate.gameId}#penzugy`} data-testid="ps-gate-go-finance">Pénzügyi számítás ›</Link></>}</li>
             ))}
           </ul>
         </div>
@@ -237,7 +240,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
         {s.conflicts.length > 0 && <div className="tiny"><b>Ellentmondó források:</b><ul style={{ margin: '2px 0 0 18px' }}>{s.conflicts.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
 
         {s.canDecide && (
-          <div className="card stack" style={{ gap: 6 }} data-testid="ps-card">
+          <div className="card stack" style={{ gap: 6 }} id="dontes" data-testid="ps-card">
             <div className="tiny"><b>Döntési kártya</b> <span className="muted">(csak admin; levelet nem küld)</span></div>
             {s.card && <DecisionExtras c={s.card} s={s} busy={busy} onAccept={(d) => act({ action: 'decide', decision: d, reason: 'Elfogadom az app javaslatát.' })} />}
             <div className="row tiny" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -260,7 +263,8 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
                   onClick={() => act({ action: 'decide', decision: d, reason }, () => setReason(''))}>{DEC_LABEL[d]}</button>
               ))}
             </div>
-            {s.gate.status === 'QA' && <div className="tiny muted">„Kell” csak emberi teszt után adható (a QA-kapu nem kerülhető meg).</div>}
+            {s.gate.status === 'QA' && <div className="tiny muted">„Kell” csak teszt után adható (ez nem kerülhető meg).</div>}
+            {['asztal', 'asztalon'].includes(s.next.key) && <NextStepBox s={s.next} threadId={threadId} inline />}
             {msg && <div className="tiny" style={{ color: 'var(--bad, #b00)' }} data-testid="ps-msg">{msg}</div>}
           </div>
         )}
@@ -272,7 +276,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
             </ul>
           </div>
         )}
-        <div className="tiny muted">{s.source === 'app' ? 'Az app újraszámolta (változott a QA, a pénzügyi számítás, a beállítás vagy a saját adat). ' : s.source === 'ember' && s.reason ? `Emberi módosítás: ${s.reason} ` : ''}A pontozás és a döntés levelet nem küld. A korábbi értékelések megmaradnak.</div>
+        <div className="tiny muted">{s.source === 'app' ? 'Az app újraszámolta (változott a teszt, a pénzügyi számítás, a beállítás vagy a saját adat). ' : s.source === 'ember' && s.reason ? `Emberi módosítás: ${s.reason} ` : ''}A pontozás és a döntés levelet nem küld. A korábbi értékelések megmaradnak.</div>
       </div>
     </details>
   );

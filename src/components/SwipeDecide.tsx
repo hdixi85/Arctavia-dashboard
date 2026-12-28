@@ -1,9 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { api } from './api';
 import { Swipe } from './Swipe';
 
 export type Decision = 'erdekel' | 'nem_erdekel';
+/** A kártyán belüli „Érdekel” / „Nem érdekel” gomb ugyanezt a döntést hívja – ugyanaz történjen, mint húzáskor (Dani 2026-12-27: „az Érdekel mindenhol kérjen levelet”). */
+const Ctx = createContext<((d: Decision) => void) | null>(null);
+export const useSwipeDecide = () => useContext(Ctx);
 const LABEL: Record<Decision, string> = { erdekel: 'Érdekel', nem_erdekel: 'Nem érdekel' };
 
 /**
@@ -24,7 +27,7 @@ export function SwipeDecide({ gameId, name, decision, enabled, letter = false, b
     if (!r?.ok) { setBusy(false); setErr((r?.data as { error?: string } | undefined)?.error ?? 'Nem sikerült menteni – próbáld újra.'); return; }
     if (next === 'erdekel' && letter) {
       const o = await api(`/api/games/${gameId}/dev-outreach`, 'POST', {}).catch(() => null);
-      setNote(o?.ok ? 'a Claude megírja a megkereső levelet' : `levél nem készül: ${(o?.data as { error?: string } | undefined)?.error ?? 'nem sikerült kérni'}`);
+      setNote(o?.ok ? 'a Claude megírja a megkereső levelet – a Fejlesztő-megkeresések között látod' : `levél nem készül: ${(o?.data as { error?: string } | undefined)?.error ?? 'nem sikerült kérni'}`);
     }
     setBusy(false);
     setSaved(next === decision ? null : next);
@@ -37,7 +40,7 @@ export function SwipeDecide({ gameId, name, decision, enabled, letter = false, b
     </div>
   );
   return (
-    <>
+    <Ctx.Provider value={send}>
       <Swipe right={letter ? '✓ Érdekel, írjunk' : '✓ Érdekel'} left="Nem érdekel ✕" busy={busy} blocked={decision === 'erdekel' ? 'right' : decision === 'nem_erdekel' ? 'left' : null}
         onSwipe={(s) => send(s === 'right' ? 'erdekel' : 'nem_erdekel')}
         footer={buttons && (
@@ -47,6 +50,6 @@ export function SwipeDecide({ gameId, name, decision, enabled, letter = false, b
           </div>
         )}>{children}</Swipe>
       {err && <div className="tiny bad" role="alert" data-testid="swipe-err">{err}</div>}
-    </>
+    </Ctx.Provider>
   );
 }

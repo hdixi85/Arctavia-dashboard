@@ -81,7 +81,7 @@ function Row({ d }: { d: DevOutreach }) {
       {d.status === 'valaszolt' && d.reply_thread_id && <div className="tiny">Válaszoltak – <Link className="lnk" href={`/levelek/${d.reply_thread_id}`} data-testid="devout-reply">a levelezés megnyitása</Link></div>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {editable && dirty && <button type="button" className="btn small" disabled={busy} onClick={save} data-testid="devout-save">Mentés</button>}
-        {editable && <button type="button" className="btn small" disabled={busy || dirty || !d.to_email} onClick={send} title={dirty ? 'Előbb mentsd a változást.' : !d.to_email ? 'Előbb adj meg címet.' : ''} data-testid="devout-send">Elküldöm</button>}
+        {editable && <button type="button" className="btn small primary" disabled={busy || dirty || !d.to_email} onClick={send} title={dirty ? 'Előbb mentsd a változást.' : !d.to_email ? 'Előbb adj meg címet.' : ''} data-testid="devout-send">Elküldöm</button>}
         {d.status === 'piszkozat' && d.auto_send_at && <button type="button" className="btn small ghost" disabled={busy} onClick={autoStop} data-testid="devout-auto-stop">Ne küldd magától</button>}
         {d.status === 'sorban' && <button type="button" className="btn small ghost" disabled={busy} onClick={unqueue} data-testid="devout-unqueue">Kivétel a sorból</button>}
         {['chatre_var', 'piszkozat', 'nincs_cim', 'sikertelen', 'sorban', 'visszapattant'].includes(d.status) && (
@@ -132,11 +132,11 @@ export function DevOutreachBoard({ items, undeliverable, waiting, writing, auto 
   };
   return (
     <div className="stack" style={{ gap: 10 }} data-testid="devout-board">
-      <AutoSettings enabled={auto.enabled} dailyMax={auto.dailyMax} />
       <h3 style={{ margin: 0 }}>Jóváhagyásra vár ({waiting})</h3>
       {todo.length ? todo.map((d) => <Row key={`${d.id}-${d.version}`} d={d} />) : <div className="card small tiny muted" data-testid="devout-empty">Nincs jóváhagyásra váró levél.{writing ? ` A Claude most ${writing} levelet ír.` : ''}</div>}
       {doing.length > 0 && <><h3 style={{ margin: 0 }}>Folyamatban ({doing.length})</h3>{doing.map((d) => <Row key={`${d.id}-${d.version}`} d={d} />)}</>}
       {done.length > 0 && <><h3 style={{ margin: 0 }}>Elküldve – utolsó 60 nap ({done.length})</h3>{done.map((d) => <Row key={`${d.id}-${d.version}`} d={d} />)}</>}
+      <AutoSettings enabled={auto.enabled} dailyMax={auto.dailyMax} />
       <details className="card small" data-testid="devout-undeliverable"><summary>Kézbesíthetetlen címek ({undeliverable.length})</summary>
         {undeliverable.length ? (
           <ul className="tiny" style={{ margin: '6px 0 0', paddingLeft: 18 }}>

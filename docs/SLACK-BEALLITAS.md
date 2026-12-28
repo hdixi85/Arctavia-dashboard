@@ -45,7 +45,7 @@ Próbaüzemben elkészült (ki nem ment) főüzenetet élesítés után a felada
 
 ## 6. Hogyan válaszol a tesztelő (2026-12-22)
 0. A kiosztás pillanatában kimegy a főüzenet és a threadben a kérdések (2026-12-23). Ha Admin oszt ki, és van szabad kulcs, a tesztelő rögtön le is kérheti.
-1. A kiosztás után a threadben 17 sorszámozott kérdés jön: 1–7 pont (1–10, egész szám), 8–12 szöveg, 13–17 a tesztről.
+1. A kiosztás után a threadben 17 sorszámozott kérdés jön: 1–7 pont (0–10, egész szám; 0 = játszhatatlan), 8–12 szöveg, 13–17 a tesztről. Ha a kiosztásnál be van kapcsolva a történet, 18. kérdésként az is.
 2. A tesztelő a threadben válaszol, a sorszámmal, új sorokban – több üzenetben is:
    ```
    1. 8

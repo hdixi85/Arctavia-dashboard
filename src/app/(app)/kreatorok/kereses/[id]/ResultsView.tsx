@@ -113,7 +113,7 @@ export function ResultsView({ d, sp, games = [], okStates = {}, canOk = false }:
   const qs = Object.entries(sp).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&');
   return (
     <div className="stack" data-testid="inf-results">
-      {s.demo && <div className="alert warn small" data-testid="inf-demo">DEMÓ – nincs AI-kulcs, ezek nem valódi influencerek, csak a felület kipróbálásához.</div>}
+      {s.demo && <div className="alert warn small" data-testid="inf-demo">DEMÓ – nincs AI-kulcs, ezek nem valódi creatorok, csak a felület kipróbálásához.</div>}
       <div className="card small">
         <b>{HARDWARE_LABEL[s.hardware]}</b> · {s.channels.map((c) => CHANNEL_LABEL[c] ?? c).join(', ')} · nyelv: {s.language}
         {s.game_id && <div className="tiny" data-testid="inf-game-line">Játékunk: <b>{games.find((g) => g.id === s.game_id)?.name ?? 'ismeretlen'}</b> – ehhez illő creatorokat kerestünk.</div>}

@@ -1544,7 +1544,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
 - Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.
 
-## 114. Első szűrés: gameplay-videó vagy megkapott build kell – munkaágon, még nem élesítve (2026-12-26)
+## 114. Első szűrés: gameplay-videó vagy megkapott build kell – élesben, PR #144 (2026-12-26)
 - Dani (két PC-s játék képe): „Ezek atmentek a szuron de nincs kiprobalhato build es gameplay video sem ezek nelkul hogy tud atmenni?” → „Eleg az egyik”.
 - **Ok:** a pont nagy részét a hasonló, sikeres játékok adták (21,1 a 28,6-ból, ill. 18,7 a 34,6-ból), a hiányzó adat az arányos számításból kimaradt, az ígért build is pontot ért; feltétel nem volt.
 - **Szabály:** az első szűrésen csak az mehet át, akitől van videó (bolti trailer, YouTube / Vimeo link, csatolt videófájl) VAGY ténylegesen megkapott Steam- / Quest-build, kulcs (`src/lib/ps-proof.ts`). Ígéret és csak Windows-build nem elég. Nélküle „adat kell” – nem elutasítás. Emberi teszt után nem számít.
@@ -1564,7 +1564,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Teszt (a main PR #144 és #146-tal együtt): vitest 1357/1357, e2e 946/946. Élesítés ellenőrizve: web + worker success, `/api/health` 200, `/ma`, `/levelek`, `/jatekok` 307 (8 bájt), az új szabály a pendingben; várakozó régi sablon nem maradt.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
 
-## 116. Kapott promókód felismerése – munkaágon, még nem élesítve (2026-12-26)
+## 116. Kapott promókód felismerése – élesben, PR #146 (2026-12-26)
 - Dani (Minta Stúdió, képernyőkép): „kaptunk promo kodot de megis qest buildet kerunk pedig anelkul is jatszhatnank csak a koddal ez igy egy kicsit osszekeverheto”.
 - **Ok:** az app csak a több kötőjeles Steam- / Quest-kulcsokat ismerte fel; a „Meta Store promo code …” formát nem. A Claude ezért úgy tudta, nincs mit kipróbálni, a kód pedig a kulcstárba sem került be, és kitakarva sem volt.
 - **Javítás:** névvel megadott kód bármilyen alakban (`labelledCodes` a `keys.ts`-ben; webshop-kedvezmény, belépési kód nem); a pendingben `receivedKeys` (platform + szövegkörnyezet, a kód nélkül) + utasítás; az app visszadobja azt a választ, amely buildet kér, de a kapott kódot nem említi (`ignoresReceivedKey`); a kód a kulcstárba kerül és tesztjavaslat lesz belőle.
@@ -1572,3 +1572,93 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **Csak HTML-ben jött levelek** (`src/lib/mail/html-text.ts`): sortörések, linkek, „&” jel olvashatóan (a képernyőképen „Founder &amp; Lead” látszott, egybefolyó szöveggel). A régi leveleknél a jelek javulnak, a sortörés nem pótolható.
 - Az emlékeztetőt nem érinti (ha a kódos levélre már feleltünk). Teszt: `tests/promo-code.test.ts` (kitalált névvel és kóddal).
 - A nyilvános repó miatt a partner és a játékai neve itt is kitalált (Dani 2026-12-26: „mehet a névcsere”).
+
+## 117. Kevesebb koppintás a napi úton (UX szál) – összevonva, PR #147 (2026-12-27; a PR #148 élesítésével ment ki, 08:29 UTC-re web + worker success)
+- Dani: „Nézd végig iPhone-nézetben a napi utamat … hol kell feleslegesen koppintani, és mi nem egyértelmű” → lista → „Igen, építsd meg, az Érdekel mindenhol kérjen levelet” (a lista 1–5. pontja; a 6–8. nincs jóváhagyva).
+- **Ma, külön jóváhagyást kérő levél (pénzügyi / jogi, kézzel átírt):** az „Elküldöm” helyett „Megnézem”, rögtön a levélhez – a listából ez eddig sem volt küldhető. A küldés szabálya és a megerősítés nem változott.
+- **„Érdekel” mindenhol levelet kér:** a kártya gombja ugyanazt teszi, mint a jobbra húzás, és kiírja, hol lesz a levél (`useSwipeDecide` a `SwipeDecide.tsx`-ben). Megkeresést továbbra is csak admin kérhet; Csapattagnál csak jelölés. A levél kiküldésének szabálya (Elküldöm, illetve a 12 órás automatika) nem változott.
+- **„Rád vár”:** csak az a projekt-döntés számít, amelyben nálunk kell dönteni (`side = 'nalunk'`); a partnernél / másnál lévő a projekt oldalán látszik.
+- **„Átírom”** a levél szövegéhez visz (`#valasz`).
+- **Sikeres küldés után** az ablak magától bezárul, „Elküldve” felirat (`src/components/Flash.tsx`), a levél oldaláról vissza a listára. Hibánál és bizonytalan eredménynél az ablak nyitva marad.
+- Migráció nincs. vitest 1358/1358, e2e 950/950. Valódi iPhone-on még nincs kipróbálva.
+
+## 117. Mennyi levél megy ki magától? – élesben, PR #148 (2026-12-27)
+- Dani (az állapotlista-szálon át): „Ellenorizd le a levelezest hogy mennyire automatikus (csinalj egy tablazatot. 1 levelbol mennyi automatikus 2. Levelbol 3. Bol stb...)” → „Igen, add át a hibajavító szálnak”.
+- Levelek → Önállóság: táblázat hányadik levelünk / válasz–emlékeztető / téma szerint, 7 nap / 30 nap / összes; összes · magától · ti küldtétek · átírva (`src/lib/auto-share.ts`, `AutoShareCard.tsx`).
+- A sorszámot a Gmailből küldött levél is foglalja, de a százalékba csak az appból küldött számít. Külön sorban: megkeresés (még nem írt a partner), nem az appból küldött, belső továbbítás, próbaüzem.
+- „Miért nektek kellett elküldeni?”: migráció 127 (`send_approvals.block_reasons`), a jóváhagyás pillanatában mentve (`blockReasonsAtApproval`); a régi leveleknél „nincs adat” (nem találjuk ki utólag).
+- Csak olvasó végpont darabszámokkal, név és szöveg nélkül: `GET /api/ingest/auto-share`. A küldés szabálya nem változott.
+- Ellenőrzés: vitest 1366/1366, e2e 952/952 (`tests/auto-share.test.ts`). Kép: `kepernyokepek-hibajavitas-1227/` (kitalált adat).
+
+## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – élesben, PR #149 (2026-12-27)
+- Dani: „Azt is nezd at hogy van e meg gyorsito ut vagy az elnevezesek eleg vilagosak e es ha van valminteendo es tobb lepes akkor megfeleloen vegigvezet e a rendszer” → 6 pontos lista → „Mehet mind a 6”.
+- **„Következő lépés” a játékos levélnél** (`src/lib/next-step.ts`, `NextStepBox.tsx`): Teszt → Átnézés → Döntés → Asztal; mindig csak a soron következő gomb. Csak eligazít: teszt nélkül „Kell” továbbra sem adható, dönteni és az Asztalra tenni csak admin tud
+  (a meglévő `lead-choice` „tovabb” útvonalon), levelet nem küld. A kapu hiányzó pontjai (teszt, pénzügyi számítás) linkek.
+- **Ma: „Még rád vár”** (`src/lib/waiting.ts`): megírt fejlesztő- (csak admin) és creator-levél, átnézendő teszt, tesztre javasolt játék; a szám a megnyíló lista száma. A „Rád vár” számába nem tartozik bele.
+- **Fejlesztő-megkeresések:** a levelek felül, a kapcsoló és a leírás alattuk; a leírás az „Érdekel”-ről szól. **Creator-levél:** egy fő gomb („Elküldöm”), a külön jóváhagyás, másolás, elvetés a ⋯ alatt; új „Rád vár” szűrő.
+- **Nevek:** Creatorok (nem Influencerek), Első szűrés – beküldött teszt után Félúti ellenőrzés – (nem Előszűrés; `screenName`), Teszt (nem QA), Kiosztom / Nem kell a feladat-javaslatoknál, „Pontozásra vár”, „levelezés” (nem szál). A Claude-nak szóló utasítások és a Slack-üzenetek szövege nem változott.
+- Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
+- Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
+
+## 121. Kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28) – élesben, PR #153
+
+**Miért kellett:** a tesztelés utáni visszajelzés csak akkor készült el, ha a pontozás „átment” / „nem ment át” volt; „adat kell” mellett soha, kritikus hibánál csak kézi átnézés után, és a hibákat csak általánosan említhette.
+
+| Gomb | Teszt állapota | Levél | Egyéb |
+|---|---|---|---|
+| Javítást kérünk | újrateszt kell | hibák + javított build kérése | új build → „Tesztelésre javasolt” → újrateszt |
+| Nem folytatjuk (admin) | átnézve | hibák + most nem folytatjuk | „Nem kell” döntés |
+| Folytatjuk (kritikus hibánál nem) | átnézve | köszönet + következő lépés | |
+| Újrateszt, levél nélkül | újrateszt kell | – | a kiosztó űrlap nyílik |
+
+- A kérés a tesztelő szövegéből áll össze (`letterRequest`), kulcs kitakarva, név és pont nélkül; a Claude a `coachRequests` úton írja, a gomb rögtön indítja. A tervezet kézinek számít → magától nem megy ki.
+- Egy fejlesztő nem kap két levelet: a rendes feldolgozás és a `prepareQaFeedback` kihagyja, amíg új levél / új teszt nem jön.
+- Korábban „Átnézve” jelölt tesztnél is kérhető a levél, ha azóta nem írtunk.
+- Kritikus vagy újratesztre küldött teszt után az új feladat magától újrateszt (`insertAssignment`), így a jó teszt nyitja a tesztkaput (UX szál jelzése).
+
+Migráció 130. Teszt: `tests/qa-decision.test.ts`, `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyokepek-hibajavitas-1228/`.
+
+## 120. A tesztelő visszajelzése – élesben, PR #151 (2026-12-27)
+
+| Jelzés | Ok | Javítás |
+|---|---|---|
+| Az értesítések lapja rácsúszik az oldalra, teszt közben eltűnik | a lap a fejlécen belül volt: a fejléc saját rétege az oldal elemei alá szorította, Safariban az elmosás be is zárhatta (ez utóbbi innen nem mérhető) | `Bell.tsx`: a lap `document.body`-ba kerül |
+| „Az első 2 leadásra nem sikerült”, nincs visszaigazolás | a hibaüzenet az oldal tetején jelent meg, a gomb az alján van (valószínű ok; a két hibás kérés naplóját nem láttuk) | a hiányzó mezők a gomb felett, koppintásra odaugrik; siker után „✓ Beküldve, megkaptuk” a képernyőn |
+| 0 pont | 1–10 volt | 0–10, 0 = játszhatatlan (app, Slack, adatbázis); a hiányzó pont nem lesz 0 |
+| Történet pontozása | nem volt | kapcsoló a kiosztásnál / a feladatnál; külön pont, a tesztpontba nem számít; Slackben 18. kérdés |
+| Az állapot a feladat előtt legyen | a cím után állt | állapot szerinti csoportok, a jelvény a név előtt |
+| „Túl rövid a kód” | a Meta promóciós kódja rövid (előtag + véletlen végződés), vásárláskor kell beírni | magyarázat a kulcsnál (app, Slack), és ha a levélből egyértelmű: melyik játékhoz szól (`qa-code-hint.ts`) |
+| Dani nem látja a kész tesztet | csak értesítésben és egy számként látszott | „Kész teszt – nézd át” a Ma és a Tesztelés oldal elején, névvel, ponttal |
+| Kritikus, „Átnézve” teszt az újrateszt után is zárta a kaput (UX szál találta) | a régi értékelés is számított | a beküldött újrateszt leváltja (`qa-round.ts`) |
+
+Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyokepek-hibajavitas-1227b/`. Levelet nem küld.
+
+## 119. „Nem működik a kulcs”, pontosabb témák, keresős kiosztás – élesben, PR #150 (2026-12-27)
+- Előzmény: a tesztelő képernyőképe („This isn't a valid code”), és Dani: „Nezd meg miert voltak tema nelkuli levelek” → „Igen, építsd meg a gombot és a két levéljavítást”.
+- **„Nem működik a kulcs”** (`src/lib/qa-key-broken.ts`, migráció 128): a kijelölt tesztelő jelzi az appban vagy a Slack privát kulcs-üzenetében. A kulcs „hibas”: többet senki nem kapja, a levelekből sem kerül vissza, és nem számít kapott hozzáférésnek.
+  Van másik szabad kulcs → az első csere azonnali (az automatikus kulcskiadás minden feltételével), a többi a szokásos 12 órával / jóváhagyással. Nincs → az új kulcsot kérő levél tervezete a fejlesztő levelezésébe kerül („kulcs_hibas”: csak ember küldheti);
+  ha ott már van tervezet, vagy nincs levelezés, a szöveg a feladatnál másolható. Amíg nincs új kulcs, a tesztelőt nem sürgetjük; az új kulcsnál a határidő innen legalább 3 munkanap.
+- **Pontosabb téma:** a pending `rules` és a „koszono” leírása: „hol tart az értékelés?” és „küldöm a kulcsot / buildet” → „koszono”. Pénz, szerződés, szabály nélküli kérdés, saját levelünk javítása → ember dönt. A küldés szerveroldali védelmei nem változtak.
+- **A Claude indoklása megmarad** (`send_approvals.human_reason`): Önállóság → „A Claude indoklása levelenként”. A végpontban nincs benne.
+- **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
+- Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
+
+## 124. A „háttérfolyamat gond” éles oka: nem szám a mentésben – munkaágon (2026-12-28)
+- Élesben (`/api/ingest/worker`): „Emlékeztetők, feldolgozás, napi összefoglaló”, 238 egymás utáni hibás kör, „invalid input syntax for type integer: "NaN"”.
+- **Ok (helyben ugyanazzal a hibaüzenettel előidézve):** Steam-oldal 0 értékeléssel → nincs pozitív arány → a szabályalapú üzleti értékelés pontja NaN → a mentés elszállt, a többi levelezés értékelése sem készült el. A feladat többi része (emlékeztetők, napi összefoglaló) futott.
+- **Javítás:** a hiányzó arány „nincs adat”; csak valódi szám kerül a számításba és a mentésbe; egy hibás levelezés nem állítja meg a többit; a kör részei külön futnak (`scripts/worker.ts`).
+- Migráció nincs; az elmaradt értékelések az élesítés után maguktól elkészülnek. Teszt: `tests/evaluation.test.ts`.
+
+## 123. Megszakadó / befagyó adatbázis-kapcsolat a háttérfolyamatoknál – élesben, PR #153 (2026-12-28)
+- Dani: „van egy hatterfolyamat gond azt deritsd fel es javitsd ki”. Az éles hibaszöveget a felhős munkamenet nem látta (csak belépett admin látja), ezért az éles okot csak az élesítés után, az új végpont mutatta meg: lásd 124.
+- **Helyben igazolt hibák:** (1) megszakadt kapcsolatnál az egész folyamat leállt (web és worker); (2) befagyott kapcsolatnál a lekérdezés örökre várt, a feladat újraindításig nem indult el többé („elakadt”).
+- **Javítás** (`src/lib/db.ts` `makePool`): hibafigyelő, 5 perces lekérdezés- és 60 mp-es kapcsolódási korlát; a rossz kapcsolat eldobva (a levélszinkron zárjával együtt); időkorlát a Gmail-tokenfrissítésen és a push-értesítésen.
+- **`GET /api/ingest/worker`** (csak olvasás, betöltési kulccsal): a háttérfeladatok állapota és utolsó hibája, titok nélkül – élesítés után ebből látszik az éles ok.
+- Migráció nincs. Teszt: `tests/db-connection.test.ts`, `tests/job-alerts.test.ts`.
+
+## 122. „Rád vár” személyre szólóan, téma szerint – munkaágon, még nem élesítve (2026-12-28)
+- Dani: „Mehet a Rád vár személyre szólóan”; arra, hogy mi döntse el, kinél jelenjen meg: „Téma szerint magától”.
+- **Témák** (minden levél pontosan egybe esik, az első illeszkedő számít): Szerződés és pénz · Tesztelés · Creatorok és sajtó · Futó projektek (a projekt-döntések is) · Játékbeküldések · Minden egyéb.
+- **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
+- **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
+- Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.

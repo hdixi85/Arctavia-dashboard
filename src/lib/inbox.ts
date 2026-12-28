@@ -183,11 +183,12 @@ export async function withMailLock<T>(fn: () => Promise<T>, busy: T & { busy?: b
 
 async function withSyncLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean }): Promise<T> {
   const c = await pool().connect();
+  let drop = true;   // ha a zár feloldása nem sikerült, a kapcsolatot eldobjuk – különben a zárral együtt kerülne vissza, és a szinkron csendben állna
   try {
     const got = (await c.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(717171) AS ok')).rows[0].ok;
-    if (!got) return { ...busy, busy: true };
-    try { return await fn(); } finally { await c.query('SELECT pg_advisory_unlock(717171)'); }
-  } finally { c.release(); }
+    if (!got) { drop = false; return { ...busy, busy: true }; }
+    try { return await fn(); } finally { await c.query('SELECT pg_advisory_unlock(717171)').then(() => { drop = false; }, () => undefined); }
+  } finally { c.release(drop); }
 }
 
 /** A szál összesített mezői (utolsó levél, utolsó bejövő, résztvevők) újraszámolva. */
@@ -599,11 +600,13 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   const P = await import('./publisher-score');
   const ps = await P.latestScore(id);
   const ctl = ps ? await q1<{ ps_profile: string; ps_rights_ok_at: string | null; ps_business_na: string }>(`SELECT ps_profile, ps_rights_ok_at, ps_business_na FROM mail_threads WHERE id = $1`, [id]) : null;
+  const gate = ps ? await P.gateFor(id, ps) : null;
+  const decisions = ps ? await P.decisionsFor(id) : [];
   const publisherScore = ps ? {
     // a saját (bizalmas) kalibráció és a becsült számok csak adminnak
     ...(opts.admin ? ps : P.publicScore(ps)), thresholds: await P.getThresholds(), dimsMeta: P.DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })),
-    autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: await P.gateFor(id, ps).then((g) => ({ status: g.status, items: g.items })),
-    decisions: await P.decisionsFor(id), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
+    autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: { status: gate!.status, items: gate!.items, gameId: gate!.gameId },
+    decisions, next: await (await import('./next-step')).nextStepFor(id, ps, gate!.status, decisions[0]?.decision ?? null, !!opts.admin), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
     // döntési kártya – 3. rész (USD, 30k, javaslat + 24 óra, QA, versenytársak, videó): csak admin (pénzügyi adat)
     card: opts.admin ? await (await import('./ps-proposal')).cardExtras(id) : null,
   } : null;

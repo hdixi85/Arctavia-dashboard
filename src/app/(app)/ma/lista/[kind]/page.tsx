@@ -9,21 +9,22 @@ import { DecisionCard } from '@/components/DecisionCard';
 import { StatusLine } from '@/components/StatusLine';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import { SwipeDecide } from '@/components/SwipeDecide';
-import { currentUser } from '@/lib/auth';
+import { requirePageUser } from '@/lib/auth';
 import { newGameInfo, scoutAnalysingCount } from '@/lib/new-games';
 
 export const dynamic = 'force-dynamic';
 
 /** A „Ma” egy csempéje mögötti lista – ugyanaz a lekérdezés, mint a csempe száma. */
-export default async function Page({ params }: { params: Promise<{ kind: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ kind: string }>; searchParams: Promise<{ masnal?: string }> }) {
   const { kind } = await params;
   if (!isListKind(kind)) notFound();
-  const info = LIST_INFO[kind];
+  const user = await requirePageUser();
+  const others = kind === 'dontes' && (await searchParams).masnal === '1';
+  const info = others ? { ...LIST_INFO.dontes, title: 'Másnál vár', explain: 'Ezek téma szerint más listájában vannak (Beállítások → Levelezés → „Ki mit kap?”). Ha sürgős, innen is megnyithatod és megválaszolhatod.' } : LIST_INFO[kind];
   // az első sor a levelezésből, a második (utolsó 7 nap) a felderítésből / creator-keresésből / posztnaplóból
-  const rows = (WEEK_KINDS as string[]).includes(kind) ? await weekList(kind as WeekKind) : await kpiList(kind as KpiKind);
+  const rows = (WEEK_KINDS as string[]).includes(kind) ? await weekList(kind as WeekKind) : await kpiList(kind as KpiKind, user, { others });
   // új talált játék (Dani 2026-12-25): videó, állapot és húzásos döntés – dönteni csak Admin / Csapattag tud
   const games = kind === 'ujjatek' ? await newGameInfo(rows.map((r) => r.id)) : null;
-  const user = games ? await currentUser() : null;
   const analysing = games ? await scoutAnalysingCount() : 0;
   const canDecide = user?.role === 'admin' || user?.role === 'csapattag';
   return (
@@ -60,7 +61,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
           );
           const noVideo = 'noVideo' in r && !!r.noVideo;
           const status = 'status' in r ? r.status : undefined;
-          if (r.decision) return <DecisionCard key={key} d={r.decision} title={r.title} sub={r.sub} at={r.at ? fmtShort(r.at) : null} unread={r.unread} href={r.href} media={media} noVideo={noVideo} status={status} />;
+          if (r.decision) return <DecisionCard key={key} owner={r.owner} d={r.decision} title={r.title} sub={r.sub} at={r.at ? fmtShort(r.at) : null} unread={r.unread} href={r.href} media={media} noVideo={noVideo} status={status} />;
           const body = (
             <>
               <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
@@ -69,6 +70,7 @@ export default async function Page({ params }: { params: Promise<{ kind: string 
                 {r.at && <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(r.at)}</span>}
               </div>
               {r.sub && <div className="tiny muted">{r.type === 'dontes' ? `Döntés: ${r.sub}` : r.sub}</div>}
+              {'owner' in r && r.owner && <div className="tiny"><span className="badge b-info" data-testid="row-owner">Nála vár: {r.owner}</span></div>}
               {status && <StatusLine s={status} />}
               {noVideo && <NoVideo />}
             </>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CURRENT_ROUND } from './qa-round';
 import { audit } from './audit';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
@@ -668,7 +669,7 @@ export async function qaFor(gameId: string | null) {
   const r = await q1<{ n: number; med: number | null; critical: number }>(
     `SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY x.s) AS med, count(*) FILTER (WHERE x.critical)::int AS critical
        FROM (SELECT round((r.s_gameplay + r.s_visual + r.s_technical + r.s_vr + r.s_unique + r.s_replay + r.s_commercial) / 7.0 * 10) AS s, r.critical
-               FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = $1 AND a.status IN ('submitted', 'reviewed')) x`, [gameId]);
+               FROM qa_reports r JOIN qa_assignments a ON a.id = r.assignment_id WHERE r.game_id = $1 AND ${CURRENT_ROUND}) x`, [gameId]);
   return { reports: r?.n ?? 0, scoreMedian: r?.med === null || r?.med === undefined ? null : Number(r.med), critical: r?.critical ?? 0 };
 }
 /** A játék pénzügyi számítása (3 forgatókönyv): Arctavia-profit forgatókönyvenként; hiányos / hibás bemenetnél null. */
@@ -886,7 +887,7 @@ export async function rescoreDue(limit = 10): Promise<number> {
       LIMIT $1`, [limit]);
   let n = 0;
   for (const d of due) {
-    const r = await rescore(d.id, { source: 'app', reason: 'Újraszámolva: változott a QA, a pénzügyi számítás, a beállítás, a saját adat vagy előkerült a bolti videó.' });
+    const r = await rescore(d.id, { source: 'app', reason: 'Újraszámolva: változott a teszt, a pénzügyi számítás, a beállítás, a saját adat vagy előkerült a bolti videó.' });
     if (r.changed) n++;
     // nincs változás: megjelöljük, hogy megnéztük (különben minden körben újra elővenné)
     else await q(`UPDATE publisher_scores SET rescored_at = now() WHERE id = (SELECT id FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1)`, [d.id]);
@@ -928,7 +929,7 @@ export async function gateFor(threadId: string, s: PublisherScore) {
   const allDims = DIMS.every((d) => s.dims[d.key]?.rating !== null && s.dims[d.key]?.rating !== undefined);
   const point = s.rubricVersion >= 4 ? s.scoreMin : s.complete ? s.scoreMin : null;
   const items: GateItem[] = [
-    { key: 'qa', ok: !!qa && qa.reports > 0 && qa.critical === 0, label: 'Valós emberi QA, teljes űrlappal',
+    { key: 'qa', ok: !!qa && qa.reports > 0 && qa.critical === 0, label: 'Beküldött teszt, teljes űrlappal',
       detail: !t?.game_id ? 'A levelezés nincs játék-adatlaphoz kötve.' : !qa?.reports ? 'Még nincs beküldött / átnézett teszt.' : qa.critical ? `${qa.critical} kritikus hiba.` : `${qa.reports} teszt.` },
     { key: 'benchmark', ok: !!s.facts.piac?.derived, label: 'Összehasonlító piaci adat (benchmark)', detail: s.facts.piac?.derived ? 'Hivatalos bolti adatból.' : s.facts.piac?.why || 'Nincs.' },
     { key: 'business', ok: !!s.facts.megterules?.stage || !!t?.ps_business_na, label: 'Üzleti adat vagy dokumentált „nincs adat”',
@@ -969,7 +970,7 @@ export async function decide(threadId: string, decision: Decision, reason: strin
   const g = await gateFor(threadId, s);
   const r = reason.trim();
   // V1.8 9.: a QA-kapu nem kerülhető meg; a többi hiányt indokkal felül lehet bírálni
-  if (decision === 'kell' && g.status === 'QA') throw new ConflictError('QA_GATE', 'Emberi QA nélkül (vagy kritikus hibával) nem adható elvi jóváhagyás – a QA-kapu nem kerülhető meg.');
+  if (decision === 'kell' && g.status === 'QA') throw new ConflictError('QA_GATE', 'Beküldött teszt nélkül (vagy kritikus hibával) nem adható elvi jóváhagyás – ez nem kerülhető meg.');
   if (decision === 'kell' && g.status !== 'DONTESRE_KESZ' && r.length < 5) throw new ConflictError('REASON_REQUIRED', 'A kapu nem teljes – a „Kell” döntéshez írd le az indokot (felülbírálás).');
   const against = decision === 'kell' && g.status !== 'DONTESRE_KESZ';
   // a döntés pillanatában érvényes USD-árfolyam és profit (V1.8 10.: a használt árfolyam és dátuma eltárolva)
@@ -1021,7 +1022,7 @@ export async function setBusinessNa(threadId: string, text: string, userId: stri
 }
 /** Emberi felülbírálás egy szempontra (indokkal). A minőség nem írható felül – azt csak emberi QA adja. rating = null → visszavonás. */
 export async function overrideDim(threadId: string, key: DimKey, rating: number | null, reason: string, userId: string) {
-  if (key === 'minoseg') throw new ConflictError('QA_ONLY', 'A minőségpontot csak emberi QA adja – itt nem írható felül.');
+  if (key === 'minoseg') throw new ConflictError('QA_ONLY', 'A minőségpontot csak a teszt adja – itt nem írható felül.');
   if (rating !== null && reason.trim().length < 5) throw new ConflictError('REASON_REQUIRED', 'A felülbíráláshoz írd le az indokot.');
   const last = await q1<{ overrides: Record<string, Dim['overridden'] & { rating: number }>; ai_input: unknown }>(`SELECT overrides, ai_input FROM publisher_scores WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [threadId]);
   if (!last?.ai_input) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs (új szerinti) Publisher Score.');

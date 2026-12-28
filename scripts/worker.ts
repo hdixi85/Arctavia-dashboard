@@ -233,21 +233,17 @@ async function tick() {
   } catch (e) { jobError('utánkövetés hiba', e); }
 }
 async function reminders() {
-  try {
-    const s = await storeCheckPending(5);
-    if (s) console.log(new Date().toISOString(), 'store-ellenőrzés:', s);
-    const n = await summarizePending(5);
-    if (n) console.log(new Date().toISOString(), 'összefoglaló:', n);
-    const dk = await decksPending(2);
-    if (dk) console.log(new Date().toISOString(), 'pitch deck feldolgozva:', dk);
-    const gl = await linkThreadsPending(10);
-    if (gl) console.log(new Date().toISOString(), 'játékadatbázis: szál hozzárendelve:', gl);
-    const gr = await rebuildPending(5);
-    if (gr) console.log(new Date().toISOString(), 'játékadatbázis: adatlap frissítve:', gr);
-    const ev = await evaluatePending(3);
-    if (ev) console.log(new Date().toISOString(), 'üzleti értékelés:', ev);
-    // a vezetői összefoglalót 2026-12-16 óta az oldal számolja az adatbázisból (src/lib/exec-summary.ts) – AI-hívás nem kell hozzá
-  } catch (e) { jobError('összefoglaló/store hiba', e); }
+  // mindegyik rész külön fut: ha az egyik hibázik, a többi attól még megy (2026-12-28)
+  const part = async (label: string, done: string, fn: () => Promise<unknown>) => {
+    try { const n = await fn(); if (n) console.log(new Date().toISOString(), done, n); } catch (e) { jobError(label, e); }
+  };
+  await part('store-ellenőrzés hiba', 'store-ellenőrzés:', () => storeCheckPending(5));
+  await part('levél-összefoglaló hiba', 'összefoglaló:', () => summarizePending(5));
+  await part('pitch deck hiba', 'pitch deck feldolgozva:', () => decksPending(2));
+  await part('játékadatbázis-hozzárendelés hiba', 'játékadatbázis: szál hozzárendelve:', () => linkThreadsPending(10));
+  await part('játékadatlap-frissítés hiba', 'játékadatbázis: adatlap frissítve:', () => rebuildPending(5));
+  await part('üzleti értékelés hiba', 'üzleti értékelés:', () => evaluatePending(3));
+  // a vezetői összefoglalót 2026-12-16 óta az oldal számolja az adatbázisból (src/lib/exec-summary.ts) – AI-hívás nem kell hozzá
   try {
     const t = await trackPending(10);
     const n = t.filter((x) => x.fields?.length || x.created).length;

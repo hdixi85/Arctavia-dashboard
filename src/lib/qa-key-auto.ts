@@ -84,19 +84,22 @@ export async function autoKeyHolds(): Promise<{ assignmentId: string; gameName: 
     .filter((r) => r.why);
 }
 
-/** Új javaslatok: szabad kulcs csatolása + 12 órás határidő + értesítés. */
-export async function proposeKeys(limit = 20): Promise<{ proposed: number }> {
+/** Új javaslatok: szabad kulcs csatolása + 12 órás határidő + értesítés.
+ *  „Nem működik a kulcs” (Dani 2026-12-27): az első cserekulcsnál nincs várakozás – a kiadást ehhez a tesztelőhöz már jóváhagyták; a másodiktól a szokásos 12 óra. */
+export async function proposeKeys(limit = 20, onlyAssignment: string | null = null): Promise<{ proposed: number }> {
   const s = await autoKeySettings();
   if (!s.enabled || await isStopped('workers')) return { proposed: 0 };
   const day = budapestDay(new Date());
   const rows = await q<Cand>(`${CAND_SQL}
     WHERE a.status = ANY($2) AND a.key_approved_at IS NULL AND NOT a.auto_key_blocked
-      AND NOT EXISTS (SELECT 1 FROM qa_key_proposals x WHERE x.assignment_id = a.id AND x.status IN ('nyitott', 'leallitva'))
-    ORDER BY a.created_at LIMIT $3`, [day, OPEN, limit]);
+      AND NOT EXISTS (SELECT 1 FROM qa_key_proposals x WHERE x.assignment_id = a.id AND x.status IN ('nyitott', 'leallitva')) AND ($4::uuid IS NULL OR a.id = $4)
+    ORDER BY a.created_at LIMIT $3`, [day, OPEN, limit, onlyAssignment]);
   let proposed = 0;
   const lines: string[] = [];
   for (const r of rows) {
     if (holdReason(r)) continue;
+    const kp = await q<{ status: string }>(`SELECT status FROM qa_key_problems WHERE assignment_id = $1`, [r.id]);
+    const hours = kp.length === 1 && kp[0].status === 'nyitott' ? 0 : AUTO_KEY_HOURS;
     const made = await tx(async (c) => {
       const a = (await c.query<{ status: string; key_id: string | null; key_approved_at: Date | null; auto_key_blocked: boolean; game_id: string; platform: string }>(
         `SELECT status, key_id, key_approved_at, auto_key_blocked, game_id, platform FROM qa_assignments WHERE id = $1 FOR UPDATE`, [r.id])).rows[0];
@@ -115,14 +118,14 @@ export async function proposeKeys(limit = 20): Promise<{ proposed: number }> {
         await c.query(`UPDATE qa_assignments SET key_id = $2, updated_at = now() WHERE id = $1`, [r.id, keyId]);
       }
       const ins = await c.query<{ id: string }>(`INSERT INTO qa_key_proposals (assignment_id, key_id, due_at) VALUES ($1, $2, now() + make_interval(hours => $3))
-        ON CONFLICT DO NOTHING RETURNING id`, [r.id, keyId, AUTO_KEY_HOURS]);
+        ON CONFLICT DO NOTHING RETURNING id`, [r.id, keyId, hours]);
       if (!ins.rows.length) return false;
-      await audit({ userId: null, action: 'qa_key_proposed', entityType: 'qa_assignment', entityId: r.id, details: { proposalId: ins.rows[0].id, keyId, hours: AUTO_KEY_HOURS } }, c);
+      await audit({ userId: null, action: 'qa_key_proposed', entityType: 'qa_assignment', entityId: r.id, details: { proposalId: ins.rows[0].id, keyId, hours } }, c);
       return true;
     });
-    if (made) { proposed++; lines.push(`${r.game_name} → ${r.tester_name}`); }
+    if (made) { proposed++; if (hours) lines.push(`${r.game_name} → ${r.tester_name}`); }
   }
-  if (proposed) {
+  if (lines.length) {
     await notifyAdmins(`Tesztkulcs kiadása ${AUTO_KEY_HOURS} óra múlva`,
       `${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ` és még ${lines.length - 5}` : ''}. Ha nem állítod le, ${AUTO_KEY_HOURS} óra múlva magától kiadom a tesztelőnek.`,
       '/teszteles#kulcskiadas');
@@ -138,12 +141,12 @@ export async function sourceStillFits(keyId: string): Promise<boolean> {
 }
 
 /** A lejárt javaslatok végrehajtása – minden feltétel frissen; ami közben megváltozott, „elavult”. */
-export async function executeDueKeys(limit = 20): Promise<{ released: number; stale: number; capped: number }> {
+export async function executeDueKeys(limit = 20, onlyAssignment: string | null = null): Promise<{ released: number; stale: number; capped: number }> {
   const s = await autoKeySettings();
   if (!s.enabled || await isStopped('workers')) return { released: 0, stale: 0, capped: 0 };
   const day = budapestDay(new Date());
   const due = await q<{ id: string; assignment_id: string; key_id: string | null }>(
-    `SELECT id, assignment_id, key_id FROM qa_key_proposals WHERE status = 'nyitott' AND due_at <= now() ORDER BY due_at LIMIT $1`, [limit]);
+    `SELECT id, assignment_id, key_id FROM qa_key_proposals WHERE status = 'nyitott' AND due_at <= now() AND ($2::uuid IS NULL OR assignment_id = $2) ORDER BY due_at LIMIT $1`, [limit, onlyAssignment]);
   let released = 0, stale = 0, capped = 0;
   const done: string[] = [];
   for (const p of due) {
@@ -175,7 +178,7 @@ export async function executeDueKeys(limit = 20): Promise<{ released: number; st
       stale++;
     }
   }
-  if (done.length) await notifyAdmins('Tesztkulcs kiadva (magától)', `${done.slice(0, 5).join(', ')}${done.length > 5 ? ` és még ${done.length - 5}` : ''} – ${AUTO_KEY_HOURS} órán belül senki nem állította le.`, '/teszteles#kulcskiadas');
+  if (done.length) await notifyAdmins('Tesztkulcs kiadva (magától)', `${done.slice(0, 5).join(', ')}${done.length > 5 ? ` és még ${done.length - 5}` : ''} – ${AUTO_KEY_HOURS} órán belül senki nem állította le (hibás kulcs cseréjénél nincs várakozás).`, '/teszteles#kulcskiadas');
   if (capped) await notifyAdmins('Napi kulcskiadási határ elérve', `Ma már ${s.dailyMax} kulcs ment ki magától; ${capped} javaslat holnap megy, ha nem döntesz előbb.`, '/teszteles#kulcskiadas').catch(() => {});
   return { released, stale, capped };
 }

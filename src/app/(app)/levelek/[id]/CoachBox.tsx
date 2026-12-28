@@ -53,7 +53,7 @@ export function CoachBox({ threadId, items, suggestions, history, quick, admin, 
               <div key={i.id} className="small" style={{ borderLeft: '3px solid var(--line, #ddd)', paddingLeft: 8 }} data-testid="coach-item">
                 <div className="row" style={{ gap: 6 }}><b>{i.user_name}</b>{!i.thread_id && <span className="badge b-info">közös utasítás</span>}<span className={`badge ${cls}`}>{label}</span><span className="spacer" />
                   <span className="tiny muted">{fmtDateTime(i.created_at)}</span></div>
-                <div>„{i.text}”</div>
+                {i.text.length > 400 ? <details><summary>„{i.text.slice(0, 120)}…” – teljes kérés</summary><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{i.text}</div></details> : <div>„{i.text}”</div>}
                 {i.answer && <div className="muted">↳ {i.answer}</div>}
                 {r && !r.ok && r.reason && <div className="tiny muted">Ennél a levélnél: {r.reason}</div>}
                 {r?.ok && r.version && <div className="tiny muted">Új változat: v{r.version}</div>}
@@ -90,7 +90,7 @@ export function CoachBox({ threadId, items, suggestions, history, quick, admin, 
           value={text} onChange={(e) => setText(e.target.value)} data-testid="coach-text" />
         <div className="row"><span className="tiny muted">A következő ütemezett feldolgozáskor (hétköznap 2 óránként, hétvégén naponta egyszer, 9:40-kor) készül el, vagy azonnal, ha a chatben kéred. Semmi nem megy ki jóváhagyás nélkül.</span>
           <span className="spacer" /><button className="tbtn" disabled={busy || text.trim().length < 2} onClick={() => send(text)} data-testid="coach-send">Kérés</button></div>
-      </> : <div className="tiny muted">Ehhez a levélhez most nem kérhető változtatás (lezárt vagy belső szál).</div>}
+      </> : <div className="tiny muted">Ehhez a levélhez most nem kérhető változtatás (lezárt vagy belső levelezés).</div>}
       {history.length > 1 && (
         <details className="small" data-testid="draft-history"><summary className="muted">Tervezet változatai ({history.length})</summary>
           <div className="stack" style={{ gap: 6, marginTop: 6 }}>
