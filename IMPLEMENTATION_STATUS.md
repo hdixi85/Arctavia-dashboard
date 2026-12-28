@@ -1590,7 +1590,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Csak olvasó végpont darabszámokkal, név és szöveg nélkül: `GET /api/ingest/auto-share`. A küldés szabálya nem változott.
 - Ellenőrzés: vitest 1366/1366, e2e 952/952 (`tests/auto-share.test.ts`). Kép: `kepernyokepek-hibajavitas-1227/` (kitalált adat).
 
-## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – munkaágon, még nem élesítve (2026-12-27)
+## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – élesben, PR #149 (2026-12-27)
 - Dani: „Azt is nezd at hogy van e meg gyorsito ut vagy az elnevezesek eleg vilagosak e es ha van valminteendo es tobb lepes akkor megfeleloen vegigvezet e a rendszer” → 6 pontos lista → „Mehet mind a 6”.
 - **„Következő lépés” a játékos levélnél** (`src/lib/next-step.ts`, `NextStepBox.tsx`): Teszt → Átnézés → Döntés → Asztal; mindig csak a soron következő gomb. Csak eligazít: teszt nélkül „Kell” továbbra sem adható, dönteni és az Asztalra tenni csak admin tud
   (a meglévő `lead-choice` „tovabb” útvonalon), levelet nem küld. A kapu hiányzó pontjai (teszt, pénzügyi számítás) linkek.
