@@ -197,7 +197,10 @@ describe('adatbázis', () => {
     await again();
     expect(await studioTick()).toBe(0);                      // kész, többször nem fut
     const o = await marketingOverview(NOW), row = (name: string) => o.find((x) => x.name === name)!;
-    expect(o.map((x) => x.name)).toEqual(['Zero Caliber 2 Remastered', 'Zero Caliber 2', 'A-Tech Cybernetic VR', 'Gambit!', 'Zero Caliber VR', 'Zero Caliber: Reloaded', 'Zero Caliber: Shooting Range', 'Battle Chicks', 'COVR', 'Zero Caliber: Frostbite']);
+    // a sorrend: a két ZC2, a megjelentek, a készülők; csoporton belül az ábécé az adatbázis nyelvétől függ
+    expect(o.slice(0, 2).map((x) => x.name)).toEqual(['Zero Caliber 2 Remastered', 'Zero Caliber 2']);
+    expect(o.slice(2, 7).map((x) => x.name).sort()).toEqual(['A-Tech Cybernetic VR', 'Gambit!', 'Zero Caliber VR', 'Zero Caliber: Reloaded', 'Zero Caliber: Shooting Range']);
+    expect(o.slice(7).map((x) => x.name).sort()).toEqual(['Battle Chicks', 'COVR', 'Zero Caliber: Frostbite']);
     expect(o.filter((x) => x.started || x.writing).map((x) => x.name)).toEqual(['COVR']);
     expect([row('Zero Caliber VR').gameId, row('A-Tech Cybernetic VR').gameId, row('Zero Caliber: Frostbite').gameId, row('Battle Chicks').gameId, row('COVR').gameId]).toEqual([old, comp, found, mail, covr]);
     expect(row('Gambit!').platforms.sort()).toEqual(['PC VR', 'Quest']);
