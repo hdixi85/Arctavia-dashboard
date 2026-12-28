@@ -80,7 +80,6 @@ export class GmailProvider implements MailProvider {
     const r = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, refresh_token: c.refreshToken, grant_type: 'refresh_token' }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!r.ok) throw new ProviderSendError(`OAuth tokenfrissítés sikertelen (${r.status}).`);
     const j = (await r.json()) as { access_token: string; expires_in: number };

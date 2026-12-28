@@ -183,12 +183,11 @@ export async function withMailLock<T>(fn: () => Promise<T>, busy: T & { busy?: b
 
 async function withSyncLock<T>(fn: () => Promise<T>, busy: T & { busy?: boolean }): Promise<T> {
   const c = await pool().connect();
-  let drop = true;   // ha a zár feloldása nem sikerült, a kapcsolatot eldobjuk – különben a zárral együtt kerülne vissza, és a szinkron csendben állna
   try {
     const got = (await c.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(717171) AS ok')).rows[0].ok;
-    if (!got) { drop = false; return { ...busy, busy: true }; }
-    try { return await fn(); } finally { await c.query('SELECT pg_advisory_unlock(717171)').then(() => { drop = false; }, () => undefined); }
-  } finally { c.release(drop); }
+    if (!got) return { ...busy, busy: true };
+    try { return await fn(); } finally { await c.query('SELECT pg_advisory_unlock(717171)'); }
+  } finally { c.release(); }
 }
 
 /** A szál összesített mezői (utolsó levél, utolsó bejövő, résztvevők) újraszámolva. */
