@@ -121,8 +121,8 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
           {canDecide && s.decision && <button type="button" className="pbtn" disabled={busy} onClick={() => decide(null)} data-testid="scout-reset">Visszavonás</button>}
         </div>
       )}
-      {canOutreach && s.outreach && (
-        <div data-testid="dev-outreach-state"><OutreachSteps gameId={gameId} status={s.outreach.status} autoAt={s.outreach.autoAt} /></div>
+      {canDecide && s.outreach && (
+        <div data-testid="dev-outreach-state"><OutreachSteps gameId={gameId} status={s.outreach.status} autoAt={s.outreach.autoAt} link={canOutreach} /></div>
       )}
       {msg && <div className="tiny" role="status" data-testid="scout-msg">{msg}</div>}
     </div>
@@ -201,7 +201,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
                 </div>
               )}
               {/* a megkeresésnél a lépéssor mondja meg, hol tartunk (a „még nem kerestük” ott már nem igaz) */}
-              {!g.scout?.outreach && <div className="p-line" data-testid="game-card-where">
+              {!(canDecide && g.scout?.outreach) && <div className="p-line" data-testid="game-card-where">
                 <b>Hol tartunk:</b> {g.stageLabel}{g.ballLabel && g.ballLabel !== '—' ? ` · ${g.ballLabel}` : ''}
                 {g.nextStep ? ` · Következő lépés: ${g.nextStep}` : g.mail?.waitingFor ? ` · Mire várunk: ${g.mail.waitingFor}` : ''}
               </div>}
