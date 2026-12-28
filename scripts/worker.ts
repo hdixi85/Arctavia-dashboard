@@ -30,7 +30,7 @@ import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
-import { rescoreScoutDue } from '../src/lib/scout-vr';
+import { rescoreScoutDue, upgradeOldScoutScores } from '../src/lib/scout-vr';
 import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
@@ -160,6 +160,11 @@ async function tick() {
     const n = await rescoreDue(10) + await rescoreScoutDue(10);
     if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
   } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
+  try {
+    // talált játékok régi pontjainak frissítése Claude nélkül (Dani 2026-12-28): körönként 3, a Steam terhelését kímélve
+    const up = await upgradeOldScoutScores(3);
+    if (up.upgraded || up.toClaude) console.log(new Date().toISOString(), 'talált játékok régi pontjai:', JSON.stringify(up));
+  } catch (e) { jobError('régi pontok frissítése hiba', e); }
   try {
     // Végső kapu – 3. rész (Dani 2026-12-21): döntési javaslat (USD, 30 000 USD ±10%), értesítés; 24 óra után magától csak „Nem kell” / „További adat”,
     // és csak ha nincs „te döntesz” ok (Kell, prémium, határon, ismeretlen profit, szerződés / NDA / pénz). Levelet nem küld.

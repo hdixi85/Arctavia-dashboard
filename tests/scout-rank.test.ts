@@ -58,11 +58,14 @@ describe('a várakozók sorrendje az adatbázisból', () => {
         VALUES ($1, lower($1), 'vr', 'scout', 'felderitve', $2, 'vr_only', $3, $4, now() - make_interval(days => $5)) RETURNING id`,
       [name, o.platforms ?? ['Quest'], JSON.stringify({ key: name, at: '2026-12-20', verdict: 'bizonytalan', reason: '', similar: [], ...(o.store as object ?? { items: [] }) }), o.pub ? JSON.stringify(o.pub) : null, o.ageDays ?? 1]))!.id;
     };
+    // videó nélkül félretéve (Dani 2026-12-28) – a sorrend próbájához mindegyiknek van videólinkje, a „Videotlan”-nak nincs
     await add('Gyenge', { pub: pub({}), ageDays: 0 });
     await add('Hianyos', { ageDays: 1 });
     await add('Eros', { store: steam({ comingSoon: true }), pub: pub({ flags: ['sajat'], likelyNone: true }), ageDays: 5 });
     await add('Jelolt', { pub: pub({}), ageDays: 9 });
     await decideScout(id.Jelolt, 'erdekel', uid);
+    for (const g of ['Gyenge', 'Hianyos', 'Eros']) await q(`INSERT INTO game_links (game_id, kind, url, norm_url, source_type) VALUES ($1, 'trailer', $2, $2, 'kezi')`, [id[g], `https://www.youtube.com/watch?v=${g.toLowerCase().padEnd(11, 'x')}`]);
+    await add('Videotlan', { store: steam({ comingSoon: true }), ageDays: 2 });
   }, 30000);
   afterAll(closePool);
 
@@ -74,6 +77,19 @@ describe('a várakozók sorrendje az adatbázisból', () => {
     expect(p.open).toBe(all.length);
     expect(Object.values(p.queue).reduce((a, b) => a + b, 0)).toBe(p.open);
     expect(p.queue).toMatchObject({ erdekel: 1, gyenge: 1 });
+    expect(p.aside).toBe(1);
+  });
+  it('videó nélkül félretéve; az „Érdekel” videó nélkül is marad; ha lesz trailer, magától visszakerül a sorba', async () => {
+    const inQueue = async () => (await scoutToScore(500)).some((g) => g.name === 'Videotlan');
+    expect(await inQueue()).toBe(false);
+    await decideScout(id.Videotlan, 'erdekel', uid);
+    expect(await inQueue()).toBe(true);
+    await decideScout(id.Videotlan, null, uid);
+    expect(await inQueue()).toBe(false);
+    await q(`UPDATE games SET trailer = $2, trailer_at = now() WHERE id = $1`, [id.Videotlan, JSON.stringify({ store: 'steam', mp4: 'https://video.example/minta.mp4', hls: null, poster: null, page: 'https://store.steampowered.com/app/1/' })]);
+    expect(await inQueue()).toBe(true);
+    expect((await scoutPending()).aside).toBe(0);
+    await q(`UPDATE games SET deleted_at = now() WHERE id = $1`, [id.Videotlan]);
   });
   it('a pontot, a küszöböt és a döntést nem érinti', async () => {
     const before = await q(`SELECT id, scout_decision, stage FROM games ORDER BY id`);

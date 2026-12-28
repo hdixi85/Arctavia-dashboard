@@ -7,12 +7,14 @@ import { ConflictError } from './errors';
 import { storeLinesOf } from './evaluation';
 import { addEvent, SCOUT_BASE_SQL } from './games';
 import { excludedPeers } from './ps-peers';
-import { CHAT_INPUT_VERSION, peersFeedback, DIMS, rescoreGame, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
+import { CHAT_INPUT_VERSION, LEGACY_INPUT_VERSION, peersFeedback, DIMS, rescoreGame, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
+import { gameHasVideo } from './ps-proof';
 import { scoutScreen, type ScoutScreen } from './scout-filter';
 import { quoteFound } from './tracking';
 import type { PubCheck } from './release-watch-util';
 import { RANK_ORDER, scoutRank, type RankGroup } from './scout-rank';
+import type { GameTrailer } from './game-cards';
 import type { StoreCheck } from './inbox';
 import type { MetaCheck } from './market/meta-page';
 import { BLOCKED_HOSTS, pageText, quoteAtUrl, safeUrl } from './web-verify';
@@ -112,35 +114,38 @@ export async function scoutContextFor(gameId: string): Promise<{ context: string
  * (scout-rank.ts) – „Érdekel” → erős → közepes → gyenge; a csoporton belül előbb a még pont nélküliek. Minden játék sorra kerül, a gyenge csak később.
  */
 export async function scoutToScore(limit = 8): Promise<ScoutRow[]> {
-  const ids = await scoutDueIds();
+  const { due: ids } = await scoutDueIds();
   const out: ScoutRow[] = [];
   for (const { id } of ids.slice(0, limit)) { const r = await scoutRow(id); if (r) out.push(r); }
   return out;
 }
-async function scoutDueIds(): Promise<{ id: string; group: RankGroup }[]> {
+async function scoutDueIds(): Promise<{ due: { id: string; group: RankGroup }[]; aside: number }> {
   const rows = await q<{ id: string; skey: string | null; sat: string | null; links: string[]; last_basis: string | null; last_rubric: number | null; has_profile: boolean; need_peers: boolean; mstat: string | null;
-    scout_decision: string | null; created_at: string; platforms: string[]; developer: string; publisher: string; store_check: StoreCheck | null; publisher_check: PubCheck | null; has_trailer: boolean;
+    trailer: GameTrailer | null; video_links: string[] | null; scout_decision: string | null; created_at: string; platforms: string[]; developer: string; publisher: string; store_check: StoreCheck | null; publisher_check: PubCheck | null; has_trailer: boolean;
     lead_views: number | null; last_scout: { shown?: number; missingShown?: number } | null }>(
     `SELECT g.id, g.store_check->>'key' AS skey, g.store_check->>'at' AS sat, g.scout_profile IS NOT NULL AS has_profile,
         CASE WHEN g.meta_check->>'ok' = 'true' THEN g.meta_check->>'status' END AS mstat,
         coalesce((SELECT array_agg(l.url ORDER BY l.url) FROM game_links l WHERE l.game_id = g.id), '{}') AS links,
         ls.basis_key AS last_basis, ls.rubric_version AS last_rubric, ls.scout AS last_scout,
-        g.scout_decision, g.created_at, g.platforms, g.developer, g.publisher, g.store_check, g.publisher_check, g.trailer IS NOT NULL AS has_trailer,
+        g.scout_decision, g.created_at, g.platforms, g.developer, g.publisher, g.store_check, g.publisher_check, g.trailer IS NOT NULL AS has_trailer, g.trailer,
+        (SELECT array_agg(l.url) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS video_links,
         (SELECT max(p.views)::float8 FROM project_leads p WHERE p.game_id = g.id AND p.status = 'jatek') AS lead_views,
         EXISTS (SELECT 1 FROM ps_peer_exclusions e WHERE e.game_id = g.id AND e.created_at > ls.created_at) AS need_peers
        FROM games g LEFT JOIN LATERAL (SELECT basis_key, rubric_version, created_at, facts->'scout' AS scout FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) ls ON true
       WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
         AND (g.store_check IS NOT NULL OR EXISTS (SELECT 1 FROM game_links l2 WHERE l2.game_id = g.id))
       ORDER BY g.created_at DESC, g.id`);
-  const due = rows.filter((r) => !r.has_profile || r.need_peers || r.last_rubric !== RUBRIC_VERSION
+  const stale = rows.filter((r) => !r.has_profile || r.need_peers || r.last_rubric !== RUBRIC_VERSION
     || r.last_basis !== scoutBasis({ store_check: r.skey === null && r.sat === null ? null : { key: r.skey ?? '', at: r.sat ?? '' }, links: r.links,
       meta_check: r.mstat ? { ok: true, status: r.mstat } : null }));
+  // videó nélkül az első szűrésen nem mehet át: félretéve, amíg nincs videója (Dani 2026-12-28); amit ember „Érdekel”-nek jelölt, az marad a sorban
+  const due = stale.filter((r) => r.scout_decision === 'erdekel' || gameHasVideo({ store_check: r.store_check, trailer: r.trailer, links: r.video_links }));
   const now = new Date();
-  return due.map((r) => ({ id: r.id, scored: r.last_basis !== null, ...scoutRank({ decision: r.scout_decision, createdAt: r.created_at, platforms: r.platforms ?? [], developer: r.developer ?? '', publisher: r.publisher ?? '',
+  return { aside: stale.length - due.length, due: due.map((r) => ({ id: r.id, scored: r.last_basis !== null, ...scoutRank({ decision: r.scout_decision, createdAt: r.created_at, platforms: r.platforms ?? [], developer: r.developer ?? '', publisher: r.publisher ?? '',
     store: r.store_check, metaStatus: r.mstat, pub: r.publisher_check, hasTrailer: r.has_trailer, leadViews: r.lead_views, last: r.last_scout, recommend: SCOUT_RECOMMEND }, now) }))
     // a rendezés stabil: azonos rangnál marad a legújabb elöl
     .sort((a, b) => RANK_ORDER[a.group] - RANK_ORDER[b.group] || Number(a.scored) - Number(b.scored) || b.points - a.points)
-    .map(({ id, group }) => ({ id, group }));
+    .map(({ id, group }) => ({ id, group })) };
 }
 
 export async function scoutForChat() {
@@ -152,7 +157,7 @@ export async function scoutForChat() {
       note: 'Dani 2026-12-25: a talált játék csak akkor kerül az alapnézetbe, ha átmegy a levelekkel közös első szűrésen (arányos pont, a szükséges adatok legalább fele ismert, VR-határ). A többi „Még elemzés alatt” marad. A válaszban a screen / screenText mutatja az eredményt: ha „kevés a nyilvános adat”, a hiányzó részpontokhoz keress idézhető forrást; pontot forrás nélkül ne adj. Döntést („Érdekel” / „Nem érdekel”) soha ne állíts.' },
     games: await Promise.all(todo.map(async (g) => { const ex = [...await excludedPeers(null, g.id)];
       return { gameId: g.id, name: g.name, basisKey: scoutBasis(g), context: contextOf(g), links: g.links, ...(ex.length ? { excludedPeers: ex } : {}) }; })),
-    remaining: (await scoutDueIds()).length,
+    remaining: (await scoutDueIds()).due.length,
     blockedHosts: BLOCKED_HOSTS,
     howTo: [
       'Felderített VR-játékok (levelezés nélkül): Quest-játékok, valamint a megjelent / Early Access figyelés játékai (ezek Steam-only VR-játékok is lehetnek – ott a Quest-változat nem kell). Mindegyikhez: (1) Publisher Score ugyanúgy, mint a /api/ingest/scores-nál (dims, subs, platforms, developer, devGames, peers, market, claims, pros, risks) – a te idézeteid a context <data> részéből vagy a sources-ban megadott oldalakról számítanak; amire nincs nyilvános adat, azt hagyd értékeletlenül (ne becsüld); (2) profile: ki fejleszti, ki adja ki.',
@@ -262,6 +267,27 @@ export async function rescoreScoutDue(limit = 10): Promise<number> {
   return n;
 }
 
+/**
+ * A 6-osnál régebbi (részpontos) szabállyal pontozott talált játékok frissítése Claude nélkül (Dani 2026-12-28, 5. tétel): a hasonló játékokat a boltból kérdezi le,
+ * ezért körönként kevés fér bele. Amit így nem lehet jól kiszámolni (rescoreGame), az a Claude sorában marad; mindegyiket egyszer nézzük meg (rescored_at).
+ */
+export async function upgradeOldScoutScores(limit = 3): Promise<{ upgraded: number; toClaude: number }> {
+  const due = await q<{ id: string; sid: string }>(`SELECT g.id, s.id AS sid FROM games g
+      JOIN LATERAL (SELECT id, rubric_version, ai_input IS NOT NULL AS has_input, created_at, rescored_at FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) s ON s.has_input
+      WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
+        AND s.rubric_version >= ${LEGACY_INPUT_VERSION} AND s.rubric_version < ${CHAT_INPUT_VERSION} AND s.rescored_at IS NULL
+      ORDER BY s.created_at DESC LIMIT $1`, [limit]);
+  let upgraded = 0;
+  for (const d of due) {
+    // előbb megjelöljük: ha egy játék hibára fut, ne ez álljon minden kör elején
+    await q(`UPDATE publisher_scores SET rescored_at = now() WHERE id = $1`, [d.sid]);
+    const row = await scoutRow(d.id);
+    const r = row ? await rescoreGame(d.id, storeTextOf(row), scoutBasis(row), 'Újraszámolva a mostani szabállyal, friss bolti adatból.', { legacy: true }) : null;
+    if (r?.changed) { await saveScoutPoints(r.id, r.dims); upgraded++; }
+  }
+  return { upgraded, toClaude: due.length - upgraded };
+}
+
 export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: string) {
   const input = ScoutIngest.parse(raw);
   const results: { gameId: string; ok: boolean; reason?: string; scout?: string; screen?: ScoutScreen['state']; screenText?: string; dropped?: number; profileDropped?: number; peersUsed?: number; peersNeeded?: number; peersSkipped?: string[] }[] = [];
@@ -343,11 +369,11 @@ export async function scoutWindowOpen(now = new Date()): Promise<boolean> {
 }
 
 /** Hány játék vár pontozásra / kutatásra (a pending csak a megengedett időben adja át – scoutWindowOpen). */
-export async function scoutPending(): Promise<{ open: number; queue: Record<RankGroup, number> }> {
-  const due = await scoutDueIds();
+export async function scoutPending(): Promise<{ open: number; queue: Record<RankGroup, number>; aside: number }> {
+  const { due, aside } = await scoutDueIds();
   const queue: Record<RankGroup, number> = { erdekel: 0, eros: 0, kozepes: 0, gyenge: 0 };
   for (const d of due) queue[d.group]++;
-  return { open: due.length, queue };
+  return { open: due.length, queue, aside };
 }
 
 export type { ScoutPoints };

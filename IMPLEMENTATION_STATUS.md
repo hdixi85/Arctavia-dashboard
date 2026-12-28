@@ -1672,3 +1672,13 @@ Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leír
 - `.github/workflows/uptime.yml`: 2 óránként kívülről; `src/lib/web-watch.ts`: a worker 5 percenként nézi az oldalt, két hiba után értesíti az adminokat.
 - `npm run backup:check` (`src/lib/backup-check.ts`): a mentésből készült külön adatbázis összevetése az élessel; mindkettőn csak olvas, az éles címét nem fogadja el.
 - Tesztek: `tests/ops-watch.test.ts`. Fizetős próbafelület nem készült (Dani döntése szerint ráér).
+
+## 126. Talált játékok sora rövidebb, Claude nélkül – munkaágon (2026-12-28)
+
+Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Élesben mérve (2026-12-28): 519 játék vár, ebből 364-nek régi (4-es / 5-ös) szabály szerinti pontja van.
+
+- **Régi pontok** (`upgradeOldScoutScores` a `scout-vr.ts`-ben, worker, körönként 3): a Claude mentett válaszaiból és friss bolti adatból az app számol újra. Csak akkor írja felül, ha megvan a 3 hasonló játék,
+  minden korábban igazolt adat megmarad, és a Claude idézetei a mostani bolti adatban is benne vannak; különben a játék a Claude sorában marad. Mindegyiket egyszer nézi meg.
+- **Videó nélküli játékok félretéve** (`gameHasVideo` a `ps-proof.ts`-ben): videó nélkül az első szűrésen úgysem mehetnek át (Dani 2026-12-26). Nem tűnnek el; ha lesz videójuk, vagy ember „Érdekel”-nek jelöli őket, sorra kerülnek.
+  A kártyán: „Nincs videó a játékról – félretéve…”; a pendingben `scoutGames.noVideoAside`.
+- Hány játékot vesz ki ténylegesen a sorból, az csak élesítés után mérhető.
