@@ -480,8 +480,8 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
  */
 export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv')
   AND ('Quest' = ANY(g.platforms) OR g.release_watch IS NOT NULL OR (g.origin = 'scout' AND EXISTS (SELECT 1 FROM project_leads pl0 WHERE pl0.game_id = g.id AND pl0.status = 'jatek')))
-  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
-/** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
+  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id) AND NOT EXISTS (SELECT 1 FROM marketing_profiles mp0 WHERE mp0.game_id = g.id)`;
+/** (A saját, marketinglistán lévő játékunk nem talált játék.) Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
 /** atment: nyitott és átment a szűrőn (alapnézet); elemzes: nyitott, de (még) nem ment át – a kettő együtt a nyitott (Dani 2026-12-25). */
 export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'nagy' | 'osszes';

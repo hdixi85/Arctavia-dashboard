@@ -10,6 +10,7 @@ import { fmtDateTime } from '@/lib/time';
 
 export const dynamic = 'force-dynamic';
 
+const STATE: Record<string, string> = { megjelent: 'Megjelent', hamarosan: 'Készül' };
 /** Heti marketingcsomag (V1.8 12.): játékonként mi a teendő. Az app semmit nem publikál – ember hagyja jóvá és ember teszi ki. Admin és Csapattag. */
 export default async function Page() {
   const u = await requireArea('levelek');
@@ -24,6 +25,7 @@ export default async function Page() {
           <div key={r.gameId} className="card stack" style={{ gap: 8 }} data-testid="mk-game" data-started={r.started}>
             <Link href={`/marketing/${r.gameId}`} className="stack" style={{ textDecoration: 'none', color: 'inherit', gap: 6 }} data-testid="mk-game-open">
               <div className="row"><b>{r.name}</b><span className="spacer" /><span className={`badge ${r.status === 'aktiv' ? 'b-ok' : r.started ? 'b-warn' : ''}`}>{r.started ? PROFILE_STATUS_LABEL[r.status] : 'Nem indult'}</span></div>
+              {(r.platforms.length > 0 || STATE[r.state]) && <div className="tiny muted" data-testid="mk-game-where">{[STATE[r.state], r.platforms.join(', ')].filter(Boolean).join(' · ')}</div>}
               {r.started && <div className="row small" style={{ gap: 10 }}>
                 {r.due > 0 && <span className="b-bad"><b>{r.due}</b> posztot most ki kell tenni</span>}
                 {r.waiting > 0 && <span className="b-warn"><b>{r.waiting}</b> poszt jóváhagyásra vár</span>}

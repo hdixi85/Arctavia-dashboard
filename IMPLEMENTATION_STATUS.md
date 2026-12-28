@@ -1785,9 +1785,11 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.
 
 ## 138. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
-- Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”.
-- Migráció 135: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi a négy játékot a hivatalos Steam-oldalról (fejlesztő = kiadó = XREAL Games, a Steamen ellenőrizve). Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
+- Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
+- Tíz játék, a bolti azonosítók ellenőrizve (Steam hivatalos adat, Quest: vrdb.app; fejlesztő vagy kiadó XREAL Games / Arctavia Interactive): Zero Caliber 2 Remastered (PC VR, PS VR), Zero Caliber 2 (Quest), Zero Caliber VR (PC VR), Zero Caliber: Reloaded (Quest, PS VR), Gambit! (Quest, PC VR), A-Tech Cybernetic VR (PC VR, PS VR), Zero Caliber: Shooting Range (Quest, ingyenes); készül: COVR, Zero Caliber: Frostbite, Battle Chicks.
+- **Eltérés Dani listájától, rákérdezve:** „zero caliber 2 (pc vr)” – a boltokban a Zero Caliber 2 csak Questen, PC-n és PS VR2-n a Remastered van fent → a listában Quest. A PS VR-jelölés Dani közlése; a vrdb.app a Zero Caliber VR-t is mutatja PS VR-on.
+- Migráció 135: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi őket. Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
+- Csak Questen lévő játéknál a leírás, műfaj, állapot a Meta-oldal másolatából jön (`questStorePage`), a felület ezt kiírja.
 - Semmi nem indul magától: elindításig a Claude nem kap feladatot, és a Játékfigyelőbe sem kerül a játék. „Marketing indítása” csak admin; a jogot és az aktiválást is ember kapcsolja.
-- Meglévő adatlapot nem dupláz (Steam-azonosító, vagy pontosan azonos nevű saját adatlap); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint.
-- Nem ellenőrzött: csak Questen megjelent saját cím (Dani mondja meg, ha van).
-- Teszt: `tests/marketing-plan.test.ts` (2 új eset), e2e.
+- Meglévő adatlapot nem dupláz (bolti azonosító, vagy pontosan azonos nevű saját adatlap; két adatlapnál összevonási javaslat); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint. A listán lévő saját játék nem „talált” játék (nem pontozzuk, nem keressük meg).
+- Teszt: `tests/marketing-plan.test.ts` (2 eset), e2e.

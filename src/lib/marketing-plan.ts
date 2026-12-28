@@ -14,9 +14,9 @@ import { q, q1, tx, type Tx } from './db';
 import { ConflictError } from './errors';
 import { type FeaturedVideo, storeTrailer, videoFromUrl } from './featured';
 import type { GameTrailer } from './game-cards';
-import { addLink, createGame, findGameByLink } from './games';
+import { addLink, createGame, findGameByLink, suggestMerge } from './games';
 import { normName } from './games/util';
-import { steamAnnouncements, steamAppIdFromUrl, steamData } from './market/sources';
+import { questStorePage, steamAnnouncements, steamAppIdFromUrl, steamData } from './market/sources';
 import {
   activationMissing, CHANNELS, type Channel, CHANNEL_LABEL, CHANNEL_RULES, type CheckCtx, type Claim, cleanHashtag, composePost, EVENT_KINDS, type EventKind, GOALS, GOAL_LABEL, type Goal,
   itemProblems, type ItemStatus, packageProblems, type PackageStatus, type Problem, type ProfileStatus, trackedLink, unsourced,
@@ -81,10 +81,10 @@ export async function mustProfile(gameId: string, c?: Tx) {
   return p;
 }
 
-/** A hivatalos Steam-oldal adatai (leírás, műfaj, hírek címe) + a bolti trailer mint anyag. A bolt hibájánál a régi adat marad. */
+/** A bolti oldal adatai (leírás, műfaj, hírek címe) + a bolti trailer mint anyag: a hivatalos Steam-oldal, csak Questen lévő játéknál a Meta-oldal másolata (vrdb.app). A bolt hibájánál a régi adat marad. */
 export async function refreshStoreFacts(gameId: string): Promise<boolean> {
   const l = await q1<{ external_id: string }>(`SELECT external_id FROM game_links WHERE game_id = $1 AND kind = 'steam' AND external_id ~ '^[0-9]+$' ORDER BY created_at LIMIT 1`, [gameId]);
-  if (!l) return false;
+  if (!l) return refreshQuestFacts(gameId);
   const appId = Number(l.external_id);
   const { data } = await steamData(appId, null);
   if (!data) return false;
@@ -97,6 +97,15 @@ export async function refreshStoreFacts(gameId: string): Promise<boolean> {
   if (t && url) await q(`INSERT INTO marketing_assets (game_id, kind, title, url, note, source, media) SELECT $1, 'video', 'Steam-trailer', $2, 'A hivatalos bolti oldalról. A posztoláshoz az eredeti videófájl kell.', 'steam', $3
       WHERE NOT EXISTS (SELECT 1 FROM marketing_assets WHERE game_id = $1 AND url = $2) ON CONFLICT DO NOTHING`,
     [gameId, url.split('?')[0], JSON.stringify({ store: 'steam', ...t, page: data.url })]);
+  return true;
+}
+
+async function refreshQuestFacts(gameId: string): Promise<boolean> {
+  const l = await q1<{ external_id: string }>(`SELECT external_id FROM game_links WHERE game_id = $1 AND kind = 'quest' AND external_id ~ '^[0-9]+$' ORDER BY created_at LIMIT 1`, [gameId]);
+  const d = l ? await questStorePage(l.external_id) : null;
+  if (!d) return false;
+  const facts: StoreFacts = { url: d.url, name: d.name, description: d.description, genres: d.genres, releaseText: d.releaseText, comingSoon: d.comingSoon, news: [] };
+  await q(`UPDATE marketing_profiles SET store_facts = $2, store_facts_at = now() WHERE game_id = $1`, [gameId, JSON.stringify(facts)]);
   return true;
 }
 
@@ -145,21 +154,41 @@ export async function pilotTick(): Promise<boolean> {
   await q(`UPDATE app_settings SET value = value || '{"done": true}'::jsonb, updated_at = now() WHERE key = 'marketing.pilot'`);
   return true;
 }
-type StudioApp = { id: number; name: string; sort?: number; done?: boolean };
-/** A saját játék adatlapja: a Steam-azonosító szerint, vagy a pontosan azonos nevű saját (kézi / CSV) adatlap, amelynek még nincs Steam-linkje. „mas”: nem egyértelmű (más nevű / törölt adatlapon van az azonosító, vagy több azonos nevű adatlap van) → ember nézi meg. */
+type StudioApp = { name: string; steam?: number; quest?: string; platforms: string[]; sort: number; pitch?: boolean; done?: boolean; gameId?: string };
+const STORE = (m: string) => new ConflictError('STORE', m);
+/**
+ * A saját játék adatlapja: a bolti azonosító szerint, vagy a pontosan azonos nevű saját adatlap, amelynek még nincs ilyen bolti linkje; ha nincs, új a bolti oldalból.
+ * „mas”: nem egyértelmű (az azonosító más nevű / törölt adatlapon van, vagy több azonos nevű adatlap van) → ember nézi meg.
+ */
 async function ownGame(a: StudioApp): Promise<string | 'mas'> {
-  const url = `https://store.steampowered.com/app/${a.id}/`, name = normName(a.name);
-  const linked = await findGameByLink(url);
-  if (linked) {
+  const urls = [a.steam && `https://store.steampowered.com/app/${a.steam}/`, a.quest && `https://www.meta.com/experiences/${a.quest}/`].filter((x): x is string => !!x), name = normName(a.name);
+  let id: string | null = null;
+  for (const u of urls) {
+    const linked = await findGameByLink(u);
+    if (!linked || linked === id) continue;
     const g = await q1<{ norm_name: string; deleted: boolean }>(`SELECT norm_name, deleted_at IS NOT NULL AS deleted FROM games WHERE id = $1`, [linked]);
     if (!g || g.deleted || !(g.norm_name.includes(name) || name.includes(g.norm_name))) return 'mas';
-    await q(`UPDATE games SET origin = 'kezi' WHERE id = $1 AND origin = 'versenytars'`, [linked]);   // a saját játékunk nem versenytárs
-    return linked;
+    if (id) await suggestMerge(id, linked, 'Ugyanaz a saját játékunk két boltban (Steam és Meta Quest).');
+    id ??= linked;
   }
-  const same = await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.norm_name = $1 AND g.origin IN ('kezi', 'csv') AND g.merged_into IS NULL AND g.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind = 'steam')`, [name]);
-  if (same.length > 1) return 'mas';
-  if (same.length === 1) { await addLink(same[0].id, url, { sourceType: 'kezi' }); return same[0].id; }
-  return steamGame(a.id);
+  // ugyanilyen nevű adatlap bolti link nélkül (kézzel, CSV-ből; ahol a lista engedi, levélből)
+  const same = (await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.norm_name = $1 AND g.origin = ANY($2) AND g.merged_into IS NULL AND g.deleted_at IS NULL AND ($3::uuid IS NULL OR g.id <> $3)
+      AND NOT EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind IN ('steam', 'quest'))`, [name, a.pitch ? ['kezi', 'csv', 'pitch'] : ['kezi', 'csv'], id])).map((x) => x.id);
+  if (id) for (const o of same) await suggestMerge(id, o, 'Azonos nevű saját játékunk két adatlapon.');
+  else if (same.length > 1) return 'mas';
+  id ??= same[0] ?? null;
+  if (!id && a.steam) id = await steamGame(a.steam);
+  if (!id) {
+    const d = await questStorePage(a.quest!);
+    if (!d) throw STORE('A vrdb.app most nem adott adatot.');
+    if (normName(d.name) !== name) return 'mas';
+    id = await createGame({ name: a.name, origin: 'kezi', developer: d.developer, publisher: d.publisher, platforms: a.platforms, vr: true, genre: d.genres.slice(0, 3).join(', '), releaseState: d.comingSoon ? 'hamarosan' : 'megjelent', stage: 'aktiv_egyuttmukodes' });
+  }
+  for (const u of urls) await addLink(id, u, { sourceType: 'kezi' });
+  // a saját játékunk nem versenytárs és nem „talált” játék → nem kerül a Kereső pontozásába és megkeresésébe
+  await q(`UPDATE games SET platforms = platforms || ARRAY(SELECT x FROM unnest($2::text[]) x WHERE x <> ALL(platforms)), platform_group = 'vr', stage = CASE WHEN stage = 'felderitve' THEN 'aktiv_egyuttmukodes' ELSE stage END,
+      origin = CASE WHEN origin IN ('versenytars', 'scout') THEN 'kezi' ELSE origin END, updated_at = now() WHERE id = $1`, [id, a.platforms]);
+  return id;
 }
 /** A stúdió saját játékainak egyszeri felvétele a Heti csomag listájába (migráció 135). Egyik sem indul el magától; a meglévő profil nem változik. Hibánál óránként próbálja újra a hiányzókat. */
 export async function studioTick(): Promise<number> {
@@ -170,11 +199,13 @@ export async function studioTick(): Promise<number> {
   let added = 0;
   for (const a of apps.filter((x) => !x.done)) {
     try {
-      const id = await ownGame(a);
+      let id = await ownGame(a);
+      if (apps.some((x) => x !== a && x.gameId === id)) id = 'mas';      // két külön játékunk (pl. Zero Caliber 2 és a Remastered) nem lehet ugyanaz az adatlap
       if (id === 'mas') await notify(null, `Nem vettem fel a marketingbe: ${a.name}`, 'Nem egyértelmű, melyik az adatlapja (más nevű, törölt vagy több azonos nevű játék). Nézd meg a Játékoknál, utána a „+ Játék felvétele” gombbal felveheted.', '/marketing');
       else {
         if (await createProfile(id, null, { started: false, sort: a.sort })) added++;
-        else if (a.sort) await q(`UPDATE marketing_profiles SET sort = $2 WHERE game_id = $1`, [id, a.sort]);
+        else await q(`UPDATE marketing_profiles SET sort = $2 WHERE game_id = $1`, [id, a.sort]);
+        a.gameId = id;
       }
       a.done = true;
     } catch (e) { if (!(e instanceof ConflictError)) throw e; }
@@ -513,10 +544,10 @@ export async function gameMarketing(gameId: string, now = new Date()): Promise<G
   return { profile, events, assets: assets.filter((a) => !a.archived_at).map((a) => ({ ...a, video: videoOf(a) })), packages, missing: activationMissing(profile), weeks: { this: weekOf(now), next: weekOf(now, 1) } };
 }
 
-export type MarketingOverviewRow = { gameId: string; name: string; status: ProfileStatus; owner: string | null; waiting: number; due: number; writing: number; missed: number; nextAt: string | null; nextChannel: Channel | null; started: boolean; missing: string[] };
+export type MarketingOverviewRow = { gameId: string; name: string; status: ProfileStatus; owner: string | null; waiting: number; due: number; writing: number; missed: number; nextAt: string | null; nextChannel: Channel | null; started: boolean; missing: string[]; platforms: string[]; state: string };
 /** Játékonként mi a teendő: jóváhagyásra váró poszt (futó / jövő heti csomagban), esedékes kitétel, a Claude írja, elmaradt (7 nap). */
 export async function marketingOverview(now = new Date()): Promise<MarketingOverviewRow[]> {
-  const rows = await q<Omit<MarketingOverviewRow, 'missing'> & Pick<Profile, 'audience' | 'tone' | 'usp' | 'channels' | 'languages' | 'claims' | 'rights_ok'>>(`SELECT p.game_id AS "gameId", g.name, p.status, p.started_at IS NOT NULL AS started,
+  const rows = await q<Omit<MarketingOverviewRow, 'missing'> & Pick<Profile, 'audience' | 'tone' | 'usp' | 'channels' | 'languages' | 'claims' | 'rights_ok'>>(`SELECT p.game_id AS "gameId", g.name, p.status, p.started_at IS NOT NULL AS started, g.platforms, g.release_state AS state,
       p.audience, p.tone, p.usp, p.channels, p.languages, p.claims, p.rights_ok, u.name AS owner,
       (SELECT count(*) FROM marketing_items i JOIN marketing_packages k ON k.id = i.package_id WHERE k.game_id = p.game_id AND k.status IN ('jovahagyasra_var', 'jovahagyva') AND k.week_start >= $2 AND i.status = 'tervezet')::int AS waiting,
       (SELECT count(*) FROM marketing_items i JOIN marketing_packages k ON k.id = i.package_id WHERE k.game_id = p.game_id AND i.status = 'jovahagyva' AND i.scheduled_at <= $1)::int AS due,

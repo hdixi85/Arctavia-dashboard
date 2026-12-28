@@ -1298,11 +1298,11 @@ try {
     await page.waitForSelector('[data-testid=marketing]');
     check('Marketing: üresen „Még nincs játék”', await page.isVisible('[data-testid=mk-empty]'));
     // a stúdió saját játéka csak a listában van, amíg admin el nem indítja (Dani 2026-12-28)
-    const own = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Saját Játék', 'e2e sajat jatek', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
+    const own = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, release_state) VALUES ('E2E Saját Játék', 'e2e sajat jatek', 'kezi', 'aktiv_egyuttmukodes', '{PC VR,PS VR}', 'megjelent') RETURNING id`);
     await one(`INSERT INTO marketing_profiles (game_id, started_at, sort) VALUES ('${own.id}', NULL, 1) RETURNING game_id`);
     await page.reload();
     await wait('[data-testid=mk-game][data-started=false]');
-    check('Heti csomag: a saját játék „Nem indult”, kiírja, mi kell még, és van „Marketing indítása” gomb', (await tx('[data-testid=mk-game]')).includes('Nem indult') && (await tx('[data-testid=mk-game-missing]')).includes('célközönség') && await page.isVisible('[data-testid=mk-start]'));
+    check('Heti csomag: a saját játék „Nem indult”, kiírja, mi kell még, és van „Marketing indítása” gomb', (await tx('[data-testid=mk-game]')).includes('Nem indult') && (await tx('[data-testid=mk-game-where]')).trim() === 'Megjelent · PC VR, PS VR' && (await tx('[data-testid=mk-game-missing]')).includes('célközönség') && await page.isVisible('[data-testid=mk-start]'));
     await shot('p32-marketing-sajat-jatek');
     await page.click('[data-testid=mk-start]');
     await wait('[data-testid=mk-ai-wait]');

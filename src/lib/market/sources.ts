@@ -397,6 +397,27 @@ export async function questData(title: string, metaId: string | null): Promise<{
   return { data: { metaId: g.id, vrdbUrl, metaUrl: `https://www.meta.com/experiences/${g.id}/`, fetchedAt: new Date().toISOString(), ...v } };
 }
 
+export type QuestStorePage = { url: string; name: string; description: string | null; genres: string[]; releaseText: string | null; comingSoon: boolean; developer: string; publisher: string; trailer: { mp4: string; poster: string | null } | null };
+/** Egy Quest-játék bolti szövege (leírás, műfaj, készítő) a vrdb.app oldaláról, amely a Meta-oldal másolata – a saját, csak Questen megjelent játékaink marketingjéhez. */
+export function parseVrdbStore(html: string, metaId: string): QuestStorePage | null {
+  let ld: { name?: string; genre?: string[]; author?: { name?: string }; publisher?: { name?: string } } | null = null;
+  for (const m of html.matchAll(/<script[^>]*ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { const d = JSON.parse(m[1]); if ([d['@type']].flat().includes('VideoGame')) ld = d; } catch { /* hibás blokk */ }
+  }
+  if (!ld?.name) return null;
+  const raw = /internet_connection:"(?:[^"\\]|\\.)*",description:("(?:[^"\\]|\\.)*")/.exec(html)?.[1];
+  let description: string | null = null;
+  if (raw) { try { description = (JSON.parse(raw) as string).replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000) || null; } catch { description = null; } }
+  const text = cellText(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
+  const comingSoon = /Release Date\s*:?\s*Coming Soon/i.test(text);
+  return { url: `https://www.meta.com/experiences/${metaId}/`, name: ld.name, description, genres: Array.isArray(ld.genre) ? ld.genre.filter((x) => typeof x === 'string') : [], releaseText: comingSoon ? 'Coming Soon' : parseVrdbGame(html).releaseDate, comingSoon,
+    developer: ld.author?.name ?? '', publisher: ld.publisher?.name ?? '', trailer: vrdbTrailer(html) };
+}
+export async function questStorePage(metaId: string): Promise<QuestStorePage | null> {
+  const p = await vrdbById(metaId);
+  return p ? parseVrdbStore(p.text, metaId) : null;
+}
+
 export type SteamAnnouncement = { gid: string; title: string; url: string; publishedAt: string };
 /**
  * Hivatalos Steam-bejelentések (a fejlesztő „Community Announcements” csatornája) – nyilvános Steam Web API, kulcs nélkül.

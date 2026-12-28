@@ -377,7 +377,7 @@ export function MarketingProfile({ m, admin, approver, people, budget }: { m: Ga
         <button className="btn primary" disabled={busy} onClick={save} data-testid="mk-p-save">Mentés</button>
         {!p.ai_pending && p.started_at && <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'PUT', { askAi: true }, 'Kérve – a Claude csak az üres mezőket tölti ki.')} data-testid="mk-ask-ai">Javaslatot kérek a Claude-tól az üres mezőkhöz</button>}
       </div>
-      {p.store_facts && <details className="card box"><summary>Hivatalos bolti adatok</summary><div className="stack small" style={{ marginTop: 6 }}><div>{p.store_facts.description}</div><div className="muted">Megjelenés a Steamen: {p.store_facts.releaseText ?? 'nincs megadva'}</div><a href={p.store_facts.url} target="_blank" rel="noopener noreferrer">Steam-oldal ↗</a>
+      {p.store_facts && <details className="card box"><summary>{p.store_facts.url.includes('steampowered') ? 'Hivatalos bolti adatok' : 'A Meta-oldal adatai (a vrdb.app másolatából)'}</summary><div className="stack small" style={{ marginTop: 6 }}><div>{p.store_facts.description}</div><div className="muted">Megjelenés a boltban: {p.store_facts.releaseText ?? 'nincs megadva'}</div><a href={p.store_facts.url} target="_blank" rel="noopener noreferrer">Bolti oldal ↗</a>
         <button className="btn ghost small" disabled={busy} onClick={() => act(url, 'POST', {}, 'Frissítve.')}>Frissítés most</button></div></details>}
     </div>
   );
