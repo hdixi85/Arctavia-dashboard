@@ -51,7 +51,7 @@ describe('Küldés-biztonság', () => {
     expect((await retryJob(job, dani.id)).code).toBe('PENDING_SEND');
   });
 
-  it('kézzel visszanyitott levelezés („Visszasorolom”) a chat átírása után sem megy ki magától; a „Későbbre” felébredése nem számít visszanyitásnak', async () => {
+  it('kézzel visszanyitott levelezés („Visszasorolom”) a chat átírása után sem megy ki magától; a „Későbbre” tett levél felébredve szintén emberre vár', async () => {
     const t = await thr('Publishing pitch: Lantern');
     const d = await draft(t.id);
     await q(`UPDATE drafts SET auto_category = 'store_link', updated_at = now() - interval '1 hour' WHERE id = $1`, [d.id]);
@@ -60,11 +60,11 @@ describe('Küldés-biztonság', () => {
     const d2 = await draft(t.id);
     await q(`UPDATE drafts SET auto_category = 'store_link', source = 'ai', updated_at = now() - interval '1 hour' WHERE id = $1`, [d2.id]);   // mintha a chat átírta volna
     expect(await why(t.id)).toContain('visszanyitva');
-    // Későbbre → felébred: normál levelezés
+    // Későbbre → felébred: ember tette félre, ő dönt (2026-12-28, működési átnézés; előtte ébredéskor magától kiment)
     await q(`UPDATE mail_threads SET state = 'kesobbre', state_overridden = true, snooze_until = now() - interval '1 minute' WHERE id = $1`, [t.id]);
     const { wakeSnoozed } = await import('@/lib/inbox');
     await wakeSnoozed();
-    expect((await q1<{ o: boolean }>(`SELECT state_overridden AS o FROM mail_threads WHERE id = $1`, [t.id]))!.o).toBe(false);
+    expect((await q1<{ o: boolean }>(`SELECT state_overridden AS o FROM mail_threads WHERE id = $1`, [t.id]))!.o).toBe(true);
   });
 
   it('kitöltendő és összeg: „<Name>”, „[díj]” kitöltendő; a „[$5,000]” összeg (pénzügy)', () => {

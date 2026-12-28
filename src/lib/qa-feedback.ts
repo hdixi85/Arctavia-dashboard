@@ -14,7 +14,7 @@
 import { z } from 'zod';
 import { audit } from './audit';
 import { q, q1 } from './db';
-import { legalTerms, moneyOffer } from './draft-tags';
+import { legalOrMoneyInThreads } from './inbound-mail';
 import { CLEAR_PENDING } from './inbox';
 import { DIMENSIONS, STORY, type DimKey } from './qa-dims';
 import { CURRENT_ROUND } from './qa-round';
@@ -151,7 +151,8 @@ export async function prepareQaFeedback(limit = 30): Promise<{ prepared: number;
         AND NOT EXISTS (SELECT 1 FROM qa_reports r2 JOIN qa_assignments a2 ON a2.id = r2.assignment_id WHERE r2.game_id = r.game_id AND a2.status = 'submitted' AND r2.critical)
         AND coalesce((SELECT x.status FROM qa_assignments x WHERE x.game_id = r.game_id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1), '') <> 'retest_required'
         -- ember már döntött erről a körről (qa-decision.ts) – nem készül második visszajelzés
-        AND NOT EXISTS (SELECT 1 FROM qa_decisions d JOIN qa_assignments da ON da.id = d.assignment_id WHERE da.game_id = r.game_id AND d.created_at >= max(r.created_at))
+        -- 2026-12-28: a döntés azokra a tesztekre is szól, amelyeket ELŐTTE osztottak ki, de csak utána küldtek be – a második tesztelő eredményéből nem mehet ellentétes levél
+        AND NOT EXISTS (SELECT 1 FROM qa_decisions d JOIN qa_assignments da ON da.id = d.assignment_id WHERE da.game_id = r.game_id AND d.created_at >= max(a.created_at))
         AND NOT EXISTS (SELECT 1 FROM qa_feedback f WHERE f.game_id = r.game_id AND f.round_key = array_to_string(array_agg(r.id::text ORDER BY r.id::text), ','))
       ORDER BY max(greatest(r.created_at, a.updated_at)) DESC LIMIT $1`, [limit]);
   for (const rd of rounds) {
@@ -172,8 +173,7 @@ export async function prepareQaFeedback(limit = 30): Promise<{ prepared: number;
     const blocks: FeedbackBlock[] = [];
     if (reps.some((r) => r.critical)) blocks.push('kritikus');
     if (divergent(reps)) blocks.push('elteres');
-    const inbound = (await q<{ body_text: string }>(`SELECT body_text FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC LIMIT 20`, [t.id])).map((m) => m.body_text ?? '');
-    if (legalTerms(...inbound) || inbound.some((x) => moneyOffer(x))) blocks.push('jogi_penz');
+    if (await legalOrMoneyInThreads([t.id])) blocks.push('jogi_penz');
     const kell = (await q1<{ decision: string }>(`SELECT decision FROM publisher_decisions WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [t.id]))?.decision === 'kell';
     if (kell) blocks.push('kell');
     const done = answered!.n > 0;

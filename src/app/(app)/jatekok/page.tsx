@@ -3,7 +3,7 @@ import { projectTabs, gameSubs, scoutSubs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { q, q1 } from '@/lib/db';
 import { hasArea } from '@/lib/permissions';
-import { listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutFilter, type WatchFilter } from '@/lib/games';
+import { gameRowWithoutMail, ADVANCED_SQL, REJECTED_SQL, listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutFilter, type WatchFilter } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
 import { getProjSettings } from '@/lib/project-score-db';
@@ -42,9 +42,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       ? q<{ source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string }>(`SELECT source, ext_id, name, url, reason, detail, seen_at FROM scout_excluded ORDER BY seen_at DESC, name LIMIT 200`)
       : Promise.resolve([]),
   ]);
+  const mail = hasArea(user, 'levelek');
   const cards0 = await gameCards(games, hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
   // Projektkereső: alapból a Projekt-pont szerint (a legjobb elöl); a kifejezetten kért rendezés (legújabb stb.) marad
   const cards = scoutView && !sp.sort ? [...cards0].sort((a, b) => (b.scout?.project.total ?? -1) - (a.scout?.project.total ?? -1)) : cards0;
+  const leadCounts = (await q1<{ tovabbvitt: number; elutasitott: number }>(`SELECT count(*) FILTER (WHERE ${ADVANCED_SQL})::int AS tovabbvitt,
+      count(*) FILTER (WHERE ${REJECTED_SQL})::int AS elutasitott FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars'`))!;
   const projSettings = scoutView && user.role === 'admin' ? await getProjSettings() : null;
   // mentett szűrők (V1.8 2.): a mostani szűrő-paraméterek, személyenként
   const current = cleanQuery('jatekok', sp);
@@ -56,7 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(user, scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs(user, 'talalatok', { talalatok: counts?.atment, varo: outreachWaiting }) : gameSubs(user, 'osszes')} />
       <FlowNote at={scoutView ? 'kereso' : 'jatekok'} />
       <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />
-      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { atment: 0, elemzes: 0, erdekel: 0, nem_erdekel: 0, nagy: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
+      <GamesBoard leadCounts={leadCounts} sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { atment: 0, elemzes: 0, erdekel: 0, nem_erdekel: 0, nagy: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(mail ? games : games.map(gameRowWithoutMail)))} cards={JSON.parse(JSON.stringify(cards))} merges={mail ? merges : []} sources={JSON.parse(JSON.stringify(mail ? sources : sources.map((s) => ({ ...s, permission_note: '' }))))} projSettings={projSettings} />
     </>
   );
 }

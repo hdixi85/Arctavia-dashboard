@@ -8,8 +8,8 @@ import { Swipe } from './Swipe';
  * Kiemelt lehetőség húzása (Dani 2026-12-25): jobbra = továbbvisszük (Asztalon-projekt, nem „Kell”), balra = elutasítjuk – ott valódi levél megy a fejlesztőnek,
  * ezért a sávban és a gombon is látszik, és 10 percig visszavonható. Csak admin (enabled).
  */
-export function LeadSwipe({ threadId, name, choice, enabled, onChange, children }: { threadId: string; name: string; choice?: LeadState | null; enabled: boolean; onChange?: (decided: boolean) => void; children: React.ReactNode }) {
-  const [st, setSt] = useState<{ text: string; right: boolean; undo: boolean } | null>(choice ? { text: choice.text, right: choice.choice === 'tovabb', undo: choice.undo } : null);
+export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, onChange, children }: { /** a már korábban eldöntött játék kártyája is látszik a sáv alatt (Játékok lista) */ keepCard?: boolean; threadId: string; name: string; choice?: LeadState | null; enabled: boolean; onChange?: (decided: boolean) => void; children: React.ReactNode }) {
+  const [st, setSt] = useState<{ text: string; right: boolean; undo: boolean; again?: boolean } | null>(choice ? { text: choice.text, right: choice.choice === 'tovabb', undo: choice.undo, again: choice.again } : null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const send = async (c: 'tovabb' | 'elutasit' | null) => {
@@ -27,8 +27,10 @@ export function LeadSwipe({ threadId, name, choice, enabled, onChange, children 
       <div className={`swdone ${st.right ? 'right' : 'left'}`} role="status" data-testid="lead-done">
         <span style={{ flex: 1, minWidth: 0 }}><b>{st.right ? '✓' : '✕'} {name}</b><br /><span className="tiny muted" data-testid="lead-text">{st.text}</span></span>
         {enabled && st.undo && <button type="button" className="pbtn" disabled={busy} onClick={() => send(null)} data-testid="lead-undo">Visszavonás</button>}
+        {enabled && st.again && <button type="button" className="pbtn" disabled={busy} onClick={() => send('tovabb')} data-testid="lead-again">Mégis továbbvisszük</button>}
       </div>
       {err && <div className="tiny bad" role="alert">{err}</div>}
+      {keepCard && choice && children}
     </div>
   );
   if (!enabled) return <>{children}</>;

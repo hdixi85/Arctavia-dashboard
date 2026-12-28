@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { audit } from './audit';
 import { q, q1, tx } from './db';
 import { isValidEmail, normEmail, uniq } from './email';
-import { type DraftRow, markThreadRead, type MessageRow, type ThreadRow } from './inbox';
+import { type DraftRow, markThreadRead, type MessageRow, recomputeThread, type ThreadRow } from './inbox';
 import { lastRealMessage, onlyInternalSince } from './internal-out';
 import { incompleteParts } from './placeholders';
 import { optedOutAmong } from './optout';
@@ -14,14 +14,20 @@ import { EMAIL_STOP_MESSAGE, emailStopped } from './stops';
 // ---------------------------------------------------------------------------------------------
 // Előnézet és ellenőrzések
 // ---------------------------------------------------------------------------------------------
-export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet' | 'leiratkozott';
+export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet' | 'leiratkozott' | 'dontes_utkozik' | 'atiras_var';
 export const INDIVIDUAL_LABEL: Record<IndividualReason, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
   frissult_szal: 'Ez a válasz még az új levél előtt készült – előbb írasd át, hogy az új levelet is figyelembe vegye',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy tisztázatlan vállalás',
   kezi_tervezet: 'Üres vagy kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
+  dontes_utkozik: 'A döntésed mást mond, mint ez a levél (továbbvitted, de a levél elutasítás – vagy az elutasítás már folyamatban van)',
+  atiras_var: 'Átírást kértél („Mit változtassak?”), és az még nem készült el',
 };
+/** 2026-12-28: a „Minden OK” ezeket sem viheti el – az ember döntése vagy kérése mást mond, mint a kész szöveg (d: drafts, t: mail_threads). */
+export const DECISION_CONFLICT_SQL = `EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND (l.choice = 'elutasit' AND l.status IN ('level_keszul', 'varakozik', 'kuldes')
+  OR l.choice = 'tovabb' AND l.status = 'kesz' AND d.auto_category IN ('elutasitas', 'lezaras')))`;
+export const REWRITE_OPEN_SQL = `EXISTS (SELECT 1 FROM coach_requests r WHERE r.status = 'var' AND (r.thread_id = t.id OR t.id = ANY(r.targets)))`;
 
 export type Preview = {
   draftId: string; threadId: string; version: number; expectedLastMessageId: string;
@@ -116,6 +122,9 @@ export async function preview(draftId: string): Promise<Preview | null> {
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
   const optedOut = await optedOutAmong([...to, ...ownCc]);
   if (optedOut.length) reasons.push('leiratkozott');
+  const x = (await q1<{ conflict: boolean; rewrite: boolean }>(`SELECT ${DECISION_CONFLICT_SQL} AS conflict, ${REWRITE_OPEN_SQL} AS rewrite FROM drafts d JOIN mail_threads t ON t.id = d.thread_id WHERE d.id = $1`, [draftId]))!;
+  if (x.conflict) reasons.push('dontes_utkozik');
+  if (x.rewrite) reasons.push('atiras_var');
 
   return {
     draftId: d.id, threadId: t.id, version: d.version, expectedLastMessageId: t.last_message_id ?? '',
@@ -309,20 +318,25 @@ async function executeJob(jobId: string, userId: string): Promise<SendOutcome> {
   }
 }
 
-async function markSent(job: JobFull, providerMessageId: string, userId: string, body: string) {
-  await tx(async (c) => {
+/** sentAt: visszaellenőrzésnél a tényleges küldési idő – különben a közben jött partnerlevél a miénk elé kerülne, mintha arra válaszoltunk volna. */
+async function markSent(job: JobFull, providerMessageId: string, userId: string, body: string, sentAt?: Date) {
+  const newer = await tx(async (c) => {
     await c.query(`UPDATE send_jobs SET status = 'elkuldve', provider_message_id = $2, last_error = NULL, updated_at = now() WHERE id = $1`, [job.id, providerMessageId]);
     await c.query(`UPDATE drafts SET status = 'elkuldve', updated_at = now() WHERE id = $1`, [job.draft_id]);
     const m = await c.query<{ id: string }>(
       `INSERT INTO mail_messages (thread_id, provider_message_id, rfc822_message_id, direction, from_addr, from_name, to_addrs, cc_addrs, bcc_addrs, subject, body_text, sent_at)
-       VALUES ($1,$2,$3,'out',$4,'Arctavia',$5,$6,$7,$8,$9, now()) ON CONFLICT (thread_id, provider_message_id) DO NOTHING RETURNING id`,
-      [job.thread_id, providerMessageId, `<${job.marker}@arctavia-desk>`, job.from_addr, job.to_addrs, job.cc_addrs, job.bcc_addrs, job.subject, body]);
-    await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', last_message_id = coalesce($2, last_message_id), last_message_at = now(), updated_at = now() WHERE id = $1`,
-      [job.thread_id, m.rows[0]?.id ?? null]);
+       VALUES ($1,$2,$3,'out',$4,'Arctavia',$5,$6,$7,$8,$9, coalesce($10::timestamptz, now())) ON CONFLICT (thread_id, provider_message_id) DO NOTHING RETURNING id`,
+      [job.thread_id, providerMessageId, `<${job.marker}@arctavia-desk>`, job.from_addr, job.to_addrs, job.cc_addrs, job.bcc_addrs, job.subject, body, sentAt ?? null]);
+    await c.query('SELECT 1 FROM mail_threads WHERE id = $1 FOR UPDATE', [job.thread_id]);
+    if (m.rows[0]) await recomputeThread(c, job.thread_id);
+    // 2026-12-28 (működési átnézés): ha a jóváhagyás óta új levél jött a partnertől, arra ez még nem válasz – a levelezés nyitva és olvasatlan marad
+    const newer = !!(await c.query(`SELECT 1 FROM mail_messages m JOIN send_approvals a ON a.id = $2 WHERE m.thread_id = $1 AND m.direction = 'in' AND m.created_at > a.approved_at LIMIT 1`, [job.thread_id, job.approval_id])).rowCount;
+    if (!newer) await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', updated_at = now() WHERE id = $1`, [job.thread_id]);
     await audit({ userId, action: 'send_succeeded', entityType: 'send_job', entityId: job.id, details: { providerMessageId, to: job.to_addrs, cc: job.cc_addrs, bcc: job.bcc_addrs } }, c);
+    return newer;
   });
   // sikeres küldés után az eredeti levél olvasott – itt és a postafiókban is
-  await markThreadRead(job.thread_id).catch(() => {});
+  if (!newer) await markThreadRead(job.thread_id).catch(() => {});
 }
 
 /** Bizonytalan küldés visszaellenőrzése az elküldött levelek között (újrapróbálás előtt kötelező). */
@@ -334,7 +348,8 @@ export async function reconcileJob(jobId: string, userId: string): Promise<SendO
   const found = await mailProvider().findSentByMarker(job.marker, { to: job.to_addrs, subject: job.subject });
   if (found) {
     const d = await q1<DraftRow>('SELECT body FROM drafts WHERE id = $1', [job.draft_id]);
-    await markSent(job, found.providerMessageId, userId, d?.body ?? '');
+    const at = found.sentAt ?? (await q1<{ at: Date }>(`SELECT approved_at AS at FROM send_approvals WHERE id = $1`, [job.approval_id]))?.at;
+    await markSent(job, found.providerMessageId, userId, d?.body ?? '', at ? new Date(at) : undefined);
     await audit({ userId, action: 'send_reconciled', entityType: 'send_job', entityId: jobId, details: { found: true } });
     return { draftId: job.draft_id, ok: true, status: 'elkuldve', jobId, message: 'Visszaellenőrizve: a levél elment. Nem küldjük újra.' };
   }
@@ -452,6 +467,9 @@ export async function recoverStuckJobs(limit = 5): Promise<{ moved: number; reco
   // Ha bármi változott: „sikertelen” – újraküldés csak friss emberi jóváhagyással.
   const stuck = await q<{ id: string; approved_by: string; ok: boolean }>(`SELECT j.id, a.approved_by,
        (d.status = 'aktiv' AND d.version = a.draft_version AND t.last_message_id IS NOT DISTINCT FROM a.thread_last_message_id AND j.created_at > now() - interval '24 hours'
+        -- 2026-12-28: közben leiratkozott címzettnek magától nem megy ki (kivéve, akit a jóváhagyó tudatosan vállalt)
+        AND NOT EXISTS (SELECT 1 FROM unnest(a.to_addrs || a.cc_addrs) x JOIN contact_optouts o ON o.status = 'aktiv' AND (o.pattern = lower(x) OR o.pattern = '@' || split_part(lower(x), '@', 2))
+                         WHERE NOT lower(x) = ANY(coalesce(a.optout_ack, '{}')))
         AND (a.auto_category IS NULL OR EXISTS (SELECT 1 FROM autonomy_categories c WHERE c.key = a.auto_category AND c.mode = 'auto' AND NOT c.dry_run))) AS ok
      FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id JOIN mail_threads t ON t.id = a.thread_id
      WHERE j.status = 'sorban' AND j.updated_at < now() - interval '15 minutes' ORDER BY j.updated_at LIMIT $1`, [limit]);

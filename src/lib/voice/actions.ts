@@ -8,7 +8,7 @@ import { approveAndSend, preview } from '../send';
 import { updateDraft, threadAction } from '../inbox';
 import { createRule } from '../coach';
 import { assignees, createTask, PRIORITIES, type TaskPriority } from '../tasks';
-import { decide, DECISION_LABEL } from '../publisher-score';
+import { decide, DECISION_LABEL, gateFor, latestScore } from '../publisher-score';
 import { decideInboxSpam } from '../spam';
 import { addEvent } from '../games';
 import { addNote } from '../projects';
@@ -45,6 +45,8 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]
 const YES = ['igen', 'mehet', 'csinald', 'kuldd', 'kuldjed', 'rendben', 'oke', 'okes', 'ok', 'jovahagyom', 'persze', 'nana', 'jo', 'helyes', 'pontosan', 'hajra', 'aha', 'yes'];
 const NO = ['nem', 'ne', 'megse', 'varj', 'stop', 'allj', 'allitsd', 'torold', 'no', 'semmikepp'];
 const BUT = ['de', 'viszont', 'hanem', 'csak', 'meg', 'irjad', 'ird', 'modositsd', 'valtoztasd', 'helyett', 'inkabb'];
+/** Az „igen” mellett csak ezek a semleges szavak lehetnek. Bármi más („igen, de holnap”, „jó napot”, „oké, és a másik?”) nem jóváhagyás – újra kérdezünk (2026-12-28). */
+const FILL = ['akkor', 'kerlek', 'koszonom', 'koszi', 'igy', 'ugy', 'ez', 'hat', 'szuper', 'lesz', 'van', 'el', 'ki', 'a', 'az', 'levelet', 'level', 'please'];
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
 /** 'igen' csak rövid, egyértelmű jóváhagyás; 'nem' ha tagadás van benne; minden más 'egyeb' (nem hajtjuk végre). */
 export function classifyReply(text: string): 'igen' | 'nem' | 'egyeb' {
@@ -53,7 +55,7 @@ export function classifyReply(text: string): 'igen' | 'nem' | 'egyeb' {
   if (w.some((x) => NO.includes(x))) return 'nem';
   if (w.length > 6) return 'egyeb';
   if (w.some((x) => BUT.includes(x))) return 'egyeb';
-  return w.some((x) => YES.includes(x)) ? 'igen' : 'egyeb';
+  return w.some((x) => YES.includes(x)) && w.every((x) => YES.includes(x) || FILL.includes(x)) ? 'igen' : 'egyeb';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -189,8 +191,20 @@ export async function propose(name: string, a: Json, ctx: Ctx): Promise<{ id: st
       const dec = String(a.dontes) as keyof typeof DECISION_LABEL;
       if (!(dec in DECISION_LABEL)) throw new ConflictError('BAD_INPUT', 'Ismeretlen döntés.');
       const reason = str(a.indok, 500);
+      let missing = '';
+      if (dec === 'kell') {
+        // 2026-12-28: hiányos kapunál a szóbeli „Kell” is csak Dani indokával rögzíthető, és előtte elhangzik, mi hiányzik (mint a felületen)
+        const s = await latestScore(t.id);
+        if (!s) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
+        const g = await gateFor(t.id, s);
+        if (g.status === 'QA') throw new ConflictError('QA_GATE', 'Beküldött teszt nélkül (vagy kritikus hibával) nem adható elvi jóváhagyás.');
+        if (g.status !== 'DONTESRE_KESZ') {
+          missing = g.items.filter((x) => !x.ok).map((x) => x.label).slice(0, 6).join(', ') || 'a végső kapu feltételei';
+          if (reason.length < 5) throw new ConflictError('REASON_REQUIRED', `A „Kell” döntéshez még hiányzik: ${missing}. Mondd el Daninak, és kérdezd meg, miért dönt mégis így – az indokot az ő szavaival add át.`);
+        }
+      }
       kind = 'dontes'; payload = { threadId: t.id, decision: dec, reason };
-      readback = `Döntés – ${title(t)}: ${DECISION_LABEL[dec]}.${reason ? ` Indok: ${reason}.` : ''}`;
+      readback = `Döntés – ${title(t)}: ${DECISION_LABEL[dec]}.${missing ? ` Figyelem, még hiányzik: ${missing}.` : ''}${reason ? ` Indok: ${reason}.` : ''}`;
       break;
     }
     case 'javaslat_lezaras': {
@@ -275,7 +289,7 @@ export async function confirmPending(p: Pending, text: string, u: { id: string; 
         return done('vegrehajtva', 'Felírtam a jegyzetet.');
       }
       case 'dontes': {
-        await decide(String(a.threadId), a.decision as 'kell' | 'nem_kell' | 'tovabbi_adat', String(a.reason ?? '') || 'Szóbeli döntés (hangasszisztens).', u.id);
+        await decide(String(a.threadId), a.decision as 'kell' | 'nem_kell' | 'tovabbi_adat', String(a.reason ?? '') || (a.decision === 'kell' ? '' : 'Szóbeli döntés (hangasszisztens).'), u.id);   // „Kell” hiányos kapunál valódi indok nélkül nem rögzül
         return done('vegrehajtva', 'Rögzítettem a döntést.');
       }
       case 'lezaras': {

@@ -24,7 +24,7 @@ export type TodoRow = { id: string; project_id: string | null; title: string; ow
 export type EventRow = { id: number; at: string; kind: string; text: string; data: Record<string, unknown>; user_name: string | null; substantive: boolean };
 
 export type ProjectCard = Project & {
-  open_decisions: number; next_decision_title: string | null; next_decision_decider: string | null; next_decision_due: string | null; next_decision_side: Ball | null;
+  open_decisions: number; next_decision_source?: string | null; next_decision_title: string | null; next_decision_decider: string | null; next_decision_due: string | null; next_decision_side: Ball | null;
   overdue_decisions: number; open_todos: number; overdue_todos: number; thread_count: number; activity_at: string;
 };
 
@@ -35,7 +35,7 @@ const CARD_SQL = `
   SELECT p.*,
     (SELECT count(*)::int FROM project_decisions d WHERE d.project_id = p.id AND d.status = 'nyitott') AS open_decisions,
     (SELECT count(*)::int FROM project_decisions d WHERE d.project_id = p.id AND d.status = 'nyitott' AND d.due < (now() AT TIME ZONE 'Europe/Budapest')::date) AS overdue_decisions,
-    nd.title AS next_decision_title, nd.decider AS next_decision_decider, nd.due AS next_decision_due, nd.side AS next_decision_side,
+    nd.source AS next_decision_source, nd.title AS next_decision_title, nd.decider AS next_decision_decider, nd.due AS next_decision_due, nd.side AS next_decision_side,
     (SELECT count(*)::int FROM todos t WHERE t.project_id = p.id AND t.done_at IS NULL AND t.deleted_at IS NULL) AS open_todos,
     (SELECT count(*)::int FROM todos t WHERE t.project_id = p.id AND t.done_at IS NULL AND t.deleted_at IS NULL AND t.due_at < now()) AS overdue_todos,
     (SELECT count(*)::int FROM mail_threads m WHERE m.project_id = p.id) AS thread_count,
@@ -100,6 +100,11 @@ export function withoutMail<T extends { threads: unknown[]; events: { data: unkn
   return { ...d, threads: [], events: d.events.filter((e) => !fromMail(e.data)),
     ...(d.decisions ? { decisions: d.decisions.filter((x) => (x as { source?: string }).source !== 'ai') } : {}),
     ...(d.todos ? { todos: d.todos.filter((x) => (x as { source?: string }).source !== 'level') } : {}) };
+}
+
+/** A projektkártyán a levélből kiemelt (AI) döntés kérdése és döntéshozója is levéltartalom (2026-12-28). */
+export function cardsWithoutMail<T extends { next_decision_source?: string | null; next_decision_title: string | null; next_decision_decider: string | null }>(items: T[], mail: boolean): T[] {
+  return mail ? items : items.map((p) => (p.next_decision_source === 'ai' ? { ...p, next_decision_title: null, next_decision_decider: null } : p));
 }
 
 /** Dani 2026-12-19 (A): az üzleti kalkuláció (pénzügyi bemenetek, minimum díj, kockázat, rangsor) csak Admin és Csapattag – 2026-12-20: az olvasó utak is. */

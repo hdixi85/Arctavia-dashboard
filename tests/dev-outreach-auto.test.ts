@@ -20,7 +20,7 @@ const PROFILE = (email: string | null) => ({ developerType: 'studio', developerN
   prevGames: [], publishers: [], studioFacts: [], potential: 'Ígéretes.', contact: email ? { email, url: 'https://novaforge.example/about' } : null, dropped: 0 });
 
 async function scoutGame(name: string, email: string | null): Promise<string> {
-  const id = await createGame({ name, origin: 'scout', platforms: ['Quest'], vr: true, developer: 'Nova Forge' });
+  const id = await createGame({ name, origin: 'scout', platforms: ['Quest'], vr: true, developer: `${name} Studio` });
   await q(`UPDATE games SET scout_profile = $2 WHERE id = $1`, [id, JSON.stringify(PROFILE(email))]);
   await decideScout(id, 'erdekel', userId);
   return id;

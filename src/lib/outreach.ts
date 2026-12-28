@@ -7,6 +7,7 @@ import { isValidEmail, normEmail, teamDomains } from './email';
 import { ConflictError } from './errors';
 import { FIELD_LABEL } from './games/util';
 import { mailProvider } from './mail';
+import { ProviderTimeoutError } from './mail/types';
 import { FOLLOWUP_DAYS, type Goal, GOAL_LABEL, MAX_FOLLOWUPS } from './outreach-goals';
 import { embargoText, hasMissing, renderTemplate, type TemplateField } from './outreach-template';
 import { creatorOptedOut, isOptedOut } from './optout';
@@ -335,6 +336,18 @@ export async function outreachUsage(now = new Date()): Promise<{ n: number; last
   return r ?? { n: 0, last: null };
 }
 
+/**
+ * A szolgáltató már átvette a levelet: ha a rögzítése elakad, az nem „sikertelen küldés” (az újraküldés másodszor is kiküldené – 2026-12-28, ugyanaz, mint a send.ts-ben).
+ * Egy azonnali újabb próba, utána bizonytalan („ellenőrizendő”), amit a worker az elküldött levelek között visszaellenőriz. A fejlesztő-megkeresés is ezt használja.
+ */
+export async function recordSent(what: string, fn: () => Promise<void>): Promise<void> {
+  try { await fn(); } catch (first) {
+    console.error(`${what} kiment, de a rögzítése elsőre nem sikerült:`, (first as Error).message);
+    await new Promise((ok) => setTimeout(ok, 300));
+    try { await fn(); } catch (e) { throw new ProviderTimeoutError(`${what} kiment, de a rögzítése nem sikerült: ${(e as Error).message}`); }
+  }
+}
+
 export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'nincs' | 'limit' | 'szunet' | 'hiba'> {
   const used = await outreachUsage(now);
   const next = await q1<{ id: string }>(`SELECT id FROM outreach_drafts WHERE status = 'sorban' ORDER BY queued_at, id LIMIT 1`);
@@ -357,9 +370,12 @@ export async function outreachSendTick(now = new Date()): Promise<'kuldve' | 'ni
   try {
     const r = await mailProvider().send({ providerThreadId: '', inReplyTo: { providerMessageId: '', rfc822MessageId: null }, from: normEmail(cfg.fromAddress),
       to: [claimed.to_email], cc: claimed.cc.filter((x) => normEmail(x) !== normEmail(claimed.to_email!)), bcc: [], subject: claimed.subject, body: claimed.body, marker: claimed.marker });
-    await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = $2, provider_message_id = $3, provider_thread_id = $4, last_error = NULL, updated_at = now() WHERE id = $1`,
-      [claimed.id, now.toISOString(), r.providerMessageId, r.providerThreadId || null]);
-    await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note) VALUES ($1,$2,'elküldve','e-mail')`, [claimed.creator_id, claimed.game_id]);
+    await recordSent('A megkeresés', async () => {
+      await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = $2, provider_message_id = $3, provider_thread_id = $4, last_error = NULL, updated_at = now() WHERE id = $1`,
+        [claimed.id, now.toISOString(), r.providerMessageId, r.providerThreadId || null]);
+    });
+    await q(`INSERT INTO creator_outreach (creator_id, game_id, status, note) VALUES ($1,$2,'elküldve','e-mail')`, [claimed.creator_id, claimed.game_id])
+      .catch((e) => console.error('megkeresés-napló:', (e as Error).message));   // a levél már kiment és rögzült – a napló hibája nem „sikertelen küldés”
     await audit({ userId: null, action: 'outreach_sent', entityType: 'outreach', entityId: claimed.id, details: { to: claimed.to_email, cc: claimed.cc } });
     return 'kuldve';
   } catch (e) {
@@ -388,7 +404,7 @@ export async function reconcileOutreach(id: string, userId: string | null) {
   const d = await q1<{ status: string; marker: string; to_email: string; subject: string }>(`SELECT status, marker, to_email, subject FROM outreach_drafts WHERE id = $1`, [id]);
   if (d?.status !== 'ellenorizendo') throw new ConflictError('NOT_UNCERTAIN', 'Ez a megkeresés nem ellenőrzés alatt áll.');
   const found = await mailProvider().findSentByMarker(d.marker, { to: [d.to_email], subject: d.subject });
-  if (found) await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = coalesce(sent_at, now()), provider_message_id = $2, last_error = NULL, updated_at = now() WHERE id = $1`, [id, found.providerMessageId]);
+  if (found) await q(`UPDATE outreach_drafts SET status = 'elkuldve', sent_at = coalesce(sent_at, $3::timestamptz, now()), provider_message_id = $2, provider_thread_id = coalesce(provider_thread_id, $4), last_error = NULL, updated_at = now() WHERE id = $1`, [id, found.providerMessageId, found.sentAt ?? null, found.providerThreadId ?? null]);
   else await q(`UPDATE outreach_drafts SET status = 'sikertelen', last_error = 'Visszaellenőrizve: nem ment el. Újra sorba állítható.', updated_at = now() WHERE id = $1`, [id]);
   await audit({ userId, action: 'outreach_reconciled', entityType: 'outreach', entityId: id, details: { found: !!found } });
   return { sent: !!found };
@@ -444,11 +460,9 @@ export async function listOutreach(f: { gameId?: string; status?: string; channe
 }
 
 export async function outreachStats() {
-  const r = await q1<{ sent24: number; queued: number; last: string | null }>(`SELECT
-      (SELECT count(*)::int FROM outreach_drafts WHERE NOT sent_manually AND (sent_at > now() - interval '24 hours' OR status IN ('kuldes_alatt', 'ellenorizendo'))) AS sent24,
-      (SELECT count(*)::int FROM outreach_drafts WHERE status = 'sorban') AS queued,
-      (SELECT max(sent_at) FROM outreach_drafts WHERE NOT sent_manually) AS last`);
-  return { sent24: r?.sent24 ?? 0, queued: r?.queued ?? 0, last: r?.last ?? null, limit: dailyLimit() };
+  // a napi keret közös a fejlesztő-megkeresésekkel – ugyanaz a számláló, mint ami a küldésről dönt (2026-12-28: eddig csak a creator-leveleket mutatta)
+  const [used, r] = await Promise.all([outreachUsage(), q1<{ queued: number }>(`SELECT count(*)::int AS queued FROM outreach_drafts WHERE status = 'sorban'`)]);
+  return { sent24: used.n, queued: r?.queued ?? 0, last: used.last, limit: dailyLimit() };
 }
 
 // ---------------------------------------------------------------------------------------------

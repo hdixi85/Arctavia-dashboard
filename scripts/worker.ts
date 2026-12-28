@@ -5,6 +5,8 @@ import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
+import { closeTriedTasks } from '../src/lib/task-test';
+import { reopenMissedOnce } from '../src/lib/missed-inbound';
 import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
@@ -276,9 +278,17 @@ async function reminders() {
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
   } catch (e) { jobError('összefoglaló hiba', e); }
   try {
+    // egyszer: az elmúlt 21 napban elsiklott (a levelünkkel egy időben írt) partnerlevelek vissza a válaszra várók közé (2026-12-28)
+    const mi = await reopenMissedOnce();
+    if (mi) console.log(new Date().toISOString(), 'elsiklott levél újranyitva:', mi);
+  } catch (e) { jobError('elsiklott levelek hiba', e); }
+  try {
     // Dani 2026-12-22: a megválaszolatlan levelekből jövő javaslat magától feladat lesz, és kiosztásra vár
     const pr = await promoteSuggestions();
     if (pr) console.log(new Date().toISOString(), 'kiosztásra váró új feladat:', pr);
+    // a már kiadott teszt elvégzi a „Próbáld ki a játékot” feladatot (Dani 2026-12-28)
+    const ct = await closeTriedTasks();
+    if (ct) console.log(new Date().toISOString(), 'kiadott teszttel lezárt feladat:', ct);
   } catch (e) { jobError('feladat-javaslat hiba', e); }
   try {
     const e = await eveningReportTick();

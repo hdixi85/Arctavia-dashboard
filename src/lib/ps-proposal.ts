@@ -1,6 +1,6 @@
 import { q, q1 } from './db';
 import { audit } from './audit';
-import { legalTerms, moneyOffer } from './draft-tags';
+import { legalOrMoneyInThreads } from './inbound-mail';
 import { currentFx, hufToUsd, fmtUsd, type Fx } from './fx';
 import {
   decide, gateFor, getPsSettings, latestScore, qaFor, rescore, STALE_SCORE_SQL,
@@ -20,7 +20,7 @@ export type Tier = 'premium' | 'hataron' | 'automatizalt' | 'veszteseges' | 'ism
 export const TIER_LABEL: Record<Tier, string> = {
   premium: 'Prémium', hataron: 'Határon', automatizalt: 'Automatizált', veszteseges: 'Veszteséges', ismeretlen: 'Nincs teljes pénzügyi számítás',
 };
-export type Hold = 'kell' | 'premium' | 'hataron' | 'ismeretlen' | 'jogi_penz' | 'kell_volt';
+export type Hold = 'kell' | 'premium' | 'hataron' | 'ismeretlen' | 'jogi_penz' | 'kell_volt' | 'huzas';
 export type ProfitUsd = { pesszimista: number | null; alap: number | null; optimista: number | null };
 
 /** A sáv határai (pl. 30 000 ± 10% → 27 000 – 33 000, mindkét vége a sávhoz tartozik). */
@@ -43,6 +43,7 @@ export function holdLabel(h: Hold, s: Pick<PsSettings, 'premiumUsd' | 'bandPct'>
     case 'hataron': return `A reális 12 havi profit a ${fmtUsd(s.premiumUsd)}-s határ ±${s.bandPct}%-os sávjában (${fmtUsd(b.low)} – ${fmtUsd(b.high)}) – te döntesz.`;
     case 'ismeretlen': return 'Nincs teljes pénzügyi számítás, így nem tudni, hogy a határ alatt van-e – te döntesz.';
     case 'jogi_penz': return 'Szerződés, NDA, kizárólagosság vagy pénzügyi feltétel szerepel a levelezésben – te döntesz.';
+    case 'huzas': return 'Jobbra húztad (továbbvitted) – ezt az app magától nem írja felül.';
     case 'kell_volt': return 'Korábban „Kell” döntést adtál – ezt az app magától nem írja felül.';
   }
 }
@@ -55,7 +56,7 @@ export type ProposalCalc = { proposal: Decision; tier: Tier; reasons: string[]; 
 
 /** Tiszta függvény: a kapu, a profit és a levelezés jelzései alapján mit javasol az app. null = most nincs javaslat (nincs emberi teszt / felfüggesztve). */
 export function computeProposal(i: {
-  gate: GateStatus; items: GateItem[]; profitUsd: ProfitUsd | null; settings: Pick<PsSettings, 'premiumUsd' | 'bandPct'>; legalOrMoney: boolean; humanKellBefore: boolean;
+  gate: GateStatus; items: GateItem[]; profitUsd: ProfitUsd | null; settings: Pick<PsSettings, 'premiumUsd' | 'bandPct'>; legalOrMoney: boolean; humanKellBefore: boolean; /** húzással továbbvitték */ swiped?: boolean;
 }): ProposalCalc | null {
   if (i.gate === 'QA' || i.gate === 'PAUSED') return null;
   const tier = tierOf(i.profitUsd?.alap ?? null, i.settings);
@@ -88,6 +89,7 @@ export function computeProposal(i: {
   if (tier === 'premium' || tier === 'hataron' || tier === 'ismeretlen') holds.push(tier);
   if (i.legalOrMoney) holds.push('jogi_penz');
   if (i.humanKellBefore && proposal !== 'kell') holds.push('kell_volt');
+  if (i.swiped && proposal !== 'kell') holds.push('huzas');
   const key = [proposal, tier, [...holds].sort().join(','), [...missing, ...bars].map((x) => x.key).sort().join(',')].join('|');
   return { proposal, tier, reasons, holds, autoAllowed: holds.length === 0, nextStep, key };
 }
@@ -101,21 +103,23 @@ type Ctx = {
 
 /** A levelezés bejövő leveleiben szerződés / NDA / kizárólagosság vagy pénzügyi feltétel (ugyanaz a felismerés, mint az önálló küldésnél és a QA-visszajelzésnél). */
 export async function legalOrMoneyIn(threadId: string): Promise<boolean> {
-  const inbound = (await q<{ body_text: string | null }>(`SELECT body_text FROM mail_messages WHERE thread_id = $1 AND direction = 'in' ORDER BY sent_at DESC LIMIT 20`, [threadId])).map((m) => m.body_text ?? '');
-  return legalTerms(...inbound) || inbound.some((x) => moneyOffer(x));
+  // ugyanannak a játéknak a másik levelezése is számít (2026-12-28: a szerződés gyakran külön levelezésben jön)
+  const ids = (await q<{ id: string }>(`SELECT o.id FROM mail_threads t JOIN mail_threads o ON o.id = t.id OR (t.game_id IS NOT NULL AND o.game_id = t.game_id AND NOT o.internal) WHERE t.id = $1`, [threadId])).map((x) => x.id);
+  return legalOrMoneyInThreads(ids);
 }
 
 export async function proposalContext(threadId: string): Promise<Ctx | null> {
   const score = await latestScore(threadId);
   if (!score) return null;
-  const [gate, fx, settings, legal, last] = await Promise.all([
+  const [gate, fx, settings, legal, last, swiped] = await Promise.all([
     gateFor(threadId, score), currentFx(), getPsSettings(), legalOrMoneyIn(threadId),
     q<{ decision: Decision; created_at: string; auto: boolean }>(`SELECT decision, created_at, auto FROM publisher_decisions WHERE thread_id = $1 ORDER BY created_at DESC`, [threadId]),
+    q1(`SELECT 1 FROM lead_choices WHERE thread_id = $1 AND choice = 'tovabb' AND status = 'kesz'`, [threadId]),
   ]);
   const fin = gate.fin;
   const profitUsd: ProfitUsd | null = fin ? { pesszimista: hufToUsd(fin.pesszimista, fx), alap: hufToUsd(fin.alap, fx), optimista: hufToUsd(fin.optimista, fx) } : null;
   const humanKellBefore = last.some((d) => !d.auto && d.decision === 'kell');
-  const calc = computeProposal({ gate: gate.status, items: gate.items, profitUsd, settings, legalOrMoney: legal, humanKellBefore });
+  const calc = computeProposal({ gate: gate.status, items: gate.items, profitUsd, settings, legalOrMoney: legal, humanKellBefore, swiped: !!swiped });
   return { score, gate, fx, profitUsd, calc, lastDecision: last[0] ?? null, settings };
 }
 
@@ -183,15 +187,15 @@ export async function refreshProposals(limit = 30): Promise<{ created: number; u
 /** Worker: a lejárt (24 órás) javaslatok végrehajtása – csak ha frissen újraszámolva is ugyanaz, és továbbra is magától mehet. Különben elavul (a következő frissítés újat ad). */
 export async function executeDueProposals(limit = 10): Promise<{ done: number; dropped: number }> {
   const res = { done: 0, dropped: 0 };
-  const due = await q<{ id: string; thread_id: string; proposal: Decision; key: string }>(
-    `SELECT p.id, p.thread_id, p.proposal, p.key FROM publisher_proposals p JOIN mail_threads t ON t.id = p.thread_id
+  const due = await q<{ id: string; thread_id: string; proposal: Decision; key: string; hidden: boolean }>(
+    `SELECT p.id, p.thread_id, p.proposal, p.key, t.hidden_at IS NOT NULL AS hidden FROM publisher_proposals p JOIN mail_threads t ON t.id = p.thread_id
       WHERE p.status = 'nyitott' AND p.due_at IS NOT NULL AND p.due_at <= now() AND NOT ${STALE_SCORE_SQL}   -- régi pontra nem dönt magától (2026-12-24)
       ORDER BY p.due_at LIMIT $1`, [limit]);
   for (const p of due) {
     const ctx = await proposalContext(p.thread_id);
     const c = ctx?.calc;
     const decidedSince = ctx?.lastDecision && new Date(ctx.lastDecision.created_at) >= new Date(ctx.score.createdAt);
-    if (!c || !c.autoAllowed || c.key !== p.key || c.proposal !== p.proposal || p.proposal === 'kell' || decidedSince) {
+    if (p.hidden || !c || !c.autoAllowed || c.key !== p.key || c.proposal !== p.proposal || p.proposal === 'kell' || decidedSince) {
       await q(`UPDATE publisher_proposals SET status = 'elavult', resolved_at = now() WHERE id = $1 AND status = 'nyitott'`, [p.id]);
       res.dropped++;
       continue;

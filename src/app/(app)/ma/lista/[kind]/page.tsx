@@ -72,7 +72,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               </div>
               {r.sub && <div className="tiny muted">{r.type === 'dontes' ? `Döntés: ${r.sub}` : r.sub}</div>}
               {'owner' in r && r.owner && <div className="tiny"><span className="badge b-info" data-testid="row-owner">Nála vár: {r.owner}</span></div>}
-              {status && <StatusLine s={status} />}
+              {status && <StatusLine s={status} compact />}
               {noVideo && <NoVideo />}
             </>
           );

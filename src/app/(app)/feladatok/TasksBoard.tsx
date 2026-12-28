@@ -2,6 +2,9 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/components/api';
+import { BriefMore } from '@/components/StatusLine';
+import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
+import type { TaskGame } from '@/lib/task-test';
 import { DIVISIONS, DIVISION_LABEL, isDivision, suggestDivision, type Division } from '@/lib/division-util';
 
 type Task = {
@@ -9,7 +12,7 @@ type Task = {
   owner_id: string | null; owner_name: string | null; owner_text: string; priority: string; status: string; blocked_reason: string | null; due_at: string | null; overdue: boolean;
   depends_on: string | null; depends_title: string | null; depends_open: boolean; est_hours: number | null; actual_hours: number | null; updated_at: string; created_by_name: string | null;
   division: Division | null; division_hint: Division | null; division_why: string; assigned_at: string | null; result: string; result_sources: { url: string; quote: string }[];
-  result_at: string | null; mail_open: boolean | null;
+  result_at: string | null; mail_open: boolean | null; park_why: string | null;
 };
 type Ev = { id: number; kind: string; from_value: string | null; to_value: string | null; note: string; at: string; user_name: string | null };
 
@@ -26,14 +29,21 @@ const HELP: Record<string, string> = {
   kiosztas: 'Oszd ki egy divíziónak vagy egy embernek. A javasolt divízió már ki van választva.',
   divizio: 'A Claude a következő futásában dolgozik rajtuk (hétköznap 7:40–17:40 között, kétóránként). Levelet nem küld, nem posztol.',
   ember: 'Ezekhez ember kell: elakadt a divíziónál, vagy eleve embernek osztottátok ki.',
+  var: 'Ezekről most nem lehet dönteni. Nem számítanak a teendőid közé, és maguktól visszajönnek, amikor már lehet.',
   kesz: 'Az elmúlt 30 nap lezárt feladatai, az eredménnyel.',
 };
 const EMPTY: Record<string, string> = {
-  kiosztas: 'Nincs kiosztásra váró feladat.', divizio: 'Most egyik divíziónál sincs feladat.', ember: 'Nincs emberre váró feladat.', kesz: 'Az elmúlt 30 napban nem zárult le feladat.',
+  kiosztas: 'Nincs kiosztásra váró feladat.', divizio: 'Most egyik divíziónál sincs feladat.', ember: 'Nincs emberre váró feladat.', var: 'Most semmi nincs félretéve.', kesz: 'Az elmúlt 30 napban nem zárult le feladat.',
 };
 
-export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssign }: {
-  view: string; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
+const PARK: Record<string, string> = {
+  teszt: 'A játék teszt alatt van. A beküldött teszt után magától visszajön.',
+  build: 'A teszt hibát talált, új build kell. Amikor a fejlesztő ír, magától visszajön.',
+  kezi: 'Félretetted. Új levélre vagy beküldött tesztre magától visszajön.',
+};
+
+export function TasksBoard({ view, games, items, people, projects, me, canEdit, mayAssign }: {
+  view: string; games: Record<string, TaskGame>; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -80,6 +90,9 @@ export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssi
     setMsg(ok); router.refresh();
     if (open === t.id) loadEvents(t.id);
   };
+  // „Félreteszem” (Dani 2026-12-28): amiről most nem lehet dönteni, az új levélig eltűnik a teendők közül
+  const park = (t: Task) => canEdit && t.source === 'level' && t.source_ref && (
+    <button className="btn ghost small" disabled={busy} onClick={() => upd(t, { parked: true }, 'Félretéve – a „Várakozik” fülön van, és új levélre magától visszajön.')} data-testid="task-park">Félreteszem, amíg új levél jön</button>);
   const loadEvents = async (id: string) => {
     const r = await api<{ events: Ev[] }>(`/api/tasks/${id}`);
     if (r.ok) setEvents(r.data.events);
@@ -144,6 +157,8 @@ export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssi
             {view !== 'kesz' && t.mail_open === false && <> · <span data-testid="task-mail-done">a levél már meg van válaszolva – lehet, hogy elintéződött</span></>}
           </div>
           {t.status === 'blokkolt' && t.blocked_reason && <div className="small" data-testid="task-stuck" style={{ marginTop: 6, overflowWrap: 'anywhere' }}><b>{t.division ? `${DIVISION_LABEL[t.division]} – elakadt: ` : 'Elakadt: '}</b>{t.blocked_reason}</div>}
+          {view === 'var' && t.park_why && <div className="small" data-testid="task-parked" style={{ marginTop: 6 }}>⏸ {PARK[t.park_why]}</div>}
+          {games[t.id] && <GameStep g={games[t.id]} task={t} done={view === 'kesz'} mayAssign={mayAssign} />}
           {t.result && (
             <details data-testid="task-result" open={view === 'ember'} style={{ marginTop: 6 }}>
               <summary className="small"><b>{view === 'kesz' ? 'Eredmény' : view === 'ember' ? 'Amit a divízió előkészített' : 'Korábbi eredmény'}</b></summary>
@@ -158,11 +173,26 @@ export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssi
                 {picker(t)}
                 <button className="btn primary small" disabled={busy} onClick={() => assign([{ id: t.id, to: target(t) }], `Kiosztva: ${nameOf(target(t))}.`)} data-testid="task-assign">Kiosztom</button>
                 <button className="btn ghost small" disabled={busy} onClick={() => upd(t, { status: 'elutasitott' }, 'Lezárva – nem kell.')} data-testid="task-drop">Nem kell</button>
+                {park(t)}
               </div>
             </div>
           )}
           {view === 'divizio' && mayAssign && <button className="btn ghost small" style={{ marginTop: 6 }} disabled={busy} onClick={() => assign([{ id: t.id, to: 'vissza' }], 'Visszavéve – újra kiosztásra vár.')} data-testid="task-back">Visszaveszem</button>}
-          {view === 'ember' && canEdit && <button className="btn small" style={{ marginTop: 6 }} disabled={busy} onClick={() => upd(t, { status: 'kesz' }, 'Kész.')} data-testid="task-done">Kész</button>}
+          {view === 'ember' && (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              {canEdit && <button className="btn small" disabled={busy} onClick={() => upd(t, { status: 'kesz' }, 'Kész.')} data-testid="task-done">Kész</button>}
+              {t.source === 'level' && t.source_ref && <a className="btn ghost small" href={`/levelek/${t.source_ref}`} data-testid="task-open-mail">Levél megnyitása</a>}
+              {mayAssign && open !== t.id && <button className="btn ghost small" disabled={busy} onClick={() => toggle(t.id)} data-testid="task-give">Másnak adom</button>}
+              {park(t)}
+            </div>
+          )}
+          {view === 'var' && canEdit && (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              <button className="btn small" disabled={busy} onClick={() => upd(t, { parked: false }, 'Visszatettem a teendők közé.')} data-testid="task-unpark">Vissza a teendők közé</button>
+              {t.source === 'level' && t.source_ref && <a className="btn ghost small" href={`/levelek/${t.source_ref}`}>Levél megnyitása</a>}
+              <button className="btn ghost small" disabled={busy} onClick={() => upd(t, { status: 'elutasitott' }, 'Lezárva – nem kell.')}>Nem kell</button>
+            </div>
+          )}
           {open === t.id && (
             <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-detail">
               {t.reason && <div className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.reason}</div>}
@@ -214,6 +244,27 @@ function Reassign({ picker, ready, busy, onAssign }: { picker: ReactNode; ready:
       <input placeholder="Mit javítson vagy mire figyeljen? (nem kötelező)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a kiosztáshoz" data-testid="task-reassign-note" />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{picker}
         <button className="btn small" disabled={busy || !ready} onClick={() => onAssign(note)} data-testid="task-reassign-ok">Újra kiosztom</button></div>
+    </div>
+  );
+}
+
+const TEST_TEXT: Record<string, (g: NonNullable<TaskGame['test']>) => string> = {
+  assigned: (x) => `A teszt ${x.tester} kezében van, határidő: ${x.due}.`, in_progress: (x) => `${x.tester} már teszteli, határidő: ${x.due}.`,
+  submitted: (x) => `${x.tester} beküldte a tesztet – nézd át.`, retest_required: () => 'A legutóbbi teszt után újrateszt kell.', reviewed: (x) => `${x.tester} tesztje kész, átnézve.`,
+};
+/** Játékos feladat: videó, a közös összefoglaló, és ami innen a következő lépés (kiadás tesztelésre, vagy a már kiadott teszt). */
+function GameStep({ g, task, done, mayAssign }: { g: TaskGame; task: Task; done: boolean; mayAssign: boolean }) {
+  const running = !!g.test && ['assigned', 'in_progress', 'submitted'].includes(g.test.status);
+  // a feladatnál már látszik, amit a divízió ehhez előkészített – kétszer ne
+  const more = g.brief && { more: g.brief.more, prepared: g.brief.prepared && g.brief.prepared !== task.result ? g.brief.prepared : null };
+  return (
+    <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-game">
+      {!done && (g.media ? <ThreadVideo m={g.media} /> : <NoVideo />)}
+      {!done && g.brief?.written && <div className="small"><b>Röviden:</b> <span data-testid="task-brief">{g.brief.text}</span>{more && <BriefMore s={more} />}</div>}
+      {g.test && <div className="small" data-testid="task-test">🧪 {TEST_TEXT[g.test.status]?.(g.test)} <a className="lnk" href={`/teszteles/${g.test.id}`}>Teszt megnyitása ›</a></div>}
+      {!done && mayAssign && task.kind === 'qa' && !running && (g.gameId
+        ? <div><a className="btn primary small" href={`/teszteles?game=${g.gameId}`} data-testid="task-to-test">🧪 {g.test ? 'Újra kiadom tesztelésre' : 'Kiadom tesztelésre'}</a></div>
+        : <div className="tiny muted" data-testid="task-no-game">A levelezés még nincs játék-adatlaphoz kötve, ezért tesztelésre innen nem adható ki – nyisd meg a levelet.</div>)}
     </div>
   );
 }
