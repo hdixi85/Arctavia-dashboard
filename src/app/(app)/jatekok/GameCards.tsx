@@ -84,6 +84,9 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
       {s.studio && <div className={`tiny ${s.studio.big ? 'b-warn' : ''}`} data-testid="scout-studio" data-big={s.studio.big}><b>Stúdió mérete:</b> {s.studio.text}
         {s.studio.sources.map((x) => <span key={x.url}> · <a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.label}</a></span>)}
         {s.studio.big && <div>Levél magától nem megy nekik.</div>}
+        {s.studio.companyWaiting && <div className="muted" data-testid="scout-company-waiting">Hivatalos cégadatok: a Claude a következő feldolgozások egyikében utánanéz.</div>}
+        {s.studio.company && <details data-testid="scout-company" open={s.decision === 'erdekel'}><summary>Hivatalos cégadatok</summary>
+          {s.studio.company.map((c) => <div key={c.label} style={{ overflowWrap: 'anywhere' }}><b>{c.label}:</b> {c.url ? <>{c.text} <a className="lnk" href={c.url} target="_blank" rel="noopener noreferrer" title={c.quote}>({host(c.url)})</a></> : <span className="muted">{c.text}</span>}</div>)}</details>}
         {s.studio.details.length > 0 && <details data-testid="scout-studio-details"><summary>Miből számoltuk?</summary><ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{s.studio.details.map((d) => <li key={d}>{d}</li>)}</ul>
           <div className="muted">Nyilvános értékelésszám × eladás/értékelés szorzó × ár. Nagyságrend, nem tényadat: az akciók, a bolti jutalék és az adó nincs benne.</div></details>}</div>}
       <div className="tiny" data-testid="scout-publisher"><b>Kiadó:</b> {s.publisher || <span className="muted">nincs adat</span>}{s.publisher ? <span className="muted"> (bolti adat)</span> : null}</div>

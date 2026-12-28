@@ -42,6 +42,15 @@ export async function getJsonStatus<T>(url: string): Promise<{ status: number; j
   try { return { status: r.status, json: JSON.parse(r.text) as T }; } catch { return { status: r.status, json: null }; }
 }
 
+/** Az EKB napi referencia-árfolyamai (1 EUR = ?), kulcs nélküli hivatalos forrás. null = most nem elérhető. */
+export async function ecbRates(): Promise<{ rates: Record<string, number>; date: string | null } | null> {
+  const r = await get('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', 'application/xml');
+  if (!r.ok) return null;
+  const rates: Record<string, number> = { EUR: 1 };
+  for (const m of r.text.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)) if (Number(m[2]) > 0) rates[m[1]] = Number(m[2]);
+  return rates.USD ? { rates, date: /time=['"](\d{4}-\d{2}-\d{2})['"]/.exec(r.text)?.[1] ?? null } : null;
+}
+
 /** Címek összevetéséhez: kisbetű, védjegyjelek és írásjelek nélkül. */
 export function normTitle(s: string): string {
   return s.replace(/[™®©]/g, '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
