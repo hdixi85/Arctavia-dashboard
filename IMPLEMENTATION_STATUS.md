@@ -1690,7 +1690,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
 - Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
 
-## 128. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
+## 130. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
 - Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).
 - **Szűrő** az oldal tetején (`QaFilterBar.tsx`, `src/lib/qa-filter.ts`, `qa-filter-data.ts`): platform (Quest / PC VR / PC / egyéb vagy nem ismert), Publisher Score és tesztpont (80 vagy több / 60–79 / 60 alatt / még nincs). Egyszerre szűri a kész teszteket, a javasolt játékokat és a feladatokat;
   a választás a címben van, ezért egy feladatból visszalépve megmarad. Tesztpont-sávnál a javasolt játékok nem látszanak (nincs tesztpontjuk).
@@ -1703,7 +1703,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
 - **Fülek a játék útja szerint:** Kereső · Játékok · Tesztelés · Projektek, mindegyik tetején egy mondat (`FlowNote.tsx`). Az alsó menü nyitóoldala nem változott (`tabsFor`).
 - **Javított hiba:** a megkeresett játék a levél kiküldése után egyik alaplistában sem látszott („felderítve” maradt). Most a Kereső „Érdekel” listájában marad (`SCOUT_SENT_SQL`), a fejlesztő válasza után a Játékokba kerül; a régieket a migráció pótolja.
-- **Stúdióméret** (migráció 131, `src/lib/studio-size.ts`, `studio-size-util.ts`): becslés = értékelésszám × eladás/értékelés (Steam 30–60, Meta 50–75; a Publisher Score beállításából) × ár, a stúdió minden fizetős játékára. Forrás: vrdb.app stúdióoldal (csak pontosan egyező névvel) + a Steam nyilvános fejlesztő-keresője (legfeljebb 12 játék).
+- **Stúdióméret** (migráció 133, `src/lib/studio-size.ts`, `studio-size-util.ts`): becslés = értékelésszám × eladás/értékelés (Steam 30–60, Meta 50–75; a Publisher Score beállításából) × ár, a stúdió minden fizetős játékára. Forrás: vrdb.app stúdióoldal (csak pontosan egyező névvel) + a Steam nyilvános fejlesztő-keresője (legfeljebb 12 játék).
   Nem tényadat: akció, bolti jutalék, adó nincs benne; a Meta-ár a mostani, a Steam-ár a listaár. Hiányzó adat → „nem ismert”, nem kerül külön listába. Kieső forrásnál nem mentünk fél eredményt.
   A Steam fejlesztő-keresője kis- és nagybetűre érzékeny, és egy cégnek több írásmódja is lehet → a szokásos írásmódok találatait összevonjuk (`nameSpellings`).
   Ismert torzítás: ha egy játék erősen kéri az értékelést, a szorzó túl magas becslést ad.
