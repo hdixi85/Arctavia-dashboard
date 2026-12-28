@@ -4057,6 +4057,13 @@ try {
       if (can) { await page.click('[data-testid=confirm-send]'); await page.waitForURL((u) => !u.pathname.includes(dt.id), { timeout: 15000 }).catch(() => null); }
       const gone = await one(`SELECT (SELECT status FROM drafts WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1) AS d, (SELECT count(*)::int FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 AND j.status = 'elkuldve') AS n`, [dt.id]);
       check('teszt utáni levél: egyszer, tényleg kiment', gone.d === 'elkuldve' && gone.n === 1, JSON.stringify(gone));
+      // Dani 2026-12-28: a rossz játéknév a játék oldalán javítható
+      await page.goto(BASE + '/jatekok/' + dg.id); await page.click('[data-testid=game-rename] summary'); await page.fill('[data-testid=game-rename-input]', 'E2E Labda Aréna');
+      await page.click('[data-testid=game-rename-save]'); await page.waitForFunction(() => document.querySelector('[data-testid=game-rename]')?.textContent?.includes('Átnevezve'), null, { timeout: 10000 }).catch(() => null);
+      await page.waitForFunction(() => document.querySelector('header, .topbar')?.textContent?.includes('E2E Labda Aréna') || document.querySelector('h1')?.textContent?.includes('E2E Labda Aréna'), null, { timeout: 10000 }).catch(() => null);
+      const ren = await one(`SELECT name, name_by FROM games WHERE id = $1`, [dg.id]);
+      check('játék átnevezése: új név a fejlécben és az adatbázisban, a gombnál visszaigazolás', ren.name === 'E2E Labda Aréna' && ren.name_by === 'kezi' && ((await page.textContent('[data-testid=game-rename]')) ?? '').includes('Átnevezve') && ((await page.textContent('h1')) ?? '').includes('E2E Labda Aréna') && await noOverflow(), JSON.stringify({ ...ren, h1: await page.textContent('h1').catch(() => null) }));
+      await mid('[data-testid=game-rename]'); await page.screenshot({ path: `${SHOTS}/131-atnevezes.png` });
       await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
     }
     const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);

@@ -171,7 +171,8 @@ export class DemoAI implements AIProvider {
       summary: offer ? 'Kéretlen ajánlat – nem igényel választ.' : ack ? 'Csak visszaigazolás – nem igényel választ.' : summary, draftBody: noReply ? '' : body,
       riskFlags, riskNote, decisionDeadline: date && hasDeadline ? date : null, projectMatch,
       extracted: { request, deadline: date ?? '', nextDecision: riskFlags.length ? 'Belső döntés a felvetett feltételekről.' : '' },
-      topic: input.projects.find((p) => p.id === projectMatch?.projectId)?.name ?? topicFromSubject(input.subject, senderDomain.split('.')[0]),
+      // csak biztos (partner-domain) egyezésnél a projekt neve; kulcsszó-egyezésnél más játék nevét kapta a levelezés (Dani 2026-12-28)
+      topic: (projectMatch?.confidence === 'biztos' ? input.projects.find((p) => p.id === projectMatch?.projectId)?.name : undefined) ?? topicFromSubject(input.subject, senderDomain.split('.')[0]),
       gist: (last.bodyText.replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/).filter((x) => !/^(hi|hello|hey|dear|kedves|szia)\b/i.test(x)).slice(0, 2).join(' ')).slice(0, 300),
       isGamePitch: isPitch && !offer,
       keyPoints: last.bodyText.replace(/\s+/g, ' ').split(/(?<=[.?!])\s+/).filter((x) => x.length > 8 && !/^(hi|hello|hey|dear|kedves|szia|best|thanks|üdv|regards)\b/i.test(x)).slice(0, 2).map((x) => x.slice(0, 120)),
