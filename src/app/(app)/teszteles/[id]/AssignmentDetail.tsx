@@ -7,6 +7,7 @@ import { Toggle } from '@/components/Toggle';
 import { looksLikePromo, PROMO_HINT } from '@/lib/qa-code-hint';
 import { SCALE, STORY } from '@/lib/qa-dims';
 import type { AssignmentView } from '@/lib/qa';
+import type { QaDecisionView } from '@/lib/qa-decision';
 import { OUTBOX_KIND, OUTBOX_STATUS, RESENDABLE } from '@/lib/slack/labels';
 
 const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Folyamatban', submitted: 'Beküldve – átnézésre vár', reviewed: 'Átnézve', retest_required: 'Újrateszt kell', cancelled: 'Visszavonva' };
@@ -16,7 +17,9 @@ const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZo
 const when = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
 type Dim = { key: string; label: string };
 
-export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentView; dims: Dim[]; today: string; freeKeys: { id: string; label: string }[] }) {
+const LETTER: Record<string, string> = { keszul: 'A Claude most írja a levelet a fejlesztőnek. Szólok, ha kész.', kesz: 'Kész a levél: nézd át, és küldd el. Magától nem megy ki.', elkuldve: '✓ A levél kiment a fejlesztőnek.', hiba: 'A levél nem készült el. Írd meg a levelezésnél, vagy kérd újra a „Mit változtassak?” mezőben.', nincs_meg: 'A levelet nem küldtük el (a tervezet már nincs meg).' };
+
+export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, canDecide = false }: { decision?: QaDecisionView | null; canDecide?: boolean; v: AssignmentView; dims: Dim[]; today: string; freeKeys: { id: string; label: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -28,6 +31,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
   useEffect(() => { if (sent && v.status === 'submitted') top.current?.scrollIntoView({ block: 'start' }); }, [sent, v.status]);
   const [pick, setPick] = useState('');
   const [note, setNote] = useState('');
+  const [decErr, setDecErr] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
   const [f, setF] = useState<Record<string, string | boolean>>(() => {
     const base: Record<string, string | boolean> = { device: v.platform, playtimeMin: '', build: v.build, testedOn: today, strengths: '', weaknesses: '', bugs: '', suggestions: '', overall: '', critical: false, confirmed: false };
@@ -112,6 +116,43 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
       <textarea style={{ minHeight: 70 }} value={String(f[k] ?? '')} onChange={set(k)} data-testid={`qa-f-${k}`} aria-invalid={isBad(k)} />{tq[k] && <span className="tiny muted">Slackből beolvasva</span>}</label>
   );
   const r = v.report;
+  // render-függvény, nem külön komponens: így a megjegyzés írás közben nem veszti el a fókuszt
+  const decideBox = () => {
+    const crit = !!r?.critical;
+    const go = async (choice: string, q: string) => {
+      if (!confirm(q)) return;
+      setBusy(true);
+      const x = await api<{ error?: string; text?: string; run?: string | null }>(`/api/qa/${v.id}`, 'POST', { action: 'decide', choice, note }).catch(() => null);
+      setBusy(false);
+      if (!x?.ok) { setDecErr(x?.data?.error ?? 'Nem sikerült – próbáld újra.'); return; }
+      setDecErr('');
+      if (choice === 'ujrateszt') { router.push(`/teszteles?game=${v.gameId}&retest=${v.id}&tester=${v.testerId}`); return; }
+      setMsg([x.data?.text, x.data?.run].filter(Boolean).join(' '));
+      router.refresh();
+    };
+    const opt = (choice: string, label: string, what: string, q: string, o: { primary?: boolean; off?: string } = {}) => (
+      <div className="stack" style={{ gap: 3 }}>
+        <button className={`btn ${o.primary ? 'primary' : ''}`} disabled={busy || !!o.off} onClick={() => go(choice, q)} data-testid={`qa-decide-${choice}`}>{label}</button>
+        <div className="tiny muted">{o.off ?? what}</div>
+      </div>
+    );
+    return (
+      <div className="card stack" style={{ gap: 12 }} data-testid="qa-review">
+        <div><b>Mi legyen a fejlesztővel?</b><div className="tiny muted">A levelet a Claude írja a tesztelő szövegéből. Te nézed át, és csak akkor megy ki, ha elküldöd.</div></div>
+        <label className="field"><span className="lbl">Megjegyzés a levélhez (nem kötelező)</span><textarea style={{ minHeight: 60 }} maxLength={1000} value={note} placeholder="pl. a hangokat ne említsd" onChange={(e) => setNote(e.target.value)} data-testid="qa-review-text" /></label>
+        {opt('javitas', 'Javítást kérünk', 'Köszönjük, ezeket a hibákat találtuk, kérünk javított buildet. Utána újrateszt.', 'Levelet kérsz a fejlesztőnek a hibákról, és javított buildet kérünk? A levél még nem megy ki.', { primary: crit })}
+        {opt('nem_folytatjuk', 'Nem folytatjuk', 'Köszönjük, ezeket találtuk, ezért most nem folytatjuk. A játék „Nem kell” lesz.', 'Nem folytatjuk ezt a játékot? A döntés „Nem kell” lesz. A levél még nem megy ki.', { off: v.admin ? undefined : 'Ezt csak Admin döntheti el.' })}
+        {opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
+        {v.status === 'submitted' && opt('ujrateszt', 'Újrateszt, levél nélkül', 'Csak a tesztelő kap új feladatot.', 'Újratesztet kérsz? A fejlesztőnek nem megy levél.')}
+        {decErr && <div className="alert bad small" role="alert" data-testid="qa-decide-error">{decErr}</div>}
+        {v.status === 'submitted' && <details data-testid="qa-close-only"><summary className="tiny">Lezárom levél és döntés nélkül</summary>
+          <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+            {crit && <div className="tiny muted">Kritikus hibánál írj fent legalább 10 karakteres megjegyzést.</div>}
+            <button className="btn small" disabled={busy} onClick={() => post({ action: 'review', outcome: 'reviewed', note }, 'Átnézve.').then((ok) => { if (!ok) setDecErr('Nem sikerült – kritikus hibánál a megjegyzés kötelező.'); })} data-testid="qa-review-ok">Átnéztem, lezárom</button>
+          </div></details>}
+      </div>
+    );
+  };
   return (
     <div className="stack" data-testid="qa-detail">
       <div ref={top} style={{ scrollMarginTop: 90 }} hidden={!msg && !(v.mine && r)}>
@@ -230,17 +271,16 @@ export function AssignmentDetail({ v, dims, today, freeKeys }: { v: AssignmentVi
         </>
       )}
 
-      {/* Átnézés: Admin / Csapattag */}
-      {v.manager && v.status === 'submitted' && (
-        <div className="card stack" style={{ gap: 6 }} data-testid="qa-review">
-          {r?.critical && <div className="alert bad small">Kritikus probléma: átengedni csak indoklással lehet – általában újrateszt kell.</div>}
-          <label className="field"><span className="lbl">Megjegyzés (újratesztnél kötelező)</span><textarea style={{ minHeight: 60 }} value={note} onChange={(e) => setNote(e.target.value)} data-testid="qa-review-text" /></label>
-          <div className="row" style={{ gap: 6 }}>
-            <button className="btn" disabled={busy} onClick={() => post({ action: 'review', outcome: 'reviewed', note }, 'Átnézve.')} data-testid="qa-review-ok">Átnéztem, rendben</button>
-            <button className="btn" disabled={busy} onClick={() => post({ action: 'review', outcome: 'retest_required', note }, 'Újrateszt kérve.')} data-testid="qa-review-retest">Újrateszt kell</button>
-          </div>
+      {/* A teszt után: mi legyen a fejlesztővel? (Dani 2026-12-28) – Admin / Csapattag */}
+      {v.manager && decision && (
+        <div className="card stack" style={{ gap: 6 }} data-testid="qa-decision" data-letter={decision.letter}>
+          <div><b>Döntés: {decision.label}</b> <span className="tiny muted">{decision.by ? `${decision.by} · ` : ''}{when(String(decision.at))}</span></div>
+          {decision.note && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>Megjegyzés: {decision.note}</div>}
+          {decision.letter !== 'nincs' && <div className="small">{LETTER[decision.letter]}</div>}
+          {decision.threadId && decision.letter !== 'nincs' && <Link className={`btn small ${decision.letter === 'kesz' ? 'primary' : ''}`} href={`/levelek/${decision.threadId}#valasz`} data-testid="qa-decision-letter">{decision.letter === 'kesz' ? 'Levél átnézése és küldése' : 'Levelezés megnyitása'} ›</Link>}
         </div>
       )}
+      {v.manager && canDecide && !decision && (v.status === 'submitted' ? decideBox() : <details data-testid="qa-decide-more"><summary className="small">Írjunk a fejlesztőnek a teszt eredményéről?</summary><div style={{ marginTop: 6 }}>{decideBox()}</div></details>)}
       {v.manager && (v.status === 'retest_required' || v.status === 'reviewed') && (
         <Link className="btn" href={`/teszteles?game=${v.gameId}&retest=${v.id}&tester=${v.testerId}`} data-testid="qa-retest-new">Újrateszt kiosztása</Link>
       )}

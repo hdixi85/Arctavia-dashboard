@@ -53,7 +53,7 @@ export function CoachBox({ threadId, items, suggestions, history, quick, admin, 
               <div key={i.id} className="small" style={{ borderLeft: '3px solid var(--line, #ddd)', paddingLeft: 8 }} data-testid="coach-item">
                 <div className="row" style={{ gap: 6 }}><b>{i.user_name}</b>{!i.thread_id && <span className="badge b-info">közös utasítás</span>}<span className={`badge ${cls}`}>{label}</span><span className="spacer" />
                   <span className="tiny muted">{fmtDateTime(i.created_at)}</span></div>
-                <div>„{i.text}”</div>
+                {i.text.length > 400 ? <details><summary>„{i.text.slice(0, 120)}…” – teljes kérés</summary><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{i.text}</div></details> : <div>„{i.text}”</div>}
                 {i.answer && <div className="muted">↳ {i.answer}</div>}
                 {r && !r.ok && r.reason && <div className="tiny muted">Ennél a levélnél: {r.reason}</div>}
                 {r?.ok && r.version && <div className="tiny muted">Új változat: v{r.version}</div>}

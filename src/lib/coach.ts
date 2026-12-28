@@ -27,10 +27,10 @@ export const QUICK_ASKS = ['Rövidebben', 'Barátságosabban', 'Kérj store link
 const MAX_OPEN_PER_USER = 30;
 type Who = PWho & { id: string };
 
-const textOk = (s: string) => {
+const textOk = (s: string, max = 1500) => {
   const t = s.trim();
   if (t.length < 2) throw new ConflictError('BAD_TEXT', 'Írd le, mit változtassak.');
-  if (t.length > 1500) throw new ConflictError('BAD_TEXT', 'Túl hosszú (legfeljebb 1500 karakter).');
+  if (t.length > max) throw new ConflictError('BAD_TEXT', `Túl hosszú (legfeljebb ${max} karakter).`);
   return t;
 };
 async function openLimit(userId: string) {
@@ -39,8 +39,9 @@ async function openLimit(userId: string) {
 }
 
 /** „Mit változtassak?” egy kártyán. A kéréskor látott tervezet-verzióra vonatkozik. */
-export async function requestCoach(threadId: string, text: string, user: Who): Promise<string> {
-  const t = textOk(text);
+/** max: az app által összeállított kérés (tesztelés utáni levél) hosszabb lehet, mint a kézzel írt. */
+export async function requestCoach(threadId: string, text: string, user: Who, opts: { max?: number } = {}): Promise<string> {
+  const t = textOk(text, opts.max);
   const th = await q1<{ id: string; hidden_at: string | null; internal: boolean }>(`SELECT id, hidden_at, internal FROM mail_threads WHERE id = $1`, [threadId]);
   if (!th || th.hidden_at) throw new ConflictError('NOT_FOUND', 'Nincs ilyen levélszál.');
   if (th.internal) throw new ConflictError('INTERNAL', 'Belső levelezéshez nem készül választerv.');
@@ -179,6 +180,8 @@ export async function ingestCoach(input: z.infer<typeof CoachIngest>, keyId: str
         await ruleVersion(c, ins.rows[0].id, null);
       }
     });
+    // tesztelés utáni levél (Dani 2026-12-28): szólunk annak, aki döntött
+    if (r.thread_id) await (await import('./qa-decision')).tellLetterReady(r.id, anyOk).catch(() => undefined);
     results.push({ requestId: r.id, ok: status === 'kesz', drafts, ...(status === 'hiba' ? { reason: 'Egyik tervezet sem ment át az ellenőrzésen.' } : {}) });
   }
   await audit({ action: 'ingest_coach', entityType: 'ingest_key', entityId: keyId, details: { requests: results.length, ok: results.filter((x) => x.ok).length } });
