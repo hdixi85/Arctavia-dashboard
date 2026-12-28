@@ -4577,6 +4577,8 @@ try {
     await page.fill('[data-testid=mail-search]', 'Agreement');
     await page.check('[data-testid=mail-ido]');
     await Promise.all([page.waitForURL(/q=Agreement/), page.click('[data-testid=mail-filter-go]')]);
+    // az oldal darabokban érkezik: a kártyák már a DOM-ban lehetnek, mielőtt a képernyőn látszanának
+    await page.waitForSelector('[data-testid=mail-filters-on]', { state: 'visible', timeout: 10000 }).catch(() => null);
     const subs = await page.locator('[data-testid=mail-card] .subj').allTextContents();
     check('Levelek: keresés („Agreement”) → csak a találat, „szűrve” jelzés', subs.length >= 1 && subs.every((x) => x.includes('Agreement')) && await page.isVisible('[data-testid=mail-filters-on]'), subs.join(' | '));
     check('Levelek: az URL-ben a nézet, a keresés és az időrend', /f=osszes/.test(page.url()) && /rend=ido/.test(page.url()));
