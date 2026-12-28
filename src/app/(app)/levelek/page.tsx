@@ -7,6 +7,7 @@ import { dueToday, openSuggestions } from '@/lib/projects';
 import { sendConfigProblems } from '@/lib/send';
 import { activeTopics } from '@/lib/topics';
 import { MailBoard } from './MailBoard';
+import { splitDecisions } from '@/lib/overview';
 import { gameThreads, mediaForThreads } from '@/lib/thread-media';
 import { MailHead } from './MailHead';
 import { Icon } from '@/components/Icon';
@@ -45,6 +46,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const [media, gameIds] = await Promise.all([mediaForThreads(cardIds), gameThreads(cardIds)]);
   const showBar = view === 'uj' || view === 'dontes';
   const [recent, pendingRules] = showBar ? await Promise.all([recentCommands(u.id, 5), u.role === 'admin' ? pendingCompanyProposals() : Promise.resolve(0)]) : [[], 0];
+  // ugyanaz a szám, mint a Ma oldal „rád vár” csempéjén a levelek (Dani 2026-12-28: egyértelmű legyen, melyik levélszám a teendő)
+  const split = cardView ? await splitDecisions(u) : null;
+  const waiting = split ? { mine: split.mine.size, others: split.others.length } : null;
   // 5.3: mennyi vár értékelésre az önálló válaszoláshoz (próbakör, kérdés, szúrópróba) és hány téma önálló
   const auto = showBar ? await q1<{ todo: number; on: number }>(`SELECT (SELECT count(*) FROM shadow_tests WHERE status = 'var_ember')::int + (SELECT count(*) FROM calibration_questions WHERE status = 'nyitott')::int
       + (SELECT count(*) FROM auto_sends WHERE sample AND sample_verdict IS NULL AND status <> 'elutasitva')::int AS todo, (SELECT count(*)::int FROM autonomy_categories WHERE mode = 'auto') AS on`) : null;
@@ -52,14 +56,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const closedSet = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'];
   // a nézetválasztó felirata (a mintában „2 új megkeresés ˅”) – a valódi darabszámokkal
   const TITLE: Record<V, string> = {
-    uj: `${c.uj ?? 0} új levél`, dontes: `Válaszra vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
+    uj: `${c.uj ?? 0} olvasatlan levél`, dontes: `Válaszra vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
     osszes: 'Összes levél', spam: 'Spam-ellenőrzés', tajekoztato: 'Elrejtett levelek', torolt: 'Törölt',
   };
   return (
     <>
       <TopBar title="Levelek" />
       <MailHead title={TITLE[view]} views={[
-        tab('uj', `Új · ${c.uj ?? 0}`, view === 'uj' || view === 'dontes'),
+        tab('uj', `Olvasatlan · ${c.uj ?? 0}`, view === 'uj' || view === 'dontes'),
         tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
         tab('lezart', 'Lezárt', closedSet.includes(view)),
       ]} />
@@ -68,7 +72,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
       {view === 'folyamatban'
         ? <TopicList topics={JSON.parse(JSON.stringify(topics))} />
         : view === 'spam' ? <SpamList items={JSON.parse(JSON.stringify(spam))} inbox={JSON.parse(JSON.stringify(inboxSpam))} />
-        : <MailBoard media={JSON.parse(JSON.stringify(Object.fromEntries(media)))} noVideo={cardIds.filter((id) => gameIds.has(id) && !media.has(id))} filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
+        : <MailBoard media={JSON.parse(JSON.stringify(Object.fromEntries(media)))} noVideo={cardIds.filter((id) => gameIds.has(id) && !media.has(id))} filter={view} spamCount={spam.length} inboxSpamCount={inboxSpam.length} cards={JSON.parse(JSON.stringify(cards))} counts={c} waiting={waiting} configProblems={problems} due={JSON.parse(JSON.stringify(due))}
             suggestions={sugg.map((x) => ({ id: x.id, project_id: x.project_id, project_name: x.project_name }))}
             more={rows.length > n ? `/levelek?${current}&n=${n + PAGE}` : null} pendingNote={pendingNote} />}
       {showBar && <div className="mailfoot">

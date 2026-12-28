@@ -310,7 +310,7 @@ export async function ingestScout(raw: z.input<typeof ScoutIngest>, keyId: strin
     const prof = await verifyProfile(profile, storeText);
     await q(`UPDATE games SET scout_profile = $2, scout_profile_at = now(), developer = CASE WHEN developer = '' AND $3 <> '' THEN $3 ELSE developer END, updated_at = now() WHERE id = $1`,
       [it.gameId, JSON.stringify(prof), prof.developerName]);
-    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, screen: screen.state, screenText: screen.text, dropped: sc.dropped, profileDropped: prof.dropped, ...peersFeedback(sc.facts) });
+    results.push({ gameId: it.gameId, ok: true, scout: `${pts.shown}/${pts.of}`, screen: screen.state, screenText: [screen.text, screen.score].filter(Boolean).join(' – '), dropped: sc.dropped, profileDropped: prof.dropped, ...peersFeedback(sc.facts) });
   }
   await audit({ action: 'ingest_scout', entityType: 'ingest_key', entityId: keyId, details: { ok: results.filter((r) => r.ok).length, skipped: results.filter((r) => !r.ok).length } });
   return { results };

@@ -1742,6 +1742,16 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
 - Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
 
+## 137. Használhatósági átnézés – nyolc javítás (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+- Előzmény: átfogó iPhone-nézetes átnézés (14 találat); Dani az 1–7. és a 14. pontra: „Igen, csináld meg a javításokat”. Migráció nincs.
+- **Teszt-űrlap magától ment** (`src/lib/qa-draft-util.ts`, `AssignmentDetail.tsx`): gépelés után kb. 1 mp-cel, és az oldal elhagyásakor is; „Mentve 18:42”. Csak az átírt mezők mennek, saját időponttal (`saveDraftFields`, `_at` a piszkozatban), így a közben Slackben vagy másik eszközön adott válasz nem íródik felül. Kapcsolat nélkül kiírja, a szöveg a telefonon marad, magától újrapróbálja, és bezárás előtt rákérdez. A régi félkész piszkozatok megmaradnak. Beküldeni továbbra is csak a tesztelő tud. A böngésző „vissza” gombja után sem írja felül régi szöveg az újat. A „Piszkozat mentése” gomb megszűnt. A „ténylegesen játszottam” jelölés újratöltés után továbbra sem jön vissza.
+- **Tesztelés lista:** a játék neve külön sorban. **Hibaoldal:** magyar, „Vissza a kezdőoldalra” gombbal (`NotFoundCard.tsx`).
+- **Belépés után a Ma nyílik** (`homeOf`). **Levelek feje:** elöl „Rád vár: N levél ›” – ugyanaz a szám, mint a Ma csempéjén (`splitDecisions`); a többi halványabban, az „új levél” neve „olvasatlan levél”.
+- **Egy kártyán egy fő pontszám:** a másik a „Pontok részletei” alatt (Keresőben a Publisher Score, a Játékoknál az első szűrés pontja; eltérés a 2026-12-17-i 4A-tól, Dani jóváhagyta). Pont, küszöb, szűrés nem változott.
+- **Új témák:** „Nem kellett (N) – visszatehető” lista alul (`dismissedTopics`, 60 napon belüli levelezések).
+- **Cégadatok:** találat nélkül egy rövid sor.
+- Hátravan (Dani még nem kérte): Önálló válaszolás oldal és játék-adatlap rövidítése, technikai szavak, hosszú magyarázatok, kis gombok, Creatorok / Tartalmak elrendezése.
+
 ## 136. Hivatalos cégadatok a talált játékok stúdióiról (UX szál) – élesben, PR #160 (2026-12-28)
 - Dani: „Ilyenkor a neten nezz utana a hivatalos cegadatoknak”; a tervre: „Igen”.
 - **Mikor:** „Érdekel” után mindig, más játéknál 300 000 USD becsült összes eladástól. Stúdiónként egyszer (újra: fél év, ha semmi nem volt, negyedév múlva); az „Érdekel” nélküliekből naponta legfeljebb 10 (Claude-keret).

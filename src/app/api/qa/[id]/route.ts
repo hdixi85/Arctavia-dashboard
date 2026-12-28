@@ -4,7 +4,7 @@ import { badId, body, route } from '@/lib/http';
 import { isAdmin, isQaManager } from '@/lib/permissions';
 import { decideAfterTest } from '@/lib/qa-decision';
 import { reportBrokenKey } from '@/lib/qa-key-broken';
-import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, setStory, startAssignment, submitReport } from '@/lib/qa';
+import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, saveDraftFields, setStory, startAssignment, submitReport } from '@/lib/qa';
 
 const pt = z.number().int().min(0).max(10);
 const txt = z.string().max(4000).default('');
@@ -14,6 +14,8 @@ const Report = z.object({
   device: z.string().max(120), playtimeMin: z.number().int(), build: z.string().max(120), testedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   confirmed: z.boolean(), critical: z.boolean().default(false),
 });
+const t4 = z.string().max(4000).optional();
+const DraftSet = Report.omit({ confirmed: true }).partial().extend({ critical: z.boolean().optional(), strengths: t4, weaknesses: t4, bugs: t4, suggestions: t4, overall: t4 });
 const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
   z.object({ action: z.literal('reveal') }),
@@ -28,6 +30,8 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('slack_post') }),
   z.object({ action: z.literal('story'), on: z.boolean() }),
   z.object({ action: z.literal('draft'), report: Report.partial() }),
+  // a .partial() a hiányzó „kritikus” mezőre is beírná a „nem”-et, ezért itt külön opcionális
+  z.object({ action: z.literal('draft_fields'), set: DraftSet, clear: z.array(z.enum(Object.keys(Report.shape) as [string, ...string[]])).max(30) }),
 ]);
 const MANAGER = ['review', 'decide', 'cancel', 'attach_key', 'story'], ADMIN = ['approve_key', 'slack_post'];
 
@@ -56,6 +60,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
     case 'attach_key': await attachKey(id, a.keyId, u); break;
     case 'approve_key': return Response.json({ ok: true, ...(await approveKeyRelease(id, u)) });
     case 'slack_post': return Response.json({ ok: true, ...(await postToSlack(id, u)) });
+    case 'draft_fields': return Response.json({ ok: true, ...(await saveDraftFields(id, u, a.set, a.clear)) });
     case 'draft': return Response.json({ ok: true, ...(await saveDraft(id, u, a.report, 'app')) });
   }
   return Response.json({ ok: true });

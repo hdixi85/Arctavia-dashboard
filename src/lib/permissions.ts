@@ -38,9 +38,8 @@ export const canSendMail = (u: Who) => u.role === 'admin' || u.role === 'csapatt
 export const isAdmin = (u: Who) => u.role === 'admin';
 /** QA-feladatot kioszt és értékelést átnéz: Admin és Csapattag (Márk). A kulcstár és a kulcs kiadásának jóváhagyása csak Admin. */
 export const isQaManager = (u: Who) => u.role === 'admin' || u.role === 'csapattag';
-/** Kezdőoldal: akinek van levél-joga, annak a Levelek (mint eddig); máshol az első engedélyezett fül. */
+/** Kezdőoldal: akinek van Ma oldala, annak a Ma – ott vannak a teendői (Dani 2026-12-28); máshol az első engedélyezett fül. */
 export function homeOf(u: Who): string {
-  if (hasArea(u, 'levelek')) return '/levelek';
   const a = areasOf(u)[0];
   return a ? AREA_HOME[a] : '/beallitasok';
 }
