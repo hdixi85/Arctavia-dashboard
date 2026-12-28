@@ -279,7 +279,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => change('critical', e.target.checked)} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
             <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => change('confirmed', e.target.checked)} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
             {v.draftSaved && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
-            <div className={`tiny ${auto === 'hiba' ? 'bad' : 'muted'}`} role="status" data-testid="qa-autosave" data-state={auto}>
+            <div className={auto === 'hiba' ? 'small' : 'tiny muted'} style={auto === 'hiba' ? { color: 'var(--bad)', fontWeight: 600 } : undefined} role="status" data-testid="qa-autosave" data-state={auto}>
 {auto === 'ment' ? 'Mentés…' : autoText || 'Amit beírsz, magától mentődik.'}
             </div>
             {errs.length > 0 && <div className="alert bad small" role="alert" data-testid="qa-submit-errors"><b>Még nem ment el.</b> {errs[0].key === 'submit' ? errs[0].text : <>Ez hiányzik (koppints rá):{errs.map((e) => <button key={e.key} type="button" className="errline" onClick={() => jump(e.key)}>{e.text} ›</button>)}</>}</div>}

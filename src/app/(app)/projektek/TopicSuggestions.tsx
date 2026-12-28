@@ -46,7 +46,7 @@ function Dismissed({ d }: { d: { key: string; name: string } }) {
         <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{d.name}</span>
         <button type="button" className="pbtn" disabled={busy} onClick={back} data-testid="topic-restore">Visszateszem</button>
       </div>
-      {err && <div className="tiny bad" role="alert">{err}</div>}
+      {err && <div className="tiny" style={{ color: 'var(--bad)' }} role="alert">{err}</div>}
     </div>
   );
 }
@@ -68,7 +68,7 @@ function Topic({ s }: { s: Item }) {
   const dismiss = async () => { if (await call('/api/topics/dismiss', { key: s.key })) setDone({ projectId: null }); };
   const running = async () => { const d = await call<{ id: string }>('/api/topics/project', { key: s.key, kind: 'futo' }); if (d) router.push(`/projektek/${d.id}`); };
   const undo = async () => { if (done && await call('/api/topics/undo', { key: s.key, projectId: done.projectId })) setDone(null); };
-  const error = err && <div className="tiny bad" role="alert">{err}</div>;
+  const error = err && <div className="tiny" style={{ color: 'var(--bad)' }} role="alert">{err}</div>;
   if (done) return (
     <div className="stack" style={{ gap: 4 }}>
       <div className={`swdone ${done.projectId ? 'right' : 'left'}`} role="status" data-testid="topic-done">

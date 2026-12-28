@@ -1893,9 +1893,9 @@ try {
     && /KI/.test((await srcTxt('meta_pages')) ?? ''));
   const projTxt = (await sa.locator('[data-testid=proj-score]').textContent().catch(() => '')) ?? '';
   const badge = (await sa.locator('[data-testid=featured-score]').textContent().catch(() => '')) ?? '';
-  check('Projektkereső-kártya: Projekt-pont (x/100) a kártyán és a kép sarkában, részletezés szempontonként; a Publisher Score első szűrése alatta',
+  check('Projektkereső-kártya: Projekt-pont (x/100) a kártyán és a kép sarkában, részletezés szempontonként; egy fő pontszám – a Publisher Score a részletek között',
     /Projekt-pont:\s*\d+\/100/.test(projTxt) && !projTxt.includes('ajánlott') && /^\d+\/100$/.test(badge.trim()) && projTxt.includes(badge.trim()) && await sa.locator('[data-testid=proj-breakdown]').isVisible()
-    && /Publisher Score \(első szűrés\)/.test((await sa.locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? ''), `${projTxt} | ${badge}`);
+    && /Első szűrés:/.test((await sa.locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? '') && !/\d+ \/ \d+/.test((await sa.locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? ''), `${projTxt} | ${badge}`);
   await sa.locator('[data-testid=proj-breakdown] summary').click();
   const vrRow = (await sa.locator('[data-testid=proj-c-vr]').textContent().catch(() => '')) ?? '';
   check('Projekt-pont részletezés: Meta-oldal ellenőrizve → VR 10/10 (25/25), a hiányzó adat „nincs adat” (0)', vrRow.includes('25/25') && vrRow.includes('Meta Quest-boltban')
@@ -2627,7 +2627,7 @@ try {
       await p4.waitForSelector('[data-testid=qa-autosave][data-state=hiba]', { timeout: 10000 }).catch(() => null);
       check('tesztelő: kapcsolat nélkül kiírja, hogy nincs mentve', /Nincs mentve/.test((await p4.textContent('[data-testid=qa-autosave]').catch(() => '')) ?? '') && (await saved()).bugs === 'Nincs.');
       await p4.locator('[data-testid=qa-autosave]').scrollIntoViewIfNeeded(); await p4.screenshot({ path: `${SHOTS}/ux3-nincs-mentve.png` });
-      let asked = 0; const onDlg = (d) => { asked++; return d.accept(); }; p4.on('dialog', onDlg);
+      let asked = 0; const onDlg = (d) => { if (d.type() === 'beforeunload') asked++; }; p4.on('dialog', onDlg);
       await p4.reload(); await p4.waitForTimeout(600); p4.off('dialog', onDlg);
       check('tesztelő: nem mentett szövegnél bezárás / újratöltés előtt rákérdez', asked === 1, String(asked));
       check('tesztelő: a nem mentett szöveg a telefonon megmaradt', await p4.inputValue('[data-testid=qa-f-bugs]') === 'Net nélkül írt hiba.');
