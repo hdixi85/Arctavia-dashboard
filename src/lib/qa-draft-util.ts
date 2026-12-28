@@ -3,16 +3,22 @@
  * akkor se vesszen el, ha mentés nélkül átlép egy másik oldalra.
  */
 export type QaForm = Record<string, string | boolean>;
-/** Az űrlapból a mentendő piszkozat: az üres mező kimarad, a szám szám lesz; ami még nem érvényes szám, az is kimarad (a többi attól még mentődik). */
-export function draftOf(f: QaForm): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+const MAX: Record<string, number> = { device: 120, build: 120 };
+/** A még nem mentett mezőkből a kérés. bad = ami így nem menthető (nem egész szám, túl hosszú): ezt kiírjuk, a többi attól még mentődik. */
+export function patchOf(f: QaForm): { set: Record<string, unknown>; clear: string[]; bad: string[] } {
+  const set: Record<string, unknown> = {}, clear: string[] = [], bad: string[] = [];
   for (const [k, x] of Object.entries(f)) {
-    if (typeof x === 'boolean') out[k] = x;
-    else if (x === '') continue;
-    else if (k === 'playtimeMin' || k.startsWith('s_')) { const n = Number(x); if (Number.isInteger(n)) out[k] = n; }
-    else out[k] = x;
+    if (typeof x === 'boolean') set[k] = x;
+    else if (x === '') clear.push(k);
+    else if (k === 'playtimeMin' || k.startsWith('s_')) { const n = Number(x); if (Number.isSafeInteger(n)) set[k] = n; else bad.push(k); }
+    else if (x.length > (MAX[k] ?? 4000)) bad.push(k);
+    else set[k] = x;
   }
-  return out;
+  return { set, clear, bad };
+}
+/** A telefonon őrzött, még nem mentett mezőkből az, amelynél a szerveren nincs frissebb válasz (Slack vagy másik eszköz). */
+export function restorable(local: { t: string; f: QaForm }, serverAt: Record<string, string>): QaForm {
+  return Object.fromEntries(Object.entries(local.f).filter(([k]) => !(serverAt[k] && new Date(serverAt[k]) > new Date(local.t))));
 }
 /**
  * Az app memóriájában lévő legutóbbi állapot, amíg az oldal nincs újratöltve: a böngésző „vissza” gombja a régi oldalt mutatja, és abból egy újabb mentés

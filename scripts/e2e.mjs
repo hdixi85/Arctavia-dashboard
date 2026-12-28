@@ -73,9 +73,12 @@ try {
   await page.fill('#email', 'dani@arctavia.games');
   await page.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
   await page.click('button:has-text("Belépés")');
-  await page.waitForURL('**/levelek');   // belépés után a szerep szerinti kezdőoldal (Admin: Levelek)
+  await page.waitForURL('**/ma');   // belépés után a szerep szerinti kezdőoldal (Admin: Ma)
+  await page.goto(BASE + '/levelek');
   await page.waitForSelector('[data-testid=mail-card]');
-  check('Levelek az induló nézet, Válaszra vár blokkal', await page.isVisible('#dontes-h:has-text("Válaszra vár")'));
+  { const mine = await page.textContent('[data-testid=mail-mine]'); await page.goto(BASE + '/ma'); const maN = (await page.textContent('[data-testid=kpi-dontes]')) ?? ''; await page.goto(BASE + '/levelek'); await page.waitForSelector('[data-testid=mail-card]');
+    const n = Number(/(\d+) levél/.exec(mine)?.[1] ?? 0), m = Number(/(\d+) levél/.exec(maN)?.[1] ?? /\d+/.exec(maN)?.[0] ?? 0);
+    check('Levelek: „Rád vár” ugyanannyi levél, mint a Ma oldalon', n === m && n > 0, `${mine} / ${maN}`); }
   check('lejárt teendők száma külön látszik', await page.isVisible('[data-testid=kpi-lejart]'));
   check('mobilon nincs vízszintes túlcsordulás (Levelek)', await noOverflow());
   const firstCard = await page.textContent('[data-testid=mail-card]');
@@ -2618,11 +2621,21 @@ try {
       const back = await p4.inputValue('[data-testid=qa-f-suggestions]').catch(() => '');
       await p4.fill('[data-testid=qa-f-bugs]', 'Nincs.'); await p4.waitForTimeout(2200);
       check('tesztelő: „vissza” után a friss szöveg látszik, és az új mentés nem írja felül', back === 'Legyen több pálya.' && (await saved()).suggestions === back && (await saved()).bugs === 'Nincs.', JSON.stringify([back, await saved()]));
-      await p4.route('**/api/qa/' + asg, (r) => r.abort()); await p4.fill('[data-testid=qa-f-bugs]', ''); 
+      check('tesztelő: látszik, mikor mentett utoljára', /Mentve \d{1,2}:\d{2}/.test((await p4.textContent('[data-testid=qa-autosave]').catch(() => '')) ?? ''));
+      await db.query(`UPDATE qa_report_drafts SET data = data || '{"weaknesses": "Másik eszközön írtam."}' WHERE assignment_id = $1`, [asg]);
+      await p4.route('**/api/qa/' + asg, (r) => r.abort()); await p4.fill('[data-testid=qa-f-bugs]', 'Net nélkül írt hiba.');
       await p4.waitForSelector('[data-testid=qa-autosave][data-state=hiba]', { timeout: 10000 }).catch(() => null);
-      check('tesztelő: kapcsolat nélkül kiírja, hogy nincs mentve', /még nincs mentve/.test((await p4.textContent('[data-testid=qa-autosave]').catch(() => '')) ?? ''));
+      check('tesztelő: kapcsolat nélkül kiírja, hogy nincs mentve', /Nincs mentve/.test((await p4.textContent('[data-testid=qa-autosave]').catch(() => '')) ?? '') && (await saved()).bugs === 'Nincs.');
+      await p4.locator('[data-testid=qa-autosave]').scrollIntoViewIfNeeded(); await p4.screenshot({ path: `${SHOTS}/ux3-nincs-mentve.png` });
+      let asked = 0; const onDlg = (d) => { asked++; return d.accept(); }; p4.on('dialog', onDlg);
+      await p4.reload(); await p4.waitForTimeout(600); p4.off('dialog', onDlg);
+      check('tesztelő: nem mentett szövegnél bezárás / újratöltés előtt rákérdez', asked === 1, String(asked));
+      check('tesztelő: a nem mentett szöveg a telefonon megmaradt', await p4.inputValue('[data-testid=qa-f-bugs]') === 'Net nélkül írt hiba.');
       await p4.unroute('**/api/qa/' + asg); await p4.waitForSelector('[data-testid=qa-autosave][data-state=kesz]', { timeout: 15000 }).catch(() => null);
-      check('tesztelő: a kapcsolat visszatérésekor magától újramenti', (await saved()).bugs === undefined && (await saved()).suggestions === back, JSON.stringify(await saved()));
+      check('tesztelő: a kapcsolat visszatérésekor magától menti, a másik eszközön írtat nem írja felül', (await saved()).bugs === 'Net nélkül írt hiba.' && (await saved()).weaknesses === 'Másik eszközön írtam.', JSON.stringify(await saved()));
+      await p4.locator('[data-testid=qa-autosave]').scrollIntoViewIfNeeded(); await p4.screenshot({ path: `${SHOTS}/ux3-mentve.png` });
+      check('tesztelő: a mentés semmit nem küld be', (await one(`SELECT count(*)::int AS n FROM qa_reports WHERE assignment_id = $1`, [asg])).n === 0);
+      await p4.fill('[data-testid=qa-f-bugs]', ''); await p4.fill('[data-testid=qa-f-weaknesses]', ''); await p4.waitForTimeout(2200);
       await p4.reload(); await p4.waitForSelector('[data-testid=qa-f-overall]');
       check('tesztelő: újratöltés után minden megvan, a „játszottam” jelölés nélkül', await p4.inputValue('[data-testid=qa-f-overall]') === 'Ígéretes, rövid.' && await p4.inputValue('[data-testid=qa-f-s_vr]') === '9' && !(await p4.isChecked('[data-testid=qa-f-confirmed]')));
     }
