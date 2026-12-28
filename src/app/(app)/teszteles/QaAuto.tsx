@@ -17,7 +17,7 @@ type Tester = { id: string; name: string; role: string; has_profile: boolean; de
 const ACCESS: Record<Suggestion['access'], string> = { link: 'Build-link a levélben', kulcs: 'Kulcs a levélben', melleklet: 'Build-melléklet a levélben' };
 const EXP: Record<Tester['vr_experience'], string> = { kezdo: 'Kezdő', halado: 'Haladó', profi: 'Profi' };
 
-export function QaSuggestions({ items, testers }: { items: Suggestion[]; testers: { id: string; name: string; role: string }[] }) {
+export function QaSuggestions({ items, testers, autoOn }: { autoOn: boolean; items: Suggestion[]; testers: { id: string; name: string; role: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -39,15 +39,18 @@ export function QaSuggestions({ items, testers }: { items: Suggestion[]; testers
       {items.map((s) => (
         <div key={s.id} className="card small stack" style={{ gap: 6 }} data-testid="qa-sugg">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <b style={{ flex: 1 }}>{s.game_name}</b>
+            <b style={{ flexBasis: '100%' }}>{s.game_name}</b>
             <span className="badge b-info" data-testid="qa-sugg-access">{ACCESS[s.access]}</span>
-            {s.escalated && <span className="badge b-bad">Nincs szabad tesztelő</span>}
+            {!s.proposal && <span className="badge b-warn" data-testid="qa-sugg-waiting">Még senki nem kapta meg</span>}
           </div>
           {s.build_url && <div className="tiny muted" style={{ wordBreak: 'break-all' }}>Link: {s.build_url}</div>}
           {s.auto_note && <div className="tiny" data-testid="qa-sugg-note">{s.auto_note}</div>}
           {s.proposal
             ? <div className="tiny" data-testid="qa-sugg-proposal">Javasolt tesztelő: <b>{s.proposal.testerName}</b> – {s.proposal.reasons.join(', ')}</div>
-            : <div className="tiny muted" data-testid="qa-sugg-why">{s.why} Válassz tesztelőt kézzel.</div>}
+            : <div className="tiny" data-testid="qa-sugg-why">
+                <div><b>Miért?</b> {s.why}</div>
+                <div><b>Mit tehetsz?</b> Válassz lent valakit, és nyomd meg a Kiosztást – így az is megkapja, aki most nem szabad.{autoOn && s.access !== 'melleklet' ? ' Ha nem választasz, magától megkapja az első szabad tesztelő, akinek megvan hozzá az eszköze.' : ''}</div>
+              </div>}
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <select value={pick[s.id] ?? ''} onChange={(e) => setPick({ ...pick, [s.id]: e.target.value })} data-testid="qa-sugg-tester" style={{ flex: 1, minWidth: 160 }}>
               <option value="">{s.proposal ? `${s.proposal.testerName} (javasolt)` : '– válassz tesztelőt –'}</option>
@@ -98,7 +101,7 @@ export function QaTesters({ testers, devices, admin, autoOn, slackNote, slackUse
       <div className="section-title">Tesztelők – automatikus kiosztás</div>
       <div className="card small stack" style={{ gap: 6 }}>
         <Toggle on={auto} disabled={!admin} busy={busy} onChange={toggleAuto} label="Automatikus kiosztás" testid="qa-auto-toggle" />
-        <div className="tiny muted">Bekapcsolva: ha build-link vagy kulcs érkezik levélben, az app kiválaszt egy tesztelőt – eszköz, VR-tapasztalat, kedvelt műfaj, ráér-e, hány nyitott feladata van –, és kiosztja. Felülbírálhatod (visszavonás + új kiosztás). Ha nincs szabad tesztelő, szól. Melléklet esetén nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
+        <div className="tiny muted">Bekapcsolva: ha build-link vagy kulcs érkezik levélben, az app kiválaszt egy tesztelőt – eszköz, VR-tapasztalat, kedvelt műfaj, ráér-e, hány nyitott feladata van –, és kiosztja. Felülbírálhatod (visszavonás + új kiosztás). Ha most senkinek nem adható, szól, és a teszt vár az első szabad, megfelelő eszközű tesztelőre. Melléklet esetén nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
       </div>
       <div className="tiny muted" data-testid="qa-slack-note">Slack: {slackNote}</div>
       {msg && <div className="card small" role="status" data-testid="qa-testers-msg">{msg}</div>}

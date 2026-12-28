@@ -1656,14 +1656,20 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **`GET /api/ingest/worker`** (csak olvasás, betöltési kulccsal): a háttérfeladatok állapota és utolsó hibája, titok nélkül – élesítés után ebből látszik az éles ok.
 - Migráció nincs. Teszt: `tests/db-connection.test.ts`, `tests/job-alerts.test.ts`.
 
-## 122. „Rád vár” személyre szólóan, téma szerint – munkaágon, még nem élesítve (2026-12-28)
+## 121. „Rád vár” személyre szólóan, téma szerint – élesben, PR #152 (2026-12-28)
 - Dani: „Mehet a Rád vár személyre szólóan”; arra, hogy mi döntse el, kinél jelenjen meg: „Téma szerint magától”.
 - **Témák** (minden levél pontosan egybe esik, az első illeszkedő számít): Szerződés és pénz · Tesztelés · Creatorok és sajtó · Futó projektek (a projekt-döntések is) · Játékbeküldések · Minden egyéb.
 - **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
 - **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
 - Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.
 
-## 125. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – munkaágon (2026-12-28)
+## 125. Tesztelés: „Nincs szabad tesztelő” helyett érthető szöveg (Dani 2026-12-28: „Igen”) – élesben
+- Dani: „Ez mit jelent h nincs szabad tesztelo?” → „Mehet a Nincs szabad tesztelő felirat javítása is”.
+- A kártyán: „Még senki nem kapta meg” · **Miért?** név szerint (hány nyitott teszten dolgozik, nem ér rá, nincs meg hozzá az eszköze) · **Mit tehetsz?** Kiosztás kézzel, vagy várni (ez csak bekapcsolt automatikus kiosztásnál látszik). Az értesítés címe: „Teszt vár kiosztásra”.
+- Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
+- Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
+
+## 126. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leírás: `docs/TESZTEK-FIGYELES-MENTES.md`.
 
@@ -1673,7 +1679,7 @@ Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leír
 - `npm run backup:check` (`src/lib/backup-check.ts`): a mentésből készült külön adatbázis összevetése az élessel; mindkettőn csak olvas, az éles címét nem fogadja el.
 - Tesztek: `tests/ops-watch.test.ts`. Fizetős próbafelület nem készült (Dani döntése szerint ráér).
 
-## 126. Talált játékok sora rövidebb, Claude nélkül – munkaágon (2026-12-28)
+## 127. Talált játékok sora rövidebb, Claude nélkül – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Élesben mérve (2026-12-28): 519 játék vár, ebből 364-nek régi (4-es / 5-ös) szabály szerinti pontja van.
 
@@ -1683,7 +1689,7 @@ Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Éle
   A kártyán: „Nincs videó a játékról – félretéve…”; a pendingben `scoutGames.noVideoAside`.
 - Hány játékot vesz ki ténylegesen a sorból, az csak élesítés után mérhető.
 
-## 127. Játékfigyelő – munkaágon (2026-12-28)
+## 128. Játékfigyelő – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFIGYELO.md`.
 
@@ -1693,7 +1699,7 @@ Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFI
 - Az idézetet az app ellenőrzi az oldalon; ahol nem nyithatja meg, ott „nem ellenőrzött”. Számot az összefoglaló csak az idézetből vehet át.
 - Tesztek: `tests/game-watch.test.ts`.
 
-## 128. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
+## 129. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
 
 A GitHub első futásán a `lead-choice` teszt egyszer elbukott; helyben 21 ismétlésből egyszer sem, ezért az okát nem tudjuk biztosan. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
 (pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
