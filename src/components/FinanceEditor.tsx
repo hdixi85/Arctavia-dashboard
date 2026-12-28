@@ -48,6 +48,7 @@ export function FinanceEditor(props: FinanceProps) {
   const [f, setF] = useState(() => toForm(props.inputs, props.model));
   // a mentés utáni frissítés újraépíti a komponenst – az üzenet pár másodpercig ezt is túléli
   const [msg, setMsg] = useState<{ t: 'ok' | 'bad' | 'warn'; m: string } | null>(() => (lastMsg && lastMsg.pid === props.projectId && Date.now() - lastMsg.at < 6000 ? lastMsg.msg : null));
+  const [reopened] = useState(() => !!msg);   // mentés után újraépülve a szakasz nyitva marad, különben a visszaigazolás a csukott részbe kerülne
   const [busy, setBusy] = useState(false);
   const inputs = useMemo(() => toInputs(f), [f]);
   const badNumber = NUM_FIELDS.some((k) => f.n[k] !== '' && !Number.isFinite(toNum(f.n[k])));
@@ -164,7 +165,7 @@ export function FinanceEditor(props: FinanceProps) {
         </details>
       )}
       {!props.readOnly && (
-        <details className="box card" open={!props.version}><summary>Bemenetek szerkesztése</summary>
+        <details className="box card" open={!props.version || reopened}><summary>Bemenetek szerkesztése</summary>
           <div className="stack" style={{ marginTop: 8 }}>
             <div className="grid2">
               <div className="field"><label htmlFor="fin-model">Üzleti modell</label>

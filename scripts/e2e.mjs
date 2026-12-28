@@ -367,6 +367,8 @@ try {
   await page.waitForSelector('text=Elemzés mentve');
   const ver1 = (await one(`SELECT max(version) AS v FROM finance_versions f JOIN projects p ON p.id = f.project_id WHERE p.name = 'Skyline Couriers'`)).v;
   check('pénzügyi elemzés új verzióként mentve', ver1 === ver0 + 1);
+  await page.waitForSelector(`[data-testid=finance-result]:has-text("${ver1}. verzió ·")`);   // az oldal már az új verzióval épült újra
+  check('pénzügy: a mentés visszaigazolása az oldal frissülése után is látszik (a szakasz nyitva marad)', await page.isVisible('text=Elemzés mentve') && await page.isVisible('[data-testid=finance-save]'));
   check('mobilon nincs vízszintes túlcsordulás (pénzügy)', await noOverflow());
   await shot('p2-penzugy');
 
