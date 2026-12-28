@@ -1625,7 +1625,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 121. „Rád vár” személyre szólóan, téma szerint – munkaágon, még nem élesítve (2026-12-28)
+## 121. „Rád vár” személyre szólóan, téma szerint – élesben, PR #152 (2026-12-28)
 - Dani: „Mehet a Rád vár személyre szólóan”; arra, hogy mi döntse el, kinél jelenjen meg: „Téma szerint magától”.
 - **Témák** (minden levél pontosan egybe esik, az első illeszkedő számít): Szerződés és pénz · Tesztelés · Creatorok és sajtó · Futó projektek (a projekt-döntések is) · Játékbeküldések · Minden egyéb.
 - **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
