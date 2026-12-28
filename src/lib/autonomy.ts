@@ -12,8 +12,9 @@ import { isAdmin, type Who as PWho } from './permissions';
 import { incompleteParts } from './placeholders';
 import { pushToUsers } from './push';
 import { approveAndSend } from './send';
+import { unseenInMailbox } from './inbox';
 import { emailStopped } from './stops';
-import { autoMoneyBlocked, asksToSign, legalTerms, moneyOffer } from './draft-tags';
+import { asksToSign, autoMoneyBlocked, documentLegal, legalTerms, moneyOffer } from './draft-tags';
 import { asksQuest, pcOnlyThreads, buildUntested, steamQuestBuildThreads } from './build-detect';
 import { stripQuoted } from './quoted';
 import { STALE_SCORE_SQL } from './publisher-score';
@@ -416,8 +417,8 @@ export const AUTO_BLOCK_LABEL = {
   nincs_tema: 'A Claude nem sorolta rutin témába – ember dönt.',
   tema_ki: 'Ez a téma nincs önállóra kapcsolva.',
   kockazat: 'Kockázati jelölés (pl. jogi, szerződés, vállalás).',
-  jogi: 'Szerződés, NDA vagy kizárólagosság szerepel a levélben – ember dönt.',
-  penzugy: 'Pénzügyi tartalom a válaszunkban (összeg, díj, előleg, finanszírozás…), vagy creator-kérdésnél összeg / díj a bejövő levélben.',
+  jogi: 'Szerződés, NDA vagy kizárólagosság szerepel a levélben, a tárgyában vagy a mellékletében – ember dönt.',
+  penzugy: 'Pénzügyi tartalom a válaszunkban (összeg, díj, előleg, finanszírozás…), vagy creator-kérdésnél / tesztelés utáni visszajelzésnél összeg, díj a bejövő levélben.',
   hatarido: 'Döntési határidő van benne.',
   ai_hiba: 'Tartalék szöveg (AI-hiba).',
   kezi: 'Kézi vagy kézzel átírt tervezet – csak ember küldheti el.',
@@ -425,6 +426,10 @@ export const AUTO_BLOCK_LABEL = {
   ai_var: 'AI-feldolgozásra vár.',
   futo_projekt: 'Futó projekt (tárgyalás) levelezése – mindig ember dönt.',
   coach: 'Nyitott „Mit változtassak?” kérés.',
+  coach_nincs: 'Átírást kértél („Mit változtassak?”), de nem készült új változat – a régi szöveg magától nem megy ki.',
+  teszt_level: 'A teszt után döntöttél, és az arról szóló levél még nem ment ki – amíg az nem megy el, más levél sem megy ki magától.',
+  mar_nem_kell: 'A játékra „Nem kell” döntés született, de ez a levél nem elutasítás vagy lezárás – ember dönt.',
+  leiratkozas: 'A partner leiratkozást kérhetett – előbb döntsd el (Beállítások → Leiratkozott címek).',
   spam_gyanu: 'Spam- vagy kétes-gyanú (a Claude jelezte) – ember dönt.',
   szabaly_utkozes: 'Két közös szabály ellentmond egymásnak ebben a témában – amíg nem döntesz róla (Levelek → Szabályok), nem megy ki magától.',
   nincs_elutasitasi_alap: 'Elutasítás, de a Publisher Score szerint az első szűrés nem bukott el biztosan (vagy „Kell” döntés van) – ember dönt.',
@@ -460,6 +465,16 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   steam_quest_build?: boolean; build_asks?: number;
   /** a bejövő (utolsó) levél szövege – a jogi szavak szerveroldali ellenőrzéséhez (2026-12-17, 5A) */
   inbound_text?: string;
+  /** minden bejövő levél a mi utolsó levelünk óta (2026-12-28: ha a partner két levelet ír, az elsőben lévő szerződés / pénzkérés is számít), és a mellékleteik neve, szövege */
+  inbound_all?: string[]; attachment_names?: string[]; attachment_docs?: string[];
+  /** „Mit változtassak?” kérés lezárult, de új változat nem lett belőle (2026-12-28) */
+  coach_failed?: boolean;
+  /** a teszt utáni döntés levele még nem ment ki */
+  test_letter?: boolean;
+  /** a legutóbbi kiadói döntés „Nem kell” (nem csak javaslat) */
+  rejected?: boolean;
+  /** eldöntetlen leiratkozási kérés a partnertől */
+  optout_open?: boolean;
   /** lezárás (Dani 2026-12-18): a chat ellenőrzött indoklása; a játékhoz van-e beküldött emberi teszt; „Kell” döntés; a legutóbbi előszűrés */
   closing?: unknown; qa_tested?: boolean; kell?: boolean; prescreen?: string | null;
   /** nyitott szabály-ütközés érinti a témáját (Dani 2026-12-19: „álljon meg a küldés”) */
@@ -485,18 +500,36 @@ type Candidate = { id: string; version: number; edited?: boolean; thread_id: str
   /** „Nem működik a kulcs” (2026-12-27): ez a tervezet az új kulcsot kérő levél */
   key_request?: boolean };
 
+/** A közös utasítás is a levelezéshez tartozik: kijelölve, vagy cél nélkül (a Claude bármelyik nyitottat átírhatja). */
+const COACH_FOR_THREAD = `(r.thread_id = t.id OR t.id = ANY(r.targets) OR (r.thread_id IS NULL AND cardinality(r.targets) = 0))`;
+/** A partner levelei a mi utolsó levelünk óta (a legutolsó bejövő mindenképp; az utólag bekerült levél is – missed-inbound.ts). */
+const NEW_INBOUND = `SELECT ni.id FROM mail_messages ni WHERE ni.thread_id = t.id AND ni.direction = 'in' AND (ni.id = t.last_inbound_id
+  OR NOT EXISTS (SELECT 1 FROM mail_messages no WHERE no.thread_id = t.id AND no.direction = 'out' AND no.sent_at >= ni.sent_at AND no.created_at >= ni.created_at))`;
+
 async function candidates(onlyDraft?: string): Promise<Candidate[]> {
   return q<Candidate>(
     `SELECT d.id, d.version, d.edited, d.thread_id, t.subject, t.provider_thread_id, ${AUTO_CAT} AS cat, d.body, d.to_addrs, t.last_message_id, d.risk_flags, d.tags, d.decision_deadline,
             d.ai_fallback, d.source, d.updated_at, coalesce(t.no_reply_suggested, false) AS no_reply_suggested, t.ai_pending_at IS NOT NULL AS ai_pending, (t.spam_verdict IS NOT NULL AND t.spam_decided IS NULL) AS spam,
             EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.kind = 'futo') AS futo,
-            EXISTS (SELECT 1 FROM coach_requests r WHERE r.thread_id = t.id AND r.status = 'var') AS coach_open,
+            -- a közös utasítás (több levélre, vagy cél nélkül: bármelyik nyitottra) is ide tartozik (2026-12-28)
+            EXISTS (SELECT 1 FROM coach_requests r WHERE r.status = 'var' AND ${COACH_FOR_THREAD}) AS coach_open,
+            coalesce((SELECT NOT EXISTS (SELECT 1 FROM draft_versions v JOIN drafts vd ON vd.id = v.draft_id WHERE v.coach_request_id = r.id AND vd.thread_id = t.id) FROM coach_requests r
+              WHERE (r.thread_id = t.id OR t.id = ANY(r.targets)) AND r.status IN ('kesz', 'hiba') AND r.created_at >= d.created_at ORDER BY r.created_at DESC LIMIT 1), false) AS coach_failed,
+            EXISTS (SELECT 1 FROM qa_decisions qd WHERE qd.thread_id = t.id AND qd.coach_request_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND m.direction = 'out' AND m.sent_at > qd.created_at)) AS test_letter,
+            coalesce((SELECT pd.decision = 'nem_kell' AND NOT EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND l.choice = 'tovabb' AND l.status = 'kesz' AND l.created_at > pd.created_at)
+              FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), false) AS rejected,
+            EXISTS (SELECT 1 FROM contact_optouts o WHERE o.status = 'javaslat' AND (o.thread_id = t.id OR EXISTS (SELECT 1 FROM unnest(d.to_addrs || d.cc_addrs) x
+              WHERE o.pattern = lower(x) OR o.pattern = '@' || split_part(lower(x), '@', 2)))) AS optout_open,
             s.status AS tried_status, s.message AS tried_message,
             (coalesce((SELECT ps.prescreen = 'nem_ment_at' FROM publisher_scores ps WHERE ps.thread_id = t.id ORDER BY ps.created_at DESC LIMIT 1), false)
               AND coalesce((SELECT pd.decision <> 'kell' FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1), true)) AS prescreen_failed,
             EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND j.status IN ('sorban','kuldes_alatt','ellenorzes_alatt','elkuldve')) AS sending,
             EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.draft_id = d.id AND a.draft_version = d.version AND j.status = 'sikertelen') AS send_failed,   -- QA 2026-12-19: ember már jóváhagyta ezt a verziót, de nem ment ki → nem próbálja percenként újra
             coalesce((SELECT left(m.body_text, 20000) FROM mail_messages m WHERE m.id = t.last_inbound_id), '') AS inbound_text,
+            coalesce((SELECT array_agg(left(m.body_text, 20000) ORDER BY m.sent_at) FROM mail_messages m WHERE m.id IN (${NEW_INBOUND})), '{}') AS inbound_all,
+            coalesce((SELECT array_agg(a->>'name') FROM mail_messages m, jsonb_array_elements(m.attachments) a WHERE m.id IN (${NEW_INBOUND})), '{}') AS attachment_names,
+            coalesce((SELECT array_agg(left(x.text, 60000)) FROM attachment_texts x WHERE x.status = 'kesz' AND x.message_id IN (${NEW_INBOUND})), '{}') AS attachment_docs,
             d.closing,
             (SELECT count(*)::int FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts x ON x.id = a.draft_id
               WHERE x.thread_id = t.id AND j.status = 'elkuldve' AND coalesce(a.auto_category, x.auto_category) = 'build_elobb') AS build_asks,
@@ -539,6 +572,9 @@ export function creatorAsksMoney(text: string): boolean {
 /** Ennyi „előbb Steam- / Quest-build kell” levél mehet ki egy levelezésben magától (utána ember dönt, pl. lezárásról). */
 export const BUILD_ASK_MAX = 2;
 
+/** „Nem kell” döntés után magától csak ilyen levél mehet (2026-12-28: köszönő / anyagot kérő levél ellentmondana a döntésnek). */
+const AFTER_REJECT = new Set<Category>(['elutasitas', 'lezaras', 'nemleges', 'qa_visszajelzes']);   // a tesztelés utáni „folytatjuk”-ot a qa_nem_kell állítja meg
+
 /** Miért nem megy ki magától (üres = kimehet). A várakozási idő külön kód, hogy a kijelzés megkülönböztesse a végleges akadálytól. */
 export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinutes: number, now = new Date()): AutoBlock[] {
   const r: AutoBlock[] = [];
@@ -550,13 +586,15 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.risk_flags.length) r.push('kockazat');
   // Dani 2026-12-22: build nélküli üzleti kérdésnél („build_elobb”) a bejövő levél jogi szavai nem állítanak meg – nem tárgyalunk, csak buildet kérünk;
   // aláírandó szerződésnél / NDA-nál továbbra is ember dönt, és a mi válaszunkban ilyen szó itt sem lehet
-  const inbound = stripQuoted(d.inbound_text ?? '');
-  if (d.cat === 'build_elobb' ? legalTerms(d.body) || asksToSign(inbound) : legalTerms(d.body, inbound)) r.push('jogi');
+  // 2026-12-28 (működési átnézés): nem csak a legutolsó levél szövege – minden levele a mi utolsó levelünk óta, a tárgy, a mellékletek neve és szövege is
+  const inbound = [...(d.inbound_all?.length ? d.inbound_all : [d.inbound_text ?? '']).map(stripQuoted)].join('\n');
+  const around = [d.subject ?? '', ...(d.attachment_names ?? [])].join('\n');
+  if ((d.cat === 'build_elobb' ? legalTerms(d.body) || asksToSign(inbound) || asksToSign(around) : legalTerms(d.body, inbound, around)) || documentLegal(d.attachment_docs ?? [])) r.push('jogi');
   // elutasításnál és köszönő levélnél csak a mi szövegünkben lévő pénzügyi szó / összeg állít meg (Dani 2026-12-16: A, B) – a bejövő
   // pénzügyi kérésre ilyenkor nem válaszolunk érdemben (nemet mondunk, ill. „az értékelés után beszélünk”), a döntés feladatként marad
   // QA 2026-12-18: rutin creator-kérdés „fizetés nélkül” (a téma leírása) – ha a creator összeget / díjat ír, ember dönt. (Első pitch / anyagbekérés:
   // Dani 2026-12-16 – a partner pénzkérése önmagában nem állítja meg, ha a válaszunk nem felel rá érdemben.)
-  if (d.cat === 'elutasitas' || d.cat === 'koszono' || d.cat === 'build_elobb' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(stripQuoted(d.inbound_text ?? '')))) r.push('penzugy');
+  if (d.cat === 'elutasitas' || d.cat === 'koszono' || d.cat === 'build_elobb' ? moneyOffer(d.body) : autoMoneyBlocked(d.body, d.tags) || (d.cat === 'creator_rutin' && creatorAsksMoney(inbound)) || (d.cat === 'qa_visszajelzes' && moneyOffer(inbound))) r.push('penzugy');
   if (d.cat === 'elutasitas' && !d.prescreen_failed) r.push('nincs_elutasitasi_alap');
   if (d.cat === 'elutasitas' && d.build_untested) r.push('build_kiprobalatlan');
   if (d.cat === 'build_elobb' && (d.steam_quest_build || d.qa_tested || d.kell || (d.build_asks ?? 0) >= BUILD_ASK_MAX || !/\b(steam|quest)\b/i.test(d.body))) r.push('build_elobb_feltetel');
@@ -570,7 +608,9 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.forwarded) r.push('belso_tovabbitas');
   if (d.pc_quest) r.push('quest_pcs');
   if (d.lead_choice === 'elutasit') r.push('huzas_elutasit');
-  if (d.lead_choice === 'tovabb' && (d.cat === 'elutasitas' || d.cat === 'lezaras')) r.push('huzas_tovabb');
+  if (d.lead_choice === 'tovabb' && (d.cat === 'elutasitas' || d.cat === 'lezaras' || (d.cat === 'qa_visszajelzes' && d.qa_fb_verdict === 'nem_folytatjuk'))) r.push('huzas_tovabb');
+  if (d.rejected && d.cat && !AFTER_REJECT.has(d.cat)) r.push('mar_nem_kell');
+  if (d.test_letter) r.push('teszt_level');
   // proaktív fejlesztő-megkeresés: amíg nem válaszolt, az emlékeztető is megkeresés – soha nem megy ki magától (CLAUDE.md: megkeresés soha nem automatikus)
   if (d.dev_cold) r.push('proaktiv');
   // Dani 2026-12-18: lezárás csak a játék kipróbálása előtt, ellenőrzött indoklással; „Kell”, kipróbálatlan build vagy átment előszűrés esetén ember dönt
@@ -590,6 +630,8 @@ export function autoBlockReasons(d: Candidate, activeCats: Category[], graceMinu
   if (d.ai_pending) r.push('ai_var');
   if (d.futo) r.push('futo_projekt');
   if (d.coach_open) r.push('coach');
+  else if (d.coach_failed) r.push('coach_nincs');
+  if (d.optout_open) r.push('leiratkozas');
   if (d.spam) r.push('spam_gyanu');
   if (d.rule_conflict) r.push('szabaly_utkozes');
   if (!r.length && new Date(d.updated_at).getTime() > now.getTime() - graceMinutes * 60_000) r.push('varakozas');
@@ -666,6 +708,8 @@ export async function autoSendTick(now = new Date()): Promise<{ sent: number; dr
     }
     if (await emailStopped()) break;                                   // vészleállítás: nem rögzítünk semmit, később újrapróbálja
     if (!cat.changed_by) continue;
+    // küldés előtt közvetlenül a postafiókból is megnézzük: ha jött új levél, amit az app még nem látott, nem megy ki – előbb a szinkron behozza (2026-12-28)
+    if (await unseenInMailbox(d.thread_id)) continue;
     const r = await approveAndSend({ userId: cat.changed_by, draftId: d.id, version: d.version, expectedLastMessageId: d.last_message_id ?? '',
       idempotencyKey: 'auto' + d.id.replace(/-/g, '') + 'v' + d.version, mode: 'koteg', auto: d.cat! });
     if (r.code === 'STOPPED') break;

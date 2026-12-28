@@ -1,7 +1,7 @@
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { maskKeys } from './keys';
-import { updateTask } from './tasks';
+import { PARK_NOTES, PARK_WHY, updateTask } from './tasks';
 
 /**
  * A Tesztelő sima feladatai (Dani 2026-12-28: „Igen” – a saját Tesztelés oldalán, a levelek tartalma nélkül).
@@ -15,6 +15,8 @@ export const TESTER_DONE_DAYS = 7;
 
 /** A feladat utoljára ekkor került hozzá: ami ennél régebbi a naplóban, az nem neki szólt. */
 const SINCE = `coalesce((SELECT max(f.id) FROM todo_events f WHERE f.todo_id = t.id AND f.kind IN ('felelos', 'divizio')), 0)`;
+/** Kézzel félretett feladat a Tesztelőnél sem teendő, amíg vissza nem jön – kivéve, ha a félretétel után adták neki. */
+const PARKED = `(${PARK_WHY} IS NOT DISTINCT FROM 'kezi' AND NOT EXISTS (SELECT 1 FROM todo_events f WHERE f.todo_id = t.id AND f.kind = 'felelos' AND f.at > t.parked_at))`;
 const LIVE = `t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL)`;
 
 export async function testerTasks(userId: string): Promise<TesterTask[]> {
@@ -24,10 +26,10 @@ export async function testerTasks(userId: string): Promise<TesterTask[]> {
       CASE WHEN t.status = 'blokkolt' AND (SELECT e.user_id FROM todo_events e WHERE e.todo_id = t.id AND e.id > ${SINCE}
         AND (e.kind = 'elakadas' OR (e.kind = 'statusz' AND e.to_value = 'blokkolt')) ORDER BY e.id DESC LIMIT 1) = $1 THEN t.blocked_reason END AS stuck,
       coalesce((SELECT json_agg(json_build_object('text', e.note, 'at', e.at, 'mine', e.user_id = $1) ORDER BY e.id) FROM todo_events e
-        WHERE e.todo_id = t.id AND e.kind = 'megjegyzes' AND e.user_id IS NOT NULL AND e.id > ${SINCE}), '[]'::json) AS notes
+        WHERE e.todo_id = t.id AND e.kind = 'megjegyzes' AND e.user_id IS NOT NULL AND e.note <> ALL($3) AND e.id > ${SINCE}), '[]'::json) AS notes
     FROM todos t LEFT JOIN projects p ON p.id = t.project_id
-    WHERE ${LIVE} AND t.owner_id = $1 AND t.status <> 'elutasitott' AND (t.status <> 'kesz' OR t.done_at > now() - make_interval(days => $2))
-    ORDER BY t.status = 'kesz', (t.priority = 'magas') DESC, t.due_at NULLS LAST, t.created_at`, [userId, TESTER_DONE_DAYS]);
+    WHERE ${LIVE} AND t.owner_id = $1 AND NOT ${PARKED} AND t.status <> 'elutasitott' AND (t.status <> 'kesz' OR t.done_at > now() - make_interval(days => $2))
+    ORDER BY t.status = 'kesz', (t.priority = 'magas') DESC, t.due_at NULLS LAST, t.created_at`, [userId, TESTER_DONE_DAYS, Object.values(PARK_NOTES)]);
   return rows.map((t) => ({ ...t, title: maskKeys(t.title) }));
 }
 

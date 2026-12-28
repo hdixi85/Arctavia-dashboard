@@ -23,12 +23,37 @@ export const SOURCE_LABEL: Record<string, string> = { kezi: 'kézi', level: 'lev
 export const VIEWS = ['nekem', 'csapat', 'elakadt'] as const;
 export type TaskView = (typeof VIEWS)[number];
 
-/** Hol tart a feladat (Dani 2026-12-22): kiosztásra vár → divíziónál → kész, vagy elakadva emberre vár. */
-export const FLOWS = ['kiosztas', 'divizio', 'ember', 'kesz'] as const;
+/**
+ * Félretett feladat (Dani 2026-12-28, elakadt finanszírozási döntés): amiről most nem lehet dönteni, az ne álljon a teendők között, és magától jöjjön vissza.
+ *  - 'teszt': levélből lett döntés egy játékról, amelynek a tesztje épp folyik → a beküldött teszt után jön vissza
+ *  - 'build': a legutóbbi teszt után javított build / újrateszt kell → a fejlesztő következő levelére jön vissza
+ *  - 'kezi': ember tette félre → új levélre vagy beküldött tesztre jön vissza
+ * Aláírandó irat, szerződés, NDA soha nem kerül félre magától (határideje, jogi súlya lehet). Kézzel visszavett feladatot az app nem tesz félre újra.
+ */
+const TASK_THREAD = `CASE WHEN t.source = 'level' AND t.source_ref ~ '^[0-9a-f-]{36}$' THEN t.source_ref::uuid END`;
+const DECISION_TASK = `(t.kind = 'dontes_elokeszites' OR t.title ~* '(^|[^[:alpha:]])(dönt|döntsd|dönts|döntés|te döntesz)')`;
+const LEGAL_TASK = `t.title ~* '(nda|szerződ|titoktart|kizárólag|aláír|contract|agreement)'`;
+export const PARK_WHY = `(CASE
+    WHEN t.source <> 'level' OR t.status IN ('kesz', 'elutasitott') THEN NULL
+    WHEN t.parked_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mail_messages pm WHERE pm.thread_id = ${TASK_THREAD} AND pm.direction = 'in' AND pm.created_at > t.parked_at)
+      AND NOT EXISTS (SELECT 1 FROM mail_threads pt JOIN qa_assignments pa ON pa.game_id = pt.game_id JOIN qa_reports pr ON pr.assignment_id = pa.id WHERE pt.id = ${TASK_THREAD} AND pr.created_at > t.parked_at) THEN 'kezi'
+    WHEN t.unparked_at IS NULL AND ${DECISION_TASK} AND NOT ${LEGAL_TASK} THEN (
+      SELECT CASE WHEN pa.status IN ('assigned', 'in_progress') THEN 'teszt'
+                  WHEN pa.status = 'retest_required' AND NOT EXISTS (SELECT 1 FROM mail_messages pm JOIN mail_threads px ON px.id = pm.thread_id
+                    WHERE px.game_id = pt.game_id AND pm.direction = 'in' AND pm.created_at > coalesce(pa.reviewed_at, pa.updated_at)) THEN 'build' END
+        FROM mail_threads pt JOIN qa_assignments pa ON pa.game_id = pt.game_id AND pa.status <> 'cancelled' WHERE pt.id = ${TASK_THREAD} ORDER BY pa.created_at DESC LIMIT 1)
+  END)`;
+/** A félretétel naplósorai – a Tesztelőnek nem üzenet (tester-tasks.ts). */
+export const PARK_NOTES = { be: 'Félretéve: új levélre vagy beküldött tesztre magától visszajön.', vissza: 'Visszavéve a várakozók közül.' };
+export type ParkWhy = 'kezi' | 'teszt' | 'build';
+
+/** Hol tart a feladat (Dani 2026-12-22): kiosztásra vár → divíziónál → kész, vagy elakadva emberre vár; „var”: félretéve (2026-12-28). */
+export const FLOWS = ['kiosztas', 'divizio', 'ember', 'var', 'kesz'] as const;
 export type TaskFlow = (typeof FLOWS)[number];
 /** A `todos t` sorából számolva – nincs külön állapotmező, ami eltérhetne a felelőstől vagy a státusztól. */
-export const FLOW = `(CASE WHEN t.status IN ('kesz', 'elutasitott') THEN 'kesz' WHEN t.status = 'blokkolt' OR t.owner_id IS NOT NULL OR t.owner <> '' THEN 'ember'
-    WHEN t.division IS NOT NULL AND t.result_at IS NULL THEN 'divizio' ELSE 'kiosztas' END)`;
+export const FLOW = `(CASE WHEN t.status IN ('kesz', 'elutasitott') THEN 'kesz'
+    WHEN t.division IS NOT NULL AND t.result_at IS NULL AND t.status <> 'blokkolt' AND t.owner_id IS NULL AND t.owner = '' THEN 'divizio'
+    WHEN ${PARK_WHY} IS NOT NULL THEN 'var' WHEN t.status = 'blokkolt' OR t.owner_id IS NOT NULL OR t.owner <> '' THEN 'ember' ELSE 'kiosztas' END)`;
 /** A „Kész” nézet ennyi napot mutat. */
 export const DONE_DAYS = 30;
 
@@ -37,6 +62,8 @@ export type Task = {
   result: string; result_sources: { url: string; quote: string }[]; result_at: string | null;
   /** Levélből jött feladatnál: a levél még válaszra vár-e (null = nem levélből jött). */
   mail_open: boolean | null;
+  /** miért van félretéve (csak a „Várakozik” nézetben) */
+  park_why: ParkWhy | null;
   id: string; title: string; reason: string; kind: TaskKind; source: string; source_ref: string | null;
   project_id: string | null; project_name: string | null; owner_id: string | null; owner_name: string | null; owner_text: string;
   priority: TaskPriority; status: TaskStatus; blocked_reason: string | null; due_at: string | null; overdue: boolean;
@@ -49,7 +76,7 @@ const SELECT = `SELECT t.id, t.title, t.reason, t.kind, t.source, t.source_ref, 
     t.priority, t.status, t.blocked_reason, t.due_at, (t.due_at < now() AND ${OPEN}) AS overdue,
     t.depends_on, dt.title AS depends_title, (dt.id IS NOT NULL AND dt.status NOT IN ('kesz', 'elutasitott') AND dt.deleted_at IS NULL) AS depends_open,
     t.est_hours::float AS est_hours, t.actual_hours::float AS actual_hours, t.created_at, t.updated_at, t.done_at, cu.name AS created_by_name,
-    ${FLOW} AS flow, t.division, t.division_hint, t.division_why, t.assigned_at, t.result, t.result_sources, t.result_at, (mt.state IN ('valaszra_var', 'kesobbre')) AS mail_open
+    ${FLOW} AS flow, ${PARK_WHY} AS park_why, t.division, t.division_hint, t.division_why, t.assigned_at, t.result, t.result_sources, t.result_at, (mt.state IN ('valaszra_var', 'kesobbre')) AS mail_open
   FROM todos t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users ou ON ou.id = t.owner_id LEFT JOIN users cu ON cu.id = t.created_by
   LEFT JOIN todos dt ON dt.id = t.depends_on LEFT JOIN mail_threads mt ON mt.id = CASE WHEN t.source = 'level' AND t.source_ref ~ '^[0-9a-f-]{36}$' THEN t.source_ref::uuid END
   WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL)`;
@@ -61,7 +88,7 @@ export function maskMailTask<T extends { source: string; reason: string; source_
 }
 
 export async function listTasks(view: TaskView, userId: string): Promise<Task[]> {
-  if (view === 'nekem') return q<Task>(`${SELECT} AND ${OPEN} AND t.owner_id = $1 ${ORDER}`, [userId]);
+  if (view === 'nekem') return q<Task>(`${SELECT} AND ${OPEN} AND ${FLOW} <> 'var' AND t.owner_id = $1 ${ORDER}`, [userId]);
   if (view === 'elakadt') return q<Task>(`${SELECT} AND ${OPEN} AND (t.status = 'blokkolt' OR t.due_at < now()
       OR (dt.id IS NOT NULL AND dt.status NOT IN ('kesz', 'elutasitott') AND dt.deleted_at IS NULL)) ${ORDER}`);
   return q<Task>(`${SELECT} AND ${OPEN} ${ORDER}`);
@@ -76,7 +103,7 @@ export async function taskCounts(userId: string) {
            count(*) FILTER (WHERE t.status = 'blokkolt' OR t.due_at < now()
              OR EXISTS (SELECT 1 FROM todos d WHERE d.id = t.depends_on AND d.deleted_at IS NULL AND d.status NOT IN ('kesz', 'elutasitott')))::int AS elakadt
     FROM todos t LEFT JOIN projects p ON p.id = t.project_id
-    WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND ${OPEN}`, [userId]))!;
+    WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND ${OPEN} AND ${FLOW} <> 'var'`, [userId]))!;
 }
 
 /** Egy kiosztási nézet feladatai. „Emberre vár”: elöl a sajátjaim. */
@@ -88,7 +115,7 @@ export async function listFlow(flow: TaskFlow, userId: string): Promise<Task[]> 
 export async function flowCounts(): Promise<Record<TaskFlow, number>> {
   const rows = await q<{ flow: TaskFlow; n: number }>(`SELECT ${FLOW} AS flow, count(*)::int AS n FROM todos t LEFT JOIN projects p ON p.id = t.project_id
     WHERE t.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND (t.status NOT IN ('kesz', 'elutasitott') OR t.updated_at > now() - make_interval(days => $1)) GROUP BY 1`, [DONE_DAYS]);
-  const out: Record<TaskFlow, number> = { kiosztas: 0, divizio: 0, ember: 0, kesz: 0 };
+  const out: Record<TaskFlow, number> = { kiosztas: 0, divizio: 0, ember: 0, var: 0, kesz: 0 };
   for (const r of rows) out[r.flow] = r.n;
   return out;
 }
@@ -160,7 +187,7 @@ export async function createTask(t: NewTask, userId: string): Promise<string> {
   return newId;
 }
 
-export type TaskPatch = { title?: string; reason?: string; status?: TaskStatus; blockedReason?: string | null; ownerId?: string | null; priority?: TaskPriority;
+export type TaskPatch = { /** félretétel / visszavétel */ parked?: boolean; title?: string; reason?: string; status?: TaskStatus; blockedReason?: string | null; ownerId?: string | null; priority?: TaskPriority;
   due?: string | null; kind?: TaskKind; dependsOn?: string | null; estHours?: number | null; actualHours?: number | null; note?: string; version?: string };
 
 /** Módosítás mezőnként naplózva. `version` = az utoljára látott updated_at: ha közben más módosította, ütközés (nem írjuk felül csendben).
@@ -170,7 +197,7 @@ export async function updateTask(id: string, p: TaskPatch, userId: string, quiet
   if (p.ownerId !== undefined) await checkOwner(p.ownerId);
   const r = await tx(async (c) => {
     const t = (await c.query<{ id: string; title: string; reason: string; status: TaskStatus; owner_id: string | null; priority: string; due_at: Date | null; kind: string;
-      depends_on: string | null; est_hours: string | null; actual_hours: string | null; deleted_at: Date | null; updated_at: Date; project_id: string | null; blocked_reason: string | null }>(
+      depends_on: string | null; est_hours: string | null; actual_hours: string | null; deleted_at: Date | null; updated_at: Date; project_id: string | null; blocked_reason: string | null; source: string }>(
       `SELECT * FROM todos WHERE id = $1 FOR UPDATE`, [id])).rows[0];
     if (!t || t.deleted_at) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
     if (p.version && new Date(p.version).getTime() !== new Date(t.updated_at).getTime())
@@ -221,6 +248,11 @@ export async function updateTask(id: string, p: TaskPatch, userId: string, quiet
       ev.push(['statusz', t.status, p.status, p.status === 'blokkolt' ? p.blockedReason!.trim().slice(0, 500) : undefined]);
     } else if (p.blockedReason !== undefined && t.status === 'blokkolt' && (p.blockedReason ?? '').trim() && p.blockedReason!.trim() !== t.blocked_reason) {
       put('blocked_reason', p.blockedReason!.trim().slice(0, 500)); ev.push(['elakadas', t.blocked_reason, p.blockedReason!.trim().slice(0, 500)]);
+    }
+    if (p.parked !== undefined) {
+      if (p.parked && t.source !== 'level') throw new ConflictError('BAD_INPUT', 'Félretenni csak levélből jött feladatot lehet – másnak adj határidőt vagy zárd le.');
+      set.push(p.parked ? 'parked_at = now(), unparked_at = NULL' : 'parked_at = NULL, unparked_at = now()');
+      ev.push(['megjegyzes', null, null, p.parked ? PARK_NOTES.be : PARK_NOTES.vissza]);
     }
     const note = (p.note ?? '').trim().slice(0, 1000);
     if (note) ev.push(['megjegyzes', null, null, note]);

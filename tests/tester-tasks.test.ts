@@ -47,6 +47,19 @@ describe('A Tesztelő sima feladatai', () => {
     expect(await notes(dani)).toEqual([]);                        // Admin / Csapattag kiosztásról továbbra sem kap értesítést
   });
 
+  it('félretett feladat a Tesztelőnél sem teendő; visszavéve újra látja, a félretétel naplósora nélkül; félretétel után neki adott feladatot lát', async () => {
+    const id = await createTask({ title: 'Új build kipróbálása', source: 'level', sourceRef: '11111111-1111-4111-8111-111111111111', ownerId: teo }, dani);
+    expect(await one(id)).toBeDefined();
+    await updateTask(id, { parked: true }, dani);
+    expect(await one(id)).toBeUndefined();
+    await updateTask(id, { parked: false }, dani);
+    expect((await one(id))!.notes).toEqual([]);
+    await updateTask(id, { ownerId: null, parked: true }, dani);
+    await updateTask(id, { ownerId: teo }, dani);
+    expect(await one(id)).toBeDefined();
+    expect((await notes(teo)).map((n) => n.title)).toEqual(['Új feladatod van', 'Új feladatod van']);
+  });
+
   it('levélből jött, elakadt feladat: az indoklás, a divízió eredménye, az elakadás oka és a korábbi megjegyzés nem látszik – csak a kiosztó neki írt üzenete', async () => {
     const id = await createTask({ title: 'Kapott kód kipróbálása: ABCD1-EFGH2-JKLM3', reason: TITOK, source: 'level', sourceRef: '11111111-1111-4111-8111-111111111111' }, dani);
     await updateTask(id, { note: `Belső: ${TITOK}` }, dani);

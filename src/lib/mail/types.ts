@@ -60,7 +60,7 @@ export interface MailProvider {
   fetchThreads(opts: { sinceDays: number; known?: Map<string, string | null> }): Promise<FetchResult>;
   send(msg: OutgoingMessage): Promise<{ providerMessageId: string; providerThreadId: string }>;
   /** Visszaellenőrzés az elküldött levelek között a marker alapján. */
-  findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string } | null>;
+  findSentByMarker(marker: string, hint: { to: string[]; subject: string }): Promise<{ providerMessageId: string; providerThreadId?: string; sentAt?: Date } | null>;
   /** Teljes import: szálazonosítók lapozva (spam és kuka nélkül). */
   listThreadIds?(pageToken: string | null): Promise<{ ids: string[]; next: string | null; estimate: number | null }>;
   /** Egy szál letöltése (null, ha már nem létezik). */

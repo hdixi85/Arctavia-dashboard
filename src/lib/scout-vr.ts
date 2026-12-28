@@ -5,7 +5,7 @@ import { audit } from './audit';
 import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { storeLinesOf } from './evaluation';
-import { addEvent, SCOUT_BASE_SQL } from './games';
+import { addEvent, SCOUT_BASE_SQL, SCOUT_SENT_SQL } from './games';
 import { excludedPeers } from './ps-peers';
 import { CHAT_INPUT_VERSION, LEGACY_INPUT_VERSION, peersFeedback, DIMS, rescoreGame, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
@@ -324,7 +324,7 @@ export const DECISION_LABEL: Record<ScoutDecision, string> = { erdekel: 'Érdeke
 /** decision = null: vissza „nyitott”-ra. A játék állapota (stage) nem változik – a döntés a csapaté, a pont soha nem állítja. */
 export async function decideScout(gameId: string, decision: ScoutDecision | null, userId: string) {
   const g = await q1<{ name: string; inScope: boolean; prev: ScoutDecision | null }>(
-    `SELECT g.name, (${SCOUT_BASE_SQL}) AS "inScope", g.scout_decision AS prev FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
+    `SELECT g.name, ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL}) AS "inScope", g.scout_decision AS prev FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
   if (!g) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
   if (!g.inScope) throw new ConflictError('NOT_SCOUT', 'Ez nem felderített Quest-játék (vagy már levelezés indult vele) – a döntést a játék adatlapján kezeld.');
   if (g.prev === decision) return { ok: true as const, changed: false };

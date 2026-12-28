@@ -1643,7 +1643,9 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 128. A játék valódi neve a levél tárgya helyett – munkaágon (2026-12-28)
+## 128. A játék valódi neve a levél tárgya helyett – élesben, PR #158 (2026-12-28)
+
+Élesítés után mind a 111 levélből jött adatlap neve átnézve (`/api/ingest/game-names`): 99 név ellenőrizve a levélben / boltban, 12 maradt a régi néven (10-nél nincs egyértelmű játéknév, 2-t kézzel kell átírni: „Név javítása”).
 - Dani: „Epitsd meg a jateknev javitasokat”. Előzmény: a tesztelő egy másik levelezés tárgyát látta a játék neveként (külön adatlapok, azonos rossz névvel; a teszt és a kulcs a jó fejlesztőhöz tartozott).
 - **Ok:** kulcsszó-egyezésnél a levelezés témája egy másik projekt neve lett, és ebből lett a játék neve; egyébként pedig a levél tárgya. Javítva: a téma csak biztos (partner-domain) egyezésnél a projekté.
 - **Claude + ellenőrzés** (`src/lib/game-names.ts`, `/api/ingest/game-names`, pendingben `gameNames`, migráció 131): a Claude kiírja a nevet, az app csak akkor fogadja el, ha szó szerint szerepel a tárgyban, a levélben, a deckben vagy a boltban. Játékonként egyszer; a meglévők is sorra kerülnek.
@@ -1762,13 +1764,14 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - A kártyán (Admin / Csapattag) „Hivatalos cégadatok”: cég, ország, alapítás, létszám, bevétel forráslinkkel; ami nincs, „nem található”.
 - Migráció 134 (`studio_checks`). Teszt: `tests/studio-check.test.ts`, e2e.
 
-## 139. Sima feladat a Tesztelőnek (fejlesztő szál) – kész a munkaágon (2026-12-28)
+## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – kész a munkaágon (2026-12-28)
 - Dani: „A feladatoknal miert nincs ott tamas vagy mark neve mint ember …”; a tervre (a Tesztelés oldalán, a levelek tartalma nélkül): „Igen.”
 - **Kiosztás:** a Feladatok oldalon a Tesztelő is választható („név (Tesztelő)”, `taskPeople()`), üzenettel; kiírja, mit fog látni. Levél-témák gazdája, közösségi fiók és elakadt divízió felelőse továbbra is csak Admin / Csapattag (`assignees()`).
 - **A Tesztelő oldala:** Tesztelés → „Feladataim” (`TesterTasks.tsx`, `src/lib/tester-tasks.ts`): Kész · Elakadtam (okkal) · Megjegyzés. Látja: cím, határidő, a kézzel írt feladat részletei, és ami azóta került hozzá megjegyzésként, hogy az övé.
   Nem látja: levél, indoklás (nem kézzel írt feladatnál), a divízió eredménye és elakadási oka, projekt, más feladata, korábbi megjegyzések. A Feladatok oldal és a `/api/tasks` neki zárva maradt; saját végpont: `POST /api/qa/tasks/[id]`.
 - **Értesítés:** a Tesztelő az új feladatról és a hozzá írt megjegyzésről (több feladat egyszerre = egy értesítés); a kiosztó, ha a Tesztelő készre jelöli, elakad vagy ír. Admin / Csapattag kiosztásról továbbra sem kap külön értesítést.
 - Migráció nincs. Teszt: `tests/tester-tasks.test.ts`, e2e.
+- Kézzel félretett feladat (PR #162) a Tesztelőnél sem látszik, amíg vissza nem jön; a félretétel naplósora nem megy át neki üzenetként.
 
 ## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
 - Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
@@ -1784,11 +1787,33 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
 - Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.
 
-## 138. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
+## 138. Elakadt tesztfeladat továbblépése, húzás a Játékoknál, egy összefoglaló mindenhol – munkaágon (2026-12-28)
+
+Dani 2026-12-28 (képernyőkép: elakadt „Próbáld ki…” feladat): „nem latok videot es elakadt nem tudok vele innen tovabb menni … jo lenne ha mindehova ugyan az az osszefoglalo menne roviden majd ki lehetne bontogatni”; és „Igen!” a Játékok húzására („Ha valmit jobbra huztunk akkor az miert marad a jatekokba?”).
+- **Feladatok:** játékról szóló feladatnál videó (vagy „Nincs videó”), rövid összefoglaló, a teszt állása, „🧪 Kiadom tesztelésre”, „Levél megnyitása”, „Másnak adom”, „Kész” (`src/lib/task-test.ts`, `GameStep` a `TasksBoard.tsx`-ben).
+- **Magától lezárul:** ha a játék tesztje egy tesztelőnél van, a levélből lett „próbáld ki / teszteld” feladat kész (kiosztáskor azonnal, a régiek a workerben; `closeTriedTasks`, naplózva). Más tárgyú vagy típusú feladatot nem zár le; régi, lezárt teszt nem számít.
+- **Játékok:** a levélből jött, pontozott játék húzható (csak admin; ugyanaz a döntés, mint a Kiemelt lehetőségeknél: `lead_choices`). A húzással eldöntött játék lekerül az alaplistáról; „Továbbvitt” és „Elutasított” szűrő darabszámmal, onnan visszavonható (`leadSql`).
+- **Egy összefoglaló:** a levélkártyák „Állás” sora, a játékkártya, a feladat és a teszt oldala ugyanabból a függvényből (`statusForThreads` / `briefForGame`) mutatja az első mondatot, „Bővebben” alatt a teljeset és amit a Claude előkészített (`BriefMore`). Csak Admin / Csapattag; a tesztelő nem kapja meg.
+- Migráció nincs. Tesztek: `tests/task-test.test.ts`, e2e.
+
+## 139. Működési átnézés, 1. csomag + félretett feladat – munkaágon (2026-12-28)
+
+Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt alatt van ami megbukott es kerunk uj buildet tole de nem akarom h addig ott legyen ez a dolog”.
+- **Félretett feladat** (Feladatok → „Várakozik”; migráció 135, `PARK_WHY` a `tasks.ts`-ben): a levélből lett döntés, amíg a játék teszt alatt van, vagy új buildre várunk, nem számít a teendők közé. Beküldött tesztre, ill. a fejlesztő levelére magától visszajön. Szerződésről / aláírásról szóló feladat nem kerül félre magától. Kézzel bármelyik levélből jött feladat félretehető („Félreteszem, amíg új levél jön”) és visszavehető.
+- **Elsikló levél** (`missed-inbound.ts`): a mi levelünkkel egy időben írt (vagy a spamből visszakerült) partnerlevél eddig „megválaszolt” és olvasott lett. Most nyitva marad, a Claude `lateInbound` jelzéssel kapja; a worker egyszer visszanyitja az utolsó 21 nap ilyen levelezéseit. Magától induló levél előtt az app a postafiókban is megnézi, jött-e új levél.
+- **Magától nem megy ki:** átírás kérése után, ha nem lett új változat; közös utasítás alatt; a teszt utáni döntés levele előtt; „Nem kell” után nem elutasító levél; eldöntetlen leiratkozási kérésnél; szerződés a korábbi levélben, tárgyban, mellékletben; visszavont elutasítás; „Kell” döntés után az elutasítás; későbbre tett levél ébredésekor.
+- **Kétszer küldés ellen:** bizonytalan Gmail-hiba után visszaellenőrzés; a creator- és fejlesztő-megkeresésnél is; egy stúdió nem kap két „első levelet”.
+- **„Minden OK” és a csendes lezárás** kihagyja, amin a Claude dolgozik, vagy amiről az ember mást döntött.
+- **Megkeresések:** a kihagyott levél látszik és újra kérhető; „Nem érdekel” nem írja felül a kiment levél állapotát. Kiment elutasítás után is lehet új döntés; „Nem folytatjuk” után a játék az Elutasítottba kerül.
+- **Szerepek:** Olvasó / Közreműködő nem lát levélből származó témát, döntést, linket, stúdióméretet, feladattörténetet; játékot összevonni és creatort tiltani csak Admin / Csapattag tud.
+- **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
+- Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
+
+## 140. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
 - Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
 - Tíz játék, a bolti azonosítók ellenőrizve (Steam hivatalos adat, Quest: vrdb.app; fejlesztő vagy kiadó XREAL Games / Arctavia Interactive): Zero Caliber 2 Remastered (PC VR, PS VR), Zero Caliber 2 (Quest), Zero Caliber VR (PC VR), Zero Caliber: Reloaded (Quest, PS VR), Gambit! (Quest, PC VR), A-Tech Cybernetic VR (PC VR, PS VR), Zero Caliber: Shooting Range (Quest, ingyenes); készül: COVR, Zero Caliber: Frostbite, Battle Chicks.
 - **Eltérés Dani listájától, rákérdezve:** „zero caliber 2 (pc vr)” – a boltokban a Zero Caliber 2 csak Questen, PC-n és PS VR2-n a Remastered van fent → a listában Quest. A PS VR-jelölés Dani közlése; a vrdb.app a Zero Caliber VR-t is mutatja PS VR-on.
-- Migráció 135: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi őket. Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
+- Migráció 136: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi őket. Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
 - Csak Questen lévő játéknál a leírás, műfaj, állapot a Meta-oldal másolatából jön (`questStorePage`), a felület ezt kiírja.
 - Semmi nem indul magától: elindításig a Claude nem kap feladatot, és a Játékfigyelőbe sem kerül a játék. „Marketing indítása” csak admin; a jogot és az aktiválást is ember kapcsolja.
 - Meglévő adatlapot nem dupláz (bolti azonosító, vagy pontosan azonos nevű saját adatlap; két adatlapnál összevonási javaslat); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint. A listán lévő saját játék nem „talált” játék (nem pontozzuk, nem keressük meg).

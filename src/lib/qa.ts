@@ -147,6 +147,8 @@ export async function insertAssignment(input: AssignInput, byId: string | null, 
   await audit({ userId: byId, action: opts.auto ? 'qa_auto_assigned' : 'qa_assigned', entityType: 'qa_assignment', entityId: id,
     details: { gameId: game.id, testerId: tester.id, due, ...(opts.auto ? { auto: true, reasons: opts.reasons ?? [] } : {}) } });
   await notifyUsers([tester.id], 'Új tesztfeladat', `${game.name} – határidő: ${due}${opts.auto ? ' (automatikus kiosztás)' : ''}`, `/teszteles/${id}`);
+  // a levélből lett „Próbáld ki a játékot” feladat ezzel kész (a worker is pótolja; a kiosztást egy hiba ne akassza meg)
+  await import('./task-test').then((m) => m.closeTriedTasks(game.id)).catch((e) => console.error('tesztfeladat lezárása', e));
   return { id, dueOn: due };
 }
 
@@ -189,6 +191,7 @@ export async function cancelAssignment(id: string, by: Actor) {
     await audit({ userId: by.id, action: 'qa_cancelled', entityType: 'qa_assignment', entityId: id }, c);
   });
   await enqueueStatus(id, 'cancelled');
+  await import('./task-test').then((m) => m.reopenTriedTasks(id)).catch((e) => console.error('tesztfeladat újranyitása', e));
 }
 
 // ---------------------------------------------------------------------------------------------

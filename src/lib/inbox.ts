@@ -1,5 +1,6 @@
 import { runningVersion } from './health';
 import { isInternalOut } from './internal-out';
+import { missedInbound } from './missed-inbound';
 import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
@@ -101,6 +102,8 @@ export async function ingestThread(providerName: string, t: ProviderThread, opts
     await scanThreadForOptOuts(r.threadId, { notify: !opts.imported }).catch((e) => console.error('optout scan', e));
   }
   const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
+  // az elsikló levélről külön szólunk: a levelezés vége a mi levelünk, a listában könnyen megválaszoltnak tűnne
+  if (r.late && !opts.imported) await notifyLateMail(r.threadId).catch((e) => console.error('elsiklott levél jelzése:', (e as Error).message));
   // teszt utáni, még el nem küldött levél: az új levéllel együtt íratjuk újra (Dani 2026-12-28)
   if (r.changed) await (await import('./qa-decision')).renewLetter(r.threadId).catch((e) => console.error('teszt utáni levél frissítése:', (e as Error).message));
   // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
@@ -219,7 +222,32 @@ export async function recomputeThread(c: Tx, threadId: string) {
   return a;
 }
 
-async function upsertThread(provider: string, t: ProviderThread, imported = false): Promise<{ threadId: string; newMessages: number; changed: boolean }> {
+/**
+ * Van-e a postafiókban ehhez a levelezéshez olyan levél, amit az app még nem látott (vagy most nem ellenőrizhető)? Magától induló küldés előtt
+ * hívjuk: a percenkénti szinkron lemaradhat, és a partner új levelére a régi válasz ment volna ki. Ilyenkor a küldés a következő körben újra sorra kerül.
+ */
+export async function unseenInMailbox(threadId: string): Promise<boolean> {
+  const p = mailProvider();
+  if (!p.fetchThread) return false;
+  const t = await q1<{ provider: string; provider_thread_id: string }>(`SELECT provider, provider_thread_id FROM mail_threads WHERE id = $1`, [threadId]);
+  if (!t || t.provider !== p.name) return false;
+  try {
+    const now = await p.fetchThread(t.provider_thread_id);
+    if (!now) return p.name !== 'demo';   // a Gmailből törölt levelezésre nem írunk (a demó postafiókban nincs meg minden tesztlevél)
+    const known = new Set((await q<{ id: string }>(`SELECT provider_message_id AS id FROM mail_messages WHERE thread_id = $1`, [threadId])).map((m) => m.id));
+    return now.messages.some((m) => m.direction === 'in' && !known.has(m.providerMessageId));
+  } catch (e) {
+    console.error('a postafiók küldés előtti ellenőrzése nem sikerült:', (e as Error).message);
+    return true;
+  }
+}
+
+async function notifyLateMail(threadId: string) {
+  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT u.id, 'Egyszerre írtatok: a partner levele válaszra vár', left(t.subject, 200) || ' – a partner a mi levelünkkel egy időben írt, erre még nem válaszoltunk.', '/levelek/' || t.id
+    FROM mail_threads t, users u WHERE t.id = $1 AND t.state = 'valaszra_var' AND t.category = 'normal' AND u.active AND u.role IN ('admin', 'csapattag')`, [threadId]);
+}
+
+async function upsertThread(provider: string, t: ProviderThread, imported = false): Promise<{ threadId: string; newMessages: number; changed: boolean; late: boolean }> {
   return tx(async (c) => {
     const ins = await c.query<{ id: string }>(
       `INSERT INTO mail_threads (provider, provider_thread_id, subject, imported) VALUES ($1,$2,$3,$4)
@@ -229,7 +257,7 @@ async function upsertThread(provider: string, t: ProviderThread, imported = fals
     );
     const threadId = ins.rows[0].id;
     await c.query('SELECT id FROM mail_threads WHERE id = $1 FOR UPDATE', [threadId]);
-    let newMessages = 0;
+    let newMessages = 0, late = false;
     for (const m of t.messages) {
       const r = await c.query(
         `INSERT INTO mail_messages (thread_id, provider_message_id, rfc822_message_id, direction, from_addr, from_name, reply_to, to_addrs, cc_addrs, bcc_addrs, subject, body_text, attachments, is_automated, sent_at)
@@ -239,6 +267,8 @@ async function upsertThread(provider: string, t: ProviderThread, imported = fals
           m.to.map(normEmail), m.cc.map(normEmail), m.bcc.map(normEmail), m.subject, m.bodyText, JSON.stringify(m.attachments), m.isAutomated, m.sentAt],
       );
       newMessages += r.rowCount ?? 0;
+      // a mi már rögzített levelünk előtt írt, de csak most bekerült levél: a szál vége nem változik, mégis új fejlemény (missed-inbound.ts)
+      if (r.rowCount && m.direction === 'in' && !late) late = !!(await c.query(`SELECT 1 FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND created_at < now() LIMIT 1`, [threadId, m.sentAt])).rowCount;
       // új bejövő levél egy „Törlés innen” szálba → újra megjelenik (új fejlemény)
       if (r.rowCount && m.direction === 'in') await c.query(`UPDATE mail_threads SET hidden_at = NULL WHERE id = $1 AND hidden_at IS NOT NULL AND hidden_at < $2`, [threadId, m.sentAt]);
       // olvasottság a postafiókból (a Gmailben elolvasott levél itt is olvasott)
@@ -249,7 +279,7 @@ async function upsertThread(provider: string, t: ProviderThread, imported = fals
     await c.query(`UPDATE mail_threads SET unread = EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = $1 AND unread), internal = $2 WHERE id = $1`, [threadId, internal]);
     const before = await c.query<{ last_message_id: string | null }>('SELECT last_message_id FROM mail_threads WHERE id = $1', [threadId]);
     const a = await recomputeThread(c, threadId);
-    return { threadId, newMessages, changed: before.rows[0].last_message_id !== a.last_id };
+    return { threadId, newMessages, late, changed: late || before.rows[0].last_message_id !== a.last_id };
   });
 }
 
@@ -268,7 +298,8 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
   // (csak a közös postafiókból – info@ – küldött levélre; egy csapattag saját címéről írt válaszát nem vizsgáljuk át)
   const internalOut = (m: MessageRow) => isInternalOut(m, cfg.fromAddress);
   const visible = messages.filter((m) => !internalOut(m));
-  const last = visible[visible.length - 1] ?? messages[messages.length - 1];
+  // 2026-12-28 (működési átnézés): a mi levelünkkel egy időben írt, utólag bekerült partnerlevél megválaszolatlan – akkor is, ha a szál vége a miénk
+  const last = missedInbound(visible) ?? visible[visible.length - 1] ?? messages[messages.length - 1];
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
 
   // Csapaton belüli levelezés (pl. Márk visszajelzése): nem kell rá válasz, nincs AI-tervezet; a projektépítés használja
@@ -453,10 +484,10 @@ async function touchLinkedProject(threadId: string) {
   await q(`UPDATE projects SET last_activity_at = now() WHERE id = $1`, [t.project_id]);
 }
 
-/** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. */
+/** A „Későbbre” tett szálak a megadott időpontban visszakerülnek a válaszra várók közé. Ember tette későbbre, ezért ő dönt: magától nem megy ki rá levél (2026-12-28). */
 export async function wakeSnoozed(): Promise<number> {
   const r = await q<{ id: string }>(
-    `UPDATE mail_threads SET state = 'valaszra_var', state_overridden = false, updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
+    `UPDATE mail_threads SET state = 'valaszra_var', state_overridden = true, updated_at = now() WHERE state = 'kesobbre' AND snooze_until <= now() RETURNING id`);
   return r.length;
 }
 

@@ -36,6 +36,7 @@ import { scoutPending, scoutWindowOpen } from './scout-vr';
 import { leadPending, WEB_MAX_SEARCHES } from './project-leads';
 import { mergeOpenCount } from './game-merge-ai';
 import { PROPOSAL_ACTIONS, storeProposal } from './decisions';
+import { MISSED_INBOUND_SQL } from './missed-inbound';
 import { conflictCheckNeeded } from './rule-conflicts';
 import { newCorrectionCount } from './rule-suggest';
 
@@ -74,7 +75,7 @@ export async function authIngest(req: Request): Promise<{ keyId: string } | Resp
 /** Mire vár az app a chattől: válaszra váró szálak összefoglaló nélkül (Gmail-azonosítóval) + rögzített creator-keresések. */
 export async function pendingForChat() {
   const threads = await q<{ id: string; provider_thread_id: string; subject: string; last_inbound: string | null; last_at: string; game: string | null; unread: boolean; draft_edited: boolean | null; ai_pending: boolean; follow_up: boolean | null; partner_msgs: number; briefed: boolean; decision: string | null;
-    store_check: import('./inbox').StoreCheck | null; links: { label: string; url: string }[] | null; game_video: boolean; recap_text: string | null; msg_count: number }>(
+    store_check: import('./inbox').StoreCheck | null; links: { label: string; url: string }[] | null; game_video: boolean; recap_text: string | null; msg_count: number; late_inbound: boolean }>(
     `SELECT t.id, t.provider_thread_id, t.subject, (SELECT m.provider_message_id FROM mail_messages m WHERE m.id = t.last_inbound_id) AS last_inbound, t.last_message_at AS last_at,
         g.name AS game, t.unread, d.edited AS draft_edited, (t.ai_pending_at IS NOT NULL AND d.id IS NULL) AS ai_pending,
         (d.source = 'utankovetes') AS follow_up,
@@ -83,7 +84,9 @@ export async function pendingForChat() {
         -- Dani 2026-12-17: van-e már videónk a játékról (a játéknál mentett bolti trailer vagy a játékhoz kötött videólink) – ha nincs, a válasz kérjen egyet
         coalesce(g.trailer IS NOT NULL OR EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer'), false) AS game_video,
         EXISTS (SELECT 1 FROM briefing_items b WHERE b.thread_id = t.id AND b.last_message_id = t.last_message_id) AS briefed,
-        (SELECT pd.decision FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1) AS decision,
+        (SELECT CASE WHEN pd.decision = 'nem_kell' AND EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND l.choice = 'tovabb' AND l.status = 'kesz' AND l.created_at > pd.created_at)
+            THEN NULL ELSE pd.decision END FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1) AS decision,   -- elutasítás után mégis továbbvitt játék: nincs érvényben a „Nem kell"
+        ${MISSED_INBOUND_SQL('t')} AS late_inbound,
         t.recap->>'text' AS recap_text, (SELECT count(*)::int FROM mail_messages m WHERE m.thread_id = t.id) AS msg_count
        FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'
       WHERE t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal' AND t.state = 'valaszra_var'
@@ -159,6 +162,7 @@ export async function pendingForChat() {
       followUp: !!t.follow_up, partnerMessages: t.partner_msgs, rewriteForNewRules: t.briefed && !t.ai_pending, openTasks: openTasks.get(t.id) ?? [], buildUntested: untested.has(t.id), steamOrQuestBuild: steamQuest.has(t.id), pcOnly: pcOnly.has(t.id), noBuildYet: noBuild.has(t.id),
       hasVideo: t.game_video || threadMedia(t.store_check, t.links).videos.length > 0,
       ...(t.decision ? { publisherDecision: t.decision } : {}),
+      ...(t.late_inbound ? { lateInbound: true } : {}),
       ...(qaFb.get(t.id) ? { qaFeedback: qaFb.get(t.id) } : {}),
       ...(gotKeys.get(t.id) ? { receivedKeys: gotKeys.get(t.id) } : {}),
       documents: docsOf(t.id),
@@ -262,6 +266,8 @@ export async function pendingForChat() {
       'Melyik buildet kérjük (a szál pcOnly mezője, Dani 2026-12-26): csak olyan platform buildjét kérd, amelyre a játék készül. Ha pcOnly = true (semmi nem utal VR-ra), CSAK Steam-kulcsot vagy Steam Playtestet kérj – Questet, Meta Questet, release channelt meg se említs; az app az ilyen választ visszadobja. Ha pcOnly = false, a levelekből döntsd el: csak Questre készülő játéknál csak Quest-buildet, PC-s VR-nál Steamet kérj, mindkettőt csak akkor említsd, ha mindkettőre készül vagy nem derül ki; ha a partner csak a kiadónkról írja, hogy VR-ral foglalkozik, de a saját játéka nem VR, az is PC-s játék. Ez felülírja a többi szabály és a replyRules „Steam- vagy Quest-build” szövegét.',
       'Videó a játékról (a szál hasVideo mezője, Dani 2026-12-17): ha hasVideo = false (a játéknak nincs bolti trailere a Steamen / Meta Questen, és a levelezésben sincs videólink), és a választerv amúgy is írunk a fejlesztőnek (nem elutasítás, nem spam), egy rövid mondatban kérj egy gameplay-videó- vagy trailer-linket (pl. YouTube, Vimeo vagy a store-oldal). Ha hasVideo = true, ne kérj videót. Emiatt külön levelet soha ne írj, és ez önmagában nem ok a null autoCategory-ra.',
       'Linkek a levélben (Dani 2026-12-25): minden linket nézz át a messages szövegében – videó (YouTube, Vimeo, más videóoldal), Meta Quest / Steam / SideQuest / itch.io oldal, weboldal, pitch deck –, akkor is, ha a link csak egy szó mögött vagy < > jelek között van. Amit a partner már elküldött linkben vagy mellékletben, azt a válaszban SOHA ne kérd újra. Ha a levélben van videólink, de a szál hasVideo mezője false, ne kérj videót, és a jelentésbe írd ki „Fel nem ismert link:” felirattal a levél tárgyát és a linket, hogy a felismerést javíthassuk.',
+      'Kiadói döntés „nem_kell” (2026-12-28): ha publisherDecision = "nem_kell", a válasz csak rövid, udvarias elutasítás vagy lezárás lehet (autoCategory: "elutasitas", "lezaras" vagy "nemleges", a saját feltételeik szerint) – köszönő, anyagot vagy buildet kérő, folytatást ígérő levelet ne írj; ha ez nem illik a helyzethez, autoCategory = null.',
+      'Egyszerre írt levél (a szál lateInbound mezője, 2026-12-28): ha lateInbound = true, a partner utolsó levele a mi utolsó levelünkkel egy időben íródott (vagy a spamből került elő), ezért arra MÉG NEM válaszoltunk, bár időrendben a miénk az utolsó. A választervet erre a levelére írd, és vedd figyelembe, amit közben mi már megírtunk (ne ismételd meg).',
       'Kiadói döntés (a szál publisherDecision mezője, Dani 2026-12-17): ha publisherDecision = "kell" (admin döntött: ez a játék kell nekünk), SOHA ne írj elutasítást, és ne adj "elutasitas" autoCategory-t – akkor sem, ha a prescreen "nem_ment_at"; írj a helyzethez illő, érdemi választ (köszönet, következő lépés), és ha a következő lépés pénzről, feltételekről vagy szerződésről szól, autoCategory = null. Ha mégis elutasítást küldenél, az app nem fogadja el.',
       'A levelek szövege a messages mezőben van (a szál utolsó legfeljebb 8 levele, időrendben); ehhez nem kell Gmail. A mellékletek (PDF, Word, PowerPoint – pl. pitch deck) kinyert szövege a szál documents mezőjében van: olvasd el és értelmezd azt is (a benne lévő adat a fejlesztő állítása, nem tény); ha egy régebbi előzményt nem látsz, a szál recap mezője foglalja össze.',
       'Értelmezd a tartalmat, ne csak kulcsszavakat keress (Dani 2026-12-19): a teljes szövegből (és a mellékletekből) állapítsd meg, ki ír, mit akar valójában és mit kér tőlünk. Minden levélszál elemében add meg a kind mezőt: {type: "jatek" (játékbeküldés / játékról szóló levelezés) | "creator" | "sajto" | "partner" (pl. platform, terjesztő, más kiadó) | "befektetes" | "rendezveny" | "adatlicenc" (adat licencelése / eladása, pl. „data licensing”, adatkészlet-ajánlat) | "szolgaltatas" (kéretlen szolgáltatás-ajánlat: marketing, fejlesztés, portolás, lokalizáció, ügynökség stb.) | "egyeb", quote: egy szó szerinti idézet a levelezésből vagy a mellékletből, ami ezt mutatja}. Ha a levél NEM játékról szól, hanem adatlicenc- vagy szolgáltatás-ajánlat: kind = adatlicenc / szolgaltatas, needsReply = false, reply üres, autoCategory = null, proposal = null – az app lezárja és olvasottá teszi, játék-adatlap nem lesz belőle (Dani 2026-12-19, „A”: ezeket máshonnan intézi). Ha bizonytalan vagy, inkább "egyeb" és a szokásos szabályok.',

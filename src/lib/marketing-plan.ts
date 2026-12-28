@@ -39,7 +39,7 @@ export type Profile = {
   game_id: string; game_name: string; status: ProfileStatus; goal: Goal; audience: string; tone: string; positioning: string; usp: string; languages: string[]; channels: Channel[]; posts_per_week: number;
   claims: Claim[]; avoid_terms: string[]; embargo_until: string | null; embargo_note: string; owner_id: string | null; owner_name: string | null; rights_ok: boolean; rights_note: string; rights_by_name: string | null; rights_at: string | null;
   store_facts: StoreFacts | null; store_facts_at: string | null; ai_pending: boolean; ai_note: string;
-  /** null: csak a listában van, admin még nem indította el (migráció 135) */
+  /** null: csak a listában van, admin még nem indította el (migráció 136) */
   started_at: string | null;
 };
 export type EventRow = { id: string; kind: EventKind; title: string; starts_on: string; ends_on: string | null; note: string; public_ok: boolean };
@@ -190,7 +190,7 @@ async function ownGame(a: StudioApp): Promise<string | 'mas'> {
       origin = CASE WHEN origin IN ('versenytars', 'scout') THEN 'kezi' ELSE origin END, updated_at = now() WHERE id = $1`, [id, a.platforms]);
   return id;
 }
-/** A stúdió saját játékainak egyszeri felvétele a Heti csomag listájába (migráció 135). Egyik sem indul el magától; a meglévő profil nem változik. Hibánál óránként próbálja újra a hiányzókat. */
+/** A stúdió saját játékainak egyszeri felvétele a Heti csomag listájába (migráció 136). Egyik sem indul el magától; a meglévő profil nem változik. Hibánál óránként próbálja újra a hiányzókat. */
 export async function studioTick(): Promise<number> {
   const s = await q1<{ value: { apps: StudioApp[] } }>(`UPDATE app_settings SET value = value || jsonb_build_object('triedAt', now()), updated_at = now() WHERE key = 'marketing.studio'
       AND value->>'done' IS NULL AND (value->>'triedAt' IS NULL OR (value->>'triedAt')::timestamptz < now() - interval '1 hour') RETURNING value`);
