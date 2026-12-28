@@ -224,6 +224,7 @@ details > summary { cursor: pointer; padding: 4px 0; }
 .keys { border: 1px dashed var(--warn); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
 .keys code { font-size: 13px; overflow-wrap: anywhere; }
 .dlink { display: block; text-decoration: none; color: inherit; }
+.row.dlink { display: flex; }   /* a sor végi nyíl jobb szélen (a sima .dlink blokk volt, a térköz nem működött) */
 /* Előzmény-import */
 .irow { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .irow:last-child { border-bottom: 0; }

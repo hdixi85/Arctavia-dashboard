@@ -23,6 +23,8 @@ export type ExecSummary = {
   negatives: number;
   /** nyitott projekt-döntés – a „Rád vár” csempében a levelek mellett ezek vannak */
   projectDecisions: number;
+  /** másnál váró döntés (téma szerint) – a megtekintőnek nem teendő */
+  others?: number;
   text: string;
 };
 
@@ -59,6 +61,7 @@ export function execText(s: Omit<ExecSummary, 'text'>): string {
     const why = w.byReason.slice(0, 2).map((r) => `${r.n} – ${r.label.replace(/\.$/, '').toLowerCase()}`).join('; ');
     parts.push(`Most ${n(human, 'levél vár a döntésedre')}${why ? ` (${why})` : ''}${pd ? `, és ${pd} projekt-döntés` : ''}${w.writing ? `; ${w.writing} levélre a Claude még ír választ` : ''}${w.soon ? `; ${w.soon} hamarosan magától kimegy` : ''}.`);
   }
+  if (s.others) parts.push(`Másnál ${s.others} döntés vár.`);
   if (s.topGames.length) parts.push(`Legjobb játékok: ${s.topGames.map((g) => `${g.name} ${band(g)} pont`).join(', ')}.`);
   if (s.negatives) parts.push(`${n(s.negatives, 'negatív fejlemény')} a projekteknél.`);
   if (s.spam.folder) parts.push(`${n(s.spam.folder, 'levél')} lehet valódi a Gmail Spam mappájában – nézd át.`);
@@ -71,12 +74,12 @@ export const band = (g: { score: number }) => `${g.score}`;
 const SHORT = (c: string) => { const t = BLOCK_SHORT[c as AutoBlock]; return !t ? 'te döntesz' : /^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
 
 /** negatives: a Ma oldal „negatív fejlemény” csempéjének száma (ugyanaz a lekérdezés, az overview adja át). */
-export async function execSummary(opts: { negatives: number; projectDecisions?: number }): Promise<ExecSummary> {
+export async function execSummary(opts: { negatives: number; projectDecisions?: number; /** másnál váró levelezések – ezek itt nem számítanak */ elsewhere?: string[]; others?: number }): Promise<ExecSummary> {
   const [yesterday, today] = await Promise.all([windowCounts(WIN.tegnap), windowCounts(WIN.ma)]);
   // „vár a döntésedre” = ugyanaz, mint a „Rád vár” csempe levelei (humanDecisions, a saját emlékeztető-tervezet is) – Dani 2026-12-17: ne legyen két különböző szám
   const human = await humanDecisions();
   const waitingThreads = await q<{ id: string; title: string }>(`SELECT t.id, coalesce(nullif(t.topic, ''), t.subject) AS title FROM mail_threads t
-     WHERE (t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') OR t.id = ANY($1) ORDER BY t.last_message_at DESC NULLS LAST`, [[...human.keys()]]);
+     WHERE ((t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var') OR t.id = ANY($1)) AND t.id <> ALL($2::uuid[]) ORDER BY t.last_message_at DESC NULLS LAST`, [[...human.keys()], opts.elsewhere ?? []]);
   const why = new Map((await autoWaiting()).map((w) => [w.threadId, w.reasons.map((r) => r.code as string)]));
   const counts = new Map<string, number>();
   let soon = 0, writing = 0;
@@ -112,7 +115,7 @@ export async function execSummary(opts: { negatives: number; projectDecisions?: 
   const base = {
     at: new Date().toISOString(), yesterday, today,
     waiting: { total: waitingThreads.length, soon, writing, byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([label, k]) => ({ label, n: k })), lines },
-    autoSent, topGames, spam: sp, negatives, projectDecisions: opts.projectDecisions ?? 0,
+    autoSent, topGames, spam: sp, negatives, projectDecisions: opts.projectDecisions ?? 0, others: opts.others ?? 0,
   };
   return { ...base, text: execText(base) };
 }

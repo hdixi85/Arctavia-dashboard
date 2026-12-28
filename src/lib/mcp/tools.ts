@@ -1,8 +1,7 @@
 import { audit } from '../audit';
 import { q, q1 } from '../db';
 import { maskKeys } from '../keys';
-import { humanDecisions } from '../decisions';
-import { kpis } from '../overview';
+import { kpis, splitDecisions } from '../overview';
 import { DIVISION_LABEL } from '../division-util';
 import { listTasks, PRIORITY_LABEL, STATUS_LABEL } from '../tasks';
 import type { McpUser } from './oauth';
@@ -41,11 +40,11 @@ export const TOOLS: Tool[] = [
     name: 'mai_attekintes', title: 'Mi van ma?',
     description: 'Az Arctavia mai áttekintése: hány ügy vár emberi döntésre (dontesre_var), hány levelet intéz a Claude (claude_intezi; a kettőben nincs közös levél), új pitch, projekt-hír teendő nélkül, lehetőség, romló üzlet, döntés; és a legfontosabb 5 válaszra váró levél. Kérdésekre, mint „mi van ma?”, „mi újság?”.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    run: async () => {
-      const k = await kpis();
+    run: async (_a, u) => {
+      const k = await kpis(u);
       const top = await q<W>(`${waitingSql} ORDER BY ${PRIO_ORDER}, t.unread DESC, t.last_message_at DESC NULLS LAST LIMIT 5`);
       const open = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM todos WHERE deleted_at IS NULL AND status NOT IN ('kesz', 'elutasitott')`);
-      return { szamok: { valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, projektfrissites_24h: k.projectUpdates, lehetoseg: k.opportunities, romlo_uzlet: k.negatives, dontesre_var: k.decisions, claude_intezi: k.claude,
+      return { szamok: { valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, projektfrissites_24h: k.projectUpdates, lehetoseg: k.opportunities, romlo_uzlet: k.negatives, dontesre_var: k.decisions, masnal_var: k.others, claude_intezi: k.claude,
         nyitott_feladat: open?.n ?? 0 }, legfontosabb_levelek: top.map(waitingRow), megjegyzes: NOTE };
     },
   },
@@ -53,11 +52,11 @@ export const TOOLS: Tool[] = [
     name: 'dontesre_varo_levelek', title: 'Válaszra váró levelek',
     description: 'A válaszra váró levelezések listája (legfontosabb elöl). A rad_var = true, amiben embernek kell döntenie; a többit a Claude intézi: téma, partner, játék, prioritás, rövid összefoglaló, javasolt teendő, van-e kész választerv. A részletekhez: levelezes (id).',
     inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 25, description: 'Hány levelezés (alap: 10)' } }, additionalProperties: false },
-    run: async (a) => {
+    run: async (a, u) => {
       const rows = await q<W>(`${waitingSql} ORDER BY ${PRIO_ORDER}, t.unread DESC, t.last_message_at DESC NULLS LAST LIMIT $1`, [int(a.limit, 10, 1, 25)]);
       const total = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM (${waitingSql}) x`);
-      const human = await humanDecisions();
-      return { osszesen: total?.n ?? rows.length, emberi_dontesre_var: human.size, levelezesek: rows.map((r) => ({ ...waitingRow(r), rad_var: human.has(r.id) })), megjegyzes: NOTE };
+      const { mine: human, others } = await splitDecisions(u);
+      return { osszesen: total?.n ?? rows.length, emberi_dontesre_var: human.size, masnal_var: others.length, levelezesek: rows.map((r) => ({ ...waitingRow(r), rad_var: human.has(r.id), ...(others.includes(r.id) ? { masnal_var: true } : {}) })), megjegyzes: NOTE };
     },
   },
   {
