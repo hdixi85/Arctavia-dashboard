@@ -4043,6 +4043,35 @@ try {
     check('hibás kulcs: visszajelzés a tesztelőnek, a levél szövege a csapatnak másolható', (await page.textContent('[data-testid=qa-msg]')).includes('Köszönjük') && !!(await page.$('[data-testid=qa-key-letter]')));
     check('hibás kulcs: a kulcstárban „Nem működik”', (await one(`SELECT status FROM game_keys WHERE id = $1`, [kk.id])).status === 'hibas');
     await page.screenshot({ path: `${SHOTS}/128-kulcs-jelezve.png`, fullPage: true });
+    // Dani 2026-12-28: a kész teszt után négy gomb, a levelet a Claude írja, magától nem megy ki
+    {
+      const dg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Labda Zóna', 'e2e labda zona', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
+      const dt = await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id, state) VALUES ('demo', 'e2e-qd', 'Labda Zóna – Quest build', $1, 'megvalaszolva') RETURNING id`, [dg.id]);
+      const dm = await one(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at) VALUES ($1, 'e2e-qd-1', 'in', 'mira@studio.example', 'Mira', '{info@arctavia.games}', 'Labda Zóna – Quest build', 'Hi, have you had a chance to try our build?', now() - interval '1 day') RETURNING id`, [dt.id]);
+      await one(`UPDATE mail_threads SET last_message_id = $2, last_inbound_id = $2, last_message_at = now() - interval '1 day' WHERE id = $1 RETURNING 1`, [dt.id, dm.id]);
+      const da = await one(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on, submitted_at) SELECT $1, id, id, 'submitted', current_date, now() FROM users WHERE email = 'dani@arctavia.games' RETURNING id, tester_id`, [dg.id]);
+      await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+        VALUES ($1, $2, $3, 0,0,0,0,0,0,0, '', 'A menü lassú.', 'Az első pályán a labda beleragad a falba, és a játék lefagy.', '', 'Így nem lehetett játszani vele.', 'Quest 3', 10, '1.0', current_date, true, true) RETURNING 1`, [da.id, dg.id, da.tester_id]);
+      const outQ = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+      await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-review]');
+      check('kész teszt: négy gomb, kritikus hibánál a „Folytatjuk” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 4 && await page.isDisabled('[data-testid=qa-decide-folytatjuk]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
+      await mid('[data-testid=qa-review]'); await page.locator('[data-testid=qa-review]').screenshot({ path: `${SHOTS}/130-negy-gomb.png` });
+      await page.fill('[data-testid=qa-review-text]', 'A menüt ne említsd.');
+      await page.locator('[data-testid=qa-decide-javitas]').click(); await page.waitForSelector('[data-testid=qa-decision][data-letter=keszul]', { timeout: 10000 }).catch(() => null);
+      const cr = await one(`SELECT c.id, c.text FROM qa_decisions d JOIN coach_requests c ON c.id = d.coach_request_id WHERE d.assignment_id = $1`, [da.id]);
+      check('„Javítást kérünk”: a kérésben a tesztelő szövege és a megjegyzés, levél közben nem ment ki', !!cr && cr.text.includes('beleragad a falba') && cr.text.includes('A menüt ne említsd.') && await page.isVisible('[data-testid=qa-decision]') && !(await page.$('[data-testid=qa-review]')) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outQ);
+      await one(`INSERT INTO drafts (thread_id, reply_to_message_id, lang, summary, subject, body, to_addrs, source, edited) VALUES ($1, $2, 'en', 'Megköszönjük a buildet, leírjuk a hibát, és javított buildet kérünk.', 'Re: Labda Zóna – Quest build', $3, '{mira@studio.example}', 'ai', true) RETURNING 1`, [dt.id, dm.id,
+        'Hi Mira,\n\nThank you for your patience and for the build. Our team has played the game, and we found the following issue:\n\n- On the first level the ball gets stuck in the wall, and the game freezes.\n\nCould you please fix this and send us a new build? We will be happy to test it again. Until then we cannot take the next step.\n\nBest regards,\nThe Arctavia Team\narctavia.games']);
+      await one(`UPDATE coach_requests SET status = 'kesz', answer = 'Megírtam.', answered_at = now() WHERE id = $1 RETURNING 1`, [cr.id]);
+      await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-decision][data-letter=kesz]', { timeout: 10000 }).catch(() => null);
+      await mid('[data-testid=qa-decision]'); await page.locator('[data-testid=qa-decision]').screenshot({ path: `${SHOTS}/130-dontes-kesz.png` });
+      await page.click('[data-testid=qa-decision-letter]'); await page.waitForURL(`**/levelek/${dt.id}#valasz`);
+      await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some((x) => x.value.includes('gets stuck in the wall')), null, { timeout: 10000 }).catch(() => null);
+      const seen = await page.evaluate(() => [...document.querySelectorAll('textarea')].some((x) => x.value.includes('gets stuck in the wall'))), fits = await noOverflow();
+      check('kész levél: a gomb a levélhez visz, ott a szöveg átnézhető', seen && fits, `szöveg: ${seen}, kilógás nélkül: ${fits}`);
+      await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/130-level.png` });
+      await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
+    }
     const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);
     check('Következő lépés: a teszt fut, nincs vele teendő', await step('fut'));
     await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)

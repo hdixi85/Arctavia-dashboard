@@ -130,11 +130,16 @@ export async function insertAssignment(input: AssignInput, byId: string | null, 
     const prev = await q1<{ game_id: string; status: string }>(`SELECT game_id, status FROM qa_assignments WHERE id = $1`, [input.retestOf]);
     if (!prev || prev.game_id !== game.id) throw new ConflictError('BAD_RETEST', 'Az újrateszt csak ugyanahhoz a játékhoz tartozhat.');
   }
+  // Újrateszt magától is (2026-12-28): ha a játék legutóbbi tesztje újratesztet kért, vagy kritikus hibával zárult, az új feladat annak az újratesztje – akkor is, ha a sima
+  // „Új tesztfeladat” űrlapról vagy javaslatból osztják ki. Különben a régi kritikus teszt a jó új teszt után is zárva tartaná a tesztkaput.
+  const prev = input.retestOf ? null : await q1<{ id: string; again: boolean }>(`SELECT a.id, (a.status = 'retest_required' OR (a.status = 'reviewed' AND coalesce(r.critical, false))) AS again
+    FROM qa_assignments a LEFT JOIN qa_reports r ON r.assignment_id = a.id WHERE a.game_id = $1 AND a.status <> 'cancelled' ORDER BY a.created_at DESC LIMIT 1`, [game.id]);
+  const retestOf = input.retestOf ?? (prev?.again ? prev.id : null);
   let id: string;
   try {
     id = (await q1<{ id: string }>(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, due_on, platform, build, build_url, brief, retest_of, has_story)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, coalesce($10::boolean, (SELECT has_story FROM qa_assignments WHERE id = $9), false)) RETURNING id`,
-      [game.id, tester.id, byId, due, (input.platform ?? '').slice(0, 40), (input.build ?? '').slice(0, 120), (input.buildUrl ?? '').slice(0, 500), (input.brief ?? '').slice(0, 4000), input.retestOf ?? null, input.hasStory ?? null]))!.id;
+      [game.id, tester.id, byId, due, (input.platform ?? '').slice(0, 40), (input.build ?? '').slice(0, 120), (input.buildUrl ?? '').slice(0, 500), (input.brief ?? '').slice(0, 4000), retestOf, input.hasStory ?? null]))!.id;
   } catch (e) {
     if ((e as { code?: string }).code === '23505') throw new ConflictError('EXISTS', 'Ennek a tesztelőnek már van nyitott feladata ehhez a játékhoz.');
     throw e;

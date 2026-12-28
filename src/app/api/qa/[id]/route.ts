@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { chatRunText, maybeStartChatRun } from '@/lib/chat-run';
 import { badId, body, route } from '@/lib/http';
 import { isAdmin, isQaManager } from '@/lib/permissions';
+import { decideAfterTest } from '@/lib/qa-decision';
 import { reportBrokenKey } from '@/lib/qa-key-broken';
 import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, setStory, startAssignment, submitReport } from '@/lib/qa';
 
@@ -19,6 +21,7 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('key_broken'), keyId: z.string().uuid() }),
   z.object({ action: z.literal('submit'), report: Report }),
   z.object({ action: z.literal('review'), outcome: z.enum(['reviewed', 'retest_required']), note: z.string().max(2000).default('') }),
+  z.object({ action: z.literal('decide'), choice: z.enum(['javitas', 'nem_folytatjuk', 'folytatjuk', 'ujrateszt']), note: z.string().max(1000).default('') }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('attach_key'), keyId: z.string().uuid().nullable() }),
   z.object({ action: z.literal('approve_key') }),
@@ -26,7 +29,7 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('story'), on: z.boolean() }),
   z.object({ action: z.literal('draft'), report: Report.partial() }),
 ]);
-const MANAGER = ['review', 'cancel', 'attach_key', 'story'], ADMIN = ['approve_key', 'slack_post'];
+const MANAGER = ['review', 'decide', 'cancel', 'attach_key', 'story'], ADMIN = ['approve_key', 'slack_post'];
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   const { id } = await params;
@@ -42,6 +45,12 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
     case 'key_broken': return Response.json({ ok: true, ...(await reportBrokenKey(id, a.keyId, u)) });
     case 'submit': await submitReport(id, u, a.report); break;
     case 'review': await reviewAssignment(id, u, a.outcome, a.note); break;
+    case 'decide': {
+      const r = await decideAfterTest(id, a.choice, a.note, u);
+      // a levelet a Claude rögtön írja (10 percenként legfeljebb egy indítás), különben a következő ütemezett futás
+      const run = r.letter ? await maybeStartChatRun(u.id).catch(() => null) : null;
+      return Response.json({ ok: true, ...r, run: run ? chatRunText(run) : null });
+    }
     case 'story': await setStory(id, a.on, u); break;
     case 'cancel': await cancelAssignment(id, u); break;
     case 'attach_key': await attachKey(id, a.keyId, u); break;

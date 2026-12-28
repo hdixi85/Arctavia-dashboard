@@ -12,7 +12,7 @@ export type NextStep = {
   text: string; button?: string; href?: string;
 };
 
-type A = { id: string; status: string; tester_id: string; tester_name: string; due: string; critical: boolean };
+type A = { id: string; status: string; tester_id: string; tester_name: string; due: string; critical: boolean; /** javítást kértünk, és azóta nem jött levél a fejlesztőtől */ waiting_fix?: boolean };
 export function pickStep(i: {
   gate: GateStatus; prescreen: PublisherScore['prescreen']; decision: Decision | null; gameId: string | null; assignments: A[]; suggested: boolean;
   project: { id: string; kind: string } | null; hasDraft: boolean; admin: boolean; /** balra húzva: az elutasítás már folyamatban / kész */ rejected?: boolean;
@@ -31,6 +31,7 @@ export function pickStep(i: {
   if (i.gate !== 'QA') return { key: 'dontes', at: 3, text: i.admin ? (i.decision === 'tovabbi_adat' ? 'További adatot kértél. Ha megjött, dönts újra.' : 'A teszt megvan – most te döntesz.') : 'A teszt megvan – a döntés az adminé.', ...(i.admin ? { button: 'A döntéshez' } : {}) };
   if (run) return { key: 'fut', at: 1, text: `A teszt ${run.tester_name} kezében van, határidő: ${run.due}. Most nincs vele teendőd.`, button: 'Teszt megnyitása', href: `/teszteles/${run.id}` };
   const re = by('retest_required');
+  if (re?.waiting_fix) return { key: 'ujrateszt', at: 1, text: 'Javított buildet kértünk a fejlesztőtől. Ha megjön, oszd ki az újratesztet.', button: 'Teszt megnyitása', href: `/teszteles/${re.id}` };
   if (re) return { key: 'ujrateszt', at: 1, text: 'Újra kell tesztelni – oszd ki az új tesztet.', button: 'Újrateszt kiosztása', href: `/teszteles?game=${i.gameId}&retest=${re.id}&tester=${re.tester_id}` };
   const crit = i.assignments.find((a) => a.status === 'reviewed' && a.critical);
   if (crit) return { key: 'kritikus', at: 1, text: 'A teszt kritikus hibát talált, ezért „Kell” most nem adható.', button: 'Teszt megnyitása', href: `/teszteles/${crit.id}` };
@@ -47,7 +48,8 @@ export async function nextStepFor(threadId: string, s: PublisherScore, gate: Gat
         EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'aktiv') AS has_draft,
         EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND l.choice = 'elutasit' AND l.status NOT IN ('visszavonva', 'sikertelen')) AS rejected FROM mail_threads t WHERE t.id = $1`, [threadId]);
   const [assignments, sugg] = t?.game_id ? await Promise.all([
-    q<A>(`SELECT a.id, a.status, a.tester_id, u.name AS tester_name, a.due_on AS due, coalesce(r.critical, false) AS critical
+    q<A>(`SELECT a.id, a.status, a.tester_id, u.name AS tester_name, a.due_on AS due, coalesce(r.critical, false) AS critical,
+        EXISTS (SELECT 1 FROM qa_decisions qd WHERE qd.assignment_id = a.id AND qd.choice = 'javitas' AND NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = qd.thread_id AND m.direction = 'in' AND m.sent_at > qd.created_at)) AS waiting_fix
         FROM qa_assignments a JOIN users u ON u.id = a.tester_id LEFT JOIN qa_reports r ON r.assignment_id = a.id WHERE a.game_id = $1 AND a.status <> 'cancelled' ORDER BY a.created_at DESC`, [t.game_id]),
     q1(`SELECT 1 FROM qa_suggestions WHERE game_id = $1 AND status = 'nyitott'`, [t.game_id]),
   ]) : [[], null];
