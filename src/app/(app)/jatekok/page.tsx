@@ -8,13 +8,14 @@ import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
 import { getProjSettings } from '@/lib/project-score-db';
 import { cleanQuery, listSaved } from '@/lib/saved-filters';
+import { FlowNote } from '@/components/FlowNote';
 import { SavedFilters } from '@/components/SavedFilters';
 import { devOutreachCounts } from '@/lib/dev-outreach';
 
 export const dynamic = 'force-dynamic';
 
 type SP = { p?: string; s?: string; v?: string; demo?: string; o?: string; q?: string; sort?: string; nezet?: string; dontes?: string; allapot?: string };
-const FILTERS = ['atment', 'elemzes', 'erdekel', 'nem_erdekel', 'osszes'] as const;
+const FILTERS = ['atment', 'elemzes', 'erdekel', 'nem_erdekel', 'nagy', 'osszes'] as const;
 /** Játékadatbázis: minden játék egy adatlapon – pitch, felderítés, kézi és CSV – szűrhetően, pontszám szerint. */
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -30,11 +31,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
       `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`),
     requirePageUser(),
-    q1<{ atment: number; elemzes: number; erdekel: number; nem_erdekel: number; kizart: number }>(`SELECT
+    q1<{ atment: number; elemzes: number; erdekel: number; nem_erdekel: number; nagy: number; kizart: number }>(`SELECT
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('atment')}) AS atment,
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('elemzes')}) AS elemzes,
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('erdekel')}) AS erdekel,
         (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('nem_erdekel')}) AS nem_erdekel,
+        (SELECT count(*)::int FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${scoutWhere('nagy')}) AS nagy,
         (SELECT count(*)::int FROM scout_excluded) AS kizart`),
     scoutView && dontes === 'kizart'
       ? q<{ source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string }>(`SELECT source, ext_id, name, url, reason, detail, seen_at FROM scout_excluded ORDER BY seen_at DESC, name LIMIT 200`)
@@ -52,8 +54,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   return (
     <>
       <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(user, scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs(user, 'talalatok', { talalatok: counts?.atment, varo: outreachWaiting }) : gameSubs('osszes')} />
+      <FlowNote at={scoutView ? 'kereso' : 'jatekok'} />
       <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />
-      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { atment: 0, elemzes: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
+      <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { atment: 0, elemzes: 0, erdekel: 0, nem_erdekel: 0, nagy: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
     </>
   );
 }

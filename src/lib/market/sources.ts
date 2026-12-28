@@ -7,6 +7,7 @@
  */
 
 import { steamEarlyAccess } from '../release-watch-util';
+import { parseVrdbStudio, studioKey, type StudioGame } from '../studio-size-util';
 
 type Fetch = typeof fetch;
 let fetchImpl: Fetch | null = null;
@@ -342,6 +343,28 @@ async function vrdbById(metaId: string): Promise<{ path: string; text: string } 
   if (!p.ok) return null;
   const path = new RegExp(`https://vrdb\\.app(/game/[a-z0-9-]+/${metaId})"`, 'i').exec(p.text)?.[1];
   return path ? { path, text: p.text } : null;
+}
+
+/**
+ * Egy stúdió Meta Quest-játékai a vrdb.app stúdióoldaláról. Előbb a játék azonosítója szerint (ha annak a kiadója maga a stúdió), különben a stúdiókeresőből – csak pontosan egyező névvel.
+ * page = null és status 200: nincs ilyen stúdió; más status: a forrás nem válaszolt.
+ */
+export async function vrdbStudioPage(name: string, metaId: string | null): Promise<{ status: number; page: { url: string; title: string; games: StudioGame[] } | null }> {
+  const key = studioKey(name);
+  if (!key) return { status: 200, page: null };
+  const find = (html: string) => [...html.matchAll(/href="(?:https:\/\/vrdb\.app)?(\/publisher\/([a-z0-9-]+)\/\d+)"/gi)].find((m) => studioKey(m[2]) === key)?.[1] ?? null;
+  const g = metaId ? await vrdbById(metaId) : null;
+  let path = g ? find(g.text) : null;
+  if (!path) {
+    const s = await get(`https://vrdb.app/studios?q=${encodeURIComponent(name)}`, 'text/html');
+    if (!s.ok) return { status: s.status, page: null };
+    path = find(s.text);
+  }
+  if (!path) return { status: 200, page: null };
+  const url = `https://vrdb.app${path}`, p = await get(url, 'text/html');
+  if (!p.ok) return { status: p.status, page: null };
+  const d = parseVrdbStudio(p.text);
+  return { status: 200, page: studioKey(d.title) === key ? { url, ...d } : null };
 }
 
 export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {

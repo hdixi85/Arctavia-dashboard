@@ -16,7 +16,7 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
   it('admin: a jóváhagyott fülek, sorrendben', () => {
     const h = hubs(WHO.admin);
     expect(labels(h.ma)).toBe('Teendők|Feladatok|Csapat');
-    expect(labels(h.projektek)).toBe('Projektek|Játékok|Kereső|Tesztelés');
+    expect(labels(h.projektek)).toBe('Kereső|Játékok|Tesztelés|Projektek');
     expect(labels(h.marketing)).toBe('Creatorok|Heti csomag|Tartalmak|Social');
     expect(labels(projectSubs('futo', { futo: 3, asztalon: 0 }))).toBe('Futó · 3|Asztalon|Új témák');
     expect(labels(gameSubs('osszes'))).toBe('Összes|Megjelenés után');

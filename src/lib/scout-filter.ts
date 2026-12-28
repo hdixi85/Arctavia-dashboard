@@ -19,6 +19,10 @@ export const SCOUT_PASSED_SQL = `coalesce((SELECT sf.prescreen = 'atment' AND sf
 /** Mikor ment át először a mostani szűrőn (a Ma „új talált játék” 7 napja innen számít: a pontozási sor hetekig is várhat, a talált dátum ezért nem jó). */
 export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_scores sp WHERE sp.game_id = g.id AND sp.thread_id IS NULL AND sp.prescreen = 'atment' AND sp.rubric_version >= ${SCREEN_RUBRIC} AND ${PROOF_SQL('sp')})`;
 
+/** Túl nagy stúdió (Dani 2026-12-28): a becsült összes eladás eléri a beállított határt. Ismeretlen méretnél hamis – a hiányzó adat miatt senki nem kerül külön listába. */
+export const SCOUT_BIG_SQL = `coalesce((g.studio_size->>'status') = 'ismert' AND (g.studio_size->>'mid')::numeric >=
+  coalesce((SELECT (x.value->>'usd')::numeric FROM app_settings x WHERE x.key = 'studio_size.limit'), 1000000), false)`;
+
 export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string };
 /** A kártya szövege. Pont nélkül vagy régi szabályú pontnál nem írunk számot. */
 export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null; rubric?: number | null } | null | undefined): ScoutScreen {
