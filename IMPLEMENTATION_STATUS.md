@@ -1757,3 +1757,12 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - Worker: 5 percenként legfeljebb 2 stúdió, stúdiónként 30 naponta; 401/403/429-nél a kör leáll. Csak Admin / Csapattag látja.
 - Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
 - Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.
+
+## 136. Elakadt tesztfeladat továbblépése, húzás a Játékoknál, egy összefoglaló mindenhol – munkaágon (2026-12-28)
+
+Dani 2026-12-28 (képernyőkép: elakadt „Próbáld ki…” feladat): „nem latok videot es elakadt nem tudok vele innen tovabb menni … jo lenne ha mindehova ugyan az az osszefoglalo menne roviden majd ki lehetne bontogatni”; és „Igen!” a Játékok húzására („Ha valmit jobbra huztunk akkor az miert marad a jatekokba?”).
+- **Feladatok:** játékról szóló feladatnál videó (vagy „Nincs videó”), rövid összefoglaló, a teszt állása, „🧪 Kiadom tesztelésre”, „Levél megnyitása”, „Másnak adom”, „Kész” (`src/lib/task-test.ts`, `GameStep` a `TasksBoard.tsx`-ben).
+- **Magától lezárul:** ha a játék tesztje egy tesztelőnél van, a levélből lett „próbáld ki / teszteld” feladat kész (kiosztáskor azonnal, a régiek a workerben; `closeTriedTasks`, naplózva). Más tárgyú vagy típusú feladatot nem zár le; régi, lezárt teszt nem számít.
+- **Játékok:** a levélből jött, pontozott játék húzható (csak admin; ugyanaz a döntés, mint a Kiemelt lehetőségeknél: `lead_choices`). A húzással eldöntött játék lekerül az alaplistáról; „Továbbvitt” és „Elutasított” szűrő darabszámmal, onnan visszavonható (`leadSql`).
+- **Egy összefoglaló:** a levélkártyák „Állás” sora, a játékkártya, a feladat és a teszt oldala ugyanabból a függvényből (`statusForThreads` / `briefForGame`) mutatja az első mondatot, „Bővebben” alatt a teljeset és amit a Claude előkészített (`BriefMore`). Csak Admin / Csapattag; a tesztelő nem kapja meg.
+- Migráció nincs. Tesztek: `tests/task-test.test.ts`, e2e.

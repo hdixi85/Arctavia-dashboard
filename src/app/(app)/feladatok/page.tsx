@@ -4,6 +4,7 @@ import { requirePageUser } from '@/lib/auth';
 import { canEdit, hasArea } from '@/lib/permissions';
 import { assignees, flowCounts, FLOWS, listFlow, maskMailTask, type TaskFlow } from '@/lib/tasks';
 import { q } from '@/lib/db';
+import { taskGames } from '@/lib/task-test';
 import { TasksBoard } from './TasksBoard';
 import { SuggestionsPanel } from './SuggestionsPanel';
 import { listSuggestions } from '@/lib/task-suggestions';
@@ -23,12 +24,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   const [items, counts, people, projects] = await Promise.all([listFlow(view, user.id), flowCounts(), assignees(),
     q<{ id: string; name: string }>(`SELECT id, name FROM projects WHERE deleted_at IS NULL AND status = 'aktiv' ORDER BY name`)]);
   const mail = hasArea(user, 'levelek');
+  // videó, összefoglaló és a teszt állása a játékos feladatokhoz – levélből készült, ezért csak levél-joggal
+  const games = mail ? Object.fromEntries(await taskGames(items)) : {};
   const suggestions = mayAssign && view === 'kiosztas' ? await listSuggestions() : [];
   const tabs = FLOWS.map((f) => ({ href: `/feladatok?n=${f}`, label: `${TAB[f]} · ${counts[f]}`, active: view === f, testid: `tab-${f}` }));
   return (
     <>
       <TopBar title="Feladatok" tabs={maTabs(user, 'feladatok')} subs={tabs} />
-      <TasksBoard key={view} view={view} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
+      <TasksBoard key={view} view={view} games={JSON.parse(JSON.stringify(games))} items={JSON.parse(JSON.stringify(items.map((t) => maskMailTask(t, mail))))} people={people} projects={projects}
         me={user.id} canEdit={canEdit(user)} mayAssign={mayAssign} />
       {suggestions.length > 0 && <SuggestionsPanel items={JSON.parse(JSON.stringify(suggestions))} people={people} />}
     </>

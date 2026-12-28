@@ -507,13 +507,19 @@ export function scoutWhere(f: ScoutFilter): string {
   if (f === 'osszes') return SCOUT_BASE_SQL;
   return f === 'erdekel' ? `g.scout_decision = 'erdekel' AND ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL})` : `g.scout_decision = 'nem_erdekel' AND ${SCOUT_BASE_SQL}`;
 }
+/** Élő húzásos döntés a játék bármelyik levelezésén (lead_choices): továbbvittük / elutasítottuk. */
+export const leadSql = (choice?: 'tovabb' | 'elutasit') => `EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id
+  WHERE lt.game_id = g.id AND lt.hidden_at IS NULL AND lc.status NOT IN ('visszavonva', 'sikertelen')${choice ? ` AND lc.choice = '${choice}'` : ''})`;
 export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
   if (f.id) add(`g.id = $?`, f.id);   // egyetlen játék (levélnézet játékkártyája, 2026-12-18)
   if (f.platform) add(`g.platform_group = $?`, f.platform);
-  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`);
+  // a húzással eldöntött játék lekerül az alaplistáról (Dani 2026-12-28: „ha valamit jobbra húztunk, az miért marad a játékokban?”); név szerinti keresésnél megvan
+  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')${f.q?.trim() ? '' : ` AND NOT ${leadSql()}`}`);
+  else if (f.stage === 'tovabbvitt') where.push(leadSql('tovabb'));
+  else if (f.stage === 'elutasitott') where.push(`(g.stage = 'elutasitott' OR ${leadSql('elutasit')})`);
   else if (f.stage) add(`g.stage = $?`, f.stage);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);

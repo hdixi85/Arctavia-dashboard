@@ -2,6 +2,9 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/components/api';
+import { BriefMore } from '@/components/StatusLine';
+import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
+import type { TaskGame } from '@/lib/task-test';
 import { DIVISIONS, DIVISION_LABEL, isDivision, suggestDivision, type Division } from '@/lib/division-util';
 
 type Task = {
@@ -32,8 +35,8 @@ const EMPTY: Record<string, string> = {
   kiosztas: 'Nincs kiosztásra váró feladat.', divizio: 'Most egyik divíziónál sincs feladat.', ember: 'Nincs emberre váró feladat.', kesz: 'Az elmúlt 30 napban nem zárult le feladat.',
 };
 
-export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssign }: {
-  view: string; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
+export function TasksBoard({ view, games, items, people, projects, me, canEdit, mayAssign }: {
+  view: string; games: Record<string, TaskGame>; items: Task[]; people: { id: string; name: string }[]; projects: { id: string; name: string }[]; me: string; canEdit: boolean; mayAssign: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -144,6 +147,7 @@ export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssi
             {view !== 'kesz' && t.mail_open === false && <> · <span data-testid="task-mail-done">a levél már meg van válaszolva – lehet, hogy elintéződött</span></>}
           </div>
           {t.status === 'blokkolt' && t.blocked_reason && <div className="small" data-testid="task-stuck" style={{ marginTop: 6, overflowWrap: 'anywhere' }}><b>{t.division ? `${DIVISION_LABEL[t.division]} – elakadt: ` : 'Elakadt: '}</b>{t.blocked_reason}</div>}
+          {games[t.id] && <GameStep g={games[t.id]} task={t} done={view === 'kesz'} mayAssign={mayAssign} />}
           {t.result && (
             <details data-testid="task-result" open={view === 'ember'} style={{ marginTop: 6 }}>
               <summary className="small"><b>{view === 'kesz' ? 'Eredmény' : view === 'ember' ? 'Amit a divízió előkészített' : 'Korábbi eredmény'}</b></summary>
@@ -162,7 +166,13 @@ export function TasksBoard({ view, items, people, projects, me, canEdit, mayAssi
             </div>
           )}
           {view === 'divizio' && mayAssign && <button className="btn ghost small" style={{ marginTop: 6 }} disabled={busy} onClick={() => assign([{ id: t.id, to: 'vissza' }], 'Visszavéve – újra kiosztásra vár.')} data-testid="task-back">Visszaveszem</button>}
-          {view === 'ember' && canEdit && <button className="btn small" style={{ marginTop: 6 }} disabled={busy} onClick={() => upd(t, { status: 'kesz' }, 'Kész.')} data-testid="task-done">Kész</button>}
+          {view === 'ember' && (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              {canEdit && <button className="btn small" disabled={busy} onClick={() => upd(t, { status: 'kesz' }, 'Kész.')} data-testid="task-done">Kész</button>}
+              {t.source === 'level' && t.source_ref && <a className="btn ghost small" href={`/levelek/${t.source_ref}`} data-testid="task-open-mail">Levél megnyitása</a>}
+              {mayAssign && open !== t.id && <button className="btn ghost small" disabled={busy} onClick={() => toggle(t.id)} data-testid="task-give">Másnak adom</button>}
+            </div>
+          )}
           {open === t.id && (
             <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-detail">
               {t.reason && <div className="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.reason}</div>}
@@ -214,6 +224,27 @@ function Reassign({ picker, ready, busy, onAssign }: { picker: ReactNode; ready:
       <input placeholder="Mit javítson vagy mire figyeljen? (nem kötelező)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a kiosztáshoz" data-testid="task-reassign-note" />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{picker}
         <button className="btn small" disabled={busy || !ready} onClick={() => onAssign(note)} data-testid="task-reassign-ok">Újra kiosztom</button></div>
+    </div>
+  );
+}
+
+const TEST_TEXT: Record<string, (g: NonNullable<TaskGame['test']>) => string> = {
+  assigned: (x) => `A teszt ${x.tester} kezében van, határidő: ${x.due}.`, in_progress: (x) => `${x.tester} már teszteli, határidő: ${x.due}.`,
+  submitted: (x) => `${x.tester} beküldte a tesztet – nézd át.`, retest_required: () => 'A legutóbbi teszt után újrateszt kell.', reviewed: (x) => `${x.tester} tesztje kész, átnézve.`,
+};
+/** Játékos feladat: videó, a közös összefoglaló, és ami innen a következő lépés (kiadás tesztelésre, vagy a már kiadott teszt). */
+function GameStep({ g, task, done, mayAssign }: { g: TaskGame; task: Task; done: boolean; mayAssign: boolean }) {
+  const running = !!g.test && ['assigned', 'in_progress', 'submitted'].includes(g.test.status);
+  // a feladatnál már látszik, amit a divízió ehhez előkészített – kétszer ne
+  const more = g.brief && { more: g.brief.more, prepared: g.brief.prepared && g.brief.prepared !== task.result ? g.brief.prepared : null };
+  return (
+    <div className="stack" style={{ gap: 6, marginTop: 8 }} data-testid="task-game">
+      {!done && (g.media ? <ThreadVideo m={g.media} /> : <NoVideo />)}
+      {!done && g.brief?.written && <div className="small"><b>Röviden:</b> <span data-testid="task-brief">{g.brief.text}</span>{more && <BriefMore s={more} />}</div>}
+      {g.test && <div className="small" data-testid="task-test">🧪 {TEST_TEXT[g.test.status]?.(g.test)} <a className="lnk" href={`/teszteles/${g.test.id}`}>Teszt megnyitása ›</a></div>}
+      {!done && mayAssign && task.kind === 'qa' && !running && (g.gameId
+        ? <div><a className="btn primary small" href={`/teszteles?game=${g.gameId}`} data-testid="task-to-test">🧪 {g.test ? 'Újra kiadom tesztelésre' : 'Kiadom tesztelésre'}</a></div>
+        : <div className="tiny muted" data-testid="task-no-game">A levelezés még nincs játék-adatlaphoz kötve, ezért tesztelésre innen nem adható ki – nyisd meg a levelet.</div>)}
     </div>
   );
 }

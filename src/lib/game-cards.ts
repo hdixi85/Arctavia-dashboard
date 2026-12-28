@@ -21,6 +21,8 @@ import { SCOUT_SENT_SQL } from './games';
 import { publisherLine, type PubCheck } from './release-watch-util';
 import { devOutreachByGame } from './dev-outreach';
 import { suggestedGames } from './qa-auto';
+import { leadChoicesFor, type LeadState } from './lead-choice';
+import { statusForThreads } from './thread-status';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
@@ -40,9 +42,11 @@ export type GameCard = {
   /** felderített VR-játék (levelezés nélkül, Dani 2026-12-17): potenciál, ki fejleszti (forrással), döntés, levélterv */
   scout: ScoutCard | null;
   /** csak Admin / Csapattag (különben null) */
-  mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
+  mail: { summary: string | null; /** a kibontható rész – ugyanaz, mint a levélkártyákon */ more: string | null; prepared: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
   /** QA 2. rész: build / kulcs érkezett levélben, és nincs nyitott tesztfeladat – csak Admin / Csapattag kártyáján */
   qaSuggested?: boolean;
+  /** húzás (Dani 2026-12-28): melyik levelezésről döntünk, és van-e már döntés – csak Admin / Csapattag kártyáján; null: nincs pontozott levelezése, vagy már „Kell” / „Nem kell” */
+  lead?: { threadId: string; choice: LeadState | null } | null;
 };
 
 export type ScoutCard = {
@@ -127,6 +131,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   const dimsOf = new Map(psDims.map((r) => [r.game_id, r.dims ?? {}]));
   const devOut = await devOutreachByGame(scoutIds);
   const qaSugg = mailView ? await suggestedGames(ids) : new Set<string>();
+  const [status, choices] = mailView ? await Promise.all([statusForThreads(threads.map((t) => t.id)), leadChoicesFor(threads.map((t) => t.id))]) : [new Map(), new Map()] as [Awaited<ReturnType<typeof statusForThreads>>, Map<string, LeadState>];
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -153,7 +158,11 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const out = devOut.get(g.id);
     const scout = scoutBase ? { ...scoutBase, outreach: out ? { ...out, at: out.at ? fmtDate(out.at) : null, autoAt: out.autoAt ? fmtDate(out.autoAt) : null } : null,
       studio: mailView ? studioView(g.studio_size as StudioSize | null, limitUsd) : null } : null;
-    const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
+    // ugyanaz az összefoglaló, mint a levélkártyákon: a legutóbbi levelezésé, amelyikről a Claude már írt
+    const brief = ts.map((t) => status.get(t.id)).find((x) => x?.written) ?? null;
+    const prepared = ts.map((t) => status.get(t.id)?.prepared).find((x) => !!x) ?? null;
+    const chosen = ts.find((t) => choices.has(t.id));
+    const leadThread = chosen?.id ?? (!scout && ps?.threadId && decision !== 'kell' && decision !== 'nem_kell' ? ps.threadId : null);
     return {
       id: g.id, name: g.name,
       meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
@@ -168,12 +177,13 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
       scout,
       mail: mailView && ts.length ? {
-        summary: summary ? maskKeys(summary).slice(0, 700) : null,
+        summary: brief?.text ?? null, more: brief?.more ?? null, prepared,
         waitingFor: (latest?.brief?.waitingFor ?? '').trim() || null,
         messages: ts.reduce((n, t) => n + t.n_in + t.n_out, 0), inbound: ts.reduce((n, t) => n + t.n_in, 0), outbound: ts.reduce((n, t) => n + t.n_out, 0),
         threads: ts.length, lastAt: latest?.last_message_at ? fmtDate(latest.last_message_at) : null,
       } : null,
       qaSuggested: qaSugg.has(g.id),
+      lead: mailView && leadThread ? { threadId: leadThread, choice: choices.get(leadThread) ?? null } : null,
     };
   }));
 }

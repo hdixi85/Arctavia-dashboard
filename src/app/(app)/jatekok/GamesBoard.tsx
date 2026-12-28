@@ -4,6 +4,7 @@ import { SourcesSummary, type Source } from '@/components/settings/ScoutSettings
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { LEAD_HINT } from '@/components/LeadSwipe';
 import { Icon } from '@/components/Icon';
 import type { GameListItem } from '@/lib/games';
 import { STAGE_LABEL, STAGES } from '@/lib/games/util';
@@ -55,7 +56,7 @@ function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; r
   );
 }
 
-export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources }: { sp: SP; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
+export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, leadCounts }: { sp: SP; leadCounts: { tovabbvitt: number; elutasitott: number }; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
   excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
   sources: Source[]; projSettings?: ProjSettings | null }) {
   const router = useRouter();
@@ -95,6 +96,13 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           {WATCH_F.map(([k, l]) => <Link key={k || 'mind'} href={href({ allapot: k || undefined })} className={`chip2 ${(sp.allapot ?? '') === k ? 'on' : ''}`} data-testid={`scout-w-${k || 'mind'}`}>{l}</Link>)}
         </div>
       )}
+      {!scoutView && canDecide && (
+        <div className="chips2" role="group" aria-label="Döntés" data-testid="lead-filter">
+          {([[undefined, 'Folyamatban'], ['tovabbvitt', `Továbbvitt (${leadCounts.tovabbvitt})`], ['elutasitott', `Elutasított (${leadCounts.elutasitott})`]] as const).map(([k, l]) => (
+            <Link key={l} href={href({ s: k })} className={`chip2 ${(sp.s ?? 'aktiv') === (k ?? 'aktiv') ? 'on' : ''}`} data-testid={`lead-f-${k ?? 'aktiv'}`}>{l}</Link>))}
+        </div>
+      )}
+      {!scoutView && isAdmin && cards.some((c) => c.lead && !c.lead.choice) && <div className="tiny muted" data-testid="lead-hint">{LEAD_HINT}</div>}
       <details className="filters" open={activeFilters > 0} data-testid="g-filters">
         <summary className="filters-sum"><Icon name="filter" size={18} /> Szűrők és keresés{activeFilters ? <span className="ibadge">{activeFilters}</span> : null}</summary>
         <div className="stack filters-body" style={{ gap: 8 }}>
@@ -104,7 +112,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <select aria-label="Állapot" value={sp.s ?? 'aktiv'} onChange={(e) => router.push(href({ s: e.target.value }))} style={{ width: 'auto', minHeight: 36 }} data-testid="g-stage">
-          <option value="aktiv">Aktív folyamatok</option><option value="minden">Minden állapot</option>
+          <option value="aktiv">Aktív folyamatok</option><option value="tovabbvitt">Továbbvitt (Asztalon)</option><option value="minden">Minden állapot</option>
           {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
         </select>
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>

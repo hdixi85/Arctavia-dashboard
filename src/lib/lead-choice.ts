@@ -137,7 +137,7 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
     if (unsafe(r.d_body)) { await fail(r, 'A levélben pénzügyi vagy jogi szó van – nézd át, és küldd el te.'); continue; }
     const ok = await q(`UPDATE lead_choices SET status = 'varakozik', draft_id = $2, draft_version = $3, last_message_id = $4, execute_at = now() + make_interval(mins => $5), updated_at = now()
       WHERE id = $1 AND status = 'level_keszul' RETURNING id`, [r.id, r.d_id, r.d_version, r.last_msg, REJECT_DELAY_MIN]);
-    if (ok.length) { out.ready++; await tell(r, `Elutasító levél kész – ${REJECT_DELAY_MIN} perc múlva kimegy`, 'Addig visszavonhatod: Ma → Kiemelt lehetőségek → Összes játék.'); }
+    if (ok.length) { out.ready++; await tell(r, `Elutasító levél kész – ${REJECT_DELAY_MIN} perc múlva kimegy`, 'Addig visszavonhatod: Játékok → Elutasított.'); }
   }
   // 2) letelt a várakozás (vészleállításnál a sor vár)
   if (await emailStopped()) return out;
@@ -157,7 +157,7 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
       if (!s.ok && s.status !== 'ellenorzes_alatt' && s.status !== 'mar_jovahagyva') { await fail(r, `Nem ment ki: ${s.message}`); continue; }
       msg = s.ok ? 'Elutasítva – a levél kiment' : 'Elutasítva – a levél küldése ellenőrzés alatt';
     }
-    await decide(r.thread_id, 'nem_kell', 'Kiemelt lehetőségek: balra húzva.', r.user_id).catch((e) => console.error('lead_choice döntés', e));
+    await decide(r.thread_id, 'nem_kell', 'Balra húzva: elutasítjuk.', r.user_id).catch((e) => console.error('lead_choice döntés', e));
     await q(`UPDATE lead_choices SET status = 'elkuldve', result = $2, updated_at = now() WHERE id = $1`, [r.id, msg]);
     out.sent++;
   }
