@@ -1643,7 +1643,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 124. A „háttérfolyamat gond” éles oka: nem szám a mentésben – munkaágon (2026-12-28)
+## 124. A „háttérfolyamat gond” éles oka: nem szám a mentésben – élesben, PR #154 (2026-12-28; utána az éles hibajelzés 0)
 - Élesben (`/api/ingest/worker`): „Emlékeztetők, feldolgozás, napi összefoglaló”, 238 egymás utáni hibás kör, „invalid input syntax for type integer: "NaN"”.
 - **Ok (helyben ugyanazzal a hibaüzenettel előidézve):** Steam-oldal 0 értékeléssel → nincs pozitív arány → a szabályalapú üzleti értékelés pontja NaN → a mentés elszállt, a többi levelezés értékelése sem készült el. A feladat többi része (emlékeztetők, napi összefoglaló) futott.
 - **Javítás:** a hiányzó arány „nincs adat”; csak valódi szám kerül a számításba és a mentésbe; egy hibás levelezés nem állítja meg a többit; a kör részei külön futnak (`scripts/worker.ts`).
