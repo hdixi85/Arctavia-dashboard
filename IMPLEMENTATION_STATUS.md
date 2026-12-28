@@ -1773,3 +1773,11 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - Worker: 5 percenként legfeljebb 2 stúdió, stúdiónként 30 naponta; 401/403/429-nél a kör leáll. Csak Admin / Csapattag látja.
 - Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
 - Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.
+
+## 138. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
+- Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”.
+- Migráció 135: `marketing_profiles.started_at` (NULL = „Nem indult”), `sort`; `studioTick` (worker) egyszer felveszi a négy játékot a hivatalos Steam-oldalról (fejlesztő = kiadó = XREAL Games, a Steamen ellenőrizve). Legfelül a Zero Caliber 2 Remastered. A COVR profilja nem változott (nem aktív).
+- Semmi nem indul magától: elindításig a Claude nem kap feladatot, és a Játékfigyelőbe sem kerül a játék. „Marketing indítása” csak admin; a jogot és az aktiválást is ember kapcsolja.
+- Meglévő adatlapot nem dupláz (Steam-azonosító, vagy pontosan azonos nevű saját adatlap); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint.
+- Nem ellenőrzött: csak Questen megjelent saját cím (Dani mondja meg, ha van).
+- Teszt: `tests/marketing-plan.test.ts` (2 új eset), e2e.

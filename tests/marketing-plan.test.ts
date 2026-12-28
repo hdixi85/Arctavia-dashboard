@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
-import { createGame, mergeGames } from '@/lib/games';
+import { gameWatchTick } from '@/lib/game-watch';
+import { addLink, createGame, mergeGames } from '@/lib/games';
 import { setMarketGapForTests } from '@/lib/market/sources';
 import { setMarketFetchForTests } from './_steam-reviews';
 import { pendingForChat } from '@/lib/ingest';
 import {
   addAsset, addEvent, addItem, addProfile, activationMissing, canonical, composePost, gameMarketing, ingestMarketing, ItemFields, itemAction, itemProblems, manifestHash, marketingForChat, MarketingIngest, marketingOpen, marketingOverview,
-  marketingTick, packageAction, packageProblems, pilotTick, refreshStoreFacts, requestPackage, trackedLink, unsourced, updateAsset, updateProfile, weekBounds, weekOf, type CheckCtx, type CheckItem,
+  marketingTick, packageAction, packageProblems, pilotTick, refreshStoreFacts, requestPackage, studioTick, trackedLink, unsourced, updateAsset, updateProfile, weekBounds, weekOf, type CheckCtx, type CheckItem,
 } from '@/lib/marketing-plan';
 import { apiDenied, hasArea, pageArea } from '@/lib/permissions';
 import { migrate } from '../scripts/migrate';
@@ -161,6 +162,59 @@ describe('adatbázis', () => {
     expect(await refreshStoreFacts(p!.game_id)).toBe(true);
     expect(await n(`SELECT count(*) AS n FROM marketing_assets`)).toBe(1);
     expect(await n(`SELECT count(*) AS n FROM games WHERE name = 'COVR'`)).toBe(1);
+  });
+
+  const studioSteam = (down: number[] = []) => setMarketFetchForTests((async (u: string) => {
+    const id = Number(/appids=(\d+)/.exec(u)?.[1] ?? 0);
+    const names: Record<number, string> = { 2719740: 'Zero Caliber 2 Remastered', 877200: 'Zero Caliber VR', 578210: 'A-Tech Cybernetic VR', 1736120: 'Gambit!', 4541330: 'COVR' };
+    if (names[id] && !down.includes(id)) return new Response(JSON.stringify({ [id]: { success: true, data: { ...steamData, name: names[id], movies: [] } } }));
+    return new Response('', { status: down.includes(id) ? 500 : 404 });
+  }) as unknown as typeof fetch);
+
+  it('a stúdió játékai a listában: egyik sem indul el magától, a ZC2 elöl, a meglévő profil érintetlen, semmi nem duplázódik (Dani 2026-12-28)', async () => {
+    studioSteam([1736120]);
+    await pilotTick();
+    // egy játék már megvan kézzel, link nélkül; egy másik versenytársként, a Steam-linkjével
+    const old = await createGame({ name: 'Zero Caliber VR', origin: 'csv' });
+    const comp = await createGame({ name: 'A-Tech Cybernetic VR', origin: 'versenytars' });
+    await addLink(comp, 'https://store.steampowered.com/app/578210/', { sourceType: 'kezi' });
+    expect(await studioTick()).toBe(3);                      // a Gambit! Steam-hibás → később
+    expect(await studioTick()).toBe(0);                      // óránként egy próbálkozás
+    studioSteam();
+    await q(`UPDATE app_settings SET value = value - 'triedAt' WHERE key = 'marketing.studio'`);
+    expect(await studioTick()).toBe(1);
+    await q(`UPDATE app_settings SET value = value - 'triedAt' WHERE key = 'marketing.studio'`);
+    expect(await studioTick()).toBe(0);                      // kész, többször nem fut
+    const o = await marketingOverview(NOW);
+    expect(o.map((x) => [x.name, x.started, x.status, x.writing])).toEqual([['Zero Caliber 2 Remastered', false, 'uj', 0], ['A-Tech Cybernetic VR', false, 'uj', 0], ['COVR', true, 'uj', 1], ['Gambit!', false, 'uj', 0], ['Zero Caliber VR', false, 'uj', 0]]);
+    expect(o.find((x) => x.name === 'Zero Caliber VR')!.gameId).toBe(old);
+    expect(o[0].missing).toContain('célközönség');
+    expect((await q1<{ origin: string }>(`SELECT origin FROM games WHERE id = $1`, [comp]))!.origin).toBe('kezi');
+    expect(await n(`SELECT count(*) AS n FROM games WHERE name IN ('Zero Caliber VR', 'A-Tech Cybernetic VR', 'Gambit!', 'Zero Caliber 2 Remastered')`)).toBe(4);
+    // a Claude és a Játékfigyelő csak az elindítottat kapja meg; saját játék nem kerül a tesztkiosztási vagy pontozási sorba
+    expect((await marketingForChat(NOW)).profiles.map((x) => x.game)).toEqual(['COVR']);
+    await gameWatchTick(NOW);
+    expect((await q<{ name: string }>(`SELECT g.name FROM game_watch w JOIN games g ON g.id = w.game_id`)).map((x) => x.name)).toEqual(['COVR']);
+    expect(await n(`SELECT count(*) AS n FROM publisher_scores s JOIN marketing_profiles p ON p.game_id = s.game_id`)).toBe(0);
+    expect(await n(`SELECT count(*) AS n FROM qa_suggestions s JOIN marketing_profiles p ON p.game_id = s.game_id`)).toBe(0);
+    // indítani csak admin tud; indítás után a Claude megkapja, de aktív és jogosult ettől nem lesz
+    const zc2 = o[0].gameId;
+    expect((await err(updateProfile(zc2, { askAi: true }, team)))?.message).toBeTruthy();
+    await updateProfile(zc2, { tone: 'katonás' }, team);
+    expect((await marketingOverview(NOW))[0].started).toBe(false);
+    await updateProfile(zc2, { askAi: true }, admin);
+    expect((await marketingOverview(NOW))[0]).toMatchObject({ started: true, status: 'uj', writing: 1 });
+    expect((await marketingForChat(NOW)).profiles.map((x) => x.game).sort()).toEqual(['COVR', 'Zero Caliber 2 Remastered']);
+    expect(await n(`SELECT count(*) AS n FROM marketing_profiles WHERE status = 'aktiv' OR rights_ok`)).toBe(0);
+  });
+
+  it('stúdió-lista: ha a Steam-azonosító egy más nevű adatlapon van, nem ahhoz kerül a profil, hanem szól', async () => {
+    studioSteam();
+    const other = await createGame({ name: 'Moon Cargo', origin: 'pitch' });
+    await addLink(other, 'https://store.steampowered.com/app/2719740/', { sourceType: 'kezi' });
+    expect(await studioTick()).toBe(3);
+    expect(await n(`SELECT count(*) AS n FROM marketing_profiles WHERE game_id = $1`, [other])).toBe(0);
+    expect(await n(`SELECT count(*) AS n FROM notifications WHERE title LIKE '%Zero Caliber 2 Remastered%'`)).toBeGreaterThan(0);
   });
 
   it('a Claude profil-javaslata: idézet nélküli állítás és forrás nélküli szám kiesik, ember szövegét nem írja felül, semmi nem lesz magától elfogadva', async () => {

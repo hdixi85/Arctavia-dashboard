@@ -1279,6 +1279,19 @@ try {
     await page.click('[data-testid=tab-csomag]');
     await page.waitForSelector('[data-testid=marketing]');
     check('Marketing: üresen „Még nincs játék”', await page.isVisible('[data-testid=mk-empty]'));
+    // a stúdió saját játéka csak a listában van, amíg admin el nem indítja (Dani 2026-12-28)
+    const own = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Saját Játék', 'e2e sajat jatek', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
+    await one(`INSERT INTO marketing_profiles (game_id, started_at, sort) VALUES ('${own.id}', NULL, 1) RETURNING game_id`);
+    await page.reload();
+    await wait('[data-testid=mk-game][data-started=false]');
+    check('Heti csomag: a saját játék „Nem indult”, kiírja, mi kell még, és van „Marketing indítása” gomb', (await tx('[data-testid=mk-game]')).includes('Nem indult') && (await tx('[data-testid=mk-game-missing]')).includes('célközönség') && await page.isVisible('[data-testid=mk-start]'));
+    await shot('p32-marketing-sajat-jatek');
+    await page.click('[data-testid=mk-start]');
+    await wait('[data-testid=mk-ai-wait]');
+    const st = await one(`SELECT started_at IS NOT NULL AS s, ai_pending, status, rights_ok FROM marketing_profiles WHERE game_id = '${own.id}'`);
+    check('„Marketing indítása”: a profil nyílik, a Claude megkapja; aktív és jogosult magától nem lesz', page.url().includes(own.id) && st.s && st.ai_pending && st.status === 'uj' && !st.rights_ok, JSON.stringify(st));
+    await one(`DELETE FROM games WHERE id = '${own.id}' RETURNING id`);
+    await page.goto(BASE + '/marketing');
     await page.click('[data-testid=mk-add] > summary');
     await page.selectOption('[data-testid=mk-add-game]', grId);
     await page.click('[data-testid=mk-add-save]');
@@ -1349,7 +1362,7 @@ try {
     await page.waitForSelector('[data-testid=mk-game]');
     check('Marketing lista: 3 poszt jóváhagyásra vár', (await tx('[data-testid=mk-game]')).includes('3 poszt jóváhagyásra vár'));
     await shot('p33-marketing-lista');
-    await page.click('[data-testid=mk-game]');
+    await page.click('[data-testid=mk-game-open]');
     await page.waitForSelector('[data-testid=mk-item]');
     const it = (c) => page.locator(`[data-testid=mk-item][data-channel=${c}]`);
     check('Marketing csomag: videó nélküli TikTok jelezve, „Ilyen anyag kellene” leírással; a jó posztok külön jóváhagyhatók', (await it('tiktok').locator('[data-testid=mk-item-problems]').textContent()).includes('nincs hozzá videó')

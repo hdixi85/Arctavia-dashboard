@@ -12,6 +12,10 @@ Hol: alsó menü → Marketing → **Heti csomag**. Csak Admin és Csapattag lá
 4. **Anyagok**: videó / kép linkje; a „Felhasználhatjuk” kapcsoló nélkül nem használható. YouTube- és TikTok-poszt videó nélkül nem hagyható jóvá. A fájlt az app nem tárolja.
 5. **Aktiválom**.
 
+## Saját játékaink a listában
+A stúdió játékai maguktól a listába kerülnek „Nem indult” állapotban. Amíg admin meg nem nyomja a **Marketing indítása** gombot, a Claude nem dolgozik rajtuk.
+Indítás után a Claude javaslatot ír a profil üres mezőibe; a jogot, az állításokat és az **Aktiválom** gombot továbbra is ember kezeli.
+
 ## Heti menet
 | Mikor | Mi történik |
 |---|---|

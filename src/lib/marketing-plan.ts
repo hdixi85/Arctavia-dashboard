@@ -15,6 +15,7 @@ import { ConflictError } from './errors';
 import { type FeaturedVideo, storeTrailer, videoFromUrl } from './featured';
 import type { GameTrailer } from './game-cards';
 import { addLink, createGame, findGameByLink } from './games';
+import { normName } from './games/util';
 import { steamAnnouncements, steamAppIdFromUrl, steamData } from './market/sources';
 import {
   activationMissing, CHANNELS, type Channel, CHANNEL_LABEL, CHANNEL_RULES, type CheckCtx, type Claim, cleanHashtag, composePost, EVENT_KINDS, type EventKind, GOALS, GOAL_LABEL, type Goal,
@@ -38,6 +39,8 @@ export type Profile = {
   game_id: string; game_name: string; status: ProfileStatus; goal: Goal; audience: string; tone: string; positioning: string; usp: string; languages: string[]; channels: Channel[]; posts_per_week: number;
   claims: Claim[]; avoid_terms: string[]; embargo_until: string | null; embargo_note: string; owner_id: string | null; owner_name: string | null; rights_ok: boolean; rights_note: string; rights_by_name: string | null; rights_at: string | null;
   store_facts: StoreFacts | null; store_facts_at: string | null; ai_pending: boolean; ai_note: string;
+  /** null: csak a listában van, admin még nem indította el (migráció 135) */
+  started_at: string | null;
 };
 export type EventRow = { id: string; kind: EventKind; title: string; starts_on: string; ends_on: string | null; note: string; public_ok: boolean };
 export type AssetRow = { id: string; kind: 'video' | 'kep'; title: string; url: string; note: string; source: 'kezi' | 'steam'; media: GameTrailer | null; rights_ok: boolean; archived_at: string | null };
@@ -97,8 +100,9 @@ export async function refreshStoreFacts(gameId: string): Promise<boolean> {
   return true;
 }
 
-async function createProfile(gameId: string, userId: string | null): Promise<boolean> {
-  const r = await q(`INSERT INTO marketing_profiles (game_id, created_by, ai_pending) VALUES ($1, $2, true) ON CONFLICT DO NOTHING RETURNING game_id`, [gameId, userId]);
+/** started = false: csak a listába kerül – a Claude nem kap feladatot, amíg admin el nem indítja. */
+async function createProfile(gameId: string, userId: string | null, o: { started?: boolean; sort?: number } = {}): Promise<boolean> {
+  const r = await q(`INSERT INTO marketing_profiles (game_id, created_by, ai_pending, started_at, sort) VALUES ($1, $2, $3, CASE WHEN $3 THEN now() END, $4) ON CONFLICT DO NOTHING RETURNING game_id`, [gameId, userId, o.started ?? true, o.sort ?? 100]);
   if (!r.length) return false;
   await audit({ userId, action: 'marketing_profile_created', entityType: 'game', entityId: gameId });
   await refreshStoreFacts(gameId).catch(() => false);
@@ -141,6 +145,43 @@ export async function pilotTick(): Promise<boolean> {
   await q(`UPDATE app_settings SET value = value || '{"done": true}'::jsonb, updated_at = now() WHERE key = 'marketing.pilot'`);
   return true;
 }
+type StudioApp = { id: number; name: string; sort?: number; done?: boolean };
+/** A saját játék adatlapja: a Steam-azonosító szerint, vagy a pontosan azonos nevű saját (kézi / CSV) adatlap, amelynek még nincs Steam-linkje. „mas”: nem egyértelmű (más nevű / törölt adatlapon van az azonosító, vagy több azonos nevű adatlap van) → ember nézi meg. */
+async function ownGame(a: StudioApp): Promise<string | 'mas'> {
+  const url = `https://store.steampowered.com/app/${a.id}/`, name = normName(a.name);
+  const linked = await findGameByLink(url);
+  if (linked) {
+    const g = await q1<{ norm_name: string; deleted: boolean }>(`SELECT norm_name, deleted_at IS NOT NULL AS deleted FROM games WHERE id = $1`, [linked]);
+    if (!g || g.deleted || !(g.norm_name.includes(name) || name.includes(g.norm_name))) return 'mas';
+    await q(`UPDATE games SET origin = 'kezi' WHERE id = $1 AND origin = 'versenytars'`, [linked]);   // a saját játékunk nem versenytárs
+    return linked;
+  }
+  const same = await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.norm_name = $1 AND g.origin IN ('kezi', 'csv') AND g.merged_into IS NULL AND g.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind = 'steam')`, [name]);
+  if (same.length > 1) return 'mas';
+  if (same.length === 1) { await addLink(same[0].id, url, { sourceType: 'kezi' }); return same[0].id; }
+  return steamGame(a.id);
+}
+/** A stúdió saját játékainak egyszeri felvétele a Heti csomag listájába (migráció 135). Egyik sem indul el magától; a meglévő profil nem változik. Hibánál óránként próbálja újra a hiányzókat. */
+export async function studioTick(): Promise<number> {
+  const s = await q1<{ value: { apps: StudioApp[] } }>(`UPDATE app_settings SET value = value || jsonb_build_object('triedAt', now()), updated_at = now() WHERE key = 'marketing.studio'
+      AND value->>'done' IS NULL AND (value->>'triedAt' IS NULL OR (value->>'triedAt')::timestamptz < now() - interval '1 hour') RETURNING value`);
+  if (!s) return 0;
+  const apps = s.value.apps;
+  let added = 0;
+  for (const a of apps.filter((x) => !x.done)) {
+    try {
+      const id = await ownGame(a);
+      if (id === 'mas') await notify(null, `Nem vettem fel a marketingbe: ${a.name}`, 'Nem egyértelmű, melyik az adatlapja (más nevű, törölt vagy több azonos nevű játék). Nézd meg a Játékoknál, utána a „+ Játék felvétele” gombbal felveheted.', '/marketing');
+      else {
+        if (await createProfile(id, null, { started: false, sort: a.sort })) added++;
+        else if (a.sort) await q(`UPDATE marketing_profiles SET sort = $2 WHERE game_id = $1`, [id, a.sort]);
+      }
+      a.done = true;
+    } catch (e) { if (!(e instanceof ConflictError)) throw e; }
+    finally { await q(`UPDATE app_settings SET value = value || $1::jsonb, updated_at = now() WHERE key = 'marketing.studio'`, [JSON.stringify({ apps, ...(apps.every((x) => x.done) ? { done: true } : {}) })]); }
+  }
+  return added;
+}
 
 const list = (max: number, len: number) => z.array(z.string().trim().min(1).max(len)).max(max);
 export const ProfilePatch = z.object({
@@ -156,6 +197,8 @@ export async function updateProfile(gameId: string, p: z.infer<typeof ProfilePat
     const locked = (await c.query(`SELECT 1 FROM marketing_profiles WHERE game_id = $1 FOR UPDATE`, [gameId])).rowCount;
     if (!locked) throw new ConflictError('NOT_FOUND', 'Ennek a játéknak még nincs marketingprofilja.');
     const cur = await mustProfile(gameId, c);
+    // a listába felvett saját játék marketingjét csak admin indíthatja (Dani 2026-12-28)
+    if (!cur.started_at && (p.askAi || p.status === 'aktiv')) mustAdmin(user);
     if (p.ownerId !== undefined || p.rightsOk !== undefined || p.rightsNote !== undefined) mustAdmin(user);
     // az állítás, az embargó és a tiltott téma a jóváhagyás alapja → csak az fogadhatja el / lazíthatja, aki jóvá is hagyhat
     const approverOnly = p.claims !== undefined || p.embargoUntil !== undefined || p.avoidTerms !== undefined || p.status !== undefined;
@@ -175,7 +218,7 @@ export async function updateProfile(gameId: string, p: z.infer<typeof ProfilePat
     const rightsChanged = next.rights_ok !== cur.rights_ok;
     await c.query(`UPDATE marketing_profiles SET goal=$2, audience=$3, tone=$4, positioning=$5, usp=$6, languages=$7, channels=$8, posts_per_week=$9, claims=$10, avoid_terms=$11, embargo_until=$12, embargo_note=$13,
         owner_id=$14, rights_ok=$15, rights_note=$16, status=$17, rights_by = CASE WHEN $18 THEN $19::uuid ELSE rights_by END, rights_at = CASE WHEN $18 THEN now() ELSE rights_at END,
-        ai_pending = ai_pending OR $20, updated_at = now() WHERE game_id = $1`,
+        ai_pending = ai_pending OR $20, started_at = CASE WHEN $20 OR $17 = 'aktiv' THEN coalesce(started_at, now()) ELSE started_at END, updated_at = now() WHERE game_id = $1`,
       [gameId, next.goal, next.audience, next.tone, next.positioning, next.usp, next.languages, next.channels, next.posts_per_week, JSON.stringify(next.claims), next.avoid_terms, next.embargo_until, next.embargo_note,
         next.owner_id, next.rights_ok, next.rights_note, next.status, rightsChanged, next.rights_ok ? user.id : null, p.askAi === true]);
     await audit({ userId: user.id, action: 'marketing_profile_updated', entityType: 'game', entityId: gameId, details: { fields: Object.keys(p), status: next.status, rightsOk: next.rights_ok } }, c);
@@ -470,10 +513,11 @@ export async function gameMarketing(gameId: string, now = new Date()): Promise<G
   return { profile, events, assets: assets.filter((a) => !a.archived_at).map((a) => ({ ...a, video: videoOf(a) })), packages, missing: activationMissing(profile), weeks: { this: weekOf(now), next: weekOf(now, 1) } };
 }
 
-export type MarketingOverviewRow = { gameId: string; name: string; status: ProfileStatus; owner: string | null; waiting: number; due: number; writing: number; missed: number; nextAt: string | null; nextChannel: Channel | null };
+export type MarketingOverviewRow = { gameId: string; name: string; status: ProfileStatus; owner: string | null; waiting: number; due: number; writing: number; missed: number; nextAt: string | null; nextChannel: Channel | null; started: boolean; missing: string[] };
 /** Játékonként mi a teendő: jóváhagyásra váró poszt (futó / jövő heti csomagban), esedékes kitétel, a Claude írja, elmaradt (7 nap). */
 export async function marketingOverview(now = new Date()): Promise<MarketingOverviewRow[]> {
-  return q<MarketingOverviewRow>(`SELECT p.game_id AS "gameId", g.name, p.status, u.name AS owner,
+  const rows = await q<Omit<MarketingOverviewRow, 'missing'> & Pick<Profile, 'audience' | 'tone' | 'usp' | 'channels' | 'languages' | 'claims' | 'rights_ok'>>(`SELECT p.game_id AS "gameId", g.name, p.status, p.started_at IS NOT NULL AS started,
+      p.audience, p.tone, p.usp, p.channels, p.languages, p.claims, p.rights_ok, u.name AS owner,
       (SELECT count(*) FROM marketing_items i JOIN marketing_packages k ON k.id = i.package_id WHERE k.game_id = p.game_id AND k.status IN ('jovahagyasra_var', 'jovahagyva') AND k.week_start >= $2 AND i.status = 'tervezet')::int AS waiting,
       (SELECT count(*) FROM marketing_items i JOIN marketing_packages k ON k.id = i.package_id WHERE k.game_id = p.game_id AND i.status = 'jovahagyva' AND i.scheduled_at <= $1)::int AS due,
       (SELECT count(*) FROM marketing_packages k WHERE k.game_id = p.game_id AND k.status = 'claude_irja' AND k.week_start >= $2)::int + p.ai_pending::int AS writing,
@@ -481,7 +525,8 @@ export async function marketingOverview(now = new Date()): Promise<MarketingOver
       n.scheduled_at AS "nextAt", n.channel AS "nextChannel"
      FROM marketing_profiles p JOIN games g ON g.id = p.game_id AND g.deleted_at IS NULL LEFT JOIN users u ON u.id = p.owner_id
      LEFT JOIN LATERAL (SELECT i.scheduled_at, i.channel FROM marketing_items i JOIN marketing_packages k ON k.id = i.package_id WHERE k.game_id = p.game_id AND i.status = 'jovahagyva' AND i.scheduled_at > $1 ORDER BY i.scheduled_at LIMIT 1) n ON true
-    ORDER BY p.status = 'aktiv' DESC, g.name`, [now, weekOf(now)]);
+    ORDER BY p.status = 'aktiv' DESC, p.sort, g.name`, [now, weekOf(now)]);
+  return rows.map(({ audience, tone, usp, channels, languages, claims, rights_ok, ...r }) => ({ ...r, missing: r.status === 'aktiv' ? [] : activationMissing({ audience, tone, usp, channels, languages, claims, rights_ok }) }));
 }
 
 // ---------------------------------------------------------------------------------------------
