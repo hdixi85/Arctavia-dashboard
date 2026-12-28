@@ -51,7 +51,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const outreachWaiting = scoutView && user.role === 'admin' ? (await devOutreachCounts()).waiting : 0;
   return (
     <>
-      <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(user, scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs(user, 'talalatok', { talalatok: counts?.atment, varo: outreachWaiting }) : gameSubs('osszes')} />
+      <TopBar title={scoutView ? 'Kereső' : 'Játékok'} tabs={projectTabs(user, scoutView ? 'kereso' : 'jatekok')} subs={scoutView ? scoutSubs(user, 'talalatok', { talalatok: counts?.atment, varo: outreachWaiting }) : gameSubs(user, 'osszes')} />
       <SavedFilters page="jatekok" base="/jatekok" current={current} items={saved} canSave={!!current && !saved.some((x) => x.query === current)} />
       <GamesBoard sp={sp} scoutView={scoutView} scoutFilter={dontes} scoutCounts={counts ?? { atment: 0, elemzes: 0, erdekel: 0, nem_erdekel: 0, kizart: 0 }} excluded={JSON.parse(JSON.stringify(excluded))} isAdmin={user.role === 'admin'} canDecide={(user.role === 'admin' || user.role === 'csapattag')} games={JSON.parse(JSON.stringify(games))} cards={JSON.parse(JSON.stringify(cards))} merges={merges} sources={JSON.parse(JSON.stringify(sources))} projSettings={projSettings} />
     </>

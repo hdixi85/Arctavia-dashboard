@@ -25,7 +25,10 @@ export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'tes
 export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; temak?: number } = {}) => row(a, [
   ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['temak', '/projektek?f=temak', n('Új témák', c.temak)],
 ]);
-export const gameSubs = (a: 'osszes' | 'megjelenes') => row(a, [['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után']]);
+export const gameSubs = (u: Who, a: 'osszes' | 'megjelenes' | 'figyelo') => row(a, [
+  ['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],
+  canSendMail(u) && ['figyelo', '/jatekok/figyelo', 'Játékfigyelő'],
+]);
 export const scoutSubs = (u: Who, a: 'talalatok' | 'fejlesztok', c: { talalatok?: number; varo?: number } = {}) => row(a, [
   ['talalatok', '/jatekok?nezet=uj', n('Találatok', c.talalatok)],
   isAdmin(u) && ['fejlesztok', '/jatekok/megkeresesek', n('Fejlesztő-megkeresések', c.varo)],

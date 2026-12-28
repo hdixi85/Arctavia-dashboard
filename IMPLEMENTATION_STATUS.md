@@ -1682,3 +1682,19 @@ Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Éle
 - **Videó nélküli játékok félretéve** (`gameHasVideo` a `ps-proof.ts`-ben): videó nélkül az első szűrésen úgysem mehetnek át (Dani 2026-12-26). Nem tűnnek el; ha lesz videójuk, vagy ember „Érdekel”-nek jelöli őket, sorra kerülnek.
   A kártyán: „Nincs videó a játékról – félretéve…”; a pendingben `scoutGames.noVideoAside`.
 - Hány játékot vesz ki ténylegesen a sorból, az csak élesítés után mérhető.
+
+## 127. Játékfigyelő – munkaágon (2026-12-28)
+
+Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFIGYELO.md`.
+
+- Játékok → **Játékfigyelő** (`src/lib/game-watch.ts`, `src/components/GameWatch.tsx`; Admin / Csapattag): saját játékonként mi változott, mit dicsérnek, mi a baj. A marketingprofillal rendelkező játékok maguktól bekerülnek.
+- Források: Steam-értékelések (a meglévő elemzés, figyelt játéknál versenytárs nélkül is), heti webes keresés a Claude-dal (`/api/ingest/game-watch`, pendingben `gameWatch`: hetente játékonként egyszer, futásonként max. 3 játék),
+  Social kommentek, YouTube a hivatalos API-ból (csak kulccsal; 30 nap után törölve), kézi felvétel. Nincs scraping; az app semmire nem válaszol.
+- Az idézetet az app ellenőrzi az oldalon; ahol nem nyithatja meg, ott „nem ellenőrzött”. Számot az összefoglaló csak az idézetből vehet át.
+- Tesztek: `tests/game-watch.test.ts`.
+
+## 128. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
+
+A GitHub első futásán a `lead-choice` teszt egyszer elbukott; helyben 21 ismétlésből egyszer sem, ezért az okát nem tudjuk biztosan. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
+(pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
+visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`). A `lead-choice` teszt mostantól kiírja a küldés hibáját is, ha újra előfordul.

@@ -34,6 +34,7 @@ import { rescoreScoutDue, upgradeOldScoutScores } from '../src/lib/scout-vr';
 import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
+import { gameWatchTick } from '../src/lib/game-watch';
 import { runQaReminders } from '../src/lib/qa';
 import { autoAssignTick, scanQaSuggestions } from '../src/lib/qa-auto';
 import { executeDueKeys, proposeKeys } from '../src/lib/qa-key-auto';
@@ -188,6 +189,11 @@ async function tick() {
     const n = await fillGameTrailers(3);
     if (n) console.log(new Date().toISOString(), 'játék-trailer:', n);
   } catch (e) { jobError('játék-trailer hiba', e); }
+  try {
+    // Játékfigyelő (Dani 2026-12-28): figyelt saját játékok felvétele, heti bolti adat, YouTube-említések (csak kulccsal); a webes keresést a chat végzi
+    const w = await gameWatchTick();
+    if (w.added || w.stores || w.videos) console.log(new Date().toISOString(), 'játékfigyelő:', JSON.stringify(w));
+  } catch (e) { jobError('játékfigyelő hiba', e); }
   try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);

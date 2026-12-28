@@ -102,7 +102,9 @@ export async function requestAnalysis(gameId: string, userId: string | null, aut
   if (open) return open;
   const comps = await q<{ id: string; name: string }>(`SELECT g.id, g.name FROM game_competitors gc JOIN games g ON g.id = gc.competitor_id
      WHERE gc.game_id = $1 AND gc.status = 'aktiv' AND g.merged_into IS NULL AND g.deleted_at IS NULL ORDER BY gc.position`, [gameId]);
-  if (!comps.length) throw new Error('Előbb vegyél fel legalább egy versenytársat.');
+  // Játékfigyelő (2026-12-28): a figyelt saját játékhoz versenytárs nélkül is készül elemzés
+  const watched = !!await q1(`SELECT 1 FROM game_watch WHERE game_id = $1 AND active`, [gameId]);
+  if (!comps.length && !watched) throw new Error('Előbb vegyél fel legalább egy versenytársat.');
   const own = await q1<{ id: string; name: string }>(`SELECT id, name FROM games WHERE id = $1`, [gameId]);
   if (!own) throw new Error('A játék nem található.');
   const row = await q1<{ id: string }>(`INSERT INTO competitor_analyses (game_id, auto, requested_by) VALUES ($1, $2, $3) RETURNING id`, [gameId, auto, userId]);
@@ -112,21 +114,25 @@ export async function requestAnalysis(gameId: string, userId: string | null, aut
     const links = await q<{ game_id: string; url: string }>(`SELECT game_id, url FROM game_links WHERE game_id = ANY($1) AND kind = 'steam' ORDER BY created_at`, [games.map((g) => g.id)]);
     const sample: SampleGame[] = [];
     for (const g of games) sample.push(await sampleGame({ ...g, steamUrl: links.find((l) => l.game_id === g.id)?.url ?? null }));
-    const ok = sample.some((s) => !s.own && s.n > 0);
+    const ok = sample.some((s) => (!s.own || watched) && s.n > 0);
+    const why = comps.length ? 'Egyik versenytárshoz sem sikerült szöveges értékelést gyűjteni (Steam-link kell).' : 'Nem sikerült szöveges értékelést gyűjteni (Steam-link és nyilvános értékelés kell).';
     await q(`UPDATE competitor_analyses SET status = $2, collected_at = now(), sample = $3, error = $4 WHERE id = $1`,
-      [id, ok ? 'chatre_var' : 'hiba', JSON.stringify({ games: sample }), ok ? null : 'Egyik versenytárshoz sem sikerült szöveges értékelést gyűjteni (Steam-link kell).']);
+      [id, ok ? 'chatre_var' : 'hiba', JSON.stringify({ games: sample }), ok ? null : why]);
     if (userId) await audit({ userId, action: 'competitor_analysis_requested', entityType: 'game', entityId: gameId, details: { id, auto } });
-    return { id, status: ok ? 'chatre_var' : 'hiba', error: ok ? undefined : 'Egyik versenytárshoz sem sikerült szöveges értékelést gyűjteni (Steam-link kell).' };
+    return { id, status: ok ? 'chatre_var' : 'hiba', error: ok ? undefined : why };
   } catch (e) {
     await q(`UPDATE competitor_analyses SET status = 'hiba', error = $2 WHERE id = $1`, [id, (e as Error).message.slice(0, 300)]);
     throw e;
   }
 }
 
-/** Heti automatikus kérés (worker): ahol van aktív versenytárs és 7 napja nem volt kérés. Nem hív AI-t – a chat a következő futásakor elemzi. */
+/** Heti automatikus kérés (worker): ahol van aktív versenytárs, vagy figyelt saját játék nyilvános értékeléssel (Játékfigyelő), és 7 napja nem volt kérés. Nem hív AI-t – a chat a következő futásakor elemzi. */
 export async function requestWeeklyDue(limit = 2): Promise<number> {
-  const due = await q<{ game_id: string }>(`SELECT DISTINCT gc.game_id FROM game_competitors gc JOIN games g ON g.id = gc.game_id AND g.merged_into IS NULL AND g.deleted_at IS NULL
-     WHERE gc.status = 'aktiv' AND NOT EXISTS (SELECT 1 FROM competitor_analyses a WHERE a.game_id = gc.game_id AND a.requested_at > now() - interval '7 days')
+  const due = await q<{ game_id: string }>(`SELECT x.game_id FROM (
+        SELECT game_id FROM game_competitors WHERE status = 'aktiv'
+        UNION SELECT w.game_id FROM game_watch w WHERE w.active AND EXISTS (SELECT 1 FROM game_metrics m WHERE m.game_id = w.game_id AND m.store = 'steam' AND m.reviews_total > 0)
+      ) x JOIN games g ON g.id = x.game_id AND g.merged_into IS NULL AND g.deleted_at IS NULL
+     WHERE NOT EXISTS (SELECT 1 FROM competitor_analyses a WHERE a.game_id = x.game_id AND a.requested_at > now() - interval '7 days')
      LIMIT $1`, [limit]);
   let n = 0;
   for (const d of due) { try { await requestAnalysis(d.game_id, null, true); n++; } catch { /* nincs mit elemezni – a következő héten újra */ } }
@@ -146,7 +152,7 @@ export const ANALYSIS_RULES = [
   'A szabad szövegben (summary, label, better, worse, unmetNeeds, actions) NE írj számot, százalékot, árat, dátumot – a számokat az app mutatja.',
   'Funkció-mátrix: „van” / „reszleges” / „nincs” csak értékelés-azonosítóval; bizonyíték nélkül „nem_ismert” (a hallgatás nem bizonyít hiányt).',
   'Versenytársról ne állíts bizonyítatlan negatív tényt; ne ígérj funkciót. A javaslat belső javaslat (fejlesztés / QA / marketing), nem elfogadott roadmap. Legfeljebb 5 javaslat, mindegyikhez bizonyíték.',
-  'Ha a saját játéknak nincs értékelése a mintában, a better / worse maradjon üres (nincs mihez mérni).',
+  'Ha a saját játéknak nincs értékelése a mintában, vagy nincs benne versenytárs, a better / worse maradjon üres (nincs mihez mérni).',
   'A Steam pozitív/negatív ajánlás nem azonos a hangulattal; a minta nem az összes játékos. Magyarul írj.',
 ];
 
@@ -217,8 +223,8 @@ export async function ingestAnalysis(input: AnalysisInput, keyId: string): Promi
   const free = [input.summary, ...topics.map((t) => t.label), ...featureMatrix.map((f) => f.feature), ...input.better, ...input.worse, ...unmetNeeds.map((u) => u.text), ...actions.flatMap((x) => [x.title, x.reason])];
   const bad = unknownNumbers(free, [...names, ...texts]);
   if (bad.length) return { ok: false, reason: `A szövegben olyan szám szerepel, ami nincs a forrásban (${bad.slice(0, 5).join(', ')}). A számokat az app mutatja – írd át szám nélkül.` };
-  // saját értékelés nélkül nincs mihez mérni: a „jobbak / gyengébbek” bizonyíték nélküli lenne
-  const ownHas = games.some((g) => g.own && g.n > 0);
+  // saját értékelés vagy versenytárs nélkül nincs mihez mérni: a „jobbak / gyengébbek” bizonyíték nélküli lenne
+  const ownHas = games.some((g) => g.own && g.n > 0) && games.some((g) => !g.own && g.n > 0);
   const result: StoredResult = { summary: input.summary, topics, featureMatrix, better: ownHas ? input.better : [], worse: ownHas ? input.worse : [], unmetNeeds, actions, droppedIds: dropped };
   const done = await q(`UPDATE competitor_analyses SET status = 'kesz', finished_at = now(), result = $2 WHERE id = $1 AND status = 'chatre_var' RETURNING id`, [a.id, JSON.stringify(result)]);
   if (!done.length) return { ok: false, reason: 'Ez az elemzés már nem vár a chatre.' };
@@ -253,6 +259,7 @@ export async function actionToTodo(analysisId: string, idx: number, userId: stri
 }
 
 export type VoiceView = {
+  watched: boolean;   // Játékfigyelő: versenytárs nélkül is kérhető elemzés
   open: { id: string; status: string; requestedAt: string; n: number } | null;
   failed: { error: string; at: string } | null;
   project: { id: string; kind: string } | null;
@@ -284,6 +291,7 @@ export async function voiceView(gameId: string): Promise<VoiceView> {
   }
   const project = await q1<{ id: string; kind: string }>(`SELECT id, kind FROM projects WHERE game_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
   return {
+    watched: !!await q1(`SELECT 1 FROM game_watch WHERE game_id = $1 AND active`, [gameId]),
     project: project ?? null,
     open: open ? { id: open.id, status: open.status, requestedAt: new Date(open.requested_at).toISOString(), n: (open.sample.games ?? []).reduce((s, g) => s + g.n, 0) } : null,
     failed: failed ? { error: failed.error, at: new Date(failed.requested_at).toISOString() } : null,

@@ -269,7 +269,15 @@ async function executeJob(jobId: string, userId: string): Promise<SendOutcome> {
       inReplyTo: { providerMessageId: replyTo!.provider_message_id, rfc822MessageId: replyTo!.rfc822_message_id },
       from: job.from_addr, to: job.to_addrs, cc: job.cc_addrs, bcc: job.bcc_addrs, subject: job.subject, body: d!.body, marker: job.marker,
     });
-    await markSent(job, r.providerMessageId, userId, d!.body);
+    // innentől a levél KIMENT: ha csak a rögzítése akad el (pl. megszakadt adatbázis-kapcsolat), az nem „sikertelen küldés” – különben az újrapróbálás
+    // másodszor is elküldené (2026-12-28). Egy azonnali újabb próba, utána „ellenőrzés alatt”, amit a küldési sor az elküldött levelek között visszaellenőriz.
+    try { await markSent(job, r.providerMessageId, userId, d!.body); } catch (first) {
+      console.error('elküldött levél rögzítése elsőre nem sikerült:', (first as Error).message);
+      await new Promise((ok) => setTimeout(ok, 300));
+      try { await markSent(job, r.providerMessageId, userId, d!.body); } catch (e) {
+        throw new ProviderTimeoutError(`A levél elment, de a rögzítése nem sikerült: ${(e as Error).message}`);
+      }
+    }
     return { draftId: job.draft_id, ok: true, status: 'elkuldve', jobId, message: 'Elküldve.' };
   } catch (e) {
     // név alapján (a Next.js bundle-ben az osztályazonosság chunkonként eltérhet)

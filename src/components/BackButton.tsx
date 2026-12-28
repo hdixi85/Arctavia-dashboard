@@ -31,7 +31,7 @@ export function BackButton({ href }: { href: string }) {
 }
 
 /** Ahol a fülsor látszik (fül vagy alnézet), ott nincs vissza gomb – máshol a szülő a tartalék cél. */
-export const ROOTS = ['/ma', '/feladatok', '/csapat', '/levelek', '/projektek', '/asztalon', '/jatekok', '/jatekok/megjelenes', '/jatekok/megkeresesek', '/teszteles',
+export const ROOTS = ['/ma', '/feladatok', '/csapat', '/levelek', '/projektek', '/asztalon', '/jatekok', '/jatekok/megjelenes', '/jatekok/figyelo', '/jatekok/megkeresesek', '/teszteles',
   '/kreatorok', '/kreatorok/kereses', '/kreatorok/megkeresesek', '/kreatorok/sablonok', '/marketing', '/tartalmak', '/tartalmak/kimutatas', '/tartalmak/social'];
 const PARENT: [RegExp, string][] = [
   [/^\/kampanyok$/, '/marketing'],

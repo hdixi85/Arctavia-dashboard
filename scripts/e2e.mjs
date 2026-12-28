@@ -4539,11 +4539,39 @@ try {
     await ctxV.close();
   }
 
+  // Játékfigyelő (Dani 2026-12-28, 8. tétel): játékonként mi változott, mit dicsérnek, mi a baj; kézi felvétel, elrejtés
+  {
+    const gw = (await one(`INSERT INTO games (name, norm_name, origin, platform_group) VALUES ('E2E Fagykikötő VR', 'e2e fagykikoto vr', 'kezi', 'vr') RETURNING id`)).id;
+    await page.goto(BASE + '/jatekok/figyelo');
+    await page.click('[data-testid=watch-add] > summary');
+    check('Játékfigyelő: játék nélkül elmondja, mi a teendő; a felvétel keresős választóval megy', await page.isVisible('[data-testid=watch-empty]') && await page.isVisible('[data-testid=watch-pick-search]'));
+    const add = await page.evaluate(async (id) => (await fetch('/api/games/watch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'add', gameId: id }) })).status, gw);
+    await db.query(`INSERT INTO game_mentions (game_id, source, url, norm_url, place, title, quote, tone, theme, summary, verified) VALUES
+      ($1, 'web', 'https://vr-magazin.example/a', 'vr-magazin.example/a', 'vr-magazin.example', 'Teszt', 'The climbing feels fantastic and natural', 'pozitiv', 'iranyitas', 'A mászást dicsérik.', true),
+      ($1, 'web', 'https://forum.example/b', 'forum.example/b', 'forum.example', 'Teszt', 'it keeps crashing all the time', 'negativ', 'stabilitas', 'Összeomlásra panaszkodnak.', false)`, [gw]);
+    await page.goto(BASE + '/jatekok/figyelo');
+    check('Játékfigyelő: a dicséret és a baj külön, forráslinkkel; a nem ellenőrzött jelölve', add === 200 && await page.isVisible('[data-testid=watch-praise]:has-text("A mászást dicsérik.") a[href="https://vr-magazin.example/a"]')
+      && await page.isVisible('[data-testid=watch-issues]:has-text("Összeomlásra panaszkodnak.") [data-testid=watch-unverified]') && await page.locator('[data-testid=watch-unverified]').count() === 1);
+    await page.click('[data-testid=watch-manual] > summary');
+    await page.fill('[data-testid=watch-manual-text]', 'Túl rövid a játék, két óra alatt a végére értem.'); await page.fill('[data-testid=watch-manual-place]', 'Meta bolt');
+    await page.click('[data-testid=watch-manual-save]');
+    check('Játékfigyelő: kézzel felvett vélemény megjelenik a bajok között', await page.waitForSelector('[data-testid=watch-issues]:has-text("Túl rövid a játék")', { timeout: 10000 }).then(() => true, () => false));
+    await shot('jatekfigyelo');
+    await page.click('[data-testid=watch-praise] [data-testid=watch-hide]');
+    check('Játékfigyelő: „Nem rólunk szól” eltünteti', await page.waitForSelector('[data-testid=watch-praise]:has-text("Még nincs ilyen vélemény")', { timeout: 10000 }).then(() => true, () => false));
+    check('Játékfigyelő: nincs vízszintes túlcsordulás', await noOverflow());
+    const anonW = await browser.newContext();
+    check('Játékfigyelő: belépés és kulcs nélkül zárt', (await anonW.request.post(BASE + '/api/games/watch', { data: {} })).status() === 401 && (await anonW.request.get(BASE + '/api/ingest/game-watch')).status() === 401
+      && (await anonW.request.get(BASE + '/jatekok/figyelo', { maxRedirects: 0 })).status() === 307);
+    await anonW.close();
+    await db.query(`DELETE FROM game_mentions WHERE game_id = $1`, [gw]); await db.query(`DELETE FROM game_watch WHERE game_id = $1`, [gw]); await db.query(`UPDATE games SET deleted_at = now() WHERE id = $1`, [gw]);
+  }
+
   // Menü 2. lépés (Dani 2026-12-25: „Megépítheted”): egy csoport minden oldalán ugyanaz a fülsor, a cím = a fül neve, nincs vissza nyíl; Beállítások összecsukva
   {
     const GROUPS = [
       ['Teendők|Feladatok|Csapat', { '/ma': 'Teendők', '/feladatok': 'Feladatok', '/csapat': 'Csapat' }],
-      ['Projektek|Játékok|Kereső|Tesztelés', { '/projektek': 'Projektek', '/projektek?f=temak': 'Projektek', '/asztalon': 'Projektek', '/jatekok': 'Játékok', '/jatekok/megjelenes': 'Játékok', '/jatekok?nezet=uj': 'Kereső', '/jatekok/megkeresesek': 'Kereső', '/teszteles': 'Tesztelés' }],
+      ['Projektek|Játékok|Kereső|Tesztelés', { '/projektek': 'Projektek', '/projektek?f=temak': 'Projektek', '/asztalon': 'Projektek', '/jatekok': 'Játékok', '/jatekok/megjelenes': 'Játékok', '/jatekok/figyelo': 'Játékok', '/jatekok?nezet=uj': 'Kereső', '/jatekok/megkeresesek': 'Kereső', '/teszteles': 'Tesztelés' }],
       ['Creatorok|Heti csomag|Tartalmak|Social', { '/kreatorok': 'Creatorok', '/kreatorok/kereses': 'Creatorok', '/kreatorok/megkeresesek': 'Creatorok', '/kreatorok/sablonok': 'Creatorok', '/marketing': 'Heti csomag', '/tartalmak': 'Tartalmak', '/tartalmak/kimutatas': 'Tartalmak', '/tartalmak/social': 'Social' }],
     ];
     const bad = [];
@@ -4554,7 +4582,7 @@ try {
       const titleOk = path === '/ma' ? v.h1.startsWith('Ma') : v.h1 === on;
       if (v.tabs.join('|') !== want || v.on.join('|') !== on || !titleOk || v.back || (v.subs > 0 && v.sub !== 1) || !(await noOverflow())) bad.push(`${path}: ${JSON.stringify(v)}`);
     }
-    check('menü: minden oldalon ugyanaz a fülsor, a cím a fül neve, nincs vissza nyíl és túlcsordulás (19 oldal)', bad.length === 0, bad.join(' · '));
+    check('menü: minden oldalon ugyanaz a fülsor, a cím a fül neve, nincs vissza nyíl és túlcsordulás (20 oldal)', bad.length === 0, bad.join(' · '));
     await page.goto(BASE + '/jatekok?nezet=uj'); await page.click('[data-testid=app-menu-button]');
     check('menü: a Keresőben csak a „Kereső” aktív a lenyílóban', (await page.locator('[data-testid=app-menu] a[aria-current=page]').allTextContents()).map((x) => x.slice(0, 6)).join('|') === 'Kereső');
     await page.click('[data-testid=app-menu] a[href="/jatekok"]'); await page.waitForURL((u) => !u.search, { timeout: 10000 }).catch(() => null);

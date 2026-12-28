@@ -114,6 +114,8 @@ describe('balra: elutasítás', () => {
     expect((await row()).status).toBe('varakozik'); expect(await outN()).toBe(n);
     expect(await q1(`SELECT 1 FROM notifications WHERE user_id = $1 AND title LIKE 'Elutasító levél kész%'`, [dani.id])).not.toBeNull();
     await due(); await leadChoiceTick();
+    // ha a küldés vagy a rögzítése elakad, az oka itt látszódjon (egyszer a GitHubon ok nélkül bukott el, 2026-12-28)
+    expect(await q1(`SELECT status, last_error FROM send_jobs ORDER BY created_at DESC LIMIT 1`)).toEqual({ status: 'elkuldve', last_error: null });
     expect(await outN()).toBe(n + 1);
     expect((await q1<{ b: string }>(`SELECT body_text AS b FROM mail_messages WHERE thread_id = $1 AND direction = 'out' ORDER BY sent_at DESC LIMIT 1`, [tid]))!.b).toContain('not a fit');
   });
