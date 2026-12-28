@@ -100,6 +100,8 @@ export async function ingestThread(providerName: string, t: ProviderThread, opts
     await scanThreadForOptOuts(r.threadId, { notify: !opts.imported }).catch((e) => console.error('optout scan', e));
   }
   const p = r.changed ? await processThread(r.threadId) : { draftCreated: false, invalidated: 0 };
+  // teszt utáni, még el nem küldött levél: az új levéllel együtt íratjuk újra (Dani 2026-12-28)
+  if (r.changed) await (await import('./qa-decision')).renewLetter(r.threadId).catch((e) => console.error('teszt utáni levél frissítése:', (e as Error).message));
   // a historyId-t csak a sikeres feldolgozás után mentjük → hiba esetén a következő kör újrapróbálja
   await q(`UPDATE mail_threads SET provider_history_id = $3 WHERE provider = $1 AND provider_thread_id = $2`, [providerName, t.providerThreadId, t.historyId ?? null]);
   return { newMessages: r.newMessages, ...p, skipped: false };
@@ -319,6 +321,9 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
 
     // Saját válasz a végén → megválaszolva, a tervezet elavult
     if (last.direction === 'out') {
+      // ha a tervezet a saját levelünk UTÁN készült (teszt utáni levél, kézi válasz), nem az a válasz rá – marad (2026-12-28)
+      if (active && (await c.query(`SELECT 1 FROM drafts d JOIN mail_messages m ON m.id = $2 WHERE d.id = $1 AND d.source <> 'utankovetes' AND m.created_at < d.created_at`, [active.id, last.id])).rowCount)
+        return { draftCreated: false, invalidated };
       if (active) { await c.query(`UPDATE drafts SET status = 'elavult', updated_at = now() WHERE id = $1`, [active.id]); invalidated++; }
       // a korábbi „Nem igényel választ” javaslat már nem érvényes (különben a később készülő emlékeztető is beragadna – 2026-12-17)
       await c.query(`UPDATE mail_threads SET state = 'megvalaszolva', state_overridden = false, no_reply_suggested = false, ${CLEAR_PENDING}, updated_at = now() WHERE id = $1`, [threadId]);

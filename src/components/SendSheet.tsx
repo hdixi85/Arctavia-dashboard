@@ -16,7 +16,7 @@ export type Outcome = { ok: boolean; status: string; code?: string; message: str
 
 const REASON: Record<string, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a levelezésben)',
-  frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
+  frissult_szal: 'Ez a válasz még az új levél előtt készült – előbb írasd át, hogy az új levelet is figyelembe vegye',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
@@ -62,6 +62,15 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
     if (r.data?.status === 'elkuldve') { flash('Elküldve'); onClose(); (onSent ?? onDone)(); return; }
     setOut(r.data?.status ? r.data : { ok: false, status: 'elutasitva', message: r.data?.error ?? 'Hiba', draftId });
     if (r.data?.status === 'elutasitva') sent.current = false;
+  }
+  /** Dani 2026-12-28: új levélnél ne zsákutca legyen – a Claude az új levéllel együtt írja át a választ (levelet nem küld). */
+  async function rewrite() {
+    if (!pv || busy) return;
+    setBusy(true); setErr('');
+    const r = await api<{ error?: string }>(`/api/threads/${pv.threadId}/coach`, 'POST', { text: 'A válasz óta új levél került a levelezésbe. Olvasd el a teljes levelezést, és írd át a választ úgy, hogy az új levelet is figyelembe vegye; ami a mostani válaszból továbbra is érvényes, maradjon benne.' });
+    setBusy(false);
+    if (!r.ok) { setErr(r.data?.error ?? 'Nem sikerült – próbáld újra.'); return; }
+    flash('A Claude átírja az új levéllel együtt'); onClose(); onDone();
   }
   async function reconcile() {
     if (!out?.jobId) return;
@@ -111,7 +120,9 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
               </div>
             )}
             {mode === 'lista' && pv.individualReasons.length > 0 && !out ? <Link className="btn primary" href={`/levelek/${pv.threadId}`} data-testid="open-letter">Megnézem a levelet</Link>
-              : !out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
+              : pv.individualReasons.includes('frissult_szal') && !out ? (
+              <button className="btn primary" disabled={busy} onClick={rewrite} data-testid="rewrite-new-mail">{busy ? 'Kérem…' : 'Írasd át az új levéllel együtt'}</button>
+            ) : !out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
               <button className="btn primary" disabled={blocked || busy} onClick={send} data-testid="confirm-send">
                 {busy ? 'Küldés…' : `Igen, elküldöm (${pv.to.length + pv.cc.length} címzett${pv.bcc.length ? ' + BCC' : ''})`}
               </button>
