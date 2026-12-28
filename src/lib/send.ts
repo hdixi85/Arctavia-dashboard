@@ -17,7 +17,7 @@ import { EMAIL_STOP_MESSAGE, emailStopped } from './stops';
 export type IndividualReason = 'ismeretlen_cimzett' | 'frissult_szal' | 'kockazat' | 'kezi_tervezet' | 'leiratkozott';
 export const INDIVIDUAL_LABEL: Record<IndividualReason, string> = {
   ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
-  frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
+  frissult_szal: 'Ez a válasz még az új levél előtt készült – előbb írasd át, hogy az új levelet is figyelembe vegye',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy tisztázatlan vállalás',
   kezi_tervezet: 'Üres vagy kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
@@ -64,6 +64,21 @@ function isFresh(d: Pick<DraftRow, 'reply_to_message_id' | 'source'>, t: { last_
   return d.reply_to_message_id === t.last_inbound_id && (!t.last_message_id || t.last_message_id === t.last_inbound_id);
 }
 
+type Runner = { query: (sql: string, p?: unknown[]) => Promise<{ rows: unknown[] }> };
+/**
+ * Dani 2026-12-28 (teszt utáni levél: „azt irja azota mar kaptunk tole levelet pedig nem”): ha az utolsó bejövő levélre már válaszoltunk, és UTÁNA írunk
+ * még egy levelet (teszt utáni döntés, új kulcs kérése, kézi válasz), a tervezet arra a bejövő levélre épül, a szál vége viszont a mi régebbi levelünk.
+ * Ez friss – feltéve, hogy a tervezet szövege a saját levelünk után készült. Ha a miénk később került a szálba (pl. valaki a Gmailből válaszolt), elavult.
+ */
+async function freshDraft(d: DraftRow, t: { last_message_id: string | null; last_inbound_id: string | null }, c?: Runner): Promise<boolean> {
+  if (isFresh(d, t)) return true;
+  if (d.source === 'utankovetes' || !t.last_message_id || d.reply_to_message_id !== t.last_inbound_id) return false;
+  const sql = `SELECT 1 FROM mail_messages m JOIN drafts d ON d.id = $1 WHERE m.id = $2 AND m.direction = 'out'
+    AND m.created_at < greatest(d.created_at, (SELECT max(v.created_at) FROM draft_versions v WHERE v.draft_id = d.id AND v.source = 'coach'))`;
+  const args = [d.id, t.last_message_id];
+  return (c ? (await c.query(sql, args)).rows : await q(sql, args)).length > 0;
+}
+
 export async function preview(draftId: string): Promise<Preview | null> {
   const d = await q1<DraftRow>('SELECT * FROM drafts WHERE id = $1', [draftId]);
   if (!d) return null;
@@ -96,7 +111,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
   const reasons: IndividualReason[] = [];
   const known = new Set(t.participants.map(normEmail));
   if ([...to, ...ownCc].some((x) => !known.has(x))) reasons.push('ismeretlen_cimzett');   // Márk másolata nem „ismeretlen címzett”
-  if (!isFresh(d, { ...t, last_message_id: await lastRealMessage(t.id, cfg.fromAddress) })) reasons.push('frissult_szal');
+  if (!(await freshDraft(d, { ...t, last_message_id: await lastRealMessage(t.id, cfg.fromAddress) }))) reasons.push('frissult_szal');
   if (d.risk_flags.length) reasons.push('kockazat');
   if (d.source === 'kezi') reasons.push('kezi_tervezet');
   const optedOut = await optedOutAmong([...to, ...ownCc]);
@@ -174,7 +189,7 @@ export async function approveAndSend(args: {
       const real = await lastRealMessage(t.id, pv.from, c);
       // a megnyitás óta csak belső továbbítás kerülhetett bele (a „friss” feltétel az utolsó érdemi levélre így is teljesül) – bármi más: új levél
       const moved = t.last_message_id !== args.expectedLastMessageId && (!args.expectedLastMessageId || !(await onlyInternalSince(t.id, args.expectedLastMessageId, pv.from, c)));
-      if (moved || !isFresh(d, { ...t, last_message_id: real }))
+      if (moved || !(await freshDraft(d, { ...t, last_message_id: real }, c)))
         throw new SendRejected('THREAD_UPDATED', 'A szálba időközben új levél érkezett. Olvasd el, és frissítsd a tervezetet a küldés előtt.');
       const pending = await c.query(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
                                      WHERE a.draft_id = $1 AND j.status IN ('sorban', 'kuldes_alatt', 'ellenorzes_alatt')`, [draftId]);
