@@ -4,6 +4,7 @@
  * A hiányzó adat nem nulla: ilyenkor a méret „nem ismert”, és a játék nem kerül külön listába.
  */
 import type { Range, Store } from './ps-data';
+import { CHECK_FROM_USD, companyLines, officialCounts, type CompanyLine, type StudioCheck } from './studio-check-util';
 
 export const STUDIO_LIMIT_USD = 1_000_000;
 export type StudioGame = { store: Store; id: string; name: string; reviews: number | null; priceUsd: number | null; free: boolean };
@@ -56,8 +57,18 @@ export function usdText(n: number): string {
   return r >= 1000 ? `${Math.round(r / 100) / 10 >= 10 ? Math.round(r / 1000) : String(Math.round(r / 100) / 10).replace('.', ',')} ezer USD` : `${r} USD`;
 }
 
-export type StudioView = { big: boolean; text: string; details: string[]; sources: { label: string; url: string }[] };
-export function studioView(s: StudioSize | null | undefined, limitUsd: number): StudioView {
+export type StudioView = { big: boolean; text: string; details: string[]; sources: { label: string; url: string }[]; /** ellenőrzött cégadatok; null: még nincs */ company: CompanyLine[] | null; companyWaiting: boolean };
+/** interested: „Érdekel” jelölésű játék – a cégadatoknak a Claude ilyenkor becslés nélkül is utánanéz. open: még nyitott a kérdés (nem „Nem érdekel”, és nem ment ki a levél). A friss hivatalos bevétel dönt a becslés helyett. */
+export function studioView(s: StudioSize | null | undefined, limitUsd: number, check: StudioCheck | null = null, interested = false, open = true): StudioView {
+  const base = estimateView(s, limitUsd);
+  const company = check ? companyLines(check) : null;
+  const companyWaiting = open && !check && !!s?.key && (interested || (s.status === 'ismert' && s.mid >= CHECK_FROM_USD));
+  if (!check || !officialCounts(check)) return { ...base, company, companyWaiting };
+  const usd = check.official_revenue_usd!, big = usd >= limitUsd, known = s?.status === 'ismert';
+  return { ...base, big, company, companyWaiting,
+    text: `${big ? 'túl nagy lehet nekünk – ' : ''}hivatalos éves bevétel (${check.official_year}): kb. ${usdText(usd)}${known ? `. A mi becslésünk az összes eladásra: kb. ${usdText(s!.mid)}` : ''}${known && Math.max(usd, s!.mid) >= 10 * Math.min(usd, s!.mid) ? ' – a kettő nagyon eltér, nézd meg a forrást' : ''}` };
+}
+function estimateView(s: StudioSize | null | undefined, limitUsd: number): Omit<StudioView, 'company' | 'companyWaiting'> {
   if (!s) return { big: false, text: 'még nem néztük meg', details: [], sources: [] };
   if (s.status !== 'ismert') return { big: false, details: [], sources: s.sources, text: !s.name ? 'nem ismert – a stúdió nevét még nem tudjuk' : s.games.length ? 'nem ismert – nincs fizetős játéka értékelésszámmal' : 'nem ismert – nem találtuk meg a játékait' };
   const big = s.mid >= limitUsd;

@@ -1821,6 +1821,20 @@ try {
     check('Túl nagy stúdió: külön listában, a kártyán a becslés és a játékai', !inAnalysis && /túl nagy lehet nekünk/.test(st) && /50 millió USD/.test(st) && /becslés/.test(st) && /E2E Giant Hit/.test(st), st);
     check('Túl nagy stúdió lista: nincs vízszintes túlcsordulás', await noOverflow());
     await page.screenshot({ path: `${SHOTS}/130-tul-nagy-studio.png`, fullPage: true });
+    // hivatalos cégadatok (Dani 2026-12-28): a kártyán forrással; a friss hivatalos bevétel dönt a becslés helyett
+    check('Cégadatok: a még nem ellenőrzött nagy stúdiónál kiírja, hogy a Claude utánanéz', /Claude/.test((await page.textContent('[data-testid=game-card]:has-text("E2E Giant Game") [data-testid=scout-company-waiting]').catch(() => '')) ?? ''));
+    const yr = new Date().getFullYear() - 1, src = (text, quote) => ({ text, url: 'https://register.example/e2e-giant', quote });
+    await one(`INSERT INTO studio_checks (key, name, legal_name, facts, official_revenue_usd, official_year) VALUES ('e2e giant', 'E2E Giant', 'E2E Giant Ltd', $1::jsonb, 2200000, $2) RETURNING key`,
+      [JSON.stringify({ company: src('E2E Giant Ltd', 'E2E Giant Ltd, reg. no. 1'), country: src('Ciprus', 'registered in Cyprus'), founded: null, headcount: src('15 fő', 'employs 15 people'), revenue: { ...src('', `Turnover ${yr}: EUR 2,000,000`), amount: 2000000, currency: 'EUR', year: yr, kind: 'beszamolo', usd: 2200000, rateDate: null } }), yr]);
+    await page.reload();
+    await page.waitForSelector('[data-testid=scout-company] summary', { timeout: 10000 }).catch(() => null);
+    await page.click('[data-testid=game-card]:has-text("E2E Giant Game") [data-testid=scout-company] summary').catch(() => null);
+    const co = (await page.textContent('[data-testid=game-card]:has-text("E2E Giant Game") [data-testid=scout-studio]').catch(() => '')) ?? '';
+    check('Cégadatok a kártyán: cég, ország, létszám, bevétel forrással; ami nincs, „nem található”', /hivatalos éves bevétel/.test(co) && /2,2 millió USD/.test(co) && /E2E Giant Ltd/.test(co) && /Ciprus/.test(co) && /Alapítás: nem található/.test(co) && /register\.example/.test(co), co);
+    check('Cégadatok: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/134-cegadatok.png`, fullPage: true });
+    check('Cégadatok végpont kulcs nélkül 401', (await fetch(BASE + '/api/ingest/studio-checks')).status === 401);
+    await one(`DELETE FROM studio_checks WHERE key = 'e2e giant' RETURNING key`);
     check('Stúdió-határ API belépés nélkül 401', (await fetch(BASE + '/api/settings/studio-size', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"usd":2000000}' })).status === 401);
     await page.goto(BASE + '/beallitasok?f=projektek');
     await page.waitForSelector('[data-testid=studio-limit-usd]', { state: 'attached', timeout: 10000 }).catch(() => null);

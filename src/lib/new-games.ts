@@ -6,6 +6,7 @@ import type { StoreCheck } from './inbox';
 import type { MetaCheck } from './market/meta-page';
 import { releaseState, type ReleaseState } from './release-state';
 import type { ScoutDecision } from './scout-vr';
+import { studioChecksOf } from './studio-check';
 import { studioLimit } from './studio-size';
 import { studioView, type StudioSize } from './studio-size-util';
 import type { ThreadMedia } from './thread-media';
@@ -23,7 +24,7 @@ export async function newGameInfo(ids: string[]): Promise<Map<string, NewGameInf
       (SELECT array_agg(l.url ORDER BY l.created_at) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS trailer_links,
       EXISTS (SELECT 1 FROM dev_outreach d WHERE d.game_id = g.id AND d.status <> 'elvetve') AS locked
     FROM games g WHERE g.id = ANY($1::uuid[])`, [ids]);
-  const limitUsd = await studioLimit();
+  const limitUsd = await studioLimit(), checks = await studioChecksOf(rows.map((r) => r.studio_size?.key));
   const media = await withVimeo(rows.map((r) => {
     const m = threadMedia(r.store_check, []);
     const all = [...m.videos, storeTrailer(r.trailer), ...(r.trailer_links ?? []).map(videoFromUrl)].filter((v): v is FeaturedVideo => !!v);
@@ -34,7 +35,7 @@ export async function newGameInfo(ids: string[]): Promise<Map<string, NewGameInf
     const sqs = (r.store_check?.items ?? []).flatMap((x) => (x.sq ? [x.sq] : []));
     const v = media[i];
     return [r.id, { media: v.videos.length || v.image ? v : null, noVideo: !v.videos.length, state: releaseState(r.store_check, r.meta_check, { kind: r.release_watch, ea: r.release_watch_ea }),
-      release: releaseText(sqs, r.meta_check), decision: r.scout_decision, locked: r.locked, studio: studioView(r.studio_size, limitUsd).text }] as const;
+      release: releaseText(sqs, r.meta_check), decision: r.scout_decision, locked: r.locked, studio: studioView(r.studio_size, limitUsd, checks.get(r.studio_size?.key ?? '') ?? null).text }] as const;
   }));
 }
 
