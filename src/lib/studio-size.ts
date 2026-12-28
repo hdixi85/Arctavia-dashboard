@@ -32,23 +32,34 @@ export async function isBigStudio(gameId: string): Promise<boolean> {
 const refused = (s: number) => s === 401 || s === 403 || s === 429;
 export const DEV_SEARCH = (name: string) => `https://store.steampowered.com/search/results/?json=1&developer=${encodeURIComponent(name)}&category1=998&count=50&cc=us&l=english`;
 
+/** A Steam fejlesztő-keresője kis- és nagybetűre is érzékeny, és ugyanannak a cégnek több írásmódja is lehet: a szokásos írásmódok találatait összevonjuk. */
+export const nameSpellings = (name: string, storeTitle?: string | null) => {
+  const legal = /[\s,]+(llc|ltd|limited|inc|corp|gmbh|kft)\.?$/i, base = [name, storeTitle ?? ''].map((x) => x.trim()).filter(Boolean);
+  const all = base.flatMap((x) => [x, x.replace(legal, '')]);
+  const title = (x: string) => x.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+  return [...new Set([...all, ...all.map((x) => x.toUpperCase()), ...all.map(title)])].filter(Boolean).slice(0, 6);
+};
+
 /** null = a források most nem válaszoltak (később újra). */
 export async function lookupStudio(name: string, metaId: string | null): Promise<{ size: StudioSize | null; blocked: boolean }> {
   const games: StudioGame[] = [], sources: StudioSize['sources'] = [];
   const v = await vrdbStudioPage(name, metaId);
   if (refused(v.status)) return { size: null, blocked: true };
   if (v.page) { games.push(...v.page.games); sources.push({ label: 'vrdb.app (Meta Quest)', url: v.page.url }); }
-  const url = DEV_SEARCH(name);
-  const s = await getJsonStatus<SearchJson>(url);
-  if (refused(s.status)) return { size: null, blocked: true };
-  // ha bármelyik forrás kiesett, nem mentünk fél eredményt: abból egy nagy stúdió kicsinek látszana
-  if (!s.json || (!v.page && v.status !== 200)) return { size: null, blocked: false };
-  const items = appIdsFromSearch(s.json);
+  const items: { id: number; name: string }[] = [], urls: string[] = [];
+  for (const n of nameSpellings(name, v.page?.title)) {
+    const url = DEV_SEARCH(n), s = await getJsonStatus<SearchJson>(url);
+    if (refused(s.status)) return { size: null, blocked: true };
+    // ha bármelyik forrás kiesett, nem mentünk fél eredményt: abból egy nagy stúdió kicsinek látszana
+    if (!s.json || (!v.page && v.status !== 200)) return { size: null, blocked: false };
+    const fresh = appIdsFromSearch(s.json).filter((x) => !items.some((y) => y.id === x.id));
+    if (fresh.length) { items.push(...fresh); urls.push(url); }
+  }
   for (const it of items.slice(0, MAX_STEAM)) {
     const p = await storePeer('steam', String(it.id), it.name);
     if (p) games.push({ store: 'steam', id: p.id, name: p.name, reviews: p.reviews, priceUsd: p.listUsd, free: p.free });
   }
-  if (items.length) sources.push({ label: 'Steam', url });
+  sources.push(...urls.map((url) => ({ label: 'Steam', url })));
   const set = await getPsSettings();
   const est = estimateStudio(games, { steam: { min: set.sprSteamMin, max: set.sprSteamMax }, quest: { min: set.sprQuestMin, max: set.sprQuestMax } });
   return { blocked: false, size: { key: studioKey(name), name, games, ...est, more: items.length > MAX_STEAM, sources, at: new Date().toISOString() } };

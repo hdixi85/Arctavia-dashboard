@@ -90,6 +90,17 @@ describe('stúdióméret – működés', () => {
     expect(await inList('nagy', a)).toBe(false);
     expect(await inList('elemzes', a)).toBe(true);
   });
+  it('a Steam keresője kis- és nagybetűre érzékeny: más írásmóddal is megtaláljuk a stúdió játékait', async () => {
+    NONE();
+    const quiet = routes.filter(([re]) => !re.test('https://store.steampowered.com/search/results/'));
+    routes = [[/developer=TALL%20HERON%20GAMES&/, json({ items: [{ name: 'Heron One', logo: 'https://x.test/steam/apps/990011/a.jpg' }] })], [/developer=Tall%20Heron%20Games&/, json({ items: [{ name: 'Heron Zero', logo: 'https://x.test/steam/apps/990012/a.jpg' }] })], [/search\/results/, json({ items: [] })], ...quiet];
+    const a = await game('Heron Two', 'Tall Heron Games');
+    await checkStudioSizes(5);
+    expect(urls.filter((u) => /developer=/.test(u)).length).toBeLessThanOrEqual(6);
+    const src = (await q1<{ s: { sources: { url: string }[] } }>(`SELECT studio_size AS s FROM games WHERE id = $1`, [a]))!.s.sources.map((x) => x.url).join(' ');
+    expect(src).toContain('TALL%20HERON%20GAMES');
+    expect(src).toContain('Tall%20Heron%20Games');   // a két írásmód találatai összeadódnak
+  });
   it('ismeretlen méretnél a játék marad a helyén; kieső forrásnál nem mentünk fél eredményt', async () => {
     NONE();
     const a = await game('Tiny One', 'Tiny Newt');
