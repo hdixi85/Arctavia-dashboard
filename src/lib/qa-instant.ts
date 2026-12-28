@@ -13,7 +13,7 @@ import { budapestDay } from './time';
  *    az Admin jóváhagyására (vagy a 12 órás automatikára) vár – addig a gomb helyén ez áll, utána az üzenet magától frissül.
  *  - A nyers kulcs továbbra sem kerül a csatornába: a kijelölt tesztelő a „Kulcs / build lekérése” gombbal kéri le, csak ő látja.
  */
-export type InstantResult = { key: 'kiadva' | 'adminra_var' | 'nincs'; slack: 'kiment' | 'sorban' | 'probauzem' | 'hiba' | 'nincs' };
+export type InstantResult = { key: 'kiadva' | 'adminra_var' | 'nincs'; slack: 'kiment' | 'sorban' | 'folyamatban' | 'probauzem' | 'hiba' | 'nincs' };
 
 export async function sendInstantly(assignmentId: string, by: Who & { id: string }): Promise<InstantResult> {
   if (!isQaManager(by)) throw new ConflictError('FORBIDDEN', 'Ehhez Admin vagy Csapattag jogosultság kell.');
@@ -24,7 +24,7 @@ export async function sendInstantly(assignmentId: string, by: Who & { id: string
   // 1. kör: főüzenet, 2. kör: a kérdések a threadben. Hiba esetén a worker próbálja tovább – a kiosztás ettől érvényes marad.
   for (let i = 0; i < 2; i++) await processOutbox().catch(() => undefined);
   const st = (await main())!.status;
-  return { key, slack: st === 'sent' ? 'kiment' : st === 'dry_run' ? 'probauzem' : st === 'pending' || st === 'sending' ? 'sorban' : 'hiba' };
+  return { key, slack: st === 'sent' ? 'kiment' : st === 'dry_run' ? 'probauzem' : st === 'pending' ? 'sorban' : st === 'sending' ? 'folyamatban' : 'hiba' };
 }
 
 async function giveKey(assignmentId: string, by: Who & { id: string }): Promise<InstantResult['key']> {

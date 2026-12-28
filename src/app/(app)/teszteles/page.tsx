@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic';
 /** A tesztelő feladatai állapot szerint (a tesztelő kérése, 2026-12-27: az állapot a feladat előtt legyen). */
 const MINE: [string, string[]][] = [['Új feladatok', ['assigned']], ['Folyamatban', ['in_progress']], ['Beküldve – átnézésre vár', ['submitted']], ['Lezárva', ['reviewed', 'retest_required']]];
 
-type SP = { game?: string; retest?: string; tester?: string; plat?: string; ps?: string; tp?: string };
+type SP = { game?: string; retest?: string; tester?: string; plat?: string; ps?: string; tp?: string; lejart?: string };
 /** 8. QA & Playtesting: Admin/Csapattag – QA-beérkező, kiosztás, kulcstár (csak Admin); Tesztelő – a saját feladatai. */
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -66,8 +66,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   const f = parseQaFilter(sp);
   const [tags, media] = await Promise.all([gameTags([...new Set([...inbox, ...suggestions].map((x) => x.game_id))]), testerGames([...new Set(suggestions.map((s) => s.game_id))])]);
   const allTasks = inbox.map((a) => ({ ...a, tags: taskTags(a.platform, tags.get(a.game_id) ?? NO_TAGS) }));
-  const allSugg = suggestions.map((s) => ({ ...s, tags: tags.get(s.game_id) ?? NO_TAGS, media: media.get(s.game_id) ?? null }));
-  const tasks = allTasks.filter((a) => qaMatch(f, a.tags, a.score)), sugg = allSugg.filter((s) => qaMatch(f, s.tags, null));
+  const allSugg = suggestions.map((s, i) => ({ ...s, no: i + 1, tags: tags.get(s.game_id) ?? NO_TAGS, media: media.get(s.game_id) ?? null }));
+  const late = sp.lejart === '1';   // a Ma oldal „lejárt határidejű teszt” sora: a szám = ez a lista
+  const tasks = allTasks.filter((a) => (late ? a.overdue : qaMatch(f, a.tags, a.score))), sugg = late ? [] : allSugg.filter((s) => qaMatch(f, s.tags, null));
   const slackNote = !slack.channelId ? 'nincs beállítva csatorna (Beállítások → Slack) – a tesztelő csak az appban kap értesítést.'
     : slack.paused ? 'STOP – most semmi nem megy ki a csatornába.'
     : !slack.live ? 'próbaüzem – a csatornába még nem megy ki semmi (Beállítások → Slack → „Éles”).'
@@ -76,11 +77,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
     <>
       <TopBar title="Tesztelés" tabs={projectTabs(u, 'teszteles')} />
       <div className="stack">
-      {(allTasks.length + allSugg.length > 1 || filterOn(f)) && <QaFilterBar f={f} shown={tasks.length + sugg.length} total={allTasks.length + allSugg.length} />}
+      {late && <div className="card small stack" style={{ gap: 6 }} data-testid="qa-late"><div><b>Lejárt határidejű tesztek ({tasks.length})</b> – nyisd meg, és adj új határidőt, vagy vond vissza, és oszd ki másnak.</div><Link className="btn small" href="/teszteles">Összes teszt ›</Link></div>}
+      {!late && (allTasks.length + allSugg.length > 1 || filterOn(f)) && <QaFilterBar f={f} shown={tasks.length + sugg.length} total={allTasks.length + allSugg.length} />}
       <QaResults items={JSON.parse(JSON.stringify(tasks.filter((a) => a.status === 'submitted')))} />
       <QaNew key={`${gameId}:${sp.retest ?? ''}`} testers={testers} games={games}
         preset={{ gameId, retestOf: sp.retest && /^[0-9a-f-]{36}$/i.test(sp.retest) ? sp.retest : null, testerId: sp.tester && /^[0-9a-f-]{36}$/i.test(sp.tester) ? sp.tester : null }} />
-      <QaSuggestions items={JSON.parse(JSON.stringify(sugg))} testers={testers} autoOn={autoOn} />
+      <QaSuggestions items={JSON.parse(JSON.stringify(sugg))} total={allSugg.length} testers={testers} autoOn={autoOn} />
       <QaBoard inbox={JSON.parse(JSON.stringify(tasks))} empty={inbox.length === 0} games={games} keys={JSON.parse(JSON.stringify(keys))} presetGame={gameId} />
       <QaKeyImport admin={isAdmin(u)} enabled={keyImport.enabled} />
       <QaKeyRelease proposals={JSON.parse(JSON.stringify(keyProposals))} holds={keyHolds} admin={isAdmin(u)} enabled={autoKey.enabled} dailyMax={autoKey.dailyMax} />

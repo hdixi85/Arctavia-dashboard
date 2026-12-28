@@ -4,12 +4,13 @@ import { qaScore, type DimKey } from './qa-dims';
 import { TODO_STATUS } from './outreach-goals';
 import { openConflictCount } from './rule-conflicts';
 import { spamTodoCount } from './spam';
+import { budapestDay } from './time';
 import { waitingOwners } from './waiting-owners';
 import { isMine, type Viewer } from './waiting-topics';
 
 /** „Még rád vár” sor a Ma oldalon (Dani 2026-12-27: „Mehet mind a 6”): ami eddig csak a harangból derült ki. A szám = a megnyíló lista. Admin / Csapattag; a fejlesztő-megkeresés csak admin.
  *  Szabály-ütközés (dönteni csak admin tud; addig az érintett témában nincs önálló küldés) és spam-gyanú: Dani 2026-12-28 – külön „Döntések” képernyő helyett itt. */
-export type WaitingItem = { key: 'utkozes' | 'spam' | 'fejlesztok' | 'creatorok' | 'tesztre'; n: number; text: string; href: string };
+export type WaitingItem = { key: 'utkozes' | 'spam' | 'fejlesztok' | 'creatorok' | 'tesztre' | 'lejart'; n: number; text: string; href: string };
 export async function waitingItems(u: Viewer): Promise<WaitingItem[]> {
   if (u.role !== 'admin' && u.role !== 'csapattag') return [];
   const [owners, conflicts, spam, dev, r] = await Promise.all([
@@ -17,8 +18,9 @@ export async function waitingItems(u: Viewer): Promise<WaitingItem[]> {
     u.role === 'admin' ? openConflictCount() : 0,
     spamTodoCount(),
     u.role === 'admin' ? devOutreachCounts() : null,
-    q1<{ creators: number; sugg: number }>(`SELECT (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1))::int AS creators,
-      (SELECT count(*) FROM qa_suggestions WHERE status = 'nyitott')::int AS sugg`, [TODO_STATUS]),
+    q1<{ creators: number; sugg: number; late: number }>(`SELECT (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1))::int AS creators,
+      (SELECT count(*) FROM qa_suggestions WHERE status = 'nyitott')::int AS sugg,
+      (SELECT count(*) FROM qa_assignments WHERE status IN ('assigned', 'in_progress') AND due_on < $2::date)::int AS late`, [TODO_STATUS, budapestDay(new Date())]),
   ]);
   return ([
     { key: 'utkozes', n: conflicts, text: 'ütköző szabály – addig a témában nincs önálló küldés', href: '/levelek/szabalyok' },
@@ -26,6 +28,7 @@ export async function waitingItems(u: Viewer): Promise<WaitingItem[]> {
     { key: 'fejlesztok', n: dev?.waiting ?? 0, text: 'levél fejlesztőnek', href: '/jatekok/megkeresesek' },
     { key: 'creatorok', n: isMine('creator', u, owners) ? r?.creators ?? 0 : 0, text: 'levél creatornak', href: '/kreatorok/megkeresesek?s=teendo' },
     { key: 'tesztre', n: isMine('teszt', u, owners) ? r?.sugg ?? 0 : 0, text: 'játék tesztre javasolva', href: '/teszteles#javasolt' },
+    { key: 'lejart', n: isMine('teszt', u, owners) ? r?.late ?? 0 : 0, text: 'lejárt határidejű teszt: új határidő vagy másik tesztelő kell', href: '/teszteles?lejart=1' },
   ] as WaitingItem[]).filter((x) => x.n > 0);
 }
 

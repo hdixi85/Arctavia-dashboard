@@ -134,12 +134,11 @@ describe('kimenő üzenetek: jóváhagyó gomb → Slack, próbaüzem, éles, ST
     await q(`UPDATE qa_assignments SET build_url = 'https://builds.example/secret-build.zip' WHERE id = $1`, [t.id]);
     await approveKeyRelease(t.id, admin);
     await processOutbox();
-    expect(calls.map((c) => c.method)).toEqual(['chat.postMessage', 'chat.getPermalink']);
+    expect(calls.map((c) => c.method)).toEqual(['chat.postMessage', 'chat.getPermalink', 'chat.postMessage']);   // a kérdések ugyanabban a körben mennek a threadbe
     expect(calls[0].body.channel).toBe(CH);
     const a = await q1<{ slack_ts: string; slack_permalink: string }>(`SELECT slack_ts, slack_permalink FROM qa_assignments WHERE id = $1`, [t.id]);
     expect(a!.slack_ts).toBe('1700000000.001');
     expect(a!.slack_permalink).toMatch(/^https:\/\/example\.slack\.com\//);
-    await processOutbox();                                                          // thread-bevezető a főüzenet alá
     expect(calls[2].method).toBe('chat.postMessage');
     expect(calls[2].body.thread_ts).toBe('1700000000.001');
     expect(JSON.stringify(calls[2].body)).toContain('qa_open_form');

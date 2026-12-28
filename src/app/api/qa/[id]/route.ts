@@ -4,7 +4,7 @@ import { badId, body, route } from '@/lib/http';
 import { isAdmin, isQaManager } from '@/lib/permissions';
 import { decideAfterTest } from '@/lib/qa-decision';
 import { reportBrokenKey } from '@/lib/qa-key-broken';
-import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, saveDraftFields, setStory, startAssignment, submitReport } from '@/lib/qa';
+import { approveKeyRelease, attachKey, cancelAssignment, markRedeemed, postToSlack, revealKey, reviewAssignment, saveDraft, saveDraftFields, setDue, setStory, startAssignment, submitReport } from '@/lib/qa';
 
 const pt = z.number().int().min(0).max(10);
 const txt = z.string().max(4000).default('');
@@ -29,11 +29,12 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('approve_key') }),
   z.object({ action: z.literal('slack_post') }),
   z.object({ action: z.literal('story'), on: z.boolean() }),
+  z.object({ action: z.literal('due'), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
   z.object({ action: z.literal('draft'), report: Report.partial() }),
   // a .partial() a hiányzó „kritikus” mezőre is beírná a „nem”-et, ezért itt külön opcionális
   z.object({ action: z.literal('draft_fields'), set: DraftSet, clear: z.array(z.enum(Object.keys(Report.shape) as [string, ...string[]])).max(30) }),
 ]);
-const MANAGER = ['review', 'decide', 'cancel', 'attach_key', 'story'], ADMIN = ['approve_key', 'slack_post'];
+const MANAGER = ['review', 'decide', 'cancel', 'attach_key', 'story', 'due'], ADMIN = ['approve_key', 'slack_post'];
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   const { id } = await params;
@@ -55,6 +56,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
       const run = r.letter ? await maybeStartChatRun(u.id).catch(() => null) : null;
       return Response.json({ ok: true, ...r, run: run ? chatRunText(run) : null });
     }
+    case 'due': await setDue(id, a.dueOn, u); break;
     case 'story': await setStory(id, a.on, u); break;
     case 'cancel': await cancelAssignment(id, u); break;
     case 'attach_key': await attachKey(id, a.keyId, u); break;

@@ -152,6 +152,12 @@ export async function insertAssignment(input: AssignInput, byId: string | null, 
   return { id, dueOn: due };
 }
 
+/** Következő határidő a tesztelőnél: 2 munkanappal a legutolsó nyitott feladata után (a lista határidő szerint rendez, így a sorrend is megmarad); különben az alap 3 munkanap. */
+export async function nextDue(testerId: string): Promise<string> {
+  const last = (await q1<{ due: string | null }>(`SELECT max(due_on)::text AS due FROM qa_assignments WHERE tester_id = $1 AND status IN ('assigned', 'in_progress')`, [testerId]))?.due;
+  return last && last >= today() ? addWorkdays(last, 2) : addWorkdays(today(), DEFAULT_DUE_WORKDAYS);
+}
+
 async function loadAssignment(id: string) {
   return q1<AssignmentRow>(`SELECT * FROM qa_assignments WHERE id = $1`, [id]);
 }
@@ -188,6 +194,8 @@ export async function cancelAssignment(id: string, by: Actor) {
       }
     }
     await c.query(`UPDATE qa_key_problems SET status = 'lezarva', closed_at = now() WHERE assignment_id = $1 AND status = 'nyitott'`, [id]);
+    // ami még nem ment ki a Slackre, az ezután sem megy ki (2026-12-28: a leállítás feloldása után kimehetett)
+    await c.query(`UPDATE slack_outbox SET status = 'skipped', last_error = 'A tesztfeladatot visszavonták.' WHERE assignment_id = $1 AND status = 'pending'`, [id]);
     await audit({ userId: by.id, action: 'qa_cancelled', entityType: 'qa_assignment', entityId: id }, c);
   });
   await enqueueStatus(id, 'cancelled');
@@ -307,11 +315,42 @@ export async function postToSlack(assignmentId: string, by: Actor) {
   return { queued: ok };
 }
 
+/** Kulcs visszavonása. Ha nyitott feladathoz tartozott, onnan lekerül, így másik kulcs adható helyette (2026-12-28: eddig a feladat ott ragadt). */
 export async function revokeKey(keyId: string, by: Actor) {
   needKeyManager(by);
-  const r = await q(`UPDATE game_keys SET status = 'visszavonva', revoked_at = now(), revoked_by = $2 WHERE id = $1 AND status NOT IN ('visszavonva', 'hibas') RETURNING id`, [keyId, by.id]);
-  if (!r.length) throw new ConflictError('NOT_FOUND', 'Nincs ilyen (vissza nem vont) kulcs.');
-  await audit({ userId: by.id, action: 'qa_key_revoked', entityType: 'game_key', entityId: keyId });
+  const freed = await tx(async (c) => {
+    // a feladatot zároljuk előbb – ugyanaz a sorrend, mint a csatolásnál és a kiadásnál
+    const a = (await c.query<{ id: string }>(`SELECT id FROM qa_assignments WHERE key_id = $1 AND status IN ('assigned', 'in_progress') FOR UPDATE`, [keyId])).rows[0];
+    const r = await c.query(`UPDATE game_keys SET status = 'visszavonva', revoked_at = now(), revoked_by = $2 WHERE id = $1 AND status NOT IN ('visszavonva', 'hibas') RETURNING id`, [keyId, by.id]);
+    if (!r.rows.length) throw new ConflictError('NOT_FOUND', 'Nincs ilyen (vissza nem vont) kulcs.');
+    if (a) {
+      await c.query(`UPDATE game_keys SET assignment_id = NULL WHERE id = $1`, [keyId]);   // egy feladathoz egy kulcs tartozhat – különben a másik nem csatolható
+      await c.query(`UPDATE qa_assignments SET key_id = NULL, key_approved_at = NULL, key_approved_by = NULL, updated_at = now() WHERE id = $1`, [a.id]);
+      await c.query(`UPDATE qa_key_proposals SET status = 'elavult', note = 'A kulcsot visszavonták.', decided_by = $2, decided_at = now() WHERE assignment_id = $1 AND status = 'nyitott'`, [a.id, by.id]);
+    }
+    await audit({ userId: by.id, action: 'qa_key_revoked', entityType: 'game_key', entityId: keyId, details: a ? { assignmentId: a.id } : undefined }, c);
+    return a?.id ?? null;
+  });
+  if (freed) await enqueueStatus(freed, `kulcs_vissza:${keyId}`);
+  return { assignmentId: freed };
+}
+
+/** Határidő módosítása nyitott feladatnál (Admin / Csapattag); az emlékeztetők az új naphoz igazodnak. */
+export async function setDue(id: string, dueOn: string, by: Actor) {
+  needManager(by);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || Number.isNaN(Date.parse(dueOn)) || dueOn < today()) throw new ConflictError('BAD_DUE', 'A határidő nem lehet a mai napnál korábbi.');
+  const r = await tx(async (c) => {
+    const a = (await c.query<AssignmentRow & { game: string }>(`SELECT a.*, g.name AS game FROM qa_assignments a JOIN games g ON g.id = a.game_id WHERE a.id = $1 FOR UPDATE OF a`, [id])).rows[0];
+    if (!a) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladat.');
+    if (!OPEN.includes(a.status)) throw new ConflictError('STATE', 'Csak nyitott feladat határideje módosítható.');
+    if (a.due_on === dueOn) return null;
+    await c.query(`UPDATE qa_assignments SET due_on = $2, reminded_on = NULL, overdue_on = NULL, updated_at = now() WHERE id = $1`, [id, dueOn]);
+    await audit({ userId: by.id, action: 'qa_due_changed', entityType: 'qa_assignment', entityId: id, details: { from: a.due_on, to: dueOn } }, c);
+    return a;
+  });
+  if (!r) return;
+  if (r.tester_id !== by.id) await notifyUsers([r.tester_id], 'Új határidő a teszthez', `${r.game} – az új határidő: ${dueOn}.`, `/teszteles/${id}`);
+  await enqueueStatus(id, `hatarido:${dueOn}`);
 }
 
 export type Revealed = { keyId: string; key: string; platform: string; expiresOn: string | null; expired: boolean; forGame: string | null };
@@ -453,14 +492,15 @@ const REPORT_SQL = `SELECT r.*, u.name AS tester_name, a.status, a.review_note F
 
 export type InboxItem = { id: string; game_id: string; game_name: string; tester_id: string; tester_name: string; status: QaStatus; due_on: string; overdue: boolean;
   platform: string; build: string; has_key: boolean; key_approved: boolean; key_status: string | null; key_hint: string | null; critical: boolean | null; score: number | null; created_at: Date;
-  slack_permalink: string | null; source: string | null; auto: boolean; overall: string | null; submitted_at: Date | null };
+  slack_permalink: string | null; /** a főüzenet a Slack sorában (null: nem került bele) */ slack_main: string | null; /** nyitott feladat kulcs és build-link nélkül */ no_access: boolean; source: string | null; auto: boolean; overall: string | null; submitted_at: Date | null };
 
 /** QA-beérkező: Admin / Csapattag. A kulcs-részlet (utolsó 4 karakter) csak Adminnak. */
 export async function qaInbox(u: Who, f: { gameId?: string | null } = {}): Promise<InboxItem[]> {
   needManager(u);
   const rows = await q<InboxItem & Record<DimKey, number | null>>(`SELECT a.id, a.game_id, g.name AS game_name, a.tester_id, t.name AS tester_name, a.status, a.due_on,
       (a.status IN ('assigned','in_progress') AND a.due_on < $2::date) AS overdue, a.platform, a.build, (a.key_id IS NOT NULL) AS has_key, (a.key_approved_at IS NOT NULL) AS key_approved,
-      k.status AS key_status, '••••' || k.key_hint AS key_hint, r.critical, left(r.overall, 240) AS overall, a.submitted_at, a.slack_permalink, r.source, (a.assigned_by IS NULL) AS auto, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial, a.created_at
+      k.status AS key_status, '••••' || k.key_hint AS key_hint, r.critical, left(r.overall, 240) AS overall, a.submitted_at, a.slack_permalink, (SELECT o.status FROM slack_outbox o WHERE o.kind = 'qa_main' AND o.assignment_id = a.id) AS slack_main,
+      (a.status IN ('assigned','in_progress') AND a.key_id IS NULL AND a.build_url = '') AS no_access, r.source, (a.assigned_by IS NULL) AS auto, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial, a.created_at
     FROM qa_assignments a JOIN games g ON g.id = a.game_id JOIN users t ON t.id = a.tester_id LEFT JOIN game_keys k ON k.id = a.key_id LEFT JOIN qa_reports r ON r.assignment_id = a.id
     WHERE ($1::uuid IS NULL OR a.game_id = $1)
     ORDER BY CASE a.status WHEN 'submitted' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'assigned' THEN 2 WHEN 'retest_required' THEN 3 WHEN 'reviewed' THEN 4 ELSE 5 END, a.due_on, a.created_at DESC
@@ -553,6 +593,8 @@ export async function stageWarning(gameId: string, stage: string): Promise<strin
 // ---------------------------------------------------------------------------------------------
 // Emlékeztetők (worker) – budapesti 8 és 20 óra között, naponta legfeljebb egyszer feladatonként
 // ---------------------------------------------------------------------------------------------
+/** A lejárt feladatról ennyi munkanaponként újra szólunk, amíg nincs beküldve, új határidő vagy visszavonás (2026-12-28: eddig csak egyszer). */
+const OVERDUE_REPEAT = 3;
 /** Akinél nem működött a kulcs, és még nem kapott másikat (build-link sincs), azt nem sürgetjük – nem rajta múlik. */
 const NOT_WAITING_KEY = `NOT (a.build_url = '' AND EXISTS (SELECT 1 FROM qa_key_problems kp WHERE kp.assignment_id = a.id AND kp.status = 'nyitott'))`;
 export async function runQaReminders(now = new Date()): Promise<{ reminded: number; overdue: number }> {
@@ -570,17 +612,23 @@ export async function runQaReminders(now = new Date()): Promise<{ reminded: numb
   }
   const late = await q<{ id: string; tester_id: string; assigned_by: string | null; due_on: string; game_name: string; tester_name: string }>(
     `UPDATE qa_assignments a SET overdue_on = $1 FROM games g, users t
-     WHERE g.id = a.game_id AND t.id = a.tester_id AND a.status IN ('assigned','in_progress') AND ${NOT_WAITING_KEY} AND a.due_on < $1::date AND a.overdue_on IS NULL
-     RETURNING a.id, a.tester_id, a.assigned_by, a.due_on, g.name AS game_name, t.name AS tester_name`, [day]);
+     WHERE g.id = a.game_id AND t.id = a.tester_id AND a.status IN ('assigned','in_progress') AND ${NOT_WAITING_KEY} AND a.due_on < $1::date AND (a.overdue_on IS NULL OR a.overdue_on <= $2::date)
+     RETURNING a.id, a.tester_id, a.assigned_by, a.due_on, g.name AS game_name, t.name AS tester_name`, [day, backWorkdays(day, OVERDUE_REPEAT)]);
   for (const a of late) {
     await notifyUsers([a.tester_id], 'Lejárt tesztfeladat', `${a.game_name} – a határidő ${a.due_on} volt.`, `/teszteles/${a.id}`);
     await enqueueThread('qa_reminder', a.id, `qa_reminder:${a.id}:${day}`);
     // eszkaláció emberhez: a kiosztónak és az adminoknak (újrakiosztás vagy határidő-módosítás)
     const admins = await q<{ id: string }>(`SELECT id FROM users WHERE active AND role = 'admin'`);
     await notifyUsers([...(a.assigned_by ? [a.assigned_by] : []), ...admins.map((x) => x.id)].filter((x) => x !== a.tester_id),
-      'Lejárt tesztfeladat', `${a.game_name} – ${a.tester_name}, határidő: ${a.due_on}. Kioszd újra?`, `/teszteles/${a.id}`);
+      'Lejárt tesztfeladat', `${a.game_name} – ${a.tester_name}, határidő: ${a.due_on}. Adj új határidőt, vagy oszd ki másnak.`, `/teszteles/${a.id}`);
   }
   return { reminded: soon.length, overdue: late.length };
+}
+/** YYYY-MM-DD − n munkanap. */
+function backWorkdays(day: string, n: number): string {
+  let d = day;
+  for (let left = n; left > 0;) { d = addDays(d, -1); const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd !== 0 && wd !== 6) left--; }
+  return d;
 }
 function addDays(day: string, n: number) {
   const d = new Date(day + 'T12:00:00Z');

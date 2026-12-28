@@ -2709,7 +2709,7 @@ try {
       check('Tesztelő: a Slack-beállítás nem érhető el (oldal és API)', s1 === 403 && !/slack-admin|Csatorna-azonosító|G0E2ETEST/.test(t1), `${s1} ${r1.status()}`);
     }
     // kulcs nélküli feladat: a kiosztás magától küldi – pontosan egy főüzenet; próbaüzemben nem megy ki
-    const slackTask = await page.evaluate(async ([g, t]) => (await (await fetch('/api/qa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: g, testerId: t, build: '1.0' }) })).json()), [other, teoId]);
+    const slackTask = await page.evaluate(async ([g, t]) => (await (await fetch('/api/qa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: g, testerId: t, build: '1.0', force: true }) })).json()), [other, teoId]);
     await page.goto(BASE + '/teszteles/' + slackTask.id);
     // Dani 2026-12-23: a kiosztás azonnal küldi (itt próbaüzem: a csatornába semmi nem megy ki)
     check('kiosztás → azonnal Slackre (próbaüzemben csak előnézet), kulcs nélkül jelzi', slackTask.instant?.slack === 'probauzem' && slackTask.instant?.key === 'nincs', JSON.stringify(slackTask));
@@ -2719,6 +2719,19 @@ try {
       && Number((await one(`SELECT count(*)::int AS n FROM slack_outbox WHERE assignment_id = $1 AND kind = 'qa_main'`, [slackTask.id])).n) === 1, JSON.stringify(dup));
     await page.locator('[data-testid=qa-slack]').scrollIntoViewIfNeeded().catch(() => null);
     await page.screenshot({ path: `${SHOTS}/74-teszteles-slack.png` });
+    {
+      // lejárt teszt: a Ma oldal sora a listára visz; a határidő a feladatnál módosítható
+      await db.query(`UPDATE qa_assignments SET due_on = '2026-01-05' WHERE id = $1`, [slackTask.id]);
+      const pl = await page.context().newPage(); await pl.goto(BASE + '/teszteles?lejart=1'); await pl.waitForSelector('[data-testid=qa-late]', { timeout: 10000 }).catch(() => null);
+      const lateN = Number((await one(`SELECT count(*)::int AS n FROM qa_assignments WHERE status IN ('assigned', 'in_progress') AND due_on < (now() AT TIME ZONE 'Europe/Budapest')::date`)).n);
+      check('Lejárt tesztek listája: annyi, amennyit a Ma oldal ír', lateN > 0 && (await pl.locator('[data-testid=qa-item]').count()) === lateN && !(await pl.isVisible('[data-testid=qa-suggestions]')), String(lateN));
+      await pl.goto(BASE + '/teszteles/' + slackTask.id); await pl.waitForSelector('[data-testid=qa-due-input]');
+      const nd = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+      await pl.fill('[data-testid=qa-due-input]', nd); await pl.click('[data-testid=qa-due-save]'); await pl.waitForSelector('[data-testid=qa-msg]:has-text("Új határidő")', { timeout: 10000 }).catch(() => null);
+      check('Határidő módosítása a feladatnál', (await one(`SELECT due_on::text AS d FROM qa_assignments WHERE id = $1`, [slackTask.id])).d === nd);
+      check('mobilon nincs vízszintes túlcsordulás (tesztfeladat, menedzser)', await pl.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+      await pl.close();
+    }
     // 8.1/4 (Dani 2026-12-22): a tesztelő Slack-válaszai bekerülnek az űrlapba; ő ellenőrzi és küldi be
     await db.query(`INSERT INTO qa_thread_notes (assignment_id, slack_user, user_id, is_tester, text, ts) VALUES ($1, 'U0E2ETEO', $2, true, $3, '1.1')`,
       [slackTask.id, teoId, '1. 8\n2. 7\n3. 6\n4. 7\n5. 9\n6. 5\n8. Jó a mozgás és a hangok.\n10. nincs\n12. Ígéretes játék, de kevés a tartalom.\n14. 40 perc']);
@@ -2772,6 +2785,19 @@ try {
       check('Tesztelés: ha senki nem kapta meg, a kártya leírja, miért és mit tehetsz (nincs „Nincs szabad tesztelő”)', waitText.includes('Még senki nem kapta meg') && waitText.includes('Miért?') && waitText.includes('Mit tehetsz?')
         && !waitText.includes('magától megkapja') && !(await page.textContent('body')).includes('Nincs szabad tesztelő'), waitText.slice(0, 200));
       await shot('75-teszteles-javasolt');
+      // a sor (Dani 2026-12-28): sorszám, átrendezés, alapsorrend, és hogy mi nem megy ki magától
+      const order = () => page.locator('[data-testid=qa-sugg]').evaluateAll((els) => els.map((e) => e.querySelector('b').textContent.trim()));
+      const o1 = await order(), nm = (x) => x.replace(/^\d+\.\s*/, '');
+      await page.locator('[data-testid=qa-sugg-up]').first().click(); await page.waitForSelector('[data-testid=qa-queue-reset]', { timeout: 10000 }).catch(() => null);
+      const o2 = await order();
+      check('Tesztek sora: sorszámozva, egy koppintással átrendezhető', o1.length === 2 && o1[0].startsWith('1.') && nm(o2[0]) === nm(o1[1]) && nm(o2[1]) === nm(o1[0]) && o2[0].startsWith('1.'), JSON.stringify([o1, o2]));
+      await shot('140-tesztsor');
+      await page.click('[data-testid=qa-queue-reset]'); await page.waitForSelector('[data-testid=qa-queue-reset]', { state: 'detached', timeout: 10000 }).catch(() => null);
+      check('Tesztek sora: vissza az alapsorrendre; hozzáférés nélkül kiírja, mi hiányzik', JSON.stringify(await order()) === JSON.stringify(o1) && (await page.locator('[data-testid=qa-sugg-hold-why]').count()) === 2);
+      {
+        const rw = await page.request.post(BASE + '/api/qa', { data: { gameId: g4, testerId: teoId } });
+        check('Kiosztás hozzáférés nélkül: előbb figyelmeztet, feladat még nem készül', (await rw.json()).warnings?.length > 0 && !(await one(`SELECT 1 FROM qa_assignments WHERE game_id = $1`, [g4])));
+      }
       // szűrő platformra, Publisher Score-ra és tesztpontra + videó a javasoltaknál (Dani 2026-12-28)
       const vis = async () => (await page.locator('[data-testid=qa-sugg]').count()) + (await page.locator('[data-testid=qa-item]').count());
       const settled = (t) => page.waitForFunction((x) => { const u = new URL(location.href).searchParams; return Object.entries(x).every(([k, v]) => (u.get(k) ?? '') === v); }, t, { timeout: 10000 }).catch(() => null).then(() => page.waitForLoadState('networkidle')).then(() => page.waitForTimeout(400));
@@ -2809,8 +2835,8 @@ try {
       await page.waitForFunction(() => document.querySelectorAll('[data-testid=qa-sugg]').length === 1, null, { timeout: 10000 }).catch(() => null);
       const s4 = page.locator('[data-testid=qa-sugg]', { hasText: (await one(`SELECT name FROM games WHERE id = $1`, [g4])).name }).first();
       await s4.locator('[data-testid=qa-sugg-dismiss]').dispatchEvent('click');
-      await page.waitForSelector('[data-testid=qa-sugg-msg]:has-text("elvetve")', { timeout: 10000 }).catch(() => null);
-      check('„Elvetés”: a javaslat eltűnik (állapot: elvetve)', (await one(`SELECT status FROM qa_suggestions WHERE game_id = $1`, [g4]))?.status === 'elvetve');
+      await page.waitForSelector('[data-testid=qa-sugg-msg]:has-text("kivéve a sorból")', { timeout: 10000 }).catch(() => null);
+      check('„Kivétel a sorból”: a javaslat eltűnik (állapot: elvetve)', (await one(`SELECT status FROM qa_suggestions WHERE game_id = $1`, [g4]))?.status === 'elvetve');
 
       // tesztelő-profil mentése + automatikus kiosztás be / ki (csak Admin)
       const teoRow = page.locator('[data-testid=qa-tester]', { hasText: 'Teo' }).first();
@@ -3395,7 +3421,7 @@ try {
         await tc.screenshot({ path: `${SHOTS}/p60-elakadt-tesztfeladat.png` });
         await tc.locator('[data-testid=task-to-test]').click(); await page.waitForURL(/teszteles\?game=/, { timeout: 10000 }).catch(() => null);
         check('„Kiadom tesztelésre” a kiosztáshoz visz, a játékkal', page.url().includes(`/teszteles?game=${gt.game}`), page.url());
-        const as = await page.request.post(BASE + '/api/qa', { data: { gameId: gt.game, testerId: me.id } });
+        const as = await page.request.post(BASE + '/api/qa', { data: { gameId: gt.game, testerId: me.id, force: true } });
         check('a kiadott teszt lezárja a „próbáld ki” feladatot', as.ok() && (await one(`SELECT status FROM todos WHERE id = $1`, [td.id])).status === 'kesz', String(as.status()));
         // félretett feladat: teszt alatt a döntés a „Várakozik” fülön áll, kézzel is félretehető és visszavehető
         {
@@ -4200,7 +4226,7 @@ try {
     const kg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Hibás Kulcs', 'e2e hibas kulcs', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
     const kapi = async (url, data) => { const r = await page.request.post(BASE + url, { data, headers: { origin: BASE } }); return r.ok() ? r.json() : { fail: r.status(), text: await r.text() }; };
     await kapi('/api/qa/keys', { action: 'add', gameId: kg.id, platform: 'meta_quest', keys: 'E2EBR-OKEN1-AAAA1-BBBB2-CCCC3' });
-    const kt = await kapi('/api/qa', { gameId: kg.id, testerId: (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id, platform: 'Meta Quest 3' });
+    const kt = await kapi('/api/qa', { gameId: kg.id, testerId: (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id, platform: 'Meta Quest 3', force: true });
     const kk = await one(`SELECT id FROM game_keys WHERE game_id = $1`, [kg.id]);
     if (!(await one(`SELECT key_approved_at FROM qa_assignments WHERE id = $1`, [kt.id])).key_approved_at) { await kapi(`/api/qa/${kt.id}`, { action: 'attach_key', keyId: kk.id }); await kapi(`/api/qa/${kt.id}`, { action: 'approve_key' }); }
     await page.goto(BASE + '/teszteles/' + kt.id); await page.click('[data-testid=qa-key-reveal]'); await page.waitForSelector('[data-testid=qa-key-broken]');

@@ -16,6 +16,9 @@ const PLATFORMS: [string, string][] = [['steam', 'Steam'], ['meta_quest', 'Meta 
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length === 10 ? s + 'T12:00:00Z' : s)) : '—');
 const GROUPS: [string, string[]][] = [['Folyamatban / kiosztva', ['in_progress', 'assigned']], ['Újrateszt kell', ['retest_required']], ['Átnézve', ['reviewed']], ['Visszavonva', ['cancelled']]];
 
+/** A Slack-főüzenet állapota, ha a tesztelő nem kapta meg (átnézés 33.). */
+const SLACK_BAD: Record<string, string> = { failed: 'Slack: nem ment ki', unknown: 'Slack: bizonytalan, kiment-e', skipped: 'Slack: nem ment ki', pending: 'Slack: még sorban áll', sending: 'Slack: küldés alatt' };
+
 /** Beküldött, átnézésre váró tesztek – a Tesztelés oldal legtetején (Dani 2026-12-27: „nem látom azt, ha a tesztelő letesztelt egy játékot”). */
 export function QaResults({ items }: { items: InboxItem[] }) {
   if (!items.length) return null;
@@ -64,7 +67,7 @@ export function QaBoard({ inbox, empty, games, keys, presetGame }: { inbox: Inbo
         const items = inbox.filter((a) => sts.includes(a.status));
         if (!items.length) return null;
         return (
-          <div key={title} className="stack" style={{ gap: 6 }}>
+          <div key={title} className="stack" style={{ gap: 6 }} id={sts.includes('assigned') ? 'folyamatban' : undefined}>
             <div className="section-title">{title} ({items.length})</div>
             {items.map((a) => (
               <Link key={a.id} href={`/teszteles/${a.id}`} className="card small dlink stack" style={{ gap: 4 }} data-testid="qa-item">
@@ -74,6 +77,8 @@ export function QaBoard({ inbox, empty, games, keys, presetGame }: { inbox: Inbo
                   {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">Tesztpont: {a.score}/100</span>}
                   {a.auto && <span className="badge" title="Automatikus kiosztás – felülbírálható: visszavonás + új kiosztás" data-testid="qa-item-auto">AUTO</span>}
                   {a.slack_permalink && <span className="badge" title="A feladat kiment a tesztelői Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
+                  {(a.status === 'assigned' || a.status === 'in_progress') && SLACK_BAD[a.slack_main ?? ''] && <span className="badge b-bad" data-testid="qa-item-slack-bad">{SLACK_BAD[a.slack_main ?? '']}</span>}
+                  {a.no_access && <span className="badge b-warn" data-testid="qa-item-no-access">Nincs hozzá kulcs vagy build</span>}
                   {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}</div>
                 <b style={{ overflowWrap: 'anywhere' }} data-testid="qa-item-name">{a.game_name}</b>
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><TagBadges t={a.tags} /></div>

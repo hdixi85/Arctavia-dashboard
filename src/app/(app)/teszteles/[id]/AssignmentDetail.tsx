@@ -33,6 +33,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent && v.status === 'submitted') top.current?.scrollIntoView({ block: 'start' }); }, [sent, v.status]);
   const [pick, setPick] = useState('');
+  const [due, setDueVal] = useState(v.dueOn);
   const [note, setNote] = useState('');
   const [decErr, setDecErr] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
@@ -380,6 +381,10 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
           </div>
         </>
       )}
+      {v.manager && open && <div className="card small stack" style={{ gap: 6 }} data-testid="qa-due">
+        <label className="field"><span className="lbl">Határidő{v.overdue ? ' (lejárt)' : ''}</span><input type="date" min={today} value={due} onChange={(e) => setDueVal(e.target.value)} data-testid="qa-due-input" /></label>
+        {due !== v.dueOn && <button className="btn small" disabled={busy || !due || due < today} onClick={() => post({ action: 'due', dueOn: due }, 'Új határidő mentve. A tesztelő értesítést kapott.')} data-testid="qa-due-save">Új határidő mentése</button>}
+      </div>}
       {v.manager && open && <div className="card"><Toggle on={v.hasStory} busy={busy} onChange={(on) => post({ action: 'story', on }, on ? 'A tesztelő a történetet is pontozza.' : 'A történetet nem kérjük.')} label="Van története a játéknak" note="Bekapcsolva a tesztelő a történetet is pontozza (0–10). Ez külön pont, a tesztpontba nem számít." testid="qa-story-toggle" /></div>}
       {v.manager && open && <button className="btn ghost small" disabled={busy} onClick={() => confirm('Visszavonod ezt a tesztfeladatot?') && post({ action: 'cancel' }, 'Feladat visszavonva.')} data-testid="qa-cancel">Feladat visszavonása</button>}
     </div>

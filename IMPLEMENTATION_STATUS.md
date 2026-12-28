@@ -1799,3 +1799,14 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - **Szerepek:** Olvasó / Közreműködő nem lát levélből származó témát, döntést, linket, stúdióméretet, feladattörténetet; játékot összevonni és creatort tiltani csak Admin / Csapattag tud.
 - **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
 - Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
+
+## 140. Tesztek sora, automatikus kiosztás, a tesztelő összefoglalója, tesztelés- és Slack-javítások – munkaágon (2026-12-28)
+
+Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak … en ezt a kiosztast automatizalnam valamilyen szinten” → terv → „Igen”; a tesztelő összefoglalója: „2. Igen”.
+- **Sor** (`qaQueue` a `qa-auto.ts`-ben, migráció 136: `qa_suggestions.position`): VR → Publisher Score → aki régebben vár. Átrendezhető („Legyen az első”, „Előrébb”, „Hátrébb”), kivehető, visszaállítható az alapsorrend. Az új játék a kézzel előre tettek mögé kerül.
+- **Automatikus kiosztás** (a meglévő kapcsoló, alapból KI, csak admin): ugyanebben a sorrendben, a tesztelő profiljának határáig; a következő a beküldés után megy. Csak build-linkkel vagy a tesztelő eszközéhez való szabad kulccsal; csak bolti link nem elég. Elutasított játékot nem oszt ki.
+  Határidő: 2 munkanappal a tesztelő utolsó nyitott feladata után. Ha emberi segítség kell, játékonként egyszer, közös értesítésben szól; a betelt keretről nem.
+- **A tesztelő összefoglalója** (`src/lib/tester-brief.ts`): a mi összefoglalónkból pénzügyi, jogi, üzleti, eladási és személyes adat nélkül, legfeljebb 320 karakter; a gyanús mondat egészben kimarad. Csak az appban, Slackben nem. A teszt oldalán Admin / Csapattag látja, mennyit lát a tesztelő.
+- **Javítva (átnézés 31–41.):** a Slack-üzenet a kulcs előtt is kimegy; megszakadt küldésnél a többi üzenet nem vész el (egyesével foglal); a listán látszik, ha a Slack-üzenet nem ment ki, vagy nincs hozzáférés; kézi kiosztás előtt figyelmeztet (betelt keret, nem ér rá, eszköz, hozzáférés, kulcs platformja), a chatből kiosztva a válaszban;
+  visszavont kulcs helyett adható másik (a régieket a migráció pótolja); visszavont teszt üzenete nem megy ki; a határidő módosítható; a lejártról 3 munkanaponként szól, és a Ma oldal „Még rád vár” részében is ott van (`/teszteles?lejart=1`).
+- Tesztek: `tests/qa-queue.test.ts`, e2e.
