@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { syncInbox } from '@/lib/inbox';
-import { activeTopics, dismissTopic, fillMissingTopics, projectFromTopic, topicDetail, topicSuggestions } from '@/lib/topics';
+import { activeTopics, dismissedTopics, dismissTopic, fillMissingTopics, projectFromTopic, topicDetail, topicSuggestions, undoTopic } from '@/lib/topics';
 import { extractLinks, topicFromSubject } from '@/lib/topics-util';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -73,6 +73,11 @@ describe('témák', () => {
     const z = (await topicSuggestions()).find((x) => x.name === 'Zed Quest')!;
     await dismissTopic(z.key, userId);
     expect((await topicSuggestions()).some((x) => x.name === 'Zed Quest')).toBe(false);
+    // később is visszatehető (Dani 2026-12-28)
+    expect((await dismissedTopics()).map((x) => [x.key, x.name])).toEqual([[z.key, 'Zed Quest']]);
+    await undoTopic(z.key, null, userId);
+    expect(await dismissedTopics()).toEqual([]);
+    expect((await topicSuggestions()).some((x) => x.name === 'Zed Quest')).toBe(true);
   });
   it('hiányzó témanév pótlása (AI nélkül a tárgyból)', async () => {
     await q(`UPDATE mail_threads SET topic = NULL WHERE subject ILIKE '%Starfall%'`);

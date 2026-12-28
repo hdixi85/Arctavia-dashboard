@@ -131,10 +131,10 @@ describe('talált (levelezés nélküli) játék', () => {
   });
   it('a kártya megírja, hogy a pont elég, de nincs videó', () => {
     const stage = { stage: 1 as const, stageMin: 40, stageMax: 60, available: 79, threshold: 45, prop: 50, proof: 'nincs' as const };
-    expect(scoutScreen({ prescreen: 'adat_kell', stage, rubric: 7 })).toEqual({ state: 'elemzes', text: 'Még elemzés alatt – első szűrés: 50 / 79, küszöb 45; a pontja elég, de nincs videó a játékról' });
+    expect(scoutScreen({ prescreen: 'adat_kell', stage, rubric: 7 })).toEqual({ state: 'elemzes', text: 'A pontja elég, de nincs videó a játékról', score: 'Első szűrés: 50 / 79, küszöb 45' });
     // pont nélkül, videó nélkül: nem „pontozásra vár”, hanem félretéve (Dani 2026-12-28)
     expect(scoutScreen(null, { aside: true }).text).toMatch(/Nincs videó a játékról – félretéve/);
     expect(scoutScreen(null).text).toMatch(/pontozásra vár/);
-    expect(scoutScreen({ prescreen: 'adat_kell', stage: { ...stage, prop: 40 }, rubric: 7 }).text).toContain('még nem érte el');
+    expect(scoutScreen({ prescreen: 'adat_kell', stage: { ...stage, prop: 40 }, rubric: 7 }).text).toBe('Még nem érte el a határt');
   });
 });

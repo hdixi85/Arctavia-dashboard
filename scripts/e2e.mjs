@@ -147,7 +147,7 @@ try {
   // Dani 2026-12-22: „két-három helyen ne lehessen ugyanazt csinálni” – a Levelek listájában nincs küldés és lezárás, csak megnyitás
   check('Levelek: nincs küldés / lezárás / „OK mindegyik” a listában, csak megnyitás és link a Ma oldalra',
     (await page.locator('[data-testid=ok-all], [data-testid=ok-send], [data-testid=no-reply]').count()) === 0
-      && (await page.locator('[data-testid=card-open]').count()) === (await page.locator('[data-testid=mail-card]').count()) && await page.isVisible('[data-testid=approve-on-ma][href="/ma"]'));
+      && (await page.locator('[data-testid=card-open]').count()) === (await page.locator('[data-testid=mail-card]').count()) && await page.isVisible('[data-testid=mail-mine][href="/ma"]'));
   await page.goto(BASE + '/ma');
   const okAll = await page.textContent('[data-testid=ov-ok-all]');
   await page.click('[data-testid=ov-ok-all]');
@@ -511,6 +511,21 @@ try {
     check('Új témák: a Visszavonás mindent visszaállít', JSON.stringify(await tState()) === JSON.stringify(t0));
     await dragT(-170); const t2 = await tState();
     check('Új témák, húzás balra: nem kell', t2.d === t0.d + 1 && t2.p === t0.p);
+    // Dani 2026-12-28: a „Nem kell” akkor is visszavonható, ha közben elhagyta az oldalt
+    await page.goto(BASE + '/projektek?f=temak'); await page.click('[data-testid=topic-dismissed] summary').catch(() => null);
+    const backRow = page.locator('[data-testid=topic-dismissed-row]').first();
+    check('Új témák: a „Nem kell” az oldal elhagyása után is a visszatehetők között van', ((await backRow.textContent().catch(() => '')) ?? '').includes(tName) && await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/ux3-nem-kellett.png` }).catch(() => null);
+    await backRow.locator('[data-testid=topic-restore]').click(); await page.waitForSelector('[data-testid=topic-suggestion] b:text-is("' + tName + '")', { timeout: 10000 }).catch(() => null);
+    check('Új témák: „Visszateszem” után újra a listában', JSON.stringify(await tState()) === JSON.stringify(t0));
+    await page.goto(BASE + '/nincs-ilyen-oldal');
+    check('Nem létező oldal: magyar szöveg és vissza gomb', await page.isVisible('[data-testid=not-found-home][href="/"]') && !(await page.isVisible('text=This page could not be found')));
+    await page.goto(BASE + '/levelek/00000000-0000-0000-0000-000000000000');
+    check('Törölt levél: magyar szöveg, vissza gomb, az alsó menü megmarad', await page.isVisible('[data-testid=not-found-home]') && await page.isVisible('nav.tabbar'));
+    await page.screenshot({ path: `${SHOTS}/ux3-nincs-oldal.png` }).catch(() => null);
+    await page.click('[data-testid=not-found-home]'); await page.waitForURL('**/ma', { timeout: 10000 }).catch(() => null);
+    check('Kezdőoldal: a Ma nyílik meg', new URL(page.url()).pathname === '/ma', page.url());
+    await page.goto(BASE + '/projektek?f=temak'); await page.waitForSelector('[data-testid=topic-suggestion]'); await dragT(-170);
     await page.click('[data-testid=topic-undo]'); await page.waitForSelector('[data-testid=topic-done]', { state: 'detached', timeout: 10000 }).catch(() => null);
     check('Új témák: visszavonva újra a listában', JSON.stringify(await tState()) === JSON.stringify(t0) && ((await page.locator('[data-testid=topic-suggestion] b').first().textContent()) ?? '').trim() === tName);
     check('Új témák: videó vagy kiírja, hogy nincs; nincs vízszintes túlcsordulás', await page.locator('[data-testid=topic-suggestion] [data-testid=thread-video], [data-testid=topic-suggestion] [data-testid=no-video]').count() > 0 && await noOverflow());
@@ -1853,7 +1868,7 @@ try {
   const asideVid = await one(`INSERT INTO game_links (game_id, kind, url, norm_url, source_type) SELECT id, 'trailer', 'https://www.youtube.com/watch?v=e2ealpha001', 'youtube.com/e2ealpha001', 'kezi' FROM games WHERE name = 'E2E Scout Alpha' RETURNING id`);
   await page.reload(); if (!(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))) await page.click('[data-testid=scout-f-elemzes]').catch(() => null);
   await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
-  check('Projektkereső: a kártya kiírja, hogy a pontozásra vár, szám nélkül', ((await page.textContent('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-score]').catch(() => '')) ?? '').includes('a pontozásra vár'));
+  check('Projektkereső: a kártya kiírja, hogy a pontozásra vár, szám nélkül', ((await page.textContent('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-score]').catch(() => '')) ?? '').includes('A pontozásra vár'));
   await db.query(`DELETE FROM game_links WHERE id = $1`, [asideVid.id]);
   await page.reload(); if (!(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))) await page.click('[data-testid=scout-f-elemzes]').catch(() => null);
   await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
@@ -2591,6 +2606,26 @@ try {
     await p4.fill('[data-testid=qa-f-overall]', 'Ígéretes, rövid.');
     await p4.fill('[data-testid=qa-f-playtime]', '40');
     await p4.fill('[data-testid=qa-f-device]', 'Quest 3');
+    {   // Dani 2026-12-28: a kitöltött űrlap mentés gomb nélkül sem veszhet el
+      const saved = async () => (await one(`SELECT data FROM qa_report_drafts WHERE assignment_id = $1`, [asg]))?.data ?? {};
+      await p4.waitForSelector('[data-testid=qa-autosave][data-state=kesz]', { timeout: 10000 }).catch(() => null);
+      check('tesztelő: az űrlap magától mentődik', (await saved()).s_vr === 9 && (await saved()).overall === 'Ígéretes, rövid.', JSON.stringify(await saved()));
+      await p4.fill('[data-testid=qa-f-suggestions]', 'Legyen több pálya.');
+      await p4.click('nav.tabbar a[href="/teszteles"]'); await p4.waitForURL('**/teszteles', { timeout: 10000 }).catch(() => null);   // rögtön elnavigál, a mentés előtt
+      await p4.waitForTimeout(800);
+      check('tesztelő: azonnali elnavigáláskor is elmentődik, amit utoljára írt', (await saved()).suggestions === 'Legyen több pálya.', JSON.stringify(await saved()));
+      await p4.goBack(); await p4.waitForSelector('[data-testid=qa-f-suggestions]', { timeout: 10000 }).catch(() => null);
+      const back = await p4.inputValue('[data-testid=qa-f-suggestions]').catch(() => '');
+      await p4.fill('[data-testid=qa-f-bugs]', 'Nincs.'); await p4.waitForTimeout(2200);
+      check('tesztelő: „vissza” után a friss szöveg látszik, és az új mentés nem írja felül', back === 'Legyen több pálya.' && (await saved()).suggestions === back && (await saved()).bugs === 'Nincs.', JSON.stringify([back, await saved()]));
+      await p4.route('**/api/qa/' + asg, (r) => r.abort()); await p4.fill('[data-testid=qa-f-bugs]', ''); 
+      await p4.waitForSelector('[data-testid=qa-autosave][data-state=hiba]', { timeout: 10000 }).catch(() => null);
+      check('tesztelő: kapcsolat nélkül kiírja, hogy nincs mentve', /még nincs mentve/.test((await p4.textContent('[data-testid=qa-autosave]').catch(() => '')) ?? ''));
+      await p4.unroute('**/api/qa/' + asg); await p4.waitForSelector('[data-testid=qa-autosave][data-state=kesz]', { timeout: 15000 }).catch(() => null);
+      check('tesztelő: a kapcsolat visszatérésekor magától újramenti', (await saved()).bugs === undefined && (await saved()).suggestions === back, JSON.stringify(await saved()));
+      await p4.reload(); await p4.waitForSelector('[data-testid=qa-f-overall]');
+      check('tesztelő: újratöltés után minden megvan, a „játszottam” jelölés nélkül', await p4.inputValue('[data-testid=qa-f-overall]') === 'Ígéretes, rövid.' && await p4.inputValue('[data-testid=qa-f-s_vr]') === '9' && !(await p4.isChecked('[data-testid=qa-f-confirmed]')));
+    }
     check('tesztelő: a feladat tetején a játék bemutatása (videó vagy jelzés)', await p4.isVisible('[data-testid=qa-game-intro]') && (await p4.isVisible('[data-testid=qa-game-intro] [data-testid=thread-video]') || await p4.isVisible('[data-testid=qa-game-intro] [data-testid=no-video]')));
     check('mobilon nincs vízszintes túlcsordulás (tesztelő űrlap)', await p4.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await p4.screenshot({ path: `${SHOTS}/71-teszteles-urlap.png`, fullPage: true });
@@ -3848,7 +3883,7 @@ try {
         await page.goto(BASE + '/jatekok?nezet=uj');
         await card('E2E Swipe Alfa').waitFor({ timeout: 8000 }).catch(() => null);
         const scr = ((await card('E2E Swipe Alfa').locator('[data-testid=scout-score]').textContent().catch(() => '')) ?? '');
-        check('Projektkereső alapnézet: az átment játék látszik, a szűrő eredményével; a pontozásra váró nem', scr.includes('Átment') && scr.includes('küszöb 45') && !scr.includes('nem ajánlott')
+        check('Projektkereső alapnézet: az átment játék látszik, a szűrő eredményével; a pontozásra váró nem', scr.includes('Átment') && !scr.includes('küszöb') && ((await card('E2E Swipe Alfa').locator('[data-testid=scout-screen-score]').textContent().catch(() => '')) ?? '').includes('küszöb 45')
           && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')), scr);
         await page.screenshot({ path: `${SHOTS}/projektkereso-atment.png` }).catch(() => null);
         await card('E2E Swipe Alfa').screenshot({ path: `${SHOTS}/projektkereso-kartya.png` }).catch(() => null);

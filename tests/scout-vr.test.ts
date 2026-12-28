@@ -416,12 +416,12 @@ describe('pontozás és döntés', () => {
     it('aki átment, átmegy; akiről kevés az adat, „Még elemzés alatt” – döntést egyik sem kap, és egyik sem tűnik el', async () => {
       const gid = await scouted();
       expect(await passed(gid)).toBe(false);                                                    // pont nélkül nem jön elő
-      expect(await screenOf(gid)).toEqual({ state: 'elemzes', text: 'Még elemzés alatt – a pontozásra vár' });
-      expect(await send(gid, good)).toMatchObject({ ok: true, dropped: 0, screen: 'atment', screenText: 'Első szűrés: 59 / 79, küszöb 45 – átment' });
+      expect(await screenOf(gid)).toEqual({ state: 'elemzes', text: 'A pontozásra vár' });
+      expect(await send(gid, good)).toMatchObject({ ok: true, dropped: 0, screen: 'atment', screenText: 'Első szűrés: 59 / 79, küszöb 45' });
       expect(await passed(gid)).toBe(true);
       expect(await screenOf(gid)).toMatchObject({ state: 'atment' });
       await q(`DELETE FROM publisher_scores`);
-      expect(await send(gid)).toMatchObject({ ok: true, screen: 'elemzes', screenText: 'Még elemzés alatt – kevés a nyilvános adat' });
+      expect(await send(gid)).toMatchObject({ ok: true, screen: 'elemzes', screenText: 'Kevés a nyilvános adat' });
       expect(await passed(gid)).toBe(false);
       await q(`DELETE FROM publisher_scores`);
       const low = { ...good, dims: dims(3, Q), subs: Object.fromEntries(Object.entries(good.subs).map(([k, v]) => [k, { ...v, rating: 3 }])) };
@@ -517,7 +517,7 @@ describe('pontozás és döntés', () => {
       await q(`INSERT INTO app_settings (key, value) VALUES ('publisher_score.settings', '{"prescreen": 60, "prescreenNonVr": 60, "midpoint": 60, "final": 80}') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`);
       expect(await rescoreScoutDue(10)).toBe(1);
       expect(await passed(gid)).toBe(false);                                                    // 58,7 pont, a határ most 60
-      expect(await screenOf(gid)).toMatchObject({ state: 'elemzes', text: 'Még elemzés alatt – első szűrés: 59 / 79, küszöb 60, még nem érte el' });
+      expect(await screenOf(gid)).toMatchObject({ state: 'elemzes', text: 'Még nem érte el a határt', score: 'Első szűrés: 59 / 79, küszöb 60' });
       // változott bolti adat: a régi bemenetből nem számolunk
       await q(`UPDATE publisher_scores SET rubric_version = 6, rescored_at = NULL`);
       await q(`UPDATE games SET store_check = jsonb_set(store_check, '{at}', '"2026-12-25T10:00:00.000Z"') WHERE id = $1`, [gid]);
