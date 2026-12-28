@@ -30,16 +30,17 @@ export const SCOUT_BIG_SQL = `coalesce(coalesce((SELECT sc.official_revenue_usd 
 
 /** Videó nélkül úgysem mehet át (Dani 2026-12-26), ezért a Claude-ot nem terheljük vele; ha lesz videója, magától visszakerül a sorba (Dani 2026-12-28). */
 export const ASIDE_TEXT = 'Nincs videó a játékról – félretéve; ha lesz videója, magától sorra kerül';
-export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string };
+/** score: az első szűrés pontja szövegesen – a kártyán csak a részletek között látszik, hogy egy fő pontszám legyen (Dani 2026-12-28). */
+export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string; score?: string };
 /** A kártya szövege. Pont nélkül vagy régi szabályú pontnál nem írunk számot. */
 export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null; rubric?: number | null } | null | undefined, opts: { aside?: boolean } = {}): ScoutScreen {
   if ((!ps || !ps.stage || (ps.rubric ?? 0) < SCREEN_RUBRIC) && opts.aside) return { state: 'elemzes', text: ASIDE_TEXT };
-  if (!ps || !ps.stage || (ps.rubric ?? 0) < SCREEN_RUBRIC) return { state: 'elemzes', text: 'Még elemzés alatt – a pontozásra vár' };
+  if (!ps || !ps.stage || (ps.rubric ?? 0) < SCREEN_RUBRIC) return { state: 'elemzes', text: 'A pontozásra vár' };
   const t = stageText(ps.stage);
-  if (ps.prescreen === 'atment') return { state: 'atment', text: `${t} – átment` };
-  if (ps.prescreen === 'nem_ment_at') return { state: 'nem_ment_at', text: `${t} – nem ment át (hiánytalan adattal sem érné el)` };
-  if (needsProof(ps.stage) && (ps.stage.prop ?? ps.stage.stageMin) >= ps.stage.threshold) return { state: 'elemzes', text: `Még elemzés alatt – ${t[0].toLowerCase()}${t.slice(1)}; a pontja elég, de nincs videó a játékról` };
+  if (ps.prescreen === 'atment') return { state: 'atment', text: '', score: t };
+  if (ps.prescreen === 'nem_ment_at') return { state: 'nem_ment_at', text: 'Hiánytalan adattal sem érné el a határt', score: t };
+  if (needsProof(ps.stage) && (ps.stage.prop ?? ps.stage.stageMin) >= ps.stage.threshold) return { state: 'elemzes', text: 'A pontja elég, de nincs videó a játékról', score: t };
   // arányos pont csak akkor van, ha a szükséges adatok legalább fele ismert; e nélkül a szám félrevezető lenne
-  if (ps.stage.stage === 1 && (ps.stage.prop === null || ps.stage.prop === undefined)) return { state: 'elemzes', text: 'Még elemzés alatt – kevés a nyilvános adat' };
-  return { state: 'elemzes', text: `Még elemzés alatt – ${t[0].toLowerCase()}${t.slice(1)}, még nem érte el` };
+  if (ps.stage.stage === 1 && (ps.stage.prop === null || ps.stage.prop === undefined)) return { state: 'elemzes', text: 'Kevés a nyilvános adat' };
+  return { state: 'elemzes', text: 'Még nem érte el a határt', score: t };
 }

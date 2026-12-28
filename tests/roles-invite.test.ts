@@ -14,7 +14,7 @@ describe('szerepek (tiszta függvények)', () => {
     expect(areasOf({ role: 'kozremukodo' })).toEqual(['jatekok', 'kreatorok']);
     expect(areasOf({ role: 'olvaso', tabs: ['kreatorok', 'levelek', 'projektek'] })).toEqual(['projektek', 'kreatorok']);
     expect(homeOf({ role: 'kozremukodo' })).toBe('/jatekok');
-    expect(homeOf({ role: 'csapattag' })).toBe('/levelek');
+    expect(homeOf({ role: 'csapattag' })).toBe('/ma');
     expect(homeOf({ role: 'olvaso', tabs: [] })).toBe('/beallitasok');
     expect(pageArea('/asztalon/123')).toBe('projektek');
     expect(pageArea('/kampanyok')).toBe('kreatorok');

@@ -58,18 +58,23 @@ export async function threadState(assignmentId: string): Promise<ThreadState> {
 }
 
 /** Az űrlap kiinduló adatai: mentett piszkozat + Slack-válaszok; mezőnként a frissebb számít. A „ténylegesen játszottam” jelölés soha nem jön át. */
-export async function mergedDraft(assignmentId: string): Promise<{ data: Record<string, unknown>; fromThread: Partial<Record<ThreadKey, string>>; state: ThreadState; saved: boolean }> {
+export async function mergedDraft(assignmentId: string): Promise<{ data: Record<string, unknown>; fromThread: Partial<Record<ThreadKey, string>>; state: ThreadState; saved: boolean; at: Record<string, string> }> {
   const d = await q1<{ data: Record<string, unknown>; updated_at: string }>(`SELECT data, updated_at FROM qa_report_drafts WHERE assignment_id = $1`, [assignmentId]);
   const state = await threadState(assignmentId);
   const data: Record<string, unknown> = { ...(d?.data ?? {}) };
   delete data.confirmed;
+  // mezőnkénti mentési idő (automatikus mentés); ahol nincs, ott az egész piszkozaté
+  const fieldAt = (data._at ?? {}) as Record<string, string>;
+  delete data._at;
+  const at: Record<string, string> = {};
+  if (d) for (const k of [...Object.keys(data), ...Object.keys(fieldAt)]) at[k] = new Date(fieldAt[k] ?? d.updated_at).toISOString();
   const fromThread: Partial<Record<ThreadKey, string>> = {};
   for (const [k, v] of Object.entries(state.fields) as [ThreadKey, ThreadField][]) {
-    const has = data[k] !== undefined && data[k] !== null && data[k] !== '';
-    if (has && d && new Date(d.updated_at) >= new Date(v.at)) continue;
-    data[k] = v.value; fromThread[k] = v.quote;
+    const has = (data[k] !== undefined && data[k] !== null && data[k] !== '') || !!fieldAt[k];   // a kézzel kiürített mező is döntés
+    if (has && at[k] && new Date(at[k]) >= new Date(v.at)) continue;
+    data[k] = v.value; fromThread[k] = v.quote; at[k] = new Date(v.at).toISOString();
   }
-  return { data, fromThread, state, saved: !!d };
+  return { data, fromThread, state, saved: !!d, at };
 }
 
 // ---------------------------------------------------------------------------------------------
