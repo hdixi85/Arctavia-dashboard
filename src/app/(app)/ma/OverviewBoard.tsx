@@ -120,6 +120,8 @@ export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefin
       {mine.length > TOP && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">További {mine.length - TOP} levél, ami rád vár ›</Link>}
       {mine.length <= TOP && letters > mine.length && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">Mind a {letters} levél, ami rád vár ›</Link>}
 
+      {k.others > 0 && <Link href="/ma/lista/dontes?masnal=1" className="card small row dlink" data-testid="ov-others"><span><b>Másnál vár: {k.others}</b> <span className="muted">– nem a te teendőd</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
+
       {waitingItems.length > 0 && <div className="card small waitline" data-testid="ma-waiting">
         <b>Még rád vár</b>
         {waitingItems.map((w) => <Link key={w.key} href={w.href} data-testid={`waiting-${w.key}`}><b>{w.n}</b><span>{w.text}</span><span className="spacer" /><span aria-hidden>›</span></Link>)}

@@ -4206,6 +4206,32 @@ try {
     const whtml = await pw.content();
     check('Csapattag: a heti riportot látja, a saját eladást nem (a HTML-ben sincs)', await pw.isVisible('[data-testid=weekly-games]') && !whtml.includes('weekly-sales') && !whtml.includes('70,50') && !whtml.includes('weekly-wishlist') && !whtml.includes('hozzáadás'));
     check('Csapattag: a heti marketing-naplót látja (Admin / Csapattag)', await pw.isVisible('[data-testid=weekly-marketing]'));
+    // Dani 2026-12-28: „Rád vár” személyre szólóan, téma szerint – beállítás nélkül minden az adminnál; kiosztás után a két szám összege ugyanaz
+    {
+      const num = async (p) => { await p.goto(BASE + '/ma'); await p.waitForSelector('[data-testid=kpi-dontes]'); const o = await p.locator('[data-testid=ov-others] b').textContent({ timeout: 2000 }).catch(() => '');
+        return { mine: Number(await p.textContent('[data-testid=kpi-dontes] b')), others: Number(/\d+/.exec(o ?? '')?.[0] ?? 0) }; };
+      const a0 = await num(page), m0 = await num(pw);
+      check('Rád vár: kiosztás nélkül minden az adminnál, a csapattagnál 0 és „Másnál vár”', a0.mine > 0 && a0.others === 0 && m0.mine === 0 && m0.others === a0.mine, JSON.stringify([a0, m0]));
+      await page.goto(BASE + '/beallitasok?f=levelezes#rad-var');
+      await page.waitForSelector('[data-testid=waiting-owner-projekt]', { state: 'visible', timeout: 10000 }).catch(() => null);
+      for (const t of ['projekt', 'szerzodes']) {
+        await page.selectOption(`[data-testid=waiting-owner-${t}]`, { label: 'Márk' });
+        await page.waitForSelector(`[data-testid=waiting-owners-msg]:has-text("${t === 'projekt' ? 'Futó projektek' : 'Szerződés és pénz'} → Márk")`, { timeout: 10000 }).catch(() => null);
+      }
+      check('Beállítások: „Ki mit kap a Rád vár listában?” – mentve, nincs túlcsordulás', ((await page.textContent('[data-testid=waiting-owners-msg]').catch(() => '')) ?? '').includes('Márk') && await noOverflow());
+      await page.locator('#rad-var').screenshot({ path: `${SHOTS}/p19b-ki-mit-kap.png` }).catch(() => null);
+      const a1 = await num(page), m1 = await num(pw);
+      check('Rád vár: kiosztás után Márknál is van, a két szám együtt a régi, a „Másnál vár” a másiké', m1.mine > 0 && a1.mine + m1.mine === a0.mine && a1.others === m1.mine && m1.others === a1.mine, JSON.stringify([a1, m1]));
+      await page.screenshot({ path: `${SHOTS}/p19c-ma-masnal-var.png`, fullPage: true }).catch(() => null);
+      await page.goto(BASE + '/ma'); await page.click('[data-testid=ov-others]'); await page.waitForSelector('[data-testid=kpi-list]:has([data-testid=row-owner])', { timeout: 10000 }).catch(() => null);
+      const owners = await page.locator('[data-testid=row-owner]').allTextContents();
+      check('„Másnál vár” lista: a szám = a sorok, mindegyiken ott a név', owners.length === a1.others && owners.every((x) => x.includes('Márk')) && Number(await page.textContent('[data-testid=kpi-list-count]')) === a1.others && await noOverflow(), JSON.stringify(owners));
+      await page.screenshot({ path: `${SHOTS}/p19d-masnal-var-lista.png` }).catch(() => null);
+      const deny = await pw.request.put(BASE + '/api/settings/waiting-owners', { data: { owners: { projekt: null } } });
+      await pw.goto(BASE + '/beallitasok?f=levelezes');
+      check('Rád vár kiosztása: csapattag nem látja és nem módosíthatja', deny.status() === 403 && (await pw.locator('[data-testid=waiting-owners]').count()) === 0, String(deny.status()));
+      await db.query(`DELETE FROM app_settings WHERE key = 'waiting.owners'`);
+    }
     await ctxW.close();
   }
 

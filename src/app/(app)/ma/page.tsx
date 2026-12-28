@@ -27,13 +27,13 @@ export const dynamic = 'force-dynamic';
 /** „Ma”: a nap számai, vezetői összefoglaló, negatív fejlemények és a teendők (legfrissebb levél elöl) – 2–5 perc alatt átnézhető. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ esti?: string; heti?: string }> }) {
   const u = await requirePageUser();
-  const o = await overview({ admin: u.role === 'admin' });
+  const o = await overview({ admin: u.role === 'admin', user: u });
   const tc = hasArea(u, 'projektek') ? await taskCounts(u.id).catch(() => null) : null;
   const fc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await flowCounts().catch(() => null) : null;
   const sc = tc && (u.role === 'admin' || u.role === 'csapattag') ? await suggestionCount().catch(() => 0) : null;
   // esti jelentés (Dani 2026-12-17): levélcímeket mutat, ezért csak Admin / Csapattag látja
   const staff = u.role === 'admin' || u.role === 'csapattag';
-  const evening = staff ? await recentEveningReports(7).catch(() => []) : [];
+  const evening = staff ? await recentEveningReports(7, u.id).catch(() => []) : [];
   const sp = await searchParams;
   const eveningOpen = sp.esti === '1';
   // heti játékriport (Dani 2026-12-18): Admin / Csapattag; a saját eladás része csak adminnak (másnak le sem kérjük)
