@@ -193,7 +193,7 @@ describe('Claude-csatlakozó – eszközök (csak olvasás)', () => {
     await call(access_token, 'valaszszabalyok');
     expect(await snap()).toBe(before);
     const logged = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'mcp_tool' AND user_id = $1`, [mark.id]);
-    expect(logged!.n).toBe(6);
+    expect(logged!.n).toBe(7);
   });
 
   it('játék: a belső (bizalmas) adat csak adminnak; ismeretlen játéknál nincs kitalált adat', async () => {

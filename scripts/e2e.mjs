@@ -4223,6 +4223,9 @@ try {
       const a1 = await num(page), m1 = await num(pw);
       check('Rád vár: kiosztás után Márknál is van, a két szám együtt a régi, a „Másnál vár” a másiké', m1.mine > 0 && a1.mine + m1.mine === a0.mine && a1.others === m1.mine && m1.others === a1.mine, JSON.stringify([a1, m1]));
       await page.screenshot({ path: `${SHOTS}/p19c-ma-masnal-var.png`, fullPage: true }).catch(() => null);
+      await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ov-others]');
+      const gapR = await page.evaluate(() => { const c = document.querySelector('[data-testid=ov-others]'), s = c.querySelector('[aria-hidden]'); return c.getBoundingClientRect().right - s.getBoundingClientRect().right; });
+      check('„Másnál vár” sor: a nyíl a kártya jobb szélén', gapR >= 0 && gapR < 24, String(gapR));
       await page.goto(BASE + '/ma'); await page.click('[data-testid=ov-others]'); await page.waitForSelector('[data-testid=kpi-list]:has([data-testid=row-owner])', { timeout: 10000 }).catch(() => null);
       const owners = await page.locator('[data-testid=row-owner]').allTextContents();
       check('„Másnál vár” lista: a szám = a sorok, mindegyiken ott a név', owners.length === a1.others && owners.every((x) => x.includes('Márk')) && Number(await page.textContent('[data-testid=kpi-list-count]')) === a1.others && await noOverflow(), JSON.stringify(owners));
