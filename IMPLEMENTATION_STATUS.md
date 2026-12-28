@@ -1709,3 +1709,5 @@ visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`). A `lead-c
 
 12. tétel: külön „Döntések” képernyő nem készül (Dani: „Igen” a tervre). A Ma oldal „Még rád vár” sorában (`src/lib/waiting.ts`): ütköző szabályok (csak admin dönthet; addig az érintett témában nincs önálló küldés)
 és spam-gyanús levelek (a „Minden egyéb” téma gazdájánál; a szám = a Levelek → Spam-ellenőrzés listája). Migráció nincs. Teszt: `tests/waiting-owners.test.ts`.
+
+A 126–130. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2e 990/990 (2026-12-28). Képernyőképek: `kepernyokepek-28/`.
