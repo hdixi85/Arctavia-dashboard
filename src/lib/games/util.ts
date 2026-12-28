@@ -73,7 +73,7 @@ export type GameScore = { score: number | null; coverage: number; confidence: 'm
 
 export function fiveParts(criteria: EvaluationAI['criteria'] | null, store: { reviews: number | null; pct: number | null } | null): GameScore {
   const parts: ScorePart[] = PARTS.map((p) => {
-    const cs = (criteria ?? []).filter((c) => (p.from as readonly string[]).includes(c.key) && c.score !== null && c.basis !== 'nincs_adat');
+    const cs = (criteria ?? []).filter((c) => (p.from as readonly string[]).includes(c.key) && Number.isFinite(c.score) && c.basis !== 'nincs_adat');
     if (!cs.length && p.key === 'build' && store?.reviews && store.pct !== null) {
       // csak bolti adat van (pl. felderített játék): az értékelések száma és aránya – kevés értékelés = gyenge bizonyíték
       const s = Math.round(Math.min(10, (store.pct / 10) * Math.min(1, store.reviews / 500)) * 10);
