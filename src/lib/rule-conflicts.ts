@@ -130,6 +130,9 @@ export async function openConflicts(): Promise<OpenConflict[]> {
     a: { id: r.a_id, text: r.a_text, scope: r.a_scope, version: r.a_version, quote: r.quote_a }, b: { id: r.b_id, text: r.b_text, scope: r.b_scope, version: r.b_version, quote: r.quote_b } }));
 }
 
+export const openConflictCount = async (): Promise<number> => (await q1<{ n: number }>(
+  `SELECT count(*)::int AS n FROM rule_conflicts c JOIN reply_rules ra ON ra.id = c.rule_a JOIN reply_rules rb ON rb.id = c.rule_b WHERE ${VALID_OPEN}`))!.n;
+
 /** Az önálló küldést megállító témák (az érvényes nyitott ütközésekből). */
 export async function conflictCategories(): Promise<Set<Category>> {
   const rows = await q<{ cats: string[] }>(`SELECT c.categories AS cats FROM rule_conflicts c JOIN reply_rules ra ON ra.id = c.rule_a JOIN reply_rules rb ON rb.id = c.rule_b WHERE ${VALID_OPEN}`);

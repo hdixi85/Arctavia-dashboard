@@ -11,6 +11,7 @@
  *  4) Visszapattanás (kézbesíthetetlen cím): a cím a kézbesíthetetlen címek közé kerül (oda több megkeresés nem megy – fejlesztő és creator sem), és az adminok értesítést kapnak.
  *  5) „Nem érdekel”: a megkeresés lekerül, a játék a felderítésben „Nem érdekel” lesz – NEM tiltólista, bármikor visszaállítható.
  */
+import { isBigStudio } from './studio-size';
 import { z } from 'zod';
 import { guardInventedFigures } from './ai/guard';
 import { audit } from './audit';
@@ -237,7 +238,9 @@ export async function ingestDevOutreach(items: z.infer<typeof Item>[], keyId: st
     const cc = await markCc('email', true);
     const status = to ? 'piszkozat' : 'nincs_cim';
     // 12 órás automatikus küldés (migráció 107): csak igazolt forrású címmel – kézzel megadott címnél / cím nélkül csak „Elküldöm” gombbal
-    const autoAt = to && auto.enabled ? new Date(Date.now() + DEV_AUTO_HOURS * 3_600_000) : null;
+    const big = await isBigStudio(r.game_id);   // túl nagy stúdiónak levél magától nem megy (Dani 2026-12-28)
+    if (big && to && !note) note = 'Túl nagy lehet nekünk ez a stúdió (becslés), ezért a levél magától nem megy ki – ha mégis írnál nekik, küldd el az „Elküldöm” gombbal.';
+    const autoAt = to && auto.enabled && !big ? new Date(Date.now() + DEV_AUTO_HOURS * 3_600_000) : null;
     const upd = await q(`UPDATE dev_outreach SET status = $2, subject = $3, body = $4, to_email = $5, email_source = $6, email_url = $7, email_quote = $8, cc = $9, note = $10,
         auto_send_at = $11, version = version + 1, updated_at = now() WHERE id = $1 AND status = 'chatre_var' RETURNING id`,
     [r.id, status, it.subject, ensureSig(it.body), to?.email ?? null, to?.source ?? '', to?.url ?? null, to?.quote ?? '', cc, note, autoAt]);
@@ -275,11 +278,11 @@ export async function devOutreachCounts(): Promise<{ waiting: number; writing: n
 }
 
 /** Állapot a felderítési kártyán (legutóbbi megkeresés játékonként). */
-export async function devOutreachByGame(gameIds: string[]): Promise<Map<string, { status: string; label: string; at: string | null }>> {
+export async function devOutreachByGame(gameIds: string[]): Promise<Map<string, { status: string; label: string; at: string | null; autoAt: string | null }>> {
   if (!gameIds.length) return new Map();
-  const rows = await q<{ game_id: string; status: string; at: string | null }>(`SELECT DISTINCT ON (game_id) game_id, status, coalesce(sent_at, updated_at) AS at FROM dev_outreach
+  const rows = await q<{ game_id: string; status: string; at: string | null; auto_at: string | null }>(`SELECT DISTINCT ON (game_id) game_id, status, auto_send_at AS auto_at, coalesce(sent_at, updated_at) AS at FROM dev_outreach
     WHERE game_id = ANY($1) AND status NOT IN ('elvetve', 'kihagyva') ORDER BY game_id, created_at DESC`, [gameIds]);
-  return new Map(rows.map((r) => [r.game_id, { status: r.status, label: DEV_STATUS_LABEL[r.status] ?? r.status, at: r.at }]));
+  return new Map(rows.map((r) => [r.game_id, { status: r.status, label: DEV_STATUS_LABEL[r.status] ?? r.status, at: r.at, autoAt: r.auto_at }]));
 }
 
 /** Átírás (szöveg és / vagy cím). Minden módosítás új verzió – az „Elküldöm” mindig a látott verzióra vonatkozik. */
@@ -406,6 +409,7 @@ export async function devOutreachAutoTick(now = new Date()): Promise<{ queued: n
       : !g ? 'a játék már nincs meg'
       : g.dec !== 'erdekel' ? 'a játék már nem „Érdekel”'
       : g.threads > 0 ? 'közben levelezés indult a játékkal'
+      : (await isBigStudio(d.game_id)) ? 'túl nagy lehet nekünk ez a stúdió (becslés)'
       : (await addressProblem(d.to_email)) ?? firstLetterProblem(d.subject, d.body);
     if (why) {
       await q(`UPDATE dev_outreach SET auto_send_at = NULL, note = $2, updated_at = now() WHERE id = $1 AND status = 'piszkozat'`, [d.id, `Nem ment ki magától: ${why}. Nézd át, és küldd el kézzel, ha jó.`.slice(0, 400)]);
@@ -539,5 +543,8 @@ export async function detectDevOutreachEvents(): Promise<{ linked: number; repli
             AND NOT ${BOUNCE_SENDER_SQL()} AND NOT m.is_automated
           ORDER BY d2.id, m.sent_at) x
     WHERE d.id = x.id RETURNING d.id`);
+  // a válasz után a játék a Játékok fülön folytatódik – eddig „felderítve” maradt, és egyik alaplistában sem látszott (2026-12-28)
+  await q(`UPDATE games g SET stage = 'uj_megkereses', updated_at = now() WHERE g.stage = 'felderitve' AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
+    AND EXISTS (SELECT 1 FROM dev_outreach d WHERE d.game_id = g.id AND d.status = 'valaszolt')`);
   return { linked: linked.length, replied: replied.length, bounced };
 }

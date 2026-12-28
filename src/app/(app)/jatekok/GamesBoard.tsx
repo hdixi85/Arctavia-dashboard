@@ -16,9 +16,9 @@ type Merge = { id: string; a_id: string; a_name: string; b_id: string; b_name: s
 /** A Játékok fülön elöl látszó kártyák száma (Dani 2026-12-17: „a 10 legjobb játék legyen megjelenítve, utána legördülő megnyomásával jöjjön a többi”). */
 export const TOP_N = 10;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
-type Counts = { atment: number; elemzes: number; erdekel: number; nem_erdekel: number; kizart: number };
+type Counts = { atment: number; elemzes: number; erdekel: number; nem_erdekel: number; nagy: number; kizart: number };
 type Excl = { source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string };
-const SCOUT_F: [string, string][] = [['atment', 'Átment a szűrőn'], ['elemzes', 'Még elemzés alatt'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
+const SCOUT_F: [string, string][] = [['atment', 'Átment a szűrőn'], ['elemzes', 'Még elemzés alatt'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['nagy', 'Túl nagy stúdió'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
 /** állapot-szűrő (Dani 2026-12-20): hamarosan / megjelent 90 napon belül / Early Access / valószínűleg kiadó nélkül */
 const WATCH_F: [string, string][] = [['', 'Mind'], ['hamarosan', 'Hamarosan'], ['megjelent', 'Megjelent (90 nap)'], ['early_access', 'Early Access'], ['nincs_kiado', 'Valószínűleg nincs kiadója']];
 const REASON: Record<string, string> = { csak_pc: 'csak PC-s VR', nem_jatek: '2D app / eszköz', mod: 'mod / port', nincs_quest: 'nincs Quest-változat' };
@@ -76,13 +76,14 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
       {msg && <div className="card small" role="status" data-testid="games-msg">{msg}</div>}
       {scoutView && <>
         <details className="infobox" data-testid="scout-intro"><summary>Mi ez a lista?</summary><div className="tiny muted" style={{ marginTop: 6 }}>
-          Potenciális VR-játékok, amelyekkel még nem levelezünk: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
+          Források: Meta Quest (hamarosan megjelenők), SideQuest (minden), Steam (hamarosan megjelenők, ha Questen is megvannak),
           az elmúlt 90 napban megjelent és az Early Access VR-játékok (Steamen vagy Questen – ehhez nem kell Quest-változat; a kiadójukat az app megnézi),
           YouTube (új trailerek, devlogok), Reddit és TikTok (webkereséssel). A YouTube / Reddit / TikTok Quest nélküli (pl. csak PC-s) VR-játéka is megjelenik, „Quest-változat nem említve” jelöléssel;
           a boltokból (Meta / SideQuest / Steam) a Quest nélküli játék, valamint a 2D app, eszköz és mod nem kerül be (lásd „Kizárva”).
           A kártya pontja a <b>Projekt-pont</b> (100-ból, külön a Publisher Score-tól): csak mért és nyilvános adatból, a hiányzó adat 0 pont; a legjobb elöl.
           <b>Alapból csak az látszik, ami átment az első szűrésen</b> (ugyanaz a szabály, mint a levélben kapott játékoknál); a többi a „Még elemzés alatt” részben van, onnan is lehet dönteni. A keresés mindenben keres.
-          Ez csak ajánlás: a döntés a tiétek. Érdekel / Nem érdekel bármikor módosítható, és egyik sem ír vagy küld levelet.
+          Ez csak ajánlás: a döntés a tiétek. <b>Érdekel:</b> {isAdmin ? 'a Claude megírja a megkereső levelet; te átnézed és elküldöd (ha be van kapcsolva az automatikus küldés, 12 óra után magától kimegy).' : 'elmentjük; a megkereső levelet az admin indítja.'} <b>Nem érdekel:</b> lekerül a listáról, levél nem készül. Amíg a levél nem ment ki, mindkettő módosítható.
+          <b>Túl nagy stúdió:</b> becslés alapján túl nagy nekünk (a határ a Beállításokban állítható); levél magától nem megy nekik, de megkeresheted őket.
         </div></details>
         <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
           {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'atment' && !sp.q ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>

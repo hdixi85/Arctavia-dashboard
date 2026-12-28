@@ -22,10 +22,13 @@ export async function threadProof(threadId: string): Promise<Proof> {
   return proofOf(video, builds.has(threadId));
 }
 
+/** Van-e videója egy talált játéknak: a bolti adatban, a külön lekért Steam-trailerként vagy videólinkként. */
+export const gameHasVideo = (g: { store_check: StoreCheck | null; trailer: GameTrailer | null; links: string[] | null }): boolean =>
+  threadMedia(g.store_check, []).videos.length > 0 || !!storeTrailer(g.trailer) || (g.links ?? []).some((u) => !!videoFromUrl(u));
+
 /** Levelezés nélküli (talált) játék: build nem jöhetett, ezért a bolti trailer vagy a videólink számít. */
 export async function gameProof(gameId: string): Promise<Proof> {
   const r = await q1<{ store_check: StoreCheck | null; trailer: GameTrailer | null; links: string[] | null }>(`SELECT g.store_check, g.trailer,
       (SELECT array_agg(l.url) FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer') AS links FROM games g WHERE g.id = $1`, [gameId]);
-  if (!r) return 'nincs';
-  return proofOf(threadMedia(r.store_check, []).videos.length > 0 || !!storeTrailer(r.trailer) || (r.links ?? []).some((u) => !!videoFromUrl(u)), false);
+  return proofOf(!!r && gameHasVideo(r), false);
 }

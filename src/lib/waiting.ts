@@ -2,20 +2,27 @@ import { q, q1 } from './db';
 import { devOutreachCounts } from './dev-outreach';
 import { qaScore, type DimKey } from './qa-dims';
 import { TODO_STATUS } from './outreach-goals';
+import { openConflictCount } from './rule-conflicts';
+import { spamTodoCount } from './spam';
 import { waitingOwners } from './waiting-owners';
 import { isMine, type Viewer } from './waiting-topics';
 
-/** „Még rád vár” sor a Ma oldalon (Dani 2026-12-27: „Mehet mind a 6”): ami eddig csak a harangból derült ki. A szám = a megnyíló lista. Admin / Csapattag; a fejlesztő-megkeresés csak admin. */
-export type WaitingItem = { key: 'fejlesztok' | 'creatorok' | 'tesztre'; n: number; text: string; href: string };
+/** „Még rád vár” sor a Ma oldalon (Dani 2026-12-27: „Mehet mind a 6”): ami eddig csak a harangból derült ki. A szám = a megnyíló lista. Admin / Csapattag; a fejlesztő-megkeresés csak admin.
+ *  Szabály-ütközés (dönteni csak admin tud; addig az érintett témában nincs önálló küldés) és spam-gyanú: Dani 2026-12-28 – külön „Döntések” képernyő helyett itt. */
+export type WaitingItem = { key: 'utkozes' | 'spam' | 'fejlesztok' | 'creatorok' | 'tesztre'; n: number; text: string; href: string };
 export async function waitingItems(u: Viewer): Promise<WaitingItem[]> {
   if (u.role !== 'admin' && u.role !== 'csapattag') return [];
-  const [owners, dev, r] = await Promise.all([
+  const [owners, conflicts, spam, dev, r] = await Promise.all([
     waitingOwners(),
+    u.role === 'admin' ? openConflictCount() : 0,
+    spamTodoCount(),
     u.role === 'admin' ? devOutreachCounts() : null,
     q1<{ creators: number; sugg: number }>(`SELECT (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1))::int AS creators,
       (SELECT count(*) FROM qa_suggestions WHERE status = 'nyitott')::int AS sugg`, [TODO_STATUS]),
   ]);
   return ([
+    { key: 'utkozes', n: conflicts, text: 'ütköző szabály – addig a témában nincs önálló küldés', href: '/levelek/szabalyok' },
+    { key: 'spam', n: isMine('egyeb', u, owners) ? spam : 0, text: 'spam-gyanús levél: valódi vagy spam?', href: '/levelek?f=spam' },
     { key: 'fejlesztok', n: dev?.waiting ?? 0, text: 'levél fejlesztőnek', href: '/jatekok/megkeresesek' },
     { key: 'creatorok', n: isMine('creator', u, owners) ? r?.creators ?? 0 : 0, text: 'levél creatornak', href: '/kreatorok/megkeresesek?s=teendo' },
     { key: 'tesztre', n: isMine('teszt', u, owners) ? r?.sugg ?? 0 : 0, text: 'játék tesztre javasolva', href: '/teszteles#javasolt' },

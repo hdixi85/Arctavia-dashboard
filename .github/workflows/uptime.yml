@@ -1,0 +1,28 @@
+# Él-e az oldal és a háttérfeldolgozó? 2 óránként néz rá kívülről, akkor is, ha az egész Render áll. Csak a main ágról fut.
+name: Az oldal figyelése
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: oldal-figyeles
+permissions:
+  contents: read
+  issues: write
+jobs:
+  figyeles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "⚠ Az Arctavia Desk nem működik rendesen"
+    steps:
+      - uses: actions/checkout@v6
+      - id: check
+        run: node .github/scripts/health-check.mjs uptime
+      - if: failure() && steps.check.outcome == 'failure'
+        env:
+          TEXT: ${{ steps.check.outputs.text }}
+        run: .github/scripts/alert.sh open "$TITLE" "$TEXT Teendő - a Renderben nézd meg az arctavia-desk és az arctavia-desk-worker állapotát."
+      - if: success()
+        run: .github/scripts/alert.sh close "$TITLE"

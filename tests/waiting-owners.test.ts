@@ -94,6 +94,30 @@ describe('Rád vár', () => {
   });
 });
 
+describe('„Még rád vár”: szabály-ütközés és spam (Dani 2026-12-28: külön „Döntések” képernyő helyett)', () => {
+  it('a spam-gyanú száma a Spam-ellenőrzés listája, a „Minden egyéb” gazdájánál; eldöntve eltűnik', async () => {
+    await q(`DELETE FROM spam_candidates`); await q(`UPDATE mail_threads SET spam_verdict = NULL`);
+    const spam = async (u: Viewer) => (await waitingItems(u)).find((x) => x.key === 'spam');
+    expect(await spam(dani)).toBeUndefined();
+    await q(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, legit, reason) VALUES ('demo','sp1','a@kitalalt.example','A','x','x',true,'valódi'), ('demo','sp2','b@kitalalt.example','B','x','x',NULL,'a Claude még nézi')`);
+    await q(`UPDATE mail_threads SET spam_verdict = 'ketes', spam_reason = 'teszt', spam_decided = NULL WHERE id = (SELECT id FROM mail_threads WHERE category = 'normal' AND hidden_at IS NULL LIMIT 1)`);
+    expect(await spam(dani)).toMatchObject({ n: 2, href: '/levelek?f=spam' }); expect(await spam(kata)).toBeUndefined();
+    await setWaitingOwners({ egyeb: kata.id }, dani.id);
+    expect(await spam(dani)).toBeUndefined(); expect((await spam(kata))?.n).toBe(2);
+    await q(`UPDATE spam_candidates SET status = 'spam'`); await q(`UPDATE mail_threads SET spam_decided = 'nem_spam'`);
+    expect(await spam(kata)).toBeUndefined();
+  });
+  it('a nyitott szabály-ütközés csak adminnál; ha a szabály változott, már nem vár', async () => {
+    const rule = async (t: string) => (await q1<{ id: string; version: number }>(`INSERT INTO reply_rules (kind, text, status, approved_by) VALUES ('vallalati', $1, 'aktiv', $2) RETURNING id, version`, [t, dani.id]))!;
+    const a = await rule('Always ask for the Steam link.'), b = await rule('Never ask for a store link.');
+    await q(`INSERT INTO rule_conflicts (rule_a, rule_b, version_a, version_b, quote_a, quote_b, explanation, categories, source) VALUES ($1,$2,$3,$4,'x','y','ellentmond','{}','ellenorzes')`, [a.id, b.id, a.version, b.version]);
+    const n = async (u: Viewer) => (await waitingItems(u)).find((x) => x.key === 'utkozes')?.n;
+    expect(await n(dani)).toBe(1); expect(await n(kata)).toBeUndefined();
+    await q(`UPDATE reply_rules SET version = version + 1 WHERE id = $1`, [a.id]);
+    expect(await n(dani)).toBeUndefined();
+  });
+});
+
 describe('beállítás', () => {
   it('csak admin; csak aktív Admin / Csapattag kaphat témát; részleges mentés; eltávolított embertől visszakerül az adminhoz', async () => {
     expect(apiDenied({ role: 'csapattag' }, 'PUT', '/api/settings/waiting-owners')).toBeTruthy();

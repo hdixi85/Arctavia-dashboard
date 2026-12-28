@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { TopBar } from '@/components/TopBar';
 import { projectTabs, projectSubs } from '@/components/HubTabs';
+import { FlowNote } from '@/components/FlowNote';
 import { LinkReviewList } from '@/components/LinkReviewList';
 import { requirePageUser } from '@/lib/auth';
 import { topicSuggestions } from '@/lib/topics';
@@ -19,6 +20,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   return (
     <>
       <TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={projectSubs('asztalon', { futo: counts.futo, asztalon: counts.asztalon, temak: sugg.length })}><NewProjectButton kind="asztalon" /></TopBar>
+      <FlowNote at="projektek" />
       <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/asztalon?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_asztalon ? ` (${counts.kuka_asztalon})` : ''}</Link>)}

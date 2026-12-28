@@ -45,7 +45,7 @@ function Row({ d }: { d: DevOutreach }) {
   const retry = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'retry', toEmail: retryTo.trim() }), 'Új piszkozat készült erre a címre – küldeni az „Elküldöm” gombbal kell.');
   const [label, cls] = LABEL[d.status] ?? [d.status, 'b-muted'];
   return (
-    <div className="card stack small" style={{ gap: 6 }} data-testid="devout-row" data-status={d.status}>
+    <div id={`m-${d.game_id}`} className="card stack small" style={{ gap: 6, scrollMarginTop: 60 }} data-testid="devout-row" data-status={d.status}>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <b data-testid="devout-game">{d.game_name}</b>{d.developer ? <span className="muted tiny">· {d.developer}</span> : null}
         <span className={`badge ${cls}`} data-testid="devout-status">{label}</span>

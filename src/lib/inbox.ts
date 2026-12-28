@@ -1,3 +1,4 @@
+import { runningVersion } from './health';
 import { isInternalOut } from './internal-out';
 import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
@@ -168,7 +169,10 @@ export async function syncInbox(opts: { sinceDays?: number } = {}): Promise<Sync
 }
 
 /** A háttérfolyamat életjele (a worker minden szinkron-ütemnél beírja). */
-export async function workerHeartbeat() { await setSettingValue('worker.heartbeat', new Date().toISOString()); }
+export async function workerHeartbeat() {
+  await setSettingValue('worker.heartbeat', new Date().toISOString());
+  await setSettingValue('worker.version', runningVersion() ?? '');   // melyik változat fut (élesítés ellenőrzése, health.ts)
+}
 
 export type SyncStatus = { lastSync: string | null; lastError: { message: string; at: string } | null; heartbeat: string | null; limitedUntil: string | null; importing: boolean };
 /** A Ma oldal szinkron-jelzéséhez: mikor frissült utoljára a postafiókból, és ha nem, miért. */

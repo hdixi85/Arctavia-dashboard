@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FlowNote } from '@/components/FlowNote';
 import { TopBar } from '@/components/TopBar';
 import { projectTabs, projectSubs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
@@ -26,12 +27,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     const ids = sugg.flatMap((s) => s.thread_ids);
     const [media, games] = await Promise.all([mediaForThreads(ids), gameThreads(ids)]);
     const items = sugg.map(({ thread_ids, ...s }) => ({ ...s, media: thread_ids.map((id) => media.get(id)).find(Boolean) ?? null, game: thread_ids.some((id) => games.has(id)) }));
-    return (<><TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={subs}><NewProjectButton kind="futo" /></TopBar><TopicSuggestions items={JSON.parse(JSON.stringify(items))} /></>);
+    return (<><TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={subs}><NewProjectButton kind="futo" /></TopBar><FlowNote at="projektek" /><TopicSuggestions items={JSON.parse(JSON.stringify(items))} /></>);
   }
   const today = budapestDay(new Date());
   return (
     <>
       <TopBar title="Projektek" tabs={projectTabs(user, 'projektek')} subs={subs}><NewProjectButton kind="futo" /></TopBar>
+      <FlowNote at="projektek" />
       <LinkReviewList />
       <nav className="chips" aria-label="Szűrők">
         {CHIPS.map(([k, l]) => <Link key={k} className="chip" href={`/projektek?f=${k}`} aria-current={filter === k ? 'true' : undefined}>{l}{k === 'kuka' && counts.kuka_futo ? ` (${counts.kuka_futo})` : ''}</Link>)}

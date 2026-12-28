@@ -15,6 +15,9 @@ import type { StoreCheck } from './inbox';
 import { leadsForGames, type GameLead, LEAD_LABEL } from './project-leads';
 import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSettings } from './project-score';
 import { getProjSettings } from './project-score-db';
+import { studioLimit } from './studio-size';
+import { studioView, type StudioSize, type StudioView } from './studio-size-util';
+import { SCOUT_SENT_SQL } from './games';
 import { publisherLine, type PubCheck } from './release-watch-util';
 import { devOutreachByGame } from './dev-outreach';
 import { suggestedGames } from './qa-auto';
@@ -65,7 +68,9 @@ export type ScoutCard = {
   /** a játékot azonosító YouTube-videók / Reddit- és TikTok-találatok (projektkereső) */
   leads: (GameLead & { label: string; unverified: boolean })[];
   /** proaktív fejlesztő-megkeresés (2026-12-20): a legutóbbi megkeresés állapota (csak admin látja a gombot) */
-  outreach: { status: string; label: string; at: string | null } | null;
+  outreach: { status: string; label: string; at: string | null; autoAt: string | null } | null;
+  /** a stúdió becsült mérete (2026-12-28) – csak Admin / Csapattag; big: külön lista, levél magától nem megy */
+  studio: StudioView | null;
 };
 
 /**
@@ -111,7 +116,10 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   ]);
   const hist = await decisionHistory(games.filter((g) => g.scout_decision || g.store_check).map((g) => g.id));
   // projektkereső: a felderített (levelezés nélküli) játékok Projekt-pontjához a videók / találatok, a legutóbbi felderítési Publisher Score szempontjai és a beállítás
-  const scoutIds = games.filter((g) => !(g.threads > 0)).map((g) => g.id);
+  // a megkeresett, de még nem válaszoló fejlesztő játéka is a Kereső kártyája: ott csak a mi levelünk van
+  const sentOnly = new Set((await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.id = ANY($1) AND ${SCOUT_SENT_SQL}`, [ids])).map((r) => r.id));
+  const scoutIds = games.filter((g) => !(g.threads > 0) || sentOnly.has(g.id)).map((g) => g.id);
+  const limitUsd = await studioLimit();
   const [leads, psDims, projSettings] = await Promise.all([leadsForGames(scoutIds),
     scoutIds.length ? q<{ game_id: string; dims: Record<string, { rating?: number | null } | undefined> | null }>(`SELECT DISTINCT ON (game_id) game_id, dims FROM publisher_scores
       WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [scoutIds]) : Promise.resolve([]),
@@ -141,9 +149,10 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const decision = dec.get(g.id) ?? null;
     const main = media.find((m) => m.main)?.main ?? (own ? (e!.trailer!.store === 'steam' ? 'steam' as const : 'quest' as const) : null);
     const latest = ts[0];
-    const scoutBase = scoutCard(g, ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? [], leads.get(g.id) ?? [], dimsOf.get(g.id) ?? {}, projSettings);
+    const scoutBase = scoutCard(g, sentOnly.has(g.id) ? 0 : ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? [], leads.get(g.id) ?? [], dimsOf.get(g.id) ?? {}, projSettings);
     const out = devOut.get(g.id);
-    const scout = scoutBase ? { ...scoutBase, outreach: out ? { ...out, at: out.at ? fmtDate(out.at) : null } : null } : null;
+    const scout = scoutBase ? { ...scoutBase, outreach: out ? { ...out, at: out.at ? fmtDate(out.at) : null, autoAt: out.autoAt ? fmtDate(out.autoAt) : null } : null,
+      studio: mailView ? studioView(g.studio_size as StudioSize | null, limitUsd) : null } : null;
     const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
     return {
       id: g.id, name: g.name,
@@ -172,7 +181,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
 const SQ_URL = /sidequestvr\.com\/app\//i;
 /** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
 function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],
-  leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): Omit<ScoutCard, 'outreach'> | null {
+  leads: GameLead[] = [], dims: Record<string, { rating?: number | null } | undefined> = {}, settings?: ProjSettings): Omit<ScoutCard, 'outreach' | 'studio'> | null {
   // ugyanaz a kör, mint a SCOUT_BASE_SQL: Quest VR-játék, vagy a projektkereső Quest nélküli VR-játéka (Dani 2026-12-18)
   const scoutLike = g.platform_group === 'vr' && ['scout', 'kezi', 'csv'].includes(g.origin) && (g.platforms.includes('Quest') || !!g.release_watch || (g.origin === 'scout' && leads.length > 0));
   if (threads > 0 || (!scoutLike && !g.scout_decision)) return null;
@@ -200,7 +209,7 @@ function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, lin
   const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
-    points: ps?.scout ?? null, screen: scoutScreen(ps), potentialText: p?.potential ?? '',
+    points: ps?.scout ?? null, screen: scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,

@@ -849,14 +849,27 @@ function savedQuotes(x: unknown, out: string[] = []): string[] {
  * Felderített (levelezés nélküli) játék újraszámolása a chat mentett bemenetéből, Claude nélkül. A weboldalak szövegét nem mentjük, ezért a már igazolt idézetek
  * számítanak forrásnak; ha így is elveszne egy korábban ismert részpont, nem írjuk felül – azt a játékot a chat pontozza újra.
  */
-export async function rescoreGame(gameId: string, storeText: string, basisKey: string, reason: string) {
+/** A részpontos (4-es és 5-ös) szabállyal adott chat-bemenet ugyanazokat a kérdéseket válaszolja meg, mint a mostani – ami elavult benne, azt az app kérdezi le a boltból. */
+export const LEGACY_INPUT_VERSION = 4;
+/**
+ * `legacy` (Dani 2026-12-28, 5. tétel): a 6-osnál régebbi pont frissítése Claude nélkül – a hasonló játékok adata frissen a boltból jön (ez hiányzott belőlük).
+ * Csak akkor írjuk felül, ha így megvan a 3 hasonló játék; különben marad a Claude-nál, mert új hasonló játékokat csak ő tud keresni.
+ * Változott bolti adatnál is mehet, ha a Claude minden korábban igazolt idézete a mostani bolti adatban is szó szerint benne van.
+ */
+export async function rescoreGame(gameId: string, storeText: string, basisKey: string, reason: string, opts: { legacy?: boolean } = {}) {
   const last = await q1<LastScore & { id: string; basis_key: string; ai_input: unknown }>(
     `SELECT * FROM publisher_scores WHERE game_id = $1 AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1`, [gameId]);
-  if (!last?.ai_input || last.rubric_version < CHAT_INPUT_VERSION || last.basis_key !== basisKey) return { changed: false as const, why: 'chat' as const };
-  const it = ScoreItem.omit({ providerThreadId: true }).parse(last.ai_input);
+  if (!last?.ai_input || last.rubric_version < (opts.legacy ? LEGACY_INPUT_VERSION : CHAT_INPUT_VERSION)) return { changed: false as const, why: 'chat' as const };
+  const parsed = ScoreItem.omit({ providerThreadId: true }).safeParse(last.ai_input);
+  if (!parsed.success) { if (opts.legacy) return { changed: false as const, why: 'chat' as const }; throw parsed.error; }
+  const it = parsed.data;
+  if (last.basis_key !== basisKey) {
+    const verified = new Set(savedQuotes(last.dims)), used = savedQuotes([it.dims, it.subs]).filter((x) => verified.has(x));
+    if (!opts.legacy || !used.length || used.some((x) => !quoteFound(x, [storeText]))) return { changed: false as const, why: 'chat' as const };
+  }
   const ov = (last.overrides ?? {}) as Record<string, Dim['overridden'] & { rating: number }>;
-  const b = await buildScore({ gameId }, it, { store: [storeText, ...savedQuotes(last.dims)].filter(Boolean), mail: [] }, { peerMode: 'cache', overrides: ov });
-  if (!b) return { changed: false as const, why: 'chat' as const };
+  const b = await buildScore({ gameId }, it, { store: [storeText, ...savedQuotes(last.dims)].filter(Boolean), mail: [] }, { peerMode: opts.legacy ? 'normal' : 'cache', overrides: ov });
+  if (!b || (opts.legacy && (b.facts.peers?.used.length ?? 0) < MIN_PEERS)) return { changed: false as const, why: 'chat' as const };
   const known = (dims: Record<DimKey, Dim>) => new Set(DIMS.flatMap((d) => (dims[d.key]?.subs ?? []).filter((x) => x.rating !== null).map((x) => `${d.key}.${x.key}`)));
   const now = known(b.dims);
   if ([...known(last.dims)].some((k) => !now.has(k))) return { changed: false as const, why: 'chat' as const };

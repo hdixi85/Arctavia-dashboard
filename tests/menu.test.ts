@@ -16,10 +16,11 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
   it('admin: a jóváhagyott fülek, sorrendben', () => {
     const h = hubs(WHO.admin);
     expect(labels(h.ma)).toBe('Teendők|Feladatok|Csapat');
-    expect(labels(h.projektek)).toBe('Projektek|Játékok|Kereső|Tesztelés');
+    expect(labels(h.projektek)).toBe('Kereső|Játékok|Tesztelés|Projektek');
     expect(labels(h.marketing)).toBe('Creatorok|Heti csomag|Tartalmak|Social');
     expect(labels(projectSubs('futo', { futo: 3, asztalon: 0 }))).toBe('Futó · 3|Asztalon|Új témák');
-    expect(labels(gameSubs('osszes'))).toBe('Összes|Megjelenés után');
+    expect(labels(gameSubs(WHO.admin, 'osszes'))).toBe('Összes|Megjelenés után|Játékfigyelő');
+    expect(labels(gameSubs(WHO.olvaso, 'osszes'))).toBe('Összes|Megjelenés után');
     expect(labels(scoutSubs(WHO.admin, 'talalatok'))).toBe('Találatok|Fejlesztő-megkeresések');
     expect(labels(creatorSubs('lista'))).toBe('Lista|Keresés|Megkeresések|Sablonok');
     expect(labels(contentSubs('posztok'))).toBe('Kiment posztok|Számok');
@@ -47,7 +48,7 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
   });
 
   it('ahol fülsor van, ott nincs vissza nyíl; a belső oldalakon van', () => {
-    const all = [...Object.values(hubs(WHO.admin)).flat(), ...projectSubs('futo'), ...gameSubs('osszes'), ...scoutSubs(WHO.admin, 'talalatok'), ...creatorSubs('lista'), ...contentSubs('posztok')];
+    const all = [...Object.values(hubs(WHO.admin)).flat(), ...projectSubs('futo'), ...gameSubs(WHO.admin, 'osszes'), ...scoutSubs(WHO.admin, 'talalatok'), ...creatorSubs('lista'), ...contentSubs('posztok')];
     for (const t of all) expect(parentOf(t.href.split('?')[0]), t.href).toBeNull();
     expect(parentOf('/asztalon/abc')).toBe('/asztalon');
     expect(parentOf('/kampanyok')).toBe('/marketing');

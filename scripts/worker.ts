@@ -30,10 +30,12 @@ import { scanYoutubeProjects } from '../src/lib/project-leads';
 import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
-import { rescoreScoutDue } from '../src/lib/scout-vr';
+import { checkStudioSizes } from '../src/lib/studio-size';
+import { rescoreScoutDue, upgradeOldScoutScores } from '../src/lib/scout-vr';
 import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
 import { requestWeeklyDue } from '../src/lib/games/review-analysis';
+import { gameWatchTick } from '../src/lib/game-watch';
 import { runQaReminders } from '../src/lib/qa';
 import { autoAssignTick, scanQaSuggestions } from '../src/lib/qa-auto';
 import { executeDueKeys, proposeKeys } from '../src/lib/qa-key-auto';
@@ -54,6 +56,7 @@ import { autoSendTick } from '../src/lib/autonomy';
 import { voiceSendTick } from '../src/lib/voice/actions';
 import { leadChoiceTick } from '../src/lib/lead-choice';
 import { recoverStuckJobs } from '../src/lib/send';
+import { watchWeb } from '../src/lib/web-watch';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
 import { detectDevOutreachEvents, devOutreachAutoTick, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
@@ -132,6 +135,11 @@ async function tick() {
     if (r.checked || r.blocked) console.log(new Date().toISOString(), 'Kiadó-ellenőrzés:', JSON.stringify(r));
   } catch (e) { jobError('kiadó-ellenőrzés hiba', e); }
   try {
+    // a talált játékok stúdiójának becsült mérete (Dani 2026-12-28): 5 percenként legfeljebb 2 stúdió, 30 naponta újra (vrdb.app + a Steam nyilvános keresője)
+    const r = await checkStudioSizes(2);
+    if (r.checked || r.failed || r.blocked) console.log(new Date().toISOString(), 'stúdióméret:', JSON.stringify(r));
+  } catch (e) { jobError('stúdióméret hiba', e); }
+  try {
     // Projektkereső (Dani 2026-12-17): YouTube-videók naponta egyszer (hivatalos API, csak ha az admin bekapcsolta; a napi keresési keretből legfeljebb 20)
     const r = await scanYoutubeProjects();
     if (r.ran) console.log(new Date().toISOString(), 'Projektkereső (YouTube):', r.note);
@@ -160,6 +168,11 @@ async function tick() {
     if (own || n) console.log(new Date().toISOString(), 'Publisher Score:', JSON.stringify({ ownStore: own, rescored: n }));
   } catch (e) { jobError('Publisher Score újraszámolás hiba', e); }
   try {
+    // talált játékok régi pontjainak frissítése Claude nélkül (Dani 2026-12-28): körönként 3, a Steam terhelését kímélve
+    const up = await upgradeOldScoutScores(3);
+    if (up.upgraded || up.toClaude) console.log(new Date().toISOString(), 'talált játékok régi pontjai:', JSON.stringify(up));
+  } catch (e) { jobError('régi pontok frissítése hiba', e); }
+  try {
     // Végső kapu – 3. rész (Dani 2026-12-21): döntési javaslat (USD, 30 000 USD ±10%), értesítés; 24 óra után magától csak „Nem kell” / „További adat”,
     // és csak ha nincs „te döntesz” ok (Kell, prémium, határon, ismeretlen profit, szerződés / NDA / pénz). Levelet nem küld.
     const p = await refreshProposals(30);
@@ -182,6 +195,11 @@ async function tick() {
     const n = await fillGameTrailers(3);
     if (n) console.log(new Date().toISOString(), 'játék-trailer:', n);
   } catch (e) { jobError('játék-trailer hiba', e); }
+  try {
+    // Játékfigyelő (Dani 2026-12-28): figyelt saját játékok felvétele, heti bolti adat, YouTube-említések (csak kulccsal); a webes keresést a chat végzi
+    const w = await gameWatchTick();
+    if (w.added || w.stores || w.videos) console.log(new Date().toISOString(), 'játékfigyelő:', JSON.stringify(w));
+  } catch (e) { jobError('játékfigyelő hiba', e); }
   try {
     // Versenytársak szöveges elemzése (7.1): hetente egy minta-gyűjtés játékonként; az elemzést a chat végzi (az app nem hív AI-t)
     const n = await requestWeeklyDue(2);
@@ -447,6 +465,11 @@ setInterval(jobTick, 5 * 60_000);
 setInterval(every('Háttérfeladat-figyelés', async () => {
   const r = await checkJobAlerts();
   if (r.notified || r.cleared) console.log(new Date().toISOString(), 'háttérfeladat-figyelés:', JSON.stringify(r));
+}), 5 * 60_000);
+// az oldal figyelése a másik gépről: két hibás ellenőrzés után az adminok értesítést kapnak (Dani 2026-12-28)
+setInterval(every('Weboldal figyelése', async () => {
+  const r = await watchWeb();
+  if (r !== 'rendben' && r !== 'nincs_cim') console.log(new Date().toISOString(), 'weboldal figyelése:', r);
 }), 5 * 60_000);
 setInterval(jobReminders, 60_000);
 setInterval(every('Creator-megkeresések küldési sora', outreach), 30_000);

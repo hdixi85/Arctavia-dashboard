@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
+import { OutreachSteps } from '@/components/OutreachSteps';
 import { SwipeDecide, useSwipeDecide } from '@/components/SwipeDecide';
 import { api } from '@/components/api';
 import { screenName, stageText } from '@/lib/ps-subs';
@@ -16,6 +17,8 @@ const PRE = { atment: { t: 'átment', cls: 'b-ok' }, adat_kell: { t: 'adat kell'
 const TONE = { ok: 'b-ok', warn: 'b-warn', bad: 'b-bad', muted: 'b-muted' } as const;
 const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
 
+/** A már kiment megkeresésnél a döntés nem módosítható (a szerver is ezt nézi). */
+const SENT = ['elkuldve', 'visszapattant'];
 const DEC = { erdekel: 'Érdekel', nem_erdekel: 'Nem érdekel' } as const;
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'forrás'; } };
 const fmtN = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -46,7 +49,7 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
     setBusy(false);
     if (!r.ok) { setMsg((r.data as { error?: string })?.error ?? 'Nem sikerült.'); return; }
     const run = (r.data as { run?: string | null })?.run;
-    setMsg(`Kérve: a Claude megírja az első levelet${run ? ` (${run})` : ''}. A Fejlesztő-megkeresések között látod: ott küldöd el, vagy – ha az be van kapcsolva – 12 óra után magától kimegy.`);
+    setMsg(run ? `Kérve (${run}).` : 'Kérve.');
     router.refresh();
   };
   const pr = s.project;
@@ -78,6 +81,11 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
       <div className="tiny" data-testid="scout-dev">
         <b>Fejlesztő:</b> {s.devLine}{s.devType !== 'studio' && s.devName ? ` – ${s.devName}` : ''}{s.typeEvidence && <Src f={s.typeEvidence} />}
       </div>
+      {s.studio && <div className={`tiny ${s.studio.big ? 'b-warn' : ''}`} data-testid="scout-studio" data-big={s.studio.big}><b>Stúdió mérete:</b> {s.studio.text}
+        {s.studio.sources.map((x) => <span key={x.url}> · <a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer">{x.label}</a></span>)}
+        {s.studio.big && <div>Levél magától nem megy nekik.</div>}
+        {s.studio.details.length > 0 && <details data-testid="scout-studio-details"><summary>Miből számoltuk?</summary><ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{s.studio.details.map((d) => <li key={d}>{d}</li>)}</ul>
+          <div className="muted">Nyilvános értékelésszám × eladás/értékelés szorzó × ár. Nagyságrend, nem tényadat: az akciók, a bolti jutalék és az adó nincs benne.</div></details>}</div>}
       <div className="tiny" data-testid="scout-publisher"><b>Kiadó:</b> {s.publisher || <span className="muted">nincs adat</span>}{s.publisher ? <span className="muted"> (bolti adat)</span> : null}</div>
       {s.pubCheck && <div className={`tiny ${s.pubCheck.warn ? 'b-warn' : ''}`} data-testid="scout-pubcheck">{s.pubCheck.text}
         {s.pubCheck.url && <> <a className="lnk" href={s.pubCheck.url} target="_blank" rel="noopener noreferrer">(Steam-keresés)</a></>}</div>}
@@ -103,7 +111,7 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
         </details>
       ) : !s.researched ? <div className="tiny muted">A stúdiónak a chat a pontozáskor néz utána.</div> : null}
       <div className="tiny" data-testid="scout-decision"><b>Döntés:</b> {s.decision ? <span className={`badge ${s.decision === 'erdekel' ? 'b-ok' : 'b-muted'}`}>{DEC[s.decision]}</span> : <span className="muted">még nincs</span>}{s.decidedAt ? <span className="muted"> ({s.decidedAt})</span> : null}</div>
-      {(canDecide || (canOutreach && s.decision === 'erdekel' && !s.outreach)) && (
+      {((canDecide && !SENT.includes(s.outreach?.status ?? '')) || (canOutreach && s.decision === 'erdekel' && !s.outreach)) && (
         <div className="p-actions" style={{ flexWrap: 'wrap', rowGap: 0 }}>
           {canDecide && s.decision !== 'erdekel' && <button type="button" className="cta" disabled={busy} onClick={() => decide('erdekel')} aria-pressed={false} data-testid="scout-yes">Érdekel</button>}
           {canOutreach && s.decision === 'erdekel' && !s.outreach && (
@@ -113,9 +121,8 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
           {canDecide && s.decision && <button type="button" className="pbtn" disabled={busy} onClick={() => decide(null)} data-testid="scout-reset">Visszavonás</button>}
         </div>
       )}
-      {canOutreach && s.outreach && (
-        <div className="tiny" data-testid="dev-outreach-state"><b>Megkeresés:</b> {s.outreach.label}{s.outreach.at ? <span className="muted"> ({s.outreach.at})</span> : null}
-          {' '}· <Link className="lnk" href="/jatekok/megkeresesek">Fejlesztő-megkeresések</Link></div>
+      {canDecide && s.outreach && (
+        <div data-testid="dev-outreach-state"><OutreachSteps gameId={gameId} status={s.outreach.status} autoAt={s.outreach.autoAt} link={canOutreach} /></div>
       )}
       {msg && <div className="tiny" role="status" data-testid="scout-msg">{msg}</div>}
     </div>
@@ -193,10 +200,11 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
                   <b>Levélváltás:</b> {g.mail.messages} levél (tőlük {g.mail.inbound}, tőlünk {g.mail.outbound}){g.mail.threads > 1 ? `, ${g.mail.threads} levelezésben` : ''}{g.mail.lastAt ? ` · utolsó: ${g.mail.lastAt}` : ''}
                 </div>
               )}
-              <div className="p-line" data-testid="game-card-where">
+              {/* a megkeresésnél a lépéssor mondja meg, hol tartunk (a „még nem kerestük” ott már nem igaz) */}
+              {!(canDecide && g.scout?.outreach) && <div className="p-line" data-testid="game-card-where">
                 <b>Hol tartunk:</b> {g.stageLabel}{g.ballLabel && g.ballLabel !== '—' ? ` · ${g.ballLabel}` : ''}
                 {g.nextStep ? ` · Következő lépés: ${g.nextStep}` : g.mail?.waitingFor ? ` · Mire várunk: ${g.mail.waitingFor}` : ''}
-              </div>
+              </div>}
               {!g.scout && canDecide && <Link className="lnk small" href={`/teszteles?game=${g.id}`} data-testid="game-card-test">🧪 Kiadom tesztelésre ›</Link>}
               {!g.scout && <div className="p-line" data-testid="game-card-verdict"><b>Menjünk tovább?</b> <span className={`gverdict ${TONE[g.verdict.tone]}`}>{g.verdict.text}</span></div>}
             </div>
