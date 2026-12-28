@@ -62,7 +62,7 @@ export async function chatThreadActions(input: z.input<typeof ThreadActionsIn>, 
   return { results, spamFolder: spamResults, markedRead };
 }
 
-async function adminOwner(keyId: string) {
+export async function adminOwner(keyId: string) {
   const owner = await q1<{ id: string; role: string }>(`SELECT u.id, u.role FROM ingest_keys k JOIN users u ON u.id = k.created_by WHERE k.id = $1 AND u.active`, [keyId]);
   if (!owner || owner.role !== 'admin') throw new ConflictError('NOT_ADMIN', 'Ezt csak admin kulcsával lehet (Dani utasítására).');
   return owner;

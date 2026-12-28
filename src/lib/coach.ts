@@ -212,7 +212,9 @@ async function applyCoachDraft(r: { id: string; thread_id: string | null; target
       if (d.expectVersion !== cur.version) return { ok: false, reason: `A tervezetet közben módosították (most ${cur.version}. verzió) – kérd le újra.` };
       const v = cur.version + 1;
       // a címzett nem változik (a chat nem adhat hozzá címzettet); kézi szerkesztésként védett, a következő összefoglaló nem írja felül
-      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, edited = true, ai_fallback = false, updated_at = now() WHERE id = $1`,
+      await c.query(`UPDATE drafts SET body = $2, lang = $3, summary = $4, version = $5, tags = $6, edited = true, ai_fallback = false, updated_at = now(),
+          -- a Claude a legutolsó bejövő levelet is látta: a tervezet mostantól arra válaszol (2026-12-28)
+          reply_to_message_id = CASE WHEN source = 'utankovetes' THEN reply_to_message_id ELSE coalesce((SELECT last_inbound_id FROM mail_threads WHERE id = drafts.thread_id), reply_to_message_id) END WHERE id = $1`,
         [cur.id, guarded, d.lang, d.summary, v, draftTags(guarded)]);
       await c.query(`INSERT INTO draft_versions (draft_id, version, body, to_addrs, cc_addrs, reply_all, source, coach_request_id, summary) VALUES ($1,$2,$3,$4,$5,$6,'coach',$7,$8)`,
         [cur.id, v, guarded, cur.to_addrs, cur.cc_addrs, cur.reply_all, r.id, d.summary]);

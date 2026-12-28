@@ -4026,7 +4026,9 @@ try {
       const dg = await one(`INSERT INTO games (name, norm_name, origin, stage) VALUES ('E2E Labda Zóna', 'e2e labda zona', 'kezi', 'aktiv_egyuttmukodes') RETURNING id`);
       const dt = await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id, state) VALUES ('demo', 'e2e-qd', 'Labda Zóna – Quest build', $1, 'megvalaszolva') RETURNING id`, [dg.id]);
       const dm = await one(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at) VALUES ($1, 'e2e-qd-1', 'in', 'mira@studio.example', 'Mira', '{info@arctavia.games}', 'Labda Zóna – Quest build', 'Hi, have you had a chance to try our build?', now() - interval '1 day') RETURNING id`, [dt.id]);
-      await one(`UPDATE mail_threads SET last_message_id = $2, last_inbound_id = $2, last_message_at = now() - interval '1 day' WHERE id = $1 RETURNING 1`, [dt.id, dm.id]);
+      // Dani 2026-12-28: a levelezés vége a MI régebbi levelünk („még nézzük”) – a teszt utáni levélnek ekkor is ki kell mennie
+      const dout = await one(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at, created_at) VALUES ($1, 'e2e-qd-2', 'out', 'info@arctavia.games', 'Arctavia', '{mira@studio.example}', 'Re: Labda Zóna – Quest build', 'Hi Mira, we are still reviewing the game.', now() - interval '20 hours', now() - interval '20 hours') RETURNING id`, [dt.id]);
+      await one(`UPDATE mail_threads SET last_message_id = $3, last_inbound_id = $2, last_message_at = now() - interval '20 hours', participants = '{mira@studio.example}' WHERE id = $1 RETURNING 1`, [dt.id, dm.id, dout.id]);
       const da = await one(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on, submitted_at) SELECT $1, id, id, 'submitted', current_date, now() FROM users WHERE email = 'dani@arctavia.games' RETURNING id, tester_id`, [dg.id]);
       await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
         VALUES ($1, $2, $3, 0,0,0,0,0,0,0, '', 'A menü lassú.', 'Az első pályán a labda beleragad a falba, és a játék lefagy.', '', 'Így nem lehetett játszani vele.', 'Quest 3', 10, '1.0', current_date, true, true) RETURNING 1`, [da.id, dg.id, da.tester_id]);
@@ -4048,6 +4050,13 @@ try {
       const seen = await page.evaluate(() => [...document.querySelectorAll('textarea')].some((x) => x.value.includes('gets stuck in the wall'))), fits = await noOverflow();
       check('kész levél: a gomb a levélhez visz, ott a szöveg átnézhető', seen && fits, `szöveg: ${seen}, kilógás nélkül: ${fits}`);
       await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/130-level.png` });
+      await page.locator('button:has-text("Elküldöm")').first().click(); await page.waitForSelector('[data-testid=confirm-send]', { timeout: 10000 }).catch(() => null);
+      const sheet = (await page.textContent('.sheet').catch(() => '')) ?? '', can = await page.isEnabled('[data-testid=confirm-send]').catch(() => false);
+      await page.screenshot({ path: `${SHOTS}/130-kuldes.png` });
+      check('teszt utáni levél: a saját régebbi levelünk nem „új levél”, a küldés gomb él', can && !sheet.includes('új levél'), sheet.slice(0, 200));
+      if (can) { await page.click('[data-testid=confirm-send]'); await page.waitForURL((u) => !u.pathname.includes(dt.id), { timeout: 15000 }).catch(() => null); }
+      const gone = await one(`SELECT (SELECT status FROM drafts WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1) AS d, (SELECT count(*)::int FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 AND j.status = 'elkuldve') AS n`, [dt.id]);
+      check('teszt utáni levél: egyszer, tényleg kiment', gone.d === 'elkuldve' && gone.n === 1, JSON.stringify(gone));
       await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
     }
     const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);
@@ -4075,7 +4084,7 @@ try {
     await mid('[data-testid=next-step-inline]'); await page.screenshot({ path: `${SHOTS}/ux-3-asztalra.png` });
     await page.click('[data-testid=next-go-inline]'); await page.waitForSelector('[data-testid=next-step][data-step=asztalon]', { timeout: 10000 }).catch(() => null);
     const up = await one(`SELECT p.id, p.kind FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [th.id]);
-    check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);
+    check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out' AND subject NOT LIKE '%Labda Zóna%'`)).n === outP);
     await one(`DELETE FROM lead_choices WHERE thread_id = $1 RETURNING 1`, [th.id]);
     await one(`UPDATE mail_threads SET game_id = $2, project_id = $3 WHERE id = $1 RETURNING 1`, [th.id, u0.game_id, u0.project_id]);
     if (up) await one(`UPDATE projects SET deleted_at = now() WHERE id = $1 RETURNING 1`, [up.id]);
