@@ -280,7 +280,11 @@ describe('Tesztelő kiválasztása (eszköz, tapasztalat, műfaj, elérhetőség
     expect(busy.tester?.id).toBe('b');   // 2 − 1,5 < 1
     const none = pickTester([c('psvr', { devices: ['psvr2'] }), c('away', { available: false })], quest);
     expect(none.tester).toBeNull();
-    expect(!none.tester && none.why).toMatch(/nincs megfelelő eszköze \(Meta Quest\).*nem ér rá/);
+    expect(!none.tester && none.why).toBe('psvr profiljában nincs megfelelő eszköz (Meta Quest kell); away most nem ér rá.');
+    const full = pickTester([c('full', { open: 2 })], quest);
+    expect(!full.tester && full.why).toBe('full már 2 nyitott teszten dolgozik (egyszerre legfeljebb 2 lehet nála).');
+    const many = pickTester(['a', 'b', 'c', 'd', 'e', 'f'].map((x) => c(x, { available: false })), quest);
+    expect(!many.tester && many.why).toMatch(/^a most nem ér rá; .*d most nem ér rá; és még 2 tesztelő sem kaphatja meg\.$/);
     expect(pickTester([c('nodev', { devices: [] })], { platforms: [], platform_group: 'egyeb', genre: '' }).tester).toBeNull();
   });
 
@@ -347,9 +351,13 @@ describe('Egy kattintásos kiosztás és automatikus kiosztás (alapból KI)', (
     await scanQaSuggestions();
     expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 1 });
     expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 0 });
-    expect(await q(`SELECT 1 FROM notifications WHERE title = 'Nincs szabad tesztelő' AND user_id = $1`, [admin.id])).toHaveLength(1);
-    expect((await q1<{ auto_note: string }>(`SELECT auto_note FROM qa_suggestions WHERE game_id = $1`, [g]))!.auto_note).toMatch(/nem ér rá/);
+    expect(await q(`SELECT 1 FROM notifications WHERE title = 'Teszt vár kiosztásra' AND user_id = $1`, [admin.id])).toHaveLength(1);
+    // az ok a kártyán név szerint, frissen; a régi, megjegyzésbe írt ok nem látszik
+    await q(`UPDATE qa_suggestions SET auto_note = 'Nincs szabad tesztelő: 1 tesztelő tele van.' WHERE game_id = $1`, [g]);
+    const card = async () => (await openSuggestions(admin)).find((x) => x.game_id === g)!;
+    expect(await card()).toMatchObject({ proposal: null, why: 'Teszt Elek most nem ér rá.', auto_note: '' });
     await saveProfile(tester.id, { available: true }, tester);
+    expect(await card()).toMatchObject({ why: null, proposal: { testerName: 'Teszt Elek' } });   // ha már van szabad, nem ír akadályt
     await setStop('workers', true, { id: admin.id, role: 'admin' }, 'próba');
     expect(await autoAssignTick()).toEqual({ assigned: 0, escalated: 0 });
     await setStop('workers', false, { id: admin.id, role: 'admin' });

@@ -1631,3 +1631,9 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
 - **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
 - Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.
+
+## 122. Tesztelés: „Nincs szabad tesztelő” helyett érthető szöveg (Dani 2026-12-28) – munkaágon
+- Dani: „Ez mit jelent h nincs szabad tesztelo?” → „Mehet a Nincs szabad tesztelő felirat javítása is”.
+- A kártyán: „Még senki nem kapta meg” · **Miért?** név szerint (hány nyitott teszten dolgozik, nem ér rá, nincs meg hozzá az eszköze) · **Mit tehetsz?** Kiosztás kézzel, vagy várni (ez csak bekapcsolt automatikus kiosztásnál látszik). Az értesítés címe: „Teszt vár kiosztásra”.
+- Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
+- Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.

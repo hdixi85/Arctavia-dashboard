@@ -19,7 +19,7 @@ import { isStopped } from './stops';
  *    a kiadást Admin hagyja jóvá, vagy a 12 órás javaslat viszi (qa-key-auto.ts).
  *    Levélmellékletet az app nem futtat és nem továbbít (V1.8 8.).
  *  - Automatikus kiosztás (V1.8 8.: platformeszköz, VR-tapasztalat, zsáner, elérhetőség, leterheltség): alapból KI, csak admin kapcsolja be.
- *    Csak link vagy kulcs esetén oszt ki magától; felülbírálható (visszavonás + új kiosztás); ha nincs szabad tesztelő, szól az embereknek.
+ *    Csak link vagy kulcs esetén oszt ki magától; felülbírálható (visszavonás + új kiosztás); ha most senkinek nem adható, szól az embereknek.
  *    A tesztelő nem lát levelet: a brief szabványos szöveg, a levélből semmi nem kerül bele.
  */
 
@@ -97,22 +97,22 @@ export function pickTester(cands: TesterCand[], game: { platforms: string[]; pla
   const need = neededDevices(game.platforms, game.platform_group);
   const genre = game.genre.toLowerCase();
   const ok: { t: TesterCand; device: string; score: number; reasons: string[] }[] = [];
-  let noDevice = 0, busy = 0, away = 0;
+  const blocked: string[] = [];   // név szerint, miért nem kaphatja meg magától
+  const needLabel = [...new Set(need.map((d) => QUEST.includes(d) ? 'Meta Quest' : DEVICE_LABEL[d]))].join(' / ');
   for (const t of cands) {
-    if (!t.available) { away++; continue; }
+    if (!t.available) { blocked.push(`${t.name} most nem ér rá`); continue; }
     const dev = need.length ? need.find((d) => t.devices.includes(d)) : t.devices[0];
-    if (!dev) { noDevice++; continue; }   // eszköz nélküli profil sem kap magától feladatot
-    if (t.open >= t.max_open) { busy++; continue; }
+    if (!dev) { blocked.push(`${t.name} profiljában nincs ${needLabel ? `megfelelő eszköz (${needLabel} kell)` : 'eszköz megadva'}`); continue; }   // eszköz nélküli profil sem kap magától feladatot
+    if (t.open >= t.max_open) { blocked.push(`${t.name} már ${t.open} nyitott teszten dolgozik (egyszerre legfeljebb ${t.max_open} lehet nála)`); continue; }
     const g = t.genres.find((x) => x.trim() && genre.includes(x.trim().toLowerCase()));
     const reasons = [`eszköz: ${DEVICE_LABEL[dev] ?? dev}${need.length ? '' : ' (a játék platformja nem ismert)'}`, `VR-tapasztalat: ${VR_EXP[t.vr_experience]}`,
       ...(g ? [`kedvelt műfaj: ${g.trim()}`] : []), `nyitott feladat: ${t.open} / ${t.max_open}`];
     ok.push({ t, device: dev, score: EXP_PTS[t.vr_experience] + (g ? 2 : 0) - t.open * 1.5, reasons });
   }
   if (!ok.length) {
-    if (!cands.length) return { tester: null, why: 'Nincs tesztelő-profil (Tesztelés → Tesztelők).' };
-    const parts = [noDevice && `${noDevice} tesztelőnek nincs megfelelő eszköze${need.length ? ` (${[...new Set(need.map((d) => QUEST.includes(d) ? 'Meta Quest' : DEVICE_LABEL[d]))].join(' / ')})` : ''}`,
-      busy && `${busy} tesztelő tele van`, away && `${away} tesztelő most nem ér rá`].filter(Boolean);
-    return { tester: null, why: `Nincs szabad tesztelő: ${parts.join(', ')}.` };
+    if (!cands.length) return { tester: null, why: 'Még egyetlen tesztelő profilja sincs kitöltve (ezen az oldalon lent, a „Tesztelők” résznél).' };
+    const more = blocked.length - 4;
+    return { tester: null, why: `${blocked.slice(0, 4).join('; ')}${more > 0 ? `; és még ${more} tesztelő sem kaphatja meg` : ''}.` };
   }
   ok.sort((a, b) => b.score - a.score || a.t.open - b.t.open || a.t.name.localeCompare(b.t.name, 'hu'));
   return { tester: ok[0].t, device: ok[0].device, reasons: ok[0].reasons };
@@ -200,6 +200,9 @@ export async function scanQaSuggestions(limit = 150): Promise<number> {
 export type QaSuggestion = { id: string; game_id: string; game_name: string; access: Access; build_url: string; auto_note: string; escalated: boolean; created_at: Date;
   proposal: { testerId: string; testerName: string; device: string; reasons: string[] } | null; why: string | null };
 
+/** Régen az elakadás oka a megjegyzésbe íródott, és ott elavult; most a kártya frissen számolja. */
+const OLD_WHY = /^Nincs (szabad tesztelő|tesztelő-profil)/;
+
 /** Nyitott javaslatok (Admin / Csapattag) – a javasolt tesztelővel. */
 export async function openSuggestions(u: Who, gameId?: string | null): Promise<QaSuggestion[]> {
   if (!isQaManager(u)) return [];
@@ -211,7 +214,7 @@ export async function openSuggestions(u: Who, gameId?: string | null): Promise<Q
   const cands = (await testerCandidates()).filter((c) => c.has_profile);
   return rows.map((r) => {
     const p = pickTester(cands, r);
-    return { id: r.id, game_id: r.game_id, game_name: r.game_name, access: r.access, build_url: r.build_url, auto_note: r.auto_note, escalated: !!r.escalated_at, created_at: r.created_at,
+    return { id: r.id, game_id: r.game_id, game_name: r.game_name, access: r.access, build_url: r.build_url, auto_note: OLD_WHY.test(r.auto_note) ? '' : r.auto_note, escalated: !!r.escalated_at, created_at: r.created_at,
       proposal: p.tester ? { testerId: p.tester.id, testerName: p.tester.name, device: p.device ? DEVICE_LABEL[p.device] ?? p.device : '', reasons: p.reasons } : null,
       why: p.tester ? null : p.why };
   });
@@ -268,10 +271,9 @@ export async function autoAssignTick(limit = 10): Promise<{ assigned: number; es
     const cands = (await testerCandidates()).filter((c) => c.has_profile);
     const p = pickTester(cands, s);
     if (!p.tester) {
-      await q(`UPDATE qa_suggestions SET auto_note = $2 WHERE id = $1`, [s.id, p.why]);
       if (!s.escalated_at) {
         await q(`UPDATE qa_suggestions SET escalated_at = now() WHERE id = $1`, [s.id]);
-        await notifyManagers('Nincs szabad tesztelő', `${s.game_name}: ${p.why} Oszd ki kézzel, vagy állítsd a tesztelők profilját.`, '/teszteles#javasolt');
+        await notifyManagers('Teszt vár kiosztásra', `${s.game_name} – még senki nem kapta meg. ${p.why} Kioszthatod te, vagy ha vársz, magától megkapja az első szabad tesztelő, akinek megvan hozzá az eszköze.`, '/teszteles#javasolt');
         escalated++;
       }
       continue;
