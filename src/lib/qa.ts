@@ -418,6 +418,27 @@ export async function saveDraft(assignmentId: string, u: Actor, data: Record<str
     ON CONFLICT (assignment_id) DO UPDATE SET data = EXCLUDED.data, source = EXCLUDED.source, updated_at = now() RETURNING updated_at`, [assignmentId, JSON.stringify(data), source]);
   return { version: r!.updated_at.toISOString() };
 }
+/**
+ * Automatikus mentés (Dani 2026-12-28): csak a most átírt mezők, saját időponttal – így egy nyitva hagyott űrlap nem írja felül a közben Slackben
+ * vagy másik eszközön adott válaszokat. Ha közben beküldték, a mentés elutasítva.
+ */
+export async function saveDraftFields(assignmentId: string, u: Actor, set: Record<string, unknown>, clear: string[]) {
+  return tx(async (c) => {
+    const a = (await c.query<{ tester_id: string; status: QaStatus }>(`SELECT tester_id, status FROM qa_assignments WHERE id = $1 FOR UPDATE`, [assignmentId])).rows[0];
+    if (!a || a.tester_id !== u.id) throw new ConflictError('NOT_FOUND', 'Nincs ilyen feladatod.');
+    if (!OPEN.includes(a.status)) throw new ConflictError('STATE', 'Ezt a feladatot már beküldted vagy lezárták.');
+    const old = (await c.query<{ data: Record<string, unknown>; updated_at: Date }>(`SELECT data, updated_at FROM qa_report_drafts WHERE assignment_id = $1`, [assignmentId])).rows[0];
+    const now = (await c.query<{ now: Date }>(`SELECT clock_timestamp() AS now`)).rows[0].now.toISOString();
+    const { _at, ...data } = (old?.data ?? {}) as Record<string, unknown>;
+    const at = { ...((_at ?? {}) as Record<string, string>) };
+    for (const k of Object.keys(data)) at[k] ??= new Date(old!.updated_at).toISOString();
+    for (const [k, v] of Object.entries(set)) { if (v === undefined) continue; data[k] = v; at[k] = now; }
+    for (const k of clear) { delete data[k]; at[k] = now; }
+    await c.query(`INSERT INTO qa_report_drafts (assignment_id, data, source) VALUES ($1, $2, 'app')
+      ON CONFLICT (assignment_id) DO UPDATE SET data = EXCLUDED.data, source = 'app', updated_at = now()`, [assignmentId, JSON.stringify({ ...data, _at: at })]);
+    return { savedAt: now };
+  });
+}
 export async function loadDraft(assignmentId: string) {
   return q1<{ data: Record<string, unknown>; source: string; updated_at: Date }>(`SELECT data, source, updated_at FROM qa_report_drafts WHERE assignment_id = $1`, [assignmentId]);
 }
@@ -486,7 +507,7 @@ export async function assignmentView(id: string, u: Actor) {
     keyState, keyId: mine && a.key_approved_at ? a.key_id : null, keySeen: mine && (a.revealed_count ?? 0) > 0, keyProblem: await openKeyProblem(id, manager), keyPlatform: a.key_platform, keyExpiresOn: a.key_expires_on, keyHint: manager ? a.key_hint : null, keyRevealed: manager ? a.revealed_count : null,
     report: report ? { ...report, score: qaScore(report) } : null,
     mine, manager, admin: isAdmin(u),
-    slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, draftSaved: mine && !!md?.saved, thread, slack,
+    slackPermalink: a.slack_permalink, slackPosted: !!a.slack_ts, notes, draft, draftAt: mine && md ? md.at : null, draftSaved: mine && !!md?.saved, thread, slack,
   };
 }
 export type AssignmentView = NonNullable<Awaited<ReturnType<typeof assignmentView>>>;

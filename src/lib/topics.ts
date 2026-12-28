@@ -123,6 +123,15 @@ export async function dismissTopic(key: string, userId: string) {
   await audit({ userId, action: 'topic_dismissed', entityType: 'topic', entityId: key });
 }
 
+/** A „Nem kell” témák, amelyekhez van még 60 napon belüli, projekt nélküli levelezés – később is visszatehetők (Dani 2026-12-28). A friss döntés elöl. */
+export async function dismissedTopics(): Promise<{ key: string; name: string; at: Date }[]> {
+  return q(`WITH th AS (
+      SELECT ${TOPIC_KEY_SQL} AS key, coalesce(nullif(t.topic, ''), t.subject) AS name, t.last_message_at FROM mail_threads t
+      WHERE t.project_id IS NULL AND t.category = 'normal' AND t.hidden_at IS NULL AND t.last_message_at > now() - interval '60 days')
+    SELECT d.topic_key AS key, (array_agg(th.name ORDER BY th.last_message_at DESC))[1] AS name, d.at
+    FROM topic_dismissals d JOIN th ON th.key = d.topic_key GROUP BY d.topic_key, d.at ORDER BY d.at DESC LIMIT 50`);
+}
+
 /** Húzásos döntés visszavonása (Dani 2026-12-26): „Nem kell” → újra a listában; az imént létrehozott projekt a kukába, a levelei leválnak. Csak a saját, egy órán belüli. */
 export async function undoTopic(key: string, projectId: string | null, userId: string) {
   if (!projectId) await q(`DELETE FROM topic_dismissals WHERE topic_key = $1`, [key]);

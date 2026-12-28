@@ -6,6 +6,7 @@ import { api } from '@/components/api';
 import { Toggle } from '@/components/Toggle';
 import { looksLikePromo, PROMO_HINT } from '@/lib/qa-code-hint';
 import { SCALE, STORY } from '@/lib/qa-dims';
+import { dropForm, keepForm, keptForm, patchOf, restorable, type QaForm } from '@/lib/qa-draft-util';
 import type { AssignmentView } from '@/lib/qa';
 import type { QaDecisionView } from '@/lib/qa-decision';
 import { OUTBOX_KIND, OUTBOX_STATUS, RESENDABLE } from '@/lib/slack/labels';
@@ -15,6 +16,8 @@ const KEY: Record<string, string> = { nincs: 'Ehhez a feladathoz nincs kulcs csa
 const PLAT: Record<string, string> = { steam: 'Steam', meta_quest: 'Meta Quest', psvr2: 'PS VR2', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length === 10 ? s + 'T12:00:00Z' : s)) : '—');
 const when = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
+const hm = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
+const LABEL: Record<string, string> = { playtimeMin: 'Játékidő (egész perc)', device: 'Eszköz (túl hosszú)', build: 'Tesztelt build (túl hosszú)', strengths: 'Erősségek (túl hosszú)', weaknesses: 'Gyengeségek (túl hosszú)', bugs: 'Hibák (túl hosszú)', suggestions: 'Javaslatok (túl hosszú)', overall: 'Összbenyomás (túl hosszú)' };
 type Dim = { key: string; label: string };
 
 const LETTER: Record<string, string> = { keszul: 'A Claude most írja a levelet a fejlesztőnek. Szólok, ha kész.', kesz: 'Kész a levél: nézd át, és küldd el. Magától nem megy ki.', elkuldve: '✓ A levél kiment a fejlesztőnek.', hiba: 'A levél nem készült el. Írd meg a levelezésnél, vagy kérd újra a „Mit változtassak?” mezőben.', nincs_meg: 'A levelet nem küldtük el (a tervezet már nincs meg).' };
@@ -34,6 +37,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
   const [decErr, setDecErr] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
   const [f, setF] = useState<Record<string, string | boolean>>(() => {
+    const mem = keptForm(v.id, v.draft); if (mem) return mem;
     const base: Record<string, string | boolean> = { device: v.platform, playtimeMin: '', build: v.build, testedOn: today, strengths: '', weaknesses: '', bugs: '', suggestions: '', overall: '', critical: false, confirmed: false };
     for (const [k, x] of Object.entries(dr)) if (k === 'confirmed') continue; else if (typeof x === 'boolean') base[k] = x; else if (x !== null && x !== undefined && x !== '') base[k] = String(x);   // mentett piszkozat (appból vagy Slackből)
     return base;
@@ -83,30 +87,77 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
     const report: Record<string, unknown> = { ...f, playtimeMin: minutes };
     for (const d of scored) report[d.key] = Number(f[d.key]);
     if (!v.hasStory) delete report[STORY.key];
-    setBusy(true);
+    setBusy(true); stopSave.current = true;
     const r = await api<{ error?: string }>(`/api/qa/${v.id}`, 'POST', { action: 'submit', report }).catch(() => null);
     setBusy(false);
+    if (r?.ok) { dropForm(v.id); pend.current = {}; store(); } else { stopSave.current = false; plan(); }
     if (!r?.ok) { setErrs([{ key: 'submit', text: r?.data?.error ?? 'Nem sikerült elküldeni – nézd meg az internetet, és próbáld újra. Amit beírtál, megmaradt.' }]); return; }
     setMsg(''); setSent(true);
     router.refresh();
   };
   const jump = (k: string) => { const el = document.querySelector<HTMLElement>(`[data-testid="qa-f-${k}"]`); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); };
   const isBad = (k: string) => errs.some((e) => e.key === k) || undefined;
-  const saveDraft = async () => {
-    const report: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(f)) {
-      if (typeof x === 'boolean') report[k] = x;
-      else if (x === '') continue;
-      else if (k === 'playtimeMin' || k.startsWith('s_')) { const n = Number(x); if (Number.isInteger(n)) report[k] = n; }
-      else report[k] = x;
+  // Magától ment (Dani 2026-12-28): gépelés után röviddel, és amikor elhagyja az oldalt / leteszi a telefont. Csak az átírt mezők mennek.
+  // Ami még nincs visszaigazolva, a telefonon is megmarad (localStorage), és a következő megnyitáskor magától mentődik.
+  const LS = `qa-draft-${v.id}-${v.testerId}`;
+  const pend = useRef<QaForm>({}), latest = useRef(f), running = useRef(false), failed = useRef(false), stopSave = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [auto, setAuto] = useState<'' | 'ment' | 'kesz' | 'hiba'>('');
+  const [autoText, setAutoText] = useState('');
+  const store = () => { try { if (Object.keys(pend.current).length) localStorage.setItem(LS, JSON.stringify({ t: new Date().toISOString(), f: pend.current })); else localStorage.removeItem(LS); } catch { /* privát mód: a szerverre mentés ettől még megy */ } };
+  const autosave = async (leaving = false) => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    if (stopSave.current || (running.current && !leaving) || !Object.keys(pend.current).length) return;
+    const batch = { ...pend.current };
+    const { set: put, clear, bad } = patchOf(batch);
+    const badText = bad.length ? `Ez még nincs mentve, javítsd: ${bad.map((k) => LABEL[k] ?? k).join(', ')}.` : '';
+    if (!Object.keys(put).length && !clear.length) { failed.current = true; setAuto('hiba'); setAutoText(badText); return; }
+    running.current = true; setAuto('ment');
+    const r = await fetch(`/api/qa/${v.id}`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'draft_fields', set: put, clear }) }).catch(() => null);
+    const data = (await r?.json().catch(() => null)) as { ok?: boolean; error?: string; savedAt?: string } | null | undefined;
+    running.current = false;
+    if (r?.ok && data?.savedAt) {
+      for (const k of Object.keys(batch)) if (!bad.includes(k) && pend.current[k] === batch[k]) delete pend.current[k];
+      store(); failed.current = bad.length > 0;
+      setAuto(bad.length ? 'hiba' : 'kesz'); setAutoText(badText || `✓ Mentve ${hm(data.savedAt)}`);
+      if (Object.keys(pend.current).some((k) => !bad.includes(k))) plan();
+      return;
     }
-    await post({ action: 'draft', report }, 'Piszkozat mentve – később folytathatod (itt vagy Slackben).');
+    if (stopSave.current) return;
+    failed.current = true; setAuto('hiba');
+    const final = !!r && r.status < 500 && r.status !== 429;
+    setAutoText(final && data?.error ? `Nincs mentve: ${data.error}` : 'Nincs mentve – nem értem el a szervert. Amit beírtál, a telefonon megmaradt, magától újrapróbálom.');
+    if (!final) plan(8000);
   };
+  const autosaveRef = useRef(autosave);
+  useEffect(() => { autosaveRef.current = autosave; });
+  const plan = (ms = 1200) => { if (timer.current) clearTimeout(timer.current); if (!stopSave.current) timer.current = setTimeout(() => { void autosaveRef.current(); }, ms); };
+  const change = (k: string, x: string | boolean) => {
+    const next = { ...latest.current, [k]: x };
+    latest.current = next; setF(next); keepForm(v.id, next, v.draft);
+    if (k !== 'confirmed') { pend.current[k] = x; store(); plan(); }   // a „ténylegesen játszottam” jelölés soha nem mentődik
+  };
+  const editing = v.mine && open;
+  useEffect(() => {
+    if (!editing) { try { localStorage.removeItem(LS); } catch { /* nincs tár */ } return; }
+    try {
+      const l = JSON.parse(localStorage.getItem(LS) ?? 'null') as { t: string; f: QaForm } | null;
+      const back = l ? restorable(l, v.draftAt ?? {}) : {};
+      if (Object.keys(back).length) { pend.current = { ...back, ...pend.current }; latest.current = { ...latest.current, ...back }; setF(latest.current); setAuto('ment'); plan(200); }
+      else localStorage.removeItem(LS);
+    } catch { /* sérült vagy nem elérhető tár */ }
+    const leave = () => { if (document.visibilityState === 'hidden') void autosaveRef.current(true); };
+    const hide = () => { void autosaveRef.current(true); };
+    const ask = (e: BeforeUnloadEvent) => { if (failed.current && !stopSave.current) e.preventDefault(); };
+    document.addEventListener('visibilitychange', leave); window.addEventListener('pagehide', hide); window.addEventListener('beforeunload', ask);
+    return () => { document.removeEventListener('visibilitychange', leave); window.removeEventListener('pagehide', hide); window.removeEventListener('beforeunload', ask); void autosaveRef.current(true); };
+    // csak megnyitáskor
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
   const resend = async (id: string) => {
     setBusy(true); const r = await api<{ error?: string }>('/api/settings/slack', 'POST', { action: 'retry', id }); setBusy(false);
     setMsg(r.ok ? 'Újra sorba téve.' : r.data?.error ?? 'Nem sikerült.'); if (r.ok) router.refresh();
   };
-  const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const set = (k: string) => (e: { target: { value: string } }) => change(k, e.target.value);
   const tq = (v.thread?.quotes ?? {}) as Record<string, string>;
   const fromSlack = (k: string) => (tq[k] ? <span className="tiny muted" style={{ display: 'block', overflowWrap: 'anywhere' }} data-testid={`qa-q-${k}`}>Slack: „{tq[k].length > 120 ? tq[k].slice(0, 119) + '…' : tq[k]}”</span> : null);
   const given = dims.filter((d) => String(f[d.key] ?? '') !== '');
@@ -225,10 +276,12 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
               <label className="field" style={{ flex: 1 }}><span className="lbl">Tesztelt build</span><input type="text" value={String(f.build)} onChange={set('build')} data-testid="qa-f-build" aria-invalid={isBad('build')} /></label>
               <label className="field" style={{ flex: 1 }}><span className="lbl">Teszt dátuma</span><input type="date" max={today} value={String(f.testedOn)} onChange={set('testedOn')} data-testid="qa-f-date" aria-invalid={isBad('date')} /></label>
             </div>
-            <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => setF({ ...f, critical: e.target.checked })} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
-            <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => setF({ ...f, confirmed: e.target.checked })} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
+            <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.critical} onChange={(e) => change('critical', e.target.checked)} data-testid="qa-f-critical" /><span>Kritikus probléma (összeomlás, játszhatatlan, rosszullét / komfortprobléma)</span></label>
+            <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: 3, flex: 'none' }} checked={!!f.confirmed} onChange={(e) => change('confirmed', e.target.checked)} data-testid="qa-f-confirmed" /><span>Megerősítem, hogy ténylegesen játszottam a játékkal.</span></label>
             {v.draftSaved && <div className="tiny muted" data-testid="qa-draft-loaded">A mentett piszkozatodat betöltöttük.</div>}
-            <button className="btn" disabled={busy} onClick={saveDraft} data-testid="qa-draft-save">Piszkozat mentése</button>
+            <div className={auto === 'hiba' ? 'small' : 'tiny muted'} style={auto === 'hiba' ? { color: 'var(--bad)', fontWeight: 600 } : undefined} role="status" data-testid="qa-autosave" data-state={auto}>
+{auto === 'ment' ? 'Mentés…' : autoText || 'Amit beírsz, magától mentődik.'}
+            </div>
             {errs.length > 0 && <div className="alert bad small" role="alert" data-testid="qa-submit-errors"><b>Még nem ment el.</b> {errs[0].key === 'submit' ? errs[0].text : <>Ez hiányzik (koppints rá):{errs.map((e) => <button key={e.key} type="button" className="errline" onClick={() => jump(e.key)}>{e.text} ›</button>)}</>}</div>}
             <button className="btn primary" disabled={busy} onClick={submit} data-testid="qa-submit">{busy ? 'Küldés…' : 'Értékelés beküldése'}</button>
           </div>

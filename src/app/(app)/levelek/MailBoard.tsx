@@ -47,8 +47,8 @@ const dayLabel = (iso: string | null) => {
 };
 
 type Due = { decisions: { id: string; title: string; decider: string; due: string; side: string; project_id: string; project_name: string }[]; overdueTodos: number; overdueDecisions: number };
-export function MailBoard({ media, noVideo, filter, cards, counts, configProblems, due, suggestions, spamCount = 0, inboxSpamCount = 0, more = null, pendingNote = '' }: {
-  media: Record<string, ThreadMedia>; noVideo: string[]; filter: string; spamCount?: number; inboxSpamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
+export function MailBoard({ media, noVideo, waiting = null, filter, cards, counts, configProblems, due, suggestions, spamCount = 0, inboxSpamCount = 0, more = null, pendingNote = '' }: {
+  /** „Rád vár” levelek – ugyanaz a szám, mint a Ma oldalon */ waiting?: { mine: number; others: number } | null; media: Record<string, ThreadMedia>; noVideo: string[]; filter: string; spamCount?: number; inboxSpamCount?: number; more?: string | null; pendingNote?: string; cards: Card[]; counts: Record<string, number>; configProblems: { code: string; message: string }[]; due: Due;
   suggestions: { id: string; project_id: string; project_name: string }[];
 }) {
   const router = useRouter();
@@ -145,9 +145,10 @@ export function MailBoard({ media, noVideo, filter, cards, counts, configProblem
       )}
       {!closedView && (
         <section aria-labelledby="dontes-h" className="mailstatus">
-          <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>Válaszra vár</h2>
-          <div className="small" style={{ lineHeight: 1.6 }}>
-            <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}><span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> vár válaszra{(counts.ai_pending ?? 0) > 0 ? ` + ${counts.ai_pending} a Claude-nál` : ''}</Link>
+          <h2 id="dontes-h" className="sec" style={{ margin: '4px 0 0' }}>{waiting?.mine
+            ? <Link href="/ma" className="lnk" data-testid="mail-mine">Rád vár: {waiting.mine} levél ›</Link> : <span data-testid="mail-mine">Most egy levél sem vár rád</span>}</h2>
+          <div className="small muted" style={{ lineHeight: 1.6 }}>
+            <Link href="/levelek?f=dontes" style={{ textDecoration: 'none' }}>Összesen <span data-testid="kpi-valasz">{counts.dontes ?? 0}</span> levél vár válaszra{(counts.ai_pending ?? 0) > 0 ? ` + ${counts.ai_pending} a Claude-nál` : ''}</Link>{waiting?.others ? <> · másnál: {waiting.others}</> : null}
             {(counts.magas ?? 0) > 0 && <> · ebből <Link href={high.length ? '#magas' : '/levelek?f=dontes#magas'} className="ball-n" style={{ textDecoration: 'none' }} data-testid="high-link">{counts.magas} magas prioritású</Link></>}
             {' · '}<Link href="/levelek?f=kesobbre" style={{ textDecoration: 'none', color: (counts.lejart ?? 0) > 0 ? 'var(--bad)' : undefined }}><span data-testid="kpi-lejart">{counts.lejart ?? 0}</span> lejárt „Későbbre”</Link>
             {(counts.ellenorzes ?? 0) > 0 && <> · <Link href="/beallitasok?f=levelezes#kuldesek" style={{ color: 'var(--warn)' }}>{counts.ellenorzes} ellenőrizendő küldés</Link></>}
@@ -189,7 +190,7 @@ export function MailBoard({ media, noVideo, filter, cards, counts, configProblem
         </nav>
       )}
 
-      {answerable && !closedView && <Link href="/ma" className="lnk small" data-testid="approve-on-ma">Válaszok jóváhagyása a Ma oldalon ›</Link>}
+      {answerable && !closedView && !waiting?.mine && <Link href="/ma" className="lnk small" data-testid="approve-on-ma">Válaszok jóváhagyása a Ma oldalon ›</Link>}
 
       {high.length > 0 && (
         <section id="magas" className="stack mailgroup" style={{ gap: 8 }} data-testid="high-group">

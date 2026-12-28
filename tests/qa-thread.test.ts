@@ -3,7 +3,7 @@ import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame } from '@/lib/games';
 import type { Role } from '@/lib/permissions';
-import { assignmentView, createAssignment, postToSlack, saveDraft, submitReport, type ReportInput } from '@/lib/qa';
+import { assignmentView, createAssignment, postToSlack, saveDraft, saveDraftFields, submitReport, type ReportInput } from '@/lib/qa';
 import { ingestQaThreads, mergedDraft, qaThreadsPending, threadState, verifiedValue } from '@/lib/qa-thread';
 import { parseDay, parseMinutes, parseNote, parseScore } from '@/lib/qa-thread-parse';
 import { mapSlackUser } from '@/lib/slack/admin';
@@ -144,6 +144,24 @@ describe('thread → űrlap → a tesztelő beküldi', () => {
     calls = [];
     await handleInteraction({ type: 'block_actions', team: { id: TEAM }, user: { id: 'U0TESTER1' }, channel: { id: CH }, trigger_id: 't', response_url: 'https://hooks.slack.com/x', actions: [{ action_id: 'qa_open_form', value: id }] } as never);
     expect(JSON.stringify(calls[0].body.view)).toContain('"initial_option":{"text":{"type":"plain_text","text":"8"},"value":"8"}');
+  });
+
+  it('automatikus mentés: csak az átírt mező változik; a későbbi Slack-válasz és a régi piszkozat megmarad (Dani 2026-12-28)', async () => {
+    const id = await task();
+    await saveDraft(id, tester, { s_gameplay: 4, overall: 'régi félkész szöveg', critical: true }, 'app');     // a javítás előtti, egészben mentett piszkozat
+    await q(`UPDATE qa_report_drafts SET updated_at = now() - interval '1 hour'`);
+    await send('1. 8');                                                                                         // közben Slackben válaszol
+    await saveDraftFields(id, tester, { device: 'Quest 3' }, []);                                               // a nyitva hagyott űrlap más mezőt ment
+    expect((await mergedDraft(id)).data).toEqual({ s_gameplay: 8, overall: 'régi félkész szöveg', critical: true, device: 'Quest 3' });
+    await saveDraftFields(id, tester, { s_gameplay: 5 }, ['overall']);                                          // amit most ír át, az a legfrissebb
+    expect((await mergedDraft(id)).data).toEqual({ s_gameplay: 5, critical: true, device: 'Quest 3' });
+    await saveDraftFields(id, tester, {}, ['s_gameplay']);                                                      // a kiürített mezőt a régi Slack-válasz nem tölti vissza
+    expect((await mergedDraft(id)).data).not.toHaveProperty('s_gameplay');
+    expect((await assignmentView(id, tester))!.draft).not.toHaveProperty('_at');
+    expect(await q(`SELECT 1 FROM qa_reports`)).toHaveLength(0);                                                // semmit nem küld be
+    await expect(saveDraftFields(id, { id: '00000000-0000-0000-0000-000000000001', role: 'admin' }, { s_vr: 1 }, [])).rejects.toThrow();
+    await q(`UPDATE qa_assignments SET status = 'submitted' WHERE id = $1`, [id]);
+    await expect(saveDraftFields(id, tester, { s_vr: 1 }, [])).rejects.toThrow('beküldted');
   });
 
   it('kritikus: igen → a hiba leírása is hiányzik', async () => {
