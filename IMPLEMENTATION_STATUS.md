@@ -1701,9 +1701,10 @@ Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFI
 
 ## 129. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
 
-A GitHub első futásán a `lead-choice` teszt egyszer elbukott; helyben 21 ismétlésből egyszer sem, ezért az okát nem tudjuk biztosan. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
+A GitHubon a `lead-choice` teszt elbukott, helyben nem: a teszt az ABC szerint első mintalevelet választotta, a GitHub adatbázisa más ABC-rendet használ, így ott a szándékosan időtúllépős mintacímzett jutott neki. A teszt javítva;
+az alkalmazás itt jól működött. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
 (pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
-visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`). A `lead-choice` teszt mostantól kiírja a küldés hibáját is, ha újra előfordul.
+visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`).
 
 ## 130. „Még rád vár”: szabály-ütközés és spam-gyanú – munkaágon (2026-12-28)
 
