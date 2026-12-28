@@ -1742,7 +1742,7 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
 - Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
 
-## 136. Hivatalos cégadatok a talált játékok stúdióiról (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+## 136. Hivatalos cégadatok a talált játékok stúdióiról (UX szál) – élesben, PR #160 (2026-12-28)
 - Dani: „Ilyenkor a neten nezz utana a hivatalos cegadatoknak”; a tervre: „Igen”.
 - **Mikor:** „Érdekel” után mindig, más játéknál 300 000 USD becsült összes eladástól. Stúdiónként egyszer (újra: fél év, ha semmi nem volt, negyedév múlva); az „Érdekel” nélküliekből naponta legfeljebb 10 (Claude-keret).
 - **Ki keres:** az ütemezett Claude webkereséssel (`/api/ingest/studio-checks`, pendingben `studioChecks`, a fejlesztő-megkeresés előtt; futásonként legfeljebb 5). Fizetős jelentést nem vesz, sehova nem regisztrál, magánszemély nevét nem írja be.
