@@ -54,7 +54,7 @@ async function pushWhere(p: PushPayload, where: string, params: unknown[]): Prom
   let sent = 0, failed = 0;
   for (const s of subs) {
     try {
-      await (sender ?? ((sub, pl) => webpush.sendNotification(sub, pl, { TTL: 3600 })))({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p));
+      await (sender ?? ((sub, pl) => webpush.sendNotification(sub, pl, { TTL: 3600, timeout: 15_000 })))({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p));
       sent++;
     } catch (e) {
       failed++;
