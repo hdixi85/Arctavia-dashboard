@@ -60,10 +60,11 @@ async function markTracked(threadId: string, messageId: string | null) {
 export async function trackPending(limit = 10): Promise<TrackOutcome[]> {
   // egyszerre csak egy követés fusson (worker + kézi frissítés), különben duplán írnánk az idővonalra
   const lc = await pool().connect();
+  let drop = true;   // sikertelen feloldásnál a kapcsolat (és vele a zár) eldobva
   try {
-    if (!(await lc.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(717172) AS ok')).rows[0].ok) return [];
-    try { return await trackPendingInner(limit); } finally { await lc.query('SELECT pg_advisory_unlock(717172)'); }
-  } finally { lc.release(); }
+    if (!(await lc.query<{ ok: boolean }>('SELECT pg_try_advisory_lock(717172) AS ok')).rows[0].ok) { drop = false; return []; }
+    try { return await trackPendingInner(limit); } finally { await lc.query('SELECT pg_advisory_unlock(717172)').then(() => { drop = false; }, () => undefined); }
+  } finally { lc.release(drop); }
 }
 async function trackPendingInner(limit: number): Promise<TrackOutcome[]> {
   // a teljes importból jött régi szálak nem indítanak automatikus projektkövetést / projektlétrehozást / piacelemzést
@@ -272,8 +273,11 @@ export async function trackingBackfillV1(days = 60): Promise<{ projects: number;
   await q(`INSERT INTO app_settings (key, value) VALUES ('tracking.backfill_v1', '"fut"') ON CONFLICT (key) DO NOTHING`);
   // a percenkénti követés ne fusson közben ugyanazon a szálon
   const lc = await pool().connect();
-  await lc.query('SELECT pg_advisory_lock(717172)');
-  try { return await backfillInner(days); } finally { await lc.query('SELECT pg_advisory_unlock(717172)').catch(() => {}); lc.release(); }
+  let drop = true;
+  try {
+    await lc.query('SELECT pg_advisory_lock(717172)');
+    try { return await backfillInner(days); } finally { await lc.query('SELECT pg_advisory_unlock(717172)').then(() => { drop = false; }, () => undefined); }
+  } finally { lc.release(drop); }
 }
 async function backfillInner(days: number) {
   const res = { projects: 0, changed: 0, closed: 0, flagged: 0, created: 0 };

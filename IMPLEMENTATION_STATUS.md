@@ -1600,7 +1600,25 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
-## 120. A tesztelő visszajelzése (Dani 2026-12-27) – munkaágon
+## 121. Kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28) – munkaágon
+
+**Miért kellett:** a tesztelés utáni visszajelzés csak akkor készült el, ha a pontozás „átment” / „nem ment át” volt; „adat kell” mellett soha, kritikus hibánál csak kézi átnézés után, és a hibákat csak általánosan említhette.
+
+| Gomb | Teszt állapota | Levél | Egyéb |
+|---|---|---|---|
+| Javítást kérünk | újrateszt kell | hibák + javított build kérése | új build → „Tesztelésre javasolt” → újrateszt |
+| Nem folytatjuk (admin) | átnézve | hibák + most nem folytatjuk | „Nem kell” döntés |
+| Folytatjuk (kritikus hibánál nem) | átnézve | köszönet + következő lépés | |
+| Újrateszt, levél nélkül | újrateszt kell | – | a kiosztó űrlap nyílik |
+
+- A kérés a tesztelő szövegéből áll össze (`letterRequest`), kulcs kitakarva, név és pont nélkül; a Claude a `coachRequests` úton írja, a gomb rögtön indítja. A tervezet kézinek számít → magától nem megy ki.
+- Egy fejlesztő nem kap két levelet: a rendes feldolgozás és a `prepareQaFeedback` kihagyja, amíg új levél / új teszt nem jön.
+- Korábban „Átnézve” jelölt tesztnél is kérhető a levél, ha azóta nem írtunk.
+- Kritikus vagy újratesztre küldött teszt után az új feladat magától újrateszt (`insertAssignment`), így a jó teszt nyitja a tesztkaput (UX szál jelzése).
+
+Migráció 130. Teszt: `tests/qa-decision.test.ts`, `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyokepek-hibajavitas-1228/`.
+
+## 120. A tesztelő visszajelzése – élesben, PR #151 (2026-12-27)
 
 | Jelzés | Ok | Javítás |
 |---|---|---|
@@ -1625,6 +1643,13 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
+## 123. Megszakadó / befagyó adatbázis-kapcsolat a háttérfolyamatoknál – munkaágon (2026-12-28)
+- Dani: „van egy hatterfolyamat gond azt deritsd fel es javitsd ki”. Az éles hibaszöveget a felhős munkamenet nem látta (csak belépett admin látja), ezért az éles eset oka még NEM igazolt.
+- **Helyben igazolt hibák:** (1) megszakadt kapcsolatnál az egész folyamat leállt (web és worker); (2) befagyott kapcsolatnál a lekérdezés örökre várt, a feladat újraindításig nem indult el többé („elakadt”).
+- **Javítás** (`src/lib/db.ts` `makePool`): hibafigyelő, 5 perces lekérdezés- és 60 mp-es kapcsolódási korlát; a rossz kapcsolat eldobva (a levélszinkron zárjával együtt); időkorlát a Gmail-tokenfrissítésen és a push-értesítésen.
+- **`GET /api/ingest/worker`** (csak olvasás, betöltési kulccsal): a háttérfeladatok állapota és utolsó hibája, titok nélkül – élesítés után ebből látszik az éles ok.
+- Migráció nincs. Teszt: `tests/db-connection.test.ts`, `tests/job-alerts.test.ts`.
+
 ## 121. „Rád vár” személyre szólóan, téma szerint – élesben, PR #152 (2026-12-28)
 - Dani: „Mehet a Rád vár személyre szólóan”; arra, hogy mi döntse el, kinél jelenjen meg: „Téma szerint magától”.
 - **Témák** (minden levél pontosan egybe esik, az első illeszkedő számít): Szerződés és pénz · Tesztelés · Creatorok és sajtó · Futó projektek (a projekt-döntések is) · Játékbeküldések · Minden egyéb.
@@ -1632,7 +1657,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
 - Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.
 
-## 122. Tesztelés: „Nincs szabad tesztelő” helyett érthető szöveg (Dani 2026-12-28) – munkaágon
+## 124. Tesztelés: „Nincs szabad tesztelő” helyett érthető szöveg (Dani 2026-12-28) – munkaágon
 - Dani: „Ez mit jelent h nincs szabad tesztelo?” → „Mehet a Nincs szabad tesztelő felirat javítása is”.
 - A kártyán: „Még senki nem kapta meg” · **Miért?** név szerint (hány nyitott teszten dolgozik, nem ér rá, nincs meg hozzá az eszköze) · **Mit tehetsz?** Kiosztás kézzel, vagy várni (ez csak bekapcsolt automatikus kiosztásnál látszik). Az értesítés címe: „Teszt vár kiosztásra”.
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).

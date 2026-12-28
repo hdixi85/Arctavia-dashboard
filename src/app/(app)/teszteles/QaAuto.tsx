@@ -39,7 +39,7 @@ export function QaSuggestions({ items, testers, autoOn }: { autoOn: boolean; ite
       {items.map((s) => (
         <div key={s.id} className="card small stack" style={{ gap: 6 }} data-testid="qa-sugg">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <b style={{ flex: 1 }}>{s.game_name}</b>
+            <b style={{ flexBasis: '100%' }}>{s.game_name}</b>
             <span className="badge b-info" data-testid="qa-sugg-access">{ACCESS[s.access]}</span>
             {!s.proposal && <span className="badge b-warn" data-testid="qa-sugg-waiting">Még senki nem kapta meg</span>}
           </div>

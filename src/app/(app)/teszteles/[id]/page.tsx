@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
 import { isQaManager } from '@/lib/permissions';
+import { canDecide, decisionOf } from '@/lib/qa-decision';
 import { assignmentView, DIMENSIONS, listKeys } from '@/lib/qa';
 import { budapestDay } from '@/lib/time';
 import { listFiles } from '@/lib/qa-files';
@@ -27,13 +28,14 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // a tesztek Claude-összefoglalója és a fejlesztői visszajelzés állapota – csak Admin / Csapattag
   const [qs, qf] = isQaManager(u) ? await Promise.all([latestQaSummary(v.gameId), latestQaFeedback(v.gameId)]) : [null, null];
   const freeKeys = isQaManager(u) ? (await listKeys(u, v.gameId)).filter((k) => k.status === 'szabad' && !k.expired) : [];
+  const [decision, deciding] = isQaManager(u) ? await Promise.all([decisionOf(id), canDecide(id)]) : [null, false];
   const kp = isQaManager(u) ? await keyProposalFor(id) : null;
   return (
     <>
       <TopBar title={v.gameName} back="/teszteles" />
       {kp && <div className="card small" style={{ marginBottom: 8 }} data-testid="qa-key-proposal-note">🔑 Ha nem állítod le, a kulcsot magától kiadom a tesztelőnek: {new Date(kp.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. <a href="/teszteles#kulcskiadas">Leállítás / kiadás most</a></div>}
       {game && <GameIntro g={game} />}
-      <AssignmentDetail v={JSON.parse(JSON.stringify(v))} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
+      <AssignmentDetail v={JSON.parse(JSON.stringify(v))} decision={JSON.parse(JSON.stringify(decision))} canDecide={deciding} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
         freeKeys={freeKeys.map((k) => ({ id: k.id, label: `${k.hint} · ${k.platform}${k.build ? ` · ${k.build}` : ''}${k.expires_on ? ` · lejár: ${k.expires_on}` : ''}` }))} />
       <div style={{ marginTop: 12 }}>
         <QaFiles assignmentId={v.id} files={JSON.parse(JSON.stringify(files))} canEdit={v.mine && (v.status === 'assigned' || v.status === 'in_progress')} />

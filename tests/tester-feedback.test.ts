@@ -57,6 +57,21 @@ describe('a tesztkapu újrateszt után', () => {
   });
 });
 
+describe('újrateszt a sima űrlapról is', () => {
+  it('kritikus, átnézett teszt után az új feladat magától újrateszt, a jó eredmény nyitja a kaput; hibátlan teszt után nem', async () => {
+    const g = (await q1<{ id: string }>(`INSERT INTO games (name, norm_name) VALUES ('Delta Teszt', 'deltateszt') RETURNING id`))!.id;
+    const a = await createAssignment({ gameId: g, testerId: tester.id }, admin);
+    await submitReport(a.id, tester, rep(0, { critical: true })); await reviewAssignment(a.id, admin, 'reviewed', 'Átnézve, kritikus hiba.');
+    const b = await createAssignment({ gameId: g, testerId: tester.id }, admin);
+    expect(await q1(`SELECT retest_of FROM qa_assignments WHERE id = $1`, [b.id])).toEqual({ retest_of: a.id });
+    await submitReport(b.id, tester, rep(8, { bugs: '' }));
+    expect(await qaFor(g)).toEqual({ reports: 1, scoreMedian: 80, critical: 0 });
+    await reviewAssignment(b.id, admin, 'reviewed', '');
+    const c = await createAssignment({ gameId: g, testerId: admin.id }, admin);
+    expect(await q1(`SELECT retest_of FROM qa_assignments WHERE id = $1`, [c.id])).toEqual({ retest_of: null });
+  });
+});
+
 describe('történet', () => {
   it('csak bekapcsolva kérjük; külön pont, a tesztpont nem változik tőle; az újrateszt örökli', async () => {
     const a = await createAssignment({ gameId: games[1].id, testerId: tester.id, hasStory: true }, admin);
