@@ -1643,7 +1643,9 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 128. A játék valódi neve a levél tárgya helyett – munkaágon (2026-12-28)
+## 128. A játék valódi neve a levél tárgya helyett – élesben, PR #158 (2026-12-28)
+
+Élesítés után mind a 111 levélből jött adatlap neve átnézve (`/api/ingest/game-names`): 99 név ellenőrizve a levélben / boltban, 12 maradt a régi néven (10-nél nincs egyértelmű játéknév, 2-t kézzel kell átírni: „Név javítása”).
 - Dani: „Epitsd meg a jateknev javitasokat”. Előzmény: a tesztelő egy másik levelezés tárgyát látta a játék neveként (külön adatlapok, azonos rossz névvel; a teszt és a kulcs a jó fejlesztőhöz tartozott).
 - **Ok:** kulcsszó-egyezésnél a levelezés témája egy másik projekt neve lett, és ebből lett a játék neve; egyébként pedig a levél tárgya. Javítva: a téma csak biztos (partner-domain) egyezésnél a projekté.
 - **Claude + ellenőrzés** (`src/lib/game-names.ts`, `/api/ingest/game-names`, pendingben `gameNames`, migráció 131): a Claude kiírja a nevet, az app csak akkor fogadja el, ha szó szerint szerepel a tárgyban, a levélben, a deckben vagy a boltban. Játékonként egyszer; a meglévők is sorra kerülnek.
