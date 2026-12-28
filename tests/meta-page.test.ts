@@ -246,6 +246,8 @@ describe('napi Meta-oldal ellenőrzés (worker)', () => {
     await seedGames();
     await enable(['meta_pages']);
     await checkMetaPages(20);
+    // videó nélkül félre lenne téve (Dani 2026-12-28, 5. tétel) – itt a Meta-adat átadását nézzük
+    await q(`INSERT INTO game_links (game_id, kind, url, norm_url, source_type) SELECT id, 'trailer', 'https://www.youtube.com/watch?v=orbitdash01', 'youtube.com/orbitdash01', 'kezi' FROM games WHERE name = 'Orbit Dash'`);
     const s = await scoutForChat();
     const orbit = s.games.find((g: { name: string }) => g.name === 'Orbit Dash')!;
     expect(orbit.context).toContain('meta.store.status=elorendelheto (PreOrder)');

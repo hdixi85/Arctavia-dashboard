@@ -61,7 +61,8 @@ describe('figyelt játékok', () => {
     await expect(watchAction({ action: 'add', gameId: own }, { id: dani.id, role: 'kozremukodo' })).rejects.toThrow('Ezt csak Admin vagy Csapattag');
     await expect(watchView({ role: 'olvaso', tabs: ['jatekok'] })).rejects.toThrow();
     await addLink(own, 'https://store.steampowered.com/app/555001/', { sourceType: 'kezi' });
-    await q(`INSERT INTO steam_fin_rows (date, primary_appid, net_units_sold) VALUES ('2026-10-01', 555001, 5)`);
+    await q(`INSERT INTO steam_fin_dates (date, date_text, status) VALUES ('2026-10-01', '2026/10/01', 'done')`);
+    await q(`INSERT INTO steam_fin_rows (date, row_key, primary_appid, net_units_sold) VALUES ('2026-10-01', 'a', 555001, 5)`);
     expect((await watchView(dani)).ownSold.map((g) => g.id)).toEqual([own]);
     const tag = await watchView({ role: 'csapattag' });
     expect(tag.ownSold).toEqual([]); expect(tag.pick.some((g) => g.id === own)).toBe(true);

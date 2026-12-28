@@ -1811,7 +1811,15 @@ try {
     && /^Még elemzés alatt \([1-9]/.test(((await page.textContent('[data-testid=scout-f-elemzes]').catch(() => '')) ?? '').trim()));
   await page.click('[data-testid=scout-f-elemzes]');
   await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
+// videó nélküli játék félretéve (Dani 2026-12-28, 5. tétel); ha lesz videója, magától sorra kerül
+  check('Projektkereső: videó nélkül a kártya kiírja, hogy félretéve', ((await page.textContent('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-score]').catch(() => '')) ?? '').includes('Nincs videó a játékról – félretéve'));
+  const asideVid = await one(`INSERT INTO game_links (game_id, kind, url, norm_url, source_type) SELECT id, 'trailer', 'https://www.youtube.com/watch?v=e2ealpha001', 'youtube.com/e2ealpha001', 'kezi' FROM games WHERE name = 'E2E Scout Alpha' RETURNING id`);
+  await page.reload(); if (!(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))) await page.click('[data-testid=scout-f-elemzes]').catch(() => null);
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
   check('Projektkereső: a kártya kiírja, hogy a pontozásra vár, szám nélkül', ((await page.textContent('[data-testid=game-card]:has-text("E2E Scout Alpha") [data-testid=scout-score]').catch(() => '')) ?? '').includes('a pontozásra vár'));
+  await db.query(`DELETE FROM game_links WHERE id = $1`, [asideVid.id]);
+  await page.reload(); if (!(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))) await page.click('[data-testid=scout-f-elemzes]').catch(() => null);
+  await page.waitForSelector('[data-testid=game-card]:has-text("E2E Scout Alpha")', { timeout: 10000 }).catch(() => null);
   // UI 8. szakasz (Dani 2026-12-21): a források kapcsolói és a Projekt-pont beállítása a Beállítások → Projektek / Játékok fülön – külön lapon nyitjuk
   const setPg = await page.context().newPage();
   const openSet = async () => { await setPg.goto(BASE + '/beallitasok?f=projektek'); await setPg.waitForSelector('[data-testid=scout-sources-panel]', { timeout: 10000 }).catch(() => null); };
