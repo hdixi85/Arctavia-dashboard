@@ -4,7 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { GamePicker, type PickGame } from './GamePicker';
-import type { InboxItem, KeyListItem } from '@/lib/qa';
+import type { InboxItem as Task, KeyListItem } from '@/lib/qa';
+import type { GameTags } from '@/lib/qa-filter';
+import { TagBadges } from './QaFilterBar';
+
+type InboxItem = Task & { tags: GameTags };
 
 const STATUS: Record<string, string> = { assigned: 'Kiosztva', in_progress: 'Folyamatban', submitted: 'Beküldve – átnézésre vár', reviewed: 'Átnézve', retest_required: 'Újrateszt kell', cancelled: 'Visszavonva' };
 const KEY_STATUS: Record<string, string> = { szabad: 'Szabad', kiosztva: 'Csatolva – jóváhagyásra vár', kiadva: 'Kiadva', bevaltva: 'Beváltva', visszavonva: 'Visszavonva', hibas: 'Nem működik' };
@@ -24,6 +28,7 @@ export function QaResults({ items }: { items: InboxItem[] }) {
             <span className="badge b-ok">✓ Letesztelve</span>
             {a.score !== null && <span className="badge b-info" data-testid="qa-item-score">Tesztpont: {a.score}/100</span>}
             {a.critical && <span className="badge b-bad" data-testid="qa-item-critical">Kritikus hiba</span>}
+            <TagBadges t={a.tags} />
           </div>
           <b style={{ overflowWrap: 'anywhere' }}>{a.game_name}</b>
           {a.overall && <div style={{ overflowWrap: 'anywhere' }}>„{a.overall}{a.overall.length >= 240 ? '…' : ''}”</div>}
@@ -34,7 +39,7 @@ export function QaResults({ items }: { items: InboxItem[] }) {
   );
 }
 
-export function QaBoard({ inbox, games, keys, presetGame }: { inbox: InboxItem[]; games: PickGame[]; keys: KeyListItem[]; presetGame: string | null }) {
+export function QaBoard({ inbox, empty, games, keys, presetGame }: { inbox: InboxItem[]; /** egyáltalán nincs tesztfeladat (nem csak a szűrő miatt) */ empty: boolean; games: PickGame[]; keys: KeyListItem[]; presetGame: string | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -70,13 +75,14 @@ export function QaBoard({ inbox, games, keys, presetGame }: { inbox: InboxItem[]
                   {a.auto && <span className="badge" title="Automatikus kiosztás – felülbírálható: visszavonás + új kiosztás" data-testid="qa-item-auto">AUTO</span>}
                   {a.slack_permalink && <span className="badge" title="A feladat kiment a tesztelői Slack-csatornába" data-testid="qa-item-slack">Slack</span>}
                   {a.source === 'slack' && <span className="tiny muted">(Slackből értékelve)</span>}</div>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><TagBadges t={a.tags} /></div>
                 <div className="tiny muted">{a.tester_name} · határidő: {day(a.due_on)}{a.build ? ` · build: ${a.build}` : ''} · kulcs: {!a.has_key ? 'nincs' : a.key_approved ? `kiadva${a.key_hint ? ` (${a.key_hint})` : ''}` : 'jóváhagyásra vár'}</div>
               </Link>
             ))}
           </div>
         );
       })}
-      {inbox.length === 0 && <div className="card small muted">Még nincs tesztfeladat.</div>}
+      {empty && <div className="card small muted">Még nincs tesztfeladat.</div>}
 
       {<>
         <div className="section-title" id="kulcstar">Kulcstár (Admin, Csapattag)</div>

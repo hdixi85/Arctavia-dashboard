@@ -1689,3 +1689,25 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - A kártyán: „Még senki nem kapta meg” · **Miért?** név szerint (hány nyitott teszten dolgozik, nem ér rá, nincs meg hozzá az eszköze) · **Mit tehetsz?** Kiosztás kézzel, vagy várni (ez csak bekapcsolt automatikus kiosztásnál látszik). Az értesítés címe: „Teszt vár kiosztásra”.
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
 - Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
+
+## 130. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
+- Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).
+- **Szűrő** az oldal tetején (`QaFilterBar.tsx`, `src/lib/qa-filter.ts`, `qa-filter-data.ts`): platform (Quest / PC VR / PC / egyéb vagy nem ismert), Publisher Score és tesztpont (80 vagy több / 60–79 / 60 alatt / még nincs). Egyszerre szűri a kész teszteket, a javasolt játékokat és a feladatokat;
+  a választás a címben van, ezért egy feladatból visszalépve megmarad. Tesztpont-sávnál a javasolt játékok nem látszanak (nincs tesztpontjuk).
+- Platform: a feladatnál megadott eszköz, ha nincs, a játék saját bolti adata, utána az adatlap szövege. Egy játék több platformnál is látszhat. A kártyákon platform és Publisher Score.
+- **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
+- Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
+
+## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
+- Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
+- **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
+- **Fülek a játék útja szerint:** Kereső · Játékok · Tesztelés · Projektek, mindegyik tetején egy mondat (`FlowNote.tsx`). Az alsó menü nyitóoldala nem változott (`tabsFor`).
+- **Javított hiba:** a megkeresett játék a levél kiküldése után egyik alaplistában sem látszott („felderítve” maradt). Most a Kereső „Érdekel” listájában marad (`SCOUT_SENT_SQL`), a fejlesztő válasza után a Játékokba kerül; a régieket a migráció pótolja.
+- **Stúdióméret** (migráció 133, `src/lib/studio-size.ts`, `studio-size-util.ts`): becslés = értékelésszám × eladás/értékelés (Steam 30–60, Meta 50–75; a Publisher Score beállításából) × ár, a stúdió minden fizetős játékára. Forrás: vrdb.app stúdióoldal (csak pontosan egyező névvel) + a Steam nyilvános fejlesztő-keresője (legfeljebb 12 játék).
+  Nem tényadat: akció, bolti jutalék, adó nincs benne; a Meta-ár a mostani, a Steam-ár a listaár. Hiányzó adat → „nem ismert”, nem kerül külön listába. Kieső forrásnál nem mentünk fél eredményt.
+  A Steam fejlesztő-keresője kis- és nagybetűre érzékeny, és egy cégnek több írásmódja is lehet → a szokásos írásmódok találatait összevonjuk (`nameSpellings`).
+  Ismert torzítás: ha egy játék erősen kéri az értékelést, a szorzó túl magas becslést ad.
+- **Túl nagy stúdió:** a középső becslés eléri a határt (Beállítások → Projektek, csak admin). Külön lista a Keresőben; a Ma „új talált játék” csempéjéből és a Claude napi pontozásából kimarad („Érdekel” után nem); levél magától nem megy nekik, az „Elküldöm” gomb működik. A levélben jelentkező fejlesztőkre nem vonatkozik.
+- Worker: 5 percenként legfeljebb 2 stúdió, stúdiónként 30 naponta; 401/403/429-nél a kör leáll. Csak Admin / Csapattag látja.
+- Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
+- Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.

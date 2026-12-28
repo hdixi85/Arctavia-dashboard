@@ -1804,8 +1804,31 @@ try {
   await page.goto(BASE + '/jatekok');
   check('Kereső: külön fül; a játékok fő listáján nincsenek ott a talált játékok', ((await page.textContent('[data-testid=tab-kereso]')) ?? '') === 'Kereső'
     && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
+  const noteG = (await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? '';
+  check('Fülek a játék útja szerint: Kereső → Játékok → Tesztelés → Projektek', (await page.locator('.toptabs a').allTextContents()).join('|') === 'Kereső|Játékok|Tesztelés|Projektek');
   await page.click('[data-testid=tab-kereso]');
   await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
+  check('Kereső és Játékok: egy mondat a fül tetején, mi van itt', /Már levelezünk/.test(noteG) && /még nem levelezünk/.test((await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? ''), noteG);
+  {   // túl nagy stúdió (Dani 2026-12-28): külön lista, becslés a kártyán; levél magától nem megy
+    const size = { key: 'e2e giant', name: 'E2E Giant', status: 'ismert', games: [{ store: 'quest', id: '1', name: 'E2E Giant Hit', reviews: 40000, priceUsd: 19.99, free: false }], counted: 1, min: 39980000, mid: 49975000, max: 59970000, more: false,
+      sources: [{ label: 'vrdb.app (Meta Quest)', url: 'https://vrdb.app/studios' }], at: new Date().toISOString() };
+    await one(`INSERT INTO games (name, norm_name, platforms, platform_group, origin, stage, developer, studio_size, studio_size_at) VALUES ('E2E Giant Game', 'e2e giant game', '{"Quest"}', 'vr', 'scout', 'felderitve', 'E2E Giant', $1::jsonb, now()) RETURNING id`, [JSON.stringify(size)]);
+    await page.goto(BASE + '/jatekok?nezet=uj&dontes=elemzes');
+    const inAnalysis = await page.isVisible('[data-testid=game-card]:has-text("E2E Giant Game")');
+    await page.click('[data-testid=scout-f-nagy]');
+    await page.waitForSelector('[data-testid=scout-studio][data-big=true]', { timeout: 10000 }).catch(() => null);
+    const st = (await page.textContent('[data-testid=game-card]:has-text("E2E Giant Game") [data-testid=scout-studio]').catch(() => '')) ?? '';
+    check('Túl nagy stúdió: külön listában, a kártyán a becslés és a játékai', !inAnalysis && /túl nagy lehet nekünk/.test(st) && /50 millió USD/.test(st) && /becslés/.test(st) && /E2E Giant Hit/.test(st), st);
+    check('Túl nagy stúdió lista: nincs vízszintes túlcsordulás', await noOverflow());
+    await page.screenshot({ path: `${SHOTS}/130-tul-nagy-studio.png`, fullPage: true });
+    check('Stúdió-határ API belépés nélkül 401', (await fetch(BASE + '/api/settings/studio-size', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"usd":2000000}' })).status === 401);
+    await page.goto(BASE + '/beallitasok?f=projektek');
+    await page.waitForSelector('[data-testid=studio-limit-usd]', { state: 'attached', timeout: 10000 }).catch(() => null);
+    check('Beállítások → Projektek: a túl nagy stúdió határa (1 000 000 USD)', (await page.inputValue('[data-testid=studio-limit-usd]').catch(() => '')) === '1000000');
+    await one(`DELETE FROM games WHERE name = 'E2E Giant Game' RETURNING id`);
+    await page.goto(BASE + '/jatekok?nezet=uj');
+    await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
+  }
   // Dani 2026-12-25: alapból csak a szűrőn átment játék; a többi „Még elemzés alatt” – az üres nézetből is oda visz a link
   check('Projektkereső: a pont nélküli játék alapból nem látszik, a „Még elemzés alatt” részben van', !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")'))
     && /^Még elemzés alatt \([1-9]/.test(((await page.textContent('[data-testid=scout-f-elemzes]').catch(() => '')) ?? '').trim()));
@@ -1843,8 +1866,8 @@ try {
   check('Meta-oldal sor a kártyán: állapot, ár, ellenőrzés napja', metaTxt.includes('Előrendelhető a Metán · 9.99 USD (Meta-oldal, ellenőrizve: 2026-12-17)'), metaTxt);
   await page.screenshot({ path: `${SHOTS}/p15c-uj-vizsgalt.png`, fullPage: true });
   await sa.locator('[data-testid=scout-yes]').click();
-  await page.waitForSelector('[data-testid=swipe-note]', { timeout: 10000 }).catch(() => null);
-  check('Kereső: az „Érdekel” gomb is megkereső levelet kér (mint a húzás), és kiírja; Visszavonás ott van', /megírja a megkereső levelet/.test((await page.textContent('[data-testid=swipe-note]').catch(() => '')) ?? '') && await page.isVisible('[data-testid=swipe-undo]')
+  await page.waitForSelector('[data-testid=outreach-steps]', { timeout: 10000 }).catch(() => null);
+  check('Kereső: az „Érdekel” gomb is megkereső levelet kér (mint a húzás), és lépésenként kiírja, mi következik; Visszavonás ott van', /Érdekel.*A Claude írja.*Átnézed, elküldöd.*Válaszra várunk.*Értesítést kapsz/.test((await page.textContent('[data-testid=outreach-steps]').catch(() => '')) ?? '') && await page.isVisible('[data-testid=swipe-undo]')
     && (await one(`SELECT count(*)::int AS n FROM dev_outreach o JOIN games g ON g.id = o.game_id WHERE g.name = 'E2E Scout Alpha' AND o.status = 'chatre_var'`)).n === 1);
   await page.waitForTimeout(800);
   const alpha = await one(`SELECT scout_decision, stage FROM games WHERE name = 'E2E Scout Alpha'`);
@@ -2679,6 +2702,32 @@ try {
       check('Tesztelés: ha senki nem kapta meg, a kártya leírja, miért és mit tehetsz (nincs „Nincs szabad tesztelő”)', waitText.includes('Még senki nem kapta meg') && waitText.includes('Miért?') && waitText.includes('Mit tehetsz?')
         && !waitText.includes('magától megkapja') && !(await page.textContent('body')).includes('Nincs szabad tesztelő'), waitText.slice(0, 200));
       await shot('75-teszteles-javasolt');
+      // szűrő platformra, Publisher Score-ra és tesztpontra + videó a javasoltaknál (Dani 2026-12-28)
+      const vis = async () => (await page.locator('[data-testid=qa-sugg]').count()) + (await page.locator('[data-testid=qa-item]').count());
+      const settled = (t) => page.waitForFunction((x) => { const u = new URL(location.href).searchParams; return Object.entries(x).every(([k, v]) => (u.get(k) ?? '') === v); }, t, { timeout: 10000 }).catch(() => null).then(() => page.waitForLoadState('networkidle')).then(() => page.waitForTimeout(400));
+      const allN = await vis();
+      check('Tesztelésre javasolt: minden kártyán videó / kép, vagy kiírja, hogy nincs videó', await page.locator('[data-testid=qa-sugg]').evaluateAll((els) => els.length > 0 && els.every((e) => e.querySelector('[data-testid=thread-video], [data-testid=no-video]'))));
+      let okPlat = true, sumMin = 0;
+      for (const [k, l] of [['quest', 'Quest'], ['pcvr', 'PC VR'], ['pc', 'PC'], ['egyeb', '']]) {
+        await page.selectOption('[data-testid=qa-f-plat]', k); await settled({ plat: k });
+        const n = await vis(); sumMin += n;
+        const tags = await page.locator('[data-testid=qa-tag-plat]').allTextContents();
+        if (tags.length !== n || (l && tags.some((t) => !t.includes(l))) || !(await page.locator('[data-testid=qa-f-count]').textContent()).includes(n ? `${allN} közül ${n} látszik` : 'nincs találat')) okPlat = false;
+      }
+      check('Platform-szűrő: csak a választott platform látszik, a darabszám egyezik, és semmi nem vész el', okPlat && sumMin >= allN, `${sumMin} / ${allN}`);
+      await page.click('[data-testid=qa-f-clear]'); await settled({ plat: '' });
+      for (const [key, tid, name] of [['ps', 'qa-tag-ps', 'Publisher Score'], ['tp', 'qa-item-score', 'Tesztpont']]) {
+        let sum = 0, ok = true;
+        for (const [k, lo, hi] of [['magas', 80, 100], ['kozepes', 60, 79], ['alacsony', 0, 59], ['nincs', -1, -1]]) {
+          await page.selectOption(`[data-testid=qa-f-${key}]`, k); await settled({ [key]: k });
+          const n = await vis(); sum += n;
+          const nums = (await page.locator(`[data-testid=${tid}]`).allTextContents()).map((t) => Number(/(\d+)\/100/.exec(t)?.[1] ?? -1)).filter((x) => x >= 0);
+          if (k === 'nincs' ? nums.length : nums.length !== n || nums.some((x) => x < lo || x > hi)) ok = false;
+        }
+        check(`${name}-szűrő: a sávok pontosan felosztják a listát`, ok && sum === allN, `${sum} / ${allN}`);
+        await page.click('[data-testid=qa-f-clear]'); await settled({ [key]: '' });
+      }
+      check('Szűrő törlése: újra minden látszik', await vis() === allN);
       const s3 = page.locator('[data-testid=qa-sugg]', { hasText: (await one(`SELECT name FROM games WHERE id = $1`, [g3])).name }).first();
       if (await s3.locator(`[data-testid=qa-sugg-tester] option[value="${teoId}"]`).count()) await s3.locator('[data-testid=qa-sugg-tester]').selectOption(teoId);
       await s3.locator('[data-testid=qa-sugg-assign]').dispatchEvent('click');
@@ -4563,7 +4612,7 @@ try {
   {
     const GROUPS = [
       ['Teendők|Feladatok|Csapat', { '/ma': 'Teendők', '/feladatok': 'Feladatok', '/csapat': 'Csapat' }],
-      ['Projektek|Játékok|Kereső|Tesztelés', { '/projektek': 'Projektek', '/projektek?f=temak': 'Projektek', '/asztalon': 'Projektek', '/jatekok': 'Játékok', '/jatekok/megjelenes': 'Játékok', '/jatekok?nezet=uj': 'Kereső', '/jatekok/megkeresesek': 'Kereső', '/teszteles': 'Tesztelés' }],
+      ['Kereső|Játékok|Tesztelés|Projektek', { '/projektek': 'Projektek', '/projektek?f=temak': 'Projektek', '/asztalon': 'Projektek', '/jatekok': 'Játékok', '/jatekok/megjelenes': 'Játékok', '/jatekok?nezet=uj': 'Kereső', '/jatekok/megkeresesek': 'Kereső', '/teszteles': 'Tesztelés' }],
       ['Creatorok|Heti csomag|Tartalmak|Social', { '/kreatorok': 'Creatorok', '/kreatorok/kereses': 'Creatorok', '/kreatorok/megkeresesek': 'Creatorok', '/kreatorok/sablonok': 'Creatorok', '/marketing': 'Heti csomag', '/tartalmak': 'Tartalmak', '/tartalmak/kimutatas': 'Tartalmak', '/tartalmak/social': 'Social' }],
     ];
     const bad = [];

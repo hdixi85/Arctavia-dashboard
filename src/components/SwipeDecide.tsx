@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useContext, useState } from 'react';
 import { api } from './api';
+import { OutreachSteps } from './OutreachSteps';
 import { Swipe } from './Swipe';
 
 export type Decision = 'erdekel' | 'nem_erdekel';
@@ -17,18 +18,20 @@ const LABEL: Record<Decision, string> = { erdekel: 'Érdekel', nem_erdekel: 'Nem
 export function SwipeDecide({ gameId, name, decision, enabled, letter = false, buttons = false, children }: { gameId: string; name: string; decision: Decision | null; enabled: boolean; letter?: boolean; buttons?: boolean; children: React.ReactNode }) {
   const [saved, setSaved] = useState<Decision | null>(null);   // most, ebben a listában hozott döntés
   const [note, setNote] = useState('');
+  const [asked, setAsked] = useState(false);   // elindult-e a megkereső levél
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (!enabled) return <>{children}</>;
   const send = async (next: Decision | null) => {
     if (busy) return;
-    setBusy(true); setErr(''); setNote('');
+    setBusy(true); setErr(''); setNote(''); setAsked(false);
     const r = await api(`/api/games/${gameId}/scout`, 'POST', { decision: next }).catch(() => null);
     if (!r?.ok) { setBusy(false); setErr((r?.data as { error?: string } | undefined)?.error ?? 'Nem sikerült menteni – próbáld újra.'); return; }
     if (next === 'erdekel' && letter) {
       const o = await api(`/api/games/${gameId}/dev-outreach`, 'POST', {}).catch(() => null);
-      setNote(o?.ok ? 'a Claude megírja a megkereső levelet – a Fejlesztő-megkeresések között látod' : `levél nem készül: ${(o?.data as { error?: string } | undefined)?.error ?? 'nem sikerült kérni'}`);
-    }
+      setAsked(!!o?.ok);
+      if (!o?.ok) setNote(`levél nem készül: ${(o?.data as { error?: string } | undefined)?.error ?? 'nem sikerült kérni'}`);
+    } else if (next === 'erdekel') setNote('Elmentve az „Érdekel” listába. A megkereső levelet egyelőre csak az admin indíthatja.');
     setBusy(false);
     setSaved(next === decision ? null : next);
   };
@@ -36,6 +39,7 @@ export function SwipeDecide({ gameId, name, decision, enabled, letter = false, b
     <div className={`swdone ${saved === 'erdekel' ? 'right' : 'left'}`} role="status" data-testid="swipe-done">
       <span style={{ flex: 1, minWidth: 0 }}><b>{saved === 'erdekel' ? '✓' : '✕'} {LABEL[saved]}</b> – {name}{note && <span className="tiny muted" data-testid="swipe-note"><br />{note}</span>}</span>
       <button type="button" className="pbtn" disabled={busy} onClick={() => send(decision)} data-testid="swipe-undo">Visszavonás</button>
+      {asked && <OutreachSteps gameId={gameId} status="chatre_var" />}
       {err && <span className="tiny bad">{err}</span>}
     </div>
   );

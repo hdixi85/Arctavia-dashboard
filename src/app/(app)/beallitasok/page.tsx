@@ -4,6 +4,8 @@ import { ScoutSettings } from '@/components/settings/ScoutSettings';
 import { RunningOverview, type OverviewRow } from './RunningOverview';
 import { SettingsHashTab } from './SettingsHashTab';
 import { Sec } from './Sec';
+import { StudioLimit } from '@/components/settings/StudioLimit';
+import { studioLimit } from '@/lib/studio-size';
 import { getProjSettings } from '@/lib/project-score-db';
 import { SCOUT_TOGGLE_KEYS } from '@/components/settings/scout-keys';
 import { voiceEnabled } from '@/lib/voice/agent';
@@ -260,6 +262,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         </>}
         {tab === 'projektek' && <>
         <div className="section-title" id="forrasok">Felderítési források</div>
+        {user.role === 'admin' && <StudioLimit initial={await studioLimit()} />}
         <ScoutSettings sources={JSON.parse(JSON.stringify(scoutSources))} isAdmin={user.role === 'admin'} projSettings={projSettings ? JSON.parse(JSON.stringify(projSettings)) : null} />
         {user.role === 'admin' && await (async () => {
           const cal = await ownCalibration();
