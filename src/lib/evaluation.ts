@@ -7,6 +7,7 @@ import type { MessageRow, StoreCheck } from './inbox';
 import { decisionLine, recentDecisions } from './learning';
 import { reviewStrength } from './review-strength';
 import { deckTextsFor } from './decks';
+import { jobError } from './worker-jobs';
 
 /**
  * AI üzleti értékelés 11 szempont szerint. A 0–100 pontot a szerver számolja (súlyozott átlag), nem az AI mondja meg;
@@ -34,7 +35,7 @@ export function scoreOf(criteria: EvaluationAI['criteria']): { score: number | n
   let w = 0, sum = 0, conf = 0, n = 0;
   for (const c of criteria) {
     const wt = WEIGHTS[c.key] ?? 0;
-    if (c.score !== null && c.basis !== 'nincs_adat' && wt > 0) { w += wt; sum += wt * c.score; conf += BASIS_W[c.basis]; n++; }
+    if (Number.isFinite(c.score) && c.basis !== 'nincs_adat' && wt > 0) { w += wt; sum += wt * c.score!; conf += BASIS_W[c.basis]; n++; }
   }
   if (n < 3) return { score: n ? Math.round((sum / w) * 10) : null, certainty: 'alacsony' };
   const avg = conf / n, missing = criteria.filter((c) => c.basis === 'nincs_adat' && WEIGHTS[c.key] > 0).length;
@@ -50,7 +51,7 @@ export function validate(e: EvaluationAI, storeText: string, emailText: string):
   const inText = (v: string, t: string) => digits(normNum(v)).every((d) => normNum(t).includes(d));
   const seen = new Set<string>();
   const criteria = e.criteria.filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true)))
-    .map((c) => ({ ...c, basis: c.basis === 'teny' && !hasStore ? 'allitas' as const : c.basis, score: c.basis === 'nincs_adat' ? null : c.score }));
+    .map((c) => ({ ...c, basis: c.basis === 'teny' && !hasStore ? 'allitas' as const : c.basis, score: c.basis === 'nincs_adat' || !Number.isFinite(c.score) ? null : c.score }));
   for (const k of CRITERIA) if (!seen.has(k)) criteria.push({ key: k, score: null, note: 'nincs adat', basis: 'nincs_adat' });
   const metrics = e.metrics.map((m) => {
     if (m.kind === 'teny' && (!hasStore || !inText(m.value, storeText))) return { ...m, kind: inText(m.value, emailText) ? 'allitas' as const : 'becsles' as const, source: inText(m.value, emailText) ? 'email' as const : 'ai' as const };
@@ -133,7 +134,8 @@ export async function evaluatePending(limit = 3): Promise<number> {
   let n = 0;
   for (const r of rows) {
     if (n >= limit) break;
-    if (await withBackoff(`eval:${r.id}`, () => evaluateThread(r.id))) n++;
+    // egy hibás levelezés ne állítsa meg a többit
+    try { if (await withBackoff(`eval:${r.id}`, () => evaluateThread(r.id))) n++; } catch (e) { jobError('üzleti értékelés hiba', e); }
   }
   return n;
 }

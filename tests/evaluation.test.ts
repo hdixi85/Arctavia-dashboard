@@ -107,4 +107,20 @@ describe('értékelés a gyakorlatban', () => {
     expect(e.criteria).toHaveLength(11);
     expect(e.score).toBe(Math.round(((1.2 * 9 + 1.0 * 8 + 1.2 * 7 + 1.0 * 9) / 4.4) * 10));
   });
+  it('van Steam-oldal, de 0 értékelés (positivePct=n/a): nem lesz NaN, elmenti, és a többi levelezés is sorra kerül (Dani 2026-12-28: „háttérfolyamat gond”)', async () => {
+    const id = await pitch();
+    await q(`UPDATE mail_threads SET last_message_at = now() + interval '1 minute', store_check = $2 WHERE id = $1`, [id, JSON.stringify({ key: 'k', at: new Date().toISOString(), verdict: 'bizonytalan', reason: '', similar: [],
+      items: [{ store: 'Steam', url: 'https://store.steampowered.com/app/999001/', steam: { appId: 999001, name: 'Kitalált Játék', price: null, comingSoon: true, releaseDate: null, genres: [], vr: false,
+        reviews: { total: 0, positive: 0, negative: 0, pct: null, desc: null, scope: '' } } }] })]);
+    expect(await evaluatePending(3)).toBeGreaterThan(0);
+    const e = await q1<{ score: number | null; data: { criteria: { key: string; score: number | null; basis: string }[] } }>(`SELECT score, data FROM game_evaluations WHERE thread_id = $1`, [id]);
+    expect(Number.isInteger(e!.score)).toBe(true);
+    expect(e!.data.criteria.find((c) => c.key === 'jatekosadatok')).toMatchObject({ score: null, basis: 'nincs_adat' });
+    expect(JSON.stringify(e!.data)).not.toContain('NaN');
+  });
+  it('nem szám pontszám sosem jut a mentésig', () => {
+    const c = crit({ jatekelmeny: [8, 'becsles'], piac: [Number.NaN, 'teny'], keszultseg: [6, 'teny'], csapat: [6, 'teny'] });
+    expect(scoreOf(c).score).toBe(Math.round(((1.2 * 8 + 6 + 0.8 * 6) / 3) * 10));
+    expect(validate(base({ criteria: c }), 'store', '').criteria.find((x) => x.key === 'piac')!.score).toBeNull();
+  });
 });

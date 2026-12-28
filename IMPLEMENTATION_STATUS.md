@@ -1600,7 +1600,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Talált, NEM javított hiba (a hibajavító szálé): ha egy kritikus hibás tesztet „Átnézve” jelöléssel zárnak le, a későbbi jó újrateszt után is zárva marad a tesztkapu (`qaFor` a régit is számolja).
 - Migráció nincs. A main PR #148-cal együtt vitest 1370/1370, e2e 963/963 (`tests/ux-next-step.test.ts`). Valódi iPhone-on még nincs kipróbálva.
 
-## 121. Kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28) – munkaágon
+## 121. Kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28) – élesben, PR #153
 
 **Miért kellett:** a tesztelés utáni visszajelzés csak akkor készült el, ha a pontozás „átment” / „nem ment át” volt; „adat kell” mellett soha, kritikus hibánál csak kézi átnézés után, és a hibákat csak általánosan említhette.
 
@@ -1643,8 +1643,14 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 123. Megszakadó / befagyó adatbázis-kapcsolat a háttérfolyamatoknál – munkaágon (2026-12-28)
-- Dani: „van egy hatterfolyamat gond azt deritsd fel es javitsd ki”. Az éles hibaszöveget a felhős munkamenet nem látta (csak belépett admin látja), ezért az éles eset oka még NEM igazolt.
+## 124. A „háttérfolyamat gond” éles oka: nem szám a mentésben – munkaágon (2026-12-28)
+- Élesben (`/api/ingest/worker`): „Emlékeztetők, feldolgozás, napi összefoglaló”, 238 egymás utáni hibás kör, „invalid input syntax for type integer: "NaN"”.
+- **Ok (helyben ugyanazzal a hibaüzenettel előidézve):** Steam-oldal 0 értékeléssel → nincs pozitív arány → a szabályalapú üzleti értékelés pontja NaN → a mentés elszállt, a többi levelezés értékelése sem készült el. A feladat többi része (emlékeztetők, napi összefoglaló) futott.
+- **Javítás:** a hiányzó arány „nincs adat”; csak valódi szám kerül a számításba és a mentésbe; egy hibás levelezés nem állítja meg a többit; a kör részei külön futnak (`scripts/worker.ts`).
+- Migráció nincs; az elmaradt értékelések az élesítés után maguktól elkészülnek. Teszt: `tests/evaluation.test.ts`.
+
+## 123. Megszakadó / befagyó adatbázis-kapcsolat a háttérfolyamatoknál – élesben, PR #153 (2026-12-28)
+- Dani: „van egy hatterfolyamat gond azt deritsd fel es javitsd ki”. Az éles hibaszöveget a felhős munkamenet nem látta (csak belépett admin látja), ezért az éles okot csak az élesítés után, az új végpont mutatta meg: lásd 124.
 - **Helyben igazolt hibák:** (1) megszakadt kapcsolatnál az egész folyamat leállt (web és worker); (2) befagyott kapcsolatnál a lekérdezés örökre várt, a feladat újraindításig nem indult el többé („elakadt”).
 - **Javítás** (`src/lib/db.ts` `makePool`): hibafigyelő, 5 perces lekérdezés- és 60 mp-es kapcsolódási korlát; a rossz kapcsolat eldobva (a levélszinkron zárjával együtt); időkorlát a Gmail-tokenfrissítésen és a push-értesítésen.
 - **`GET /api/ingest/worker`** (csak olvasás, betöltési kulccsal): a háttérfeladatok állapota és utolsó hibája, titok nélkül – élesítés után ebből látszik az éles ok.
