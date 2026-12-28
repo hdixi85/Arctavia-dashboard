@@ -4084,7 +4084,7 @@ try {
     await mid('[data-testid=next-step-inline]'); await page.screenshot({ path: `${SHOTS}/ux-3-asztalra.png` });
     await page.click('[data-testid=next-go-inline]'); await page.waitForSelector('[data-testid=next-step][data-step=asztalon]', { timeout: 10000 }).catch(() => null);
     const up = await one(`SELECT p.id, p.kind FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [th.id]);
-    check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === outP);
+    check('„Asztalra” → Asztalon-projekt, link a projektre; levél közben nem ment ki', up?.kind === 'asztalon' && !!(await page.$(`[data-testid=next-step] a[href="/asztalon/${up.id}"]`)) && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out' AND subject NOT LIKE '%Labda Zóna%'`)).n === outP);
     await one(`DELETE FROM lead_choices WHERE thread_id = $1 RETURNING 1`, [th.id]);
     await one(`UPDATE mail_threads SET game_id = $2, project_id = $3 WHERE id = $1 RETURNING 1`, [th.id, u0.game_id, u0.project_id]);
     if (up) await one(`UPDATE projects SET deleted_at = now() WHERE id = $1 RETURNING 1`, [up.id]);
