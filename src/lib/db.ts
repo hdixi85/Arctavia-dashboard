@@ -12,8 +12,24 @@ function connectionString(): string {
   return url;
 }
 
+/**
+ * Megszakadt vagy befagyott adatbázis-kapcsolat (Dani 2026-12-28: „van egy háttérfolyamat gond”).
+ *  - `error` figyelő nélkül egy megszakadt (akár tétlen) kapcsolat az EGÉSZ folyamatot leállította (web és worker);
+ *  - időkorlát nélkül egy befagyott kapcsolaton a lekérdezés örökre várt: a háttérfeladat „elakadt”, és újraindításig nem indult el többé.
+ * Időkorláttal a kör hibával véget ér, a rossz kapcsolat kikerül, a következő kör új kapcsolattal indul.
+ */
+export const QUERY_TIMEOUT_MS = 5 * 60_000;
+export const CONNECT_TIMEOUT_MS = 60_000;
+export function makePool(url: string, opts: { queryMs?: number; connectMs?: number } = {}): Pool {
+  const p = new Pool({ connectionString: url, max: 10, keepAlive: true, query_timeout: opts.queryMs ?? QUERY_TIMEOUT_MS, connectionTimeoutMillis: opts.connectMs ?? CONNECT_TIMEOUT_MS });
+  const log = (e: Error) => console.error(new Date().toISOString(), 'adatbázis-kapcsolat megszakadt (új kapcsolat nyílik):', e.message);
+  p.on('error', log);
+  p.on('connect', (c) => { c.on('error', () => undefined); });   // a kiadott (éppen használt) kapcsolatra a pool figyelője nem vonatkozik
+  return p;
+}
+
 export function pool(): Pool {
-  if (!g.__arctaviaPool) g.__arctaviaPool = new Pool({ connectionString: connectionString(), max: 10 });
+  if (!g.__arctaviaPool) g.__arctaviaPool = makePool(connectionString());
   return g.__arctaviaPool;
 }
 
@@ -31,16 +47,19 @@ export type Tx = PoolClient;
 
 export async function tx<T>(fn: (c: Tx) => Promise<T>): Promise<T> {
   const c = await pool().connect();
+  let broken = false;
   try {
     await c.query('BEGIN');
     const out = await fn(c);
     await c.query('COMMIT');
     return out;
   } catch (e) {
-    await c.query('ROLLBACK').catch(() => undefined);
+    // időtúllépésnél a ROLLBACK is csak várna: a kapcsolatot eldobjuk, a nyitott tranzakciót a szerver a bontáskor visszavonja
+    if ((e as Error)?.message === 'Query read timeout') broken = true;
+    else await c.query('ROLLBACK').catch(() => { broken = true; });
     throw e;
   } finally {
-    c.release();
+    c.release(broken);
   }
 }
 

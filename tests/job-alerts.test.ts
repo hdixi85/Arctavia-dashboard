@@ -121,3 +121,20 @@ describe('checkJobAlerts: értesítés az adminoknak, gondonként egyszer', () =
     expect(h.workerDown).toBe(true);
   });
 });
+
+describe('GET /api/ingest/worker (Dani 2026-12-28: a hiba oka képernyőkép nélkül is látszódjon)', () => {
+  it('kulcs nélkül 401; kulccsal a gondok és a hibaszöveg, titok nélkül', async () => {
+    const { GET } = await import('@/app/api/ingest/worker/route');
+    const { createIngestKey } = await import('@/lib/ingest');
+    const url = 'http://x/api/ingest/worker';
+    expect((await GET(new Request(url))).status).toBe(401);
+    for (let i = 0; i < FAIL_STREAK_ALERT; i++) await runJob('Próba', async () => { throw new Error('nem megy: https://pelda.example/?key=TITKOS123'); });
+    const key = (await createIngestKey(admin.id, 'teszt')).key;
+    const r = await GET(new Request(url, { headers: { authorization: `Bearer ${key}` } }));
+    const j = await r.json();
+    expect(r.status).toBe(200);
+    expect(j.issues).toMatchObject([{ name: 'Próba', kind: 'hibazik', streak: FAIL_STREAK_ALERT }]);
+    expect(JSON.stringify(j)).toContain('nem megy');
+    expect(JSON.stringify(j)).not.toContain('TITKOS123');
+  });
+});
