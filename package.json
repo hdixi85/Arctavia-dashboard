@@ -17,6 +17,7 @@
     "vapid": "node scripts/vapid.mjs",
     "reminders": "tsx scripts/fire-reminders.ts",
     "user:create": "tsx scripts/create-user.ts",
+    "backup:check": "tsx scripts/backup-check.ts",
     "user:mfa-reset": "tsx scripts/mfa-reset.ts",
     "setup:prod": "tsx scripts/migrate.ts && tsx scripts/init-settings.ts",
     "followups": "tsx scripts/followups.ts"

@@ -209,7 +209,7 @@ function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, lin
   const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
   return {
-    points: ps?.scout ?? null, screen: scoutScreen(ps), potentialText: p?.potential ?? '',
+    points: ps?.scout ?? null, screen: scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,

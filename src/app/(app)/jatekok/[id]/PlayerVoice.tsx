@@ -28,7 +28,8 @@ function Evidence({ ids, l }: { ids: string[]; l: L }) {
   </details>;
 }
 
-export function PlayerVoice({ gameId, v, hasCompetitors }: { gameId: string; v: VoiceView; hasCompetitors: boolean }) {
+export function PlayerVoice({ gameId, v, hasCompetitors: comps }: { gameId: string; v: VoiceView; hasCompetitors: boolean }) {
+  const hasCompetitors = comps || v.watched;   // figyelt saját játéknál versenytárs nélkül is (Játékfigyelő)
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');

@@ -264,3 +264,25 @@ describe('OK mindegyik (kötegelt küldés)', () => {
     expect(r.status).toBe('elkuldve');
   });
 });
+
+// 2026-12-28: a levél kiment, de a rögzítése elakadt (pl. megszakadt adatbázis-kapcsolat) → soha nem „sikertelen”, mert az újrapróbálás másodszor is elküldené
+describe('Kiment levél, amelynek a rögzítése elakad', () => {
+  /** az első `times` rögzítés hibára fut (a sorozat a visszagörgetéskor is továbblép) */
+  const breakStore = (times: number) => pool().query(`CREATE SEQUENCE brk; CREATE FUNCTION brk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.direction = 'out' AND nextval('brk') <= ${times} THEN RAISE EXCEPTION 'teszt: megszakadt kapcsolat'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER brk BEFORE INSERT ON mail_messages FOR EACH ROW EXECUTE FUNCTION brk()`);
+  it('egyszeri hiba: azonnal újra rögzíti, a levél egyszer megy ki', async () => {
+    await breakStore(1);
+    const before = await outCount(), r = await send('Rustwood');
+    expect(r).toMatchObject({ ok: true, status: 'elkuldve' });
+    expect(await outCount()).toBe(before + 1);
+  });
+  it('tartós hiba: „ellenőrzés alatt”, nem küldhető újra; a visszaellenőrzés rendezi, összesen egy levéllel', async () => {
+    await breakStore(2);
+    const before = await outCount(), r = await send('Rustwood');
+    expect(r).toMatchObject({ ok: false, status: 'ellenorzes_alatt' });
+    expect((await retryJob(r.jobId!, userId)).status).toBe('ellenorzes_alatt');
+    expect((await reconcileJob(r.jobId!, userId)).status).toBe('elkuldve');
+    expect(await outCount()).toBe(before + 1);
+  });
+});

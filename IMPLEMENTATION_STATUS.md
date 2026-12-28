@@ -1553,7 +1553,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - Korlát: hogy egy videó valóban játékmenetet mutat-e, az app nem tudja eldönteni; csak Drive- / Dropbox-linken küldött videót nem ismer fel.
 - Javítva: a „nincs kép” felirat rácsúszott a PC / VR jelvényre. Teszt: `tests/proof-screen.test.ts`, e2e.
 
-## 115. A válasz a levélről szóljon, ne sablon legyen – munkaágon, még nem élesítve (2026-12-26)
+## 115. A válasz a levélről szóljon, ne sablon legyen – élesben, PR #145 (2026-12-26)
 Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt irjuk h kene eladas gamplay video csapat meret stb... jo lenne a levelet ertelmezni es ugy megirni a valaszt”.
 - **Gyökérok:** külső AI módban is az app szabályalapú sablonja (`src/lib/ai/demo-ai.ts`) készített első választ: kulcsszavakból összerakott hiánylista. A Claude csak hétköznap 2 óránként vagy a „Frissítés most”
   gombra fut, így hétvégén a sablon maradt elöl, „OK és küldés” gombbal.
@@ -1561,7 +1561,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - **„Nincs még játszható build” felismerése** (`saysNoBuild`, `noBuildThreads`): a tagadott mondat eddig küldött buildnek számított (`buildUntested`). Ha a partner később buildet küld, a jelzés megszűnik.
 - **A Claude-nak:** új szabály (a projekt szakasza + a feltett kérdések; ismeretlen üzleti kérdésnél ember dönt), új mező `noBuildYet`; ha ilyenkor videót, eladást, wishlistet, csapatméretet kér, az app visszadobja.
 - **Migráció 125:** a bent lévő, el nem küldött, kézzel nem átírt sablon-tervezetek a Claude-hoz kerülnek; amit a Claude vagy ember írt, marad. Az emlékeztetők sablonja nem változott.
-- Teszt (a main PR #142-vel együtt): vitest 1328/1328, e2e 943/943.
+- Teszt (a main PR #144 és #146-tal együtt): vitest 1357/1357, e2e 946/946. Élesítés ellenőrizve: web + worker success, `/api/health` 200, `/ma`, `/levelek`, `/jatekok` 307 (8 bájt), az új szabály a pendingben; várakozó régi sablon nem maradt.
 - A PR #144 videó / build szűrőjével (114.) összehangolva: ötlet-szakaszban a `needsProof` nem megy a Claude-nak, így nem kér videót; a játék pontja és az „adat kell” állapot marad.
 
 ## 116. Kapott promókód felismerése – élesben, PR #146 (2026-12-26)
@@ -1689,6 +1689,50 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - A kártyán: „Még senki nem kapta meg” · **Miért?** név szerint (hány nyitott teszten dolgozik, nem ér rá, nincs meg hozzá az eszköze) · **Mit tehetsz?** Kiosztás kézzel, vagy várni (ez csak bekapcsolt automatikus kiosztásnál látszik). Az értesítés címe: „Teszt vár kiosztásra”.
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
 - Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
+
+## 131. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – élesben, PR #159 (2026-12-28)
+
+Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leírás: `docs/TESZTEK-FIGYELES-MENTES.md`.
+
+- `.github/workflows/tests.yml`: típusellenőrzés, build, vitest 3 részben, e2e – minden feltöltésnél, titok nélkül. Az élesítést nem köti hozzá (`autoDeployTrigger: commit` marad).
+- `.github/workflows/deploy-watch.yml`: a main új változata után megvárja, hogy a web ÉS a worker azt futtassa (`/api/health` → `version`, `worker.version`); 20 perc után hibajegy + e-mail.
+- `.github/workflows/uptime.yml`: 2 óránként kívülről; `src/lib/web-watch.ts`: a worker 5 percenként nézi az oldalt, két hiba után értesíti az adminokat.
+- `npm run backup:check` (`src/lib/backup-check.ts`): a mentésből készült külön adatbázis összevetése az élessel; mindkettőn csak olvas, az éles címét nem fogadja el.
+- Tesztek: `tests/ops-watch.test.ts`. Fizetős próbafelület nem készült (Dani döntése szerint ráér).
+
+## 132. Talált játékok sora rövidebb, Claude nélkül – élesben, PR #159 (2026-12-28)
+
+Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Élesben mérve (2026-12-28): 519 játék vár, ebből 364-nek régi (4-es / 5-ös) szabály szerinti pontja van.
+
+- **Régi pontok** (`upgradeOldScoutScores` a `scout-vr.ts`-ben, worker, körönként 3): a Claude mentett válaszaiból és friss bolti adatból az app számol újra. Csak akkor írja felül, ha megvan a 3 hasonló játék,
+  minden korábban igazolt adat megmarad, és a Claude idézetei a mostani bolti adatban is benne vannak; különben a játék a Claude sorában marad. Mindegyiket egyszer nézi meg.
+- **Videó nélküli játékok félretéve** (`gameHasVideo` a `ps-proof.ts`-ben): videó nélkül az első szűrésen úgysem mehetnek át (Dani 2026-12-26). Nem tűnnek el; ha lesz videójuk, vagy ember „Érdekel”-nek jelöli őket, sorra kerülnek.
+  A kártyán: „Nincs videó a játékról – félretéve…”; a pendingben `scoutGames.noVideoAside`.
+- Hány játékot vesz ki ténylegesen a sorból, az csak élesítés után mérhető.
+
+## 133. Játékfigyelő – élesben, PR #159 (2026-12-28)
+
+Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFIGYELO.md`.
+
+- Játékok → **Játékfigyelő** (`src/lib/game-watch.ts`, `src/components/GameWatch.tsx`; Admin / Csapattag): saját játékonként mi változott, mit dicsérnek, mi a baj. A marketingprofillal rendelkező játékok maguktól bekerülnek.
+- Források: Steam-értékelések (a meglévő elemzés, figyelt játéknál versenytárs nélkül is), heti webes keresés a Claude-dal (`/api/ingest/game-watch`, pendingben `gameWatch`: hetente játékonként egyszer, futásonként max. 3 játék),
+  Social kommentek, YouTube a hivatalos API-ból (csak kulccsal; 30 nap után törölve), kézi felvétel. Nincs scraping; az app semmire nem válaszol.
+- Az idézetet az app ellenőrzi az oldalon; ahol nem nyithatja meg, ott „nem ellenőrzött”. Számot az összefoglaló csak az idézetből vehet át.
+- Tesztek: `tests/game-watch.test.ts`.
+
+## 134. Kiment levél, amelynek a rögzítése elakad – élesben, PR #159 (2026-12-28)
+
+A GitHubon a `lead-choice` teszt elbukott, helyben nem: a teszt az ABC szerint első mintalevelet választotta, a GitHub adatbázisa más ABC-rendet használ, így ott a szándékosan időtúllépős mintacímzett jutott neki. A teszt javítva;
+az alkalmazás itt jól működött. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
+(pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
+visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`).
+
+## 135. „Még rád vár”: szabály-ütközés és spam-gyanú – élesben, PR #159 (2026-12-28)
+
+12. tétel: külön „Döntések” képernyő nem készül (Dani: „Igen” a tervre). A Ma oldal „Még rád vár” sorában (`src/lib/waiting.ts`): ütköző szabályok (csak admin dönthet; addig az érintett témában nincs önálló küldés)
+és spam-gyanús levelek (a „Minden egyéb” téma gazdájánál; a szám = a Levelek → Spam-ellenőrzés listája). Migráció nincs. Teszt: `tests/waiting-owners.test.ts`.
+
+A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2e 990/990 (2026-12-28). Képernyőképek: `kepernyokepek-28/`.
 
 ## 130. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
 - Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).

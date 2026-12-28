@@ -1,0 +1,29 @@
+# Elindult-e az élesítés? A main minden új változata után megvárja, hogy az éles web és worker tényleg ezt futtassa.
+# Ha 20 perc után sem, hibajegyet nyit (a tulajdonos e-mailt kap); a következő sikeres élesítés lezárja.
+name: Élesítés figyelése
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: elesites-figyeles
+  cancel-in-progress: true   # újabb élesítésnél csak a legfrissebbet figyeljük
+permissions:
+  contents: read
+  issues: write
+jobs:
+  figyeles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "⚠ Az élesítés nem ment ki"
+    steps:
+      - uses: actions/checkout@v6
+      - id: check
+        run: node .github/scripts/health-check.mjs deploy "$GITHUB_SHA"
+      - if: failure() && steps.check.outcome == 'failure'
+        env:
+          TEXT: ${{ steps.check.outputs.text }}
+        run: .github/scripts/alert.sh open "$TITLE" "$TEXT Teendő - a Renderben az érintett szolgáltatásnál Manual Deploy, Deploy latest commit."
+      - if: success()
+        run: .github/scripts/alert.sh close "$TITLE"

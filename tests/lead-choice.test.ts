@@ -37,7 +37,8 @@ beforeEach(async () => {
   dani = (await q1<{ id: string; role: 'admin' }>(`SELECT id, role FROM users WHERE email = 'dani@arctavia.games'`))!;
   keyId = (await createIngestKey(dani.id, 'teszt')).id;
   tid = (await q1<{ id: string }>(`SELECT t.id FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' JOIN publisher_scores s ON s.thread_id = t.id
-    WHERE t.is_pitch AND t.state = 'valaszra_var' AND t.category = 'normal' AND t.hidden_at IS NULL AND t.project_id IS NULL AND d.reply_to_message_id = t.last_inbound_id ORDER BY t.subject LIMIT 1`))!.id;
+    WHERE t.is_pitch AND t.state = 'valaszra_var' AND t.category = 'normal' AND t.hidden_at IS NULL AND t.project_id IS NULL AND d.reply_to_message_id = t.last_inbound_id
+      AND t.subject NOT LIKE '[Demó-teszt]%' ORDER BY t.subject LIMIT 1`))!.id;   // a szándékosan hibázó mintalevél az adatbázis ABC-rendjétől függően első lehetne (GitHub, 2026-12-28)
 }, 30000);
 afterAll(closePool);
 
@@ -114,6 +115,8 @@ describe('balra: elutasítás', () => {
     expect((await row()).status).toBe('varakozik'); expect(await outN()).toBe(n);
     expect(await q1(`SELECT 1 FROM notifications WHERE user_id = $1 AND title LIKE 'Elutasító levél kész%'`, [dani.id])).not.toBeNull();
     await due(); await leadChoiceTick();
+    // ha a küldés elakad, az oka itt látszódjon
+    expect(await q1(`SELECT status, last_error FROM send_jobs ORDER BY created_at DESC LIMIT 1`)).toEqual({ status: 'elkuldve', last_error: null });
     expect(await outN()).toBe(n + 1);
     expect((await q1<{ b: string }>(`SELECT body_text AS b FROM mail_messages WHERE thread_id = $1 AND direction = 'out' ORDER BY sent_at DESC LIMIT 1`, [tid]))!.b).toContain('not a fit');
   });

@@ -12,7 +12,7 @@ import { setMarketFetchForTests } from './_steam-reviews';
 import { CHAT_DIM_KEYS, DIMS, peersFeedback, psBriefsForGames, storeFacts } from '@/lib/publisher-score';
 import { scoutPoints, SUB_DEFS } from '@/lib/ps-subs';
 import { scoutScreen, SCOUT_PASSED_SQL } from '@/lib/scout-filter';
-import { rescoreScoutDue, scoutWindowOpen, decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
+import { rescoreScoutDue, upgradeOldScoutScores, scoutWindowOpen, decideScout, decisionHistory, devLine, ingestScout, scoutForChat, scoutToScore, verifyProfile } from '@/lib/scout-vr';
 import { clearWebVerifyCache, privateIp, safeUrl, setWebVerifyForTests } from '@/lib/web-verify';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
@@ -358,7 +358,8 @@ describe('pontozás és döntés', () => {
     expect(await scoutWindowOpen(new Date('2026-12-28T10:16:00Z'))).toBe(false);
     await q(`UPDATE app_settings SET value = to_jsonb(now()::text) WHERE key = 'scout.manual_window'`);
     const pend = (await pendingForChat()).scoutGames;
-    expect(pend.open).toBeGreaterThanOrEqual(2);
+    expect(pend.open).toBe(1);                                                      // videóval: Orbit Dash
+    expect(pend.noVideoAside).toBeGreaterThanOrEqual(1);                            // videó nélkül félretéve (Dani 2026-12-28)
     expect(pend.waiting).toBe(pend.open);
 
     expect((await ingestScout({ games: [item(gid, 'rossz-kulcs')] }, keyId)).results[0]).toMatchObject({ ok: false });
@@ -434,6 +435,7 @@ describe('pontozás és döntés', () => {
     it('a VR-listáról jött játékra a VR-határ (45) érvényes akkor is, ha a bolti adatból a platform nem derül ki', async () => {
       const gid = await scouted();
       await q(`UPDATE games SET store_check = NULL WHERE id = $1`, [gid]);
+      await q(`INSERT INTO game_links (game_id, kind, url, norm_url, source_type) VALUES ($1, 'trailer', 'https://www.youtube.com/watch?v=mintavideo1', 'youtube-mintavideo1', 'kezi')`, [gid]);
       await send(gid);
       expect((await q1<{ s: unknown }>(`SELECT facts->'stage' AS s FROM publisher_scores WHERE game_id = $1`, [gid]))!.s).toMatchObject({ threshold: 45, limit: 'vr' });
     });
@@ -457,6 +459,56 @@ describe('pontozás és döntés', () => {
       const rows = await q<{ source: string; rubric_version: number; scout: unknown; b: string }>(`SELECT source, rubric_version, facts->'scout' AS scout, basis_key AS b FROM publisher_scores ORDER BY created_at`);
       expect(rows).toHaveLength(2);
       expect(rows[1]).toMatchObject({ source: 'app', rubric_version: 7, scout: rows[0].scout, b: rows[0].b });
+    });
+
+    describe('régi (4-es, 5-ös) pont frissítése Claude nélkül (Dani 2026-12-28)', () => {
+      const peers = ['801', '802', '803'].map((id) => ({ store: 'steam', id, name: `Minta VR ${id}`, why: 'hasonló játékmenet' }));
+      const cachePeers = async (ids: string[]) => { for (const id of ids) await q(`INSERT INTO ps_store_cache (store, ext_id, data, note, fetched_at) VALUES ('steam', $1, $2, '', now())`,
+        [id, JSON.stringify({ store: 'steam', id, name: `Minta VR ${id}`, reviews: 200, positivePct: 85, listUsd: 20, free: false, releaseOn: '2025-05-01', fetchedAt: new Date().toISOString(), ageYears: null, developers: ['Minta Stúdió'], vr: true })]); };
+      const old = async (gid: string) => { await send(gid, { ...good, peers }); await q(`DELETE FROM ps_store_cache`); await q(`UPDATE publisher_scores SET rubric_version = 5, rescored_at = NULL`); };
+      const n = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM publisher_scores`))!.n;
+      const due = async (gid: string) => (await scoutToScore(50)).some((x) => x.id === gid);
+
+      it('ha a hasonló játékok adata megvan, kikerül a sorból; a piac részpont is kitöltődik', async () => {
+        const gid = await scouted();
+        await old(gid); await cachePeers(['801', '802', '803']);
+        expect(await due(gid)).toBe(true);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 1, toClaude: 0 });
+        const last = (await q1<{ source: string; v: number; used: number; piac: number | null; scout: unknown }>(`SELECT source, rubric_version AS v, jsonb_array_length(facts->'peers'->'used') AS used,
+          (dims->'piac'->>'rating')::int AS piac, facts->'scout' AS scout FROM publisher_scores ORDER BY created_at DESC LIMIT 1`))!;
+        expect(last).toMatchObject({ source: 'app', v: 7, used: 3 }); expect(last.piac).not.toBeNull(); expect(last.scout).toBeTruthy();
+        expect(await due(gid)).toBe(false);
+        expect(await passed(gid)).toBe(true);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 0, toClaude: 0 });
+      });
+      it('ha nincs meg a 3 hasonló játék, semmit nem ír felül: a Claude-nál marad, és nem próbálja minden körben újra', async () => {
+        const gid = await scouted();
+        await old(gid); await cachePeers(['801', '802']);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 0, toClaude: 1 });
+        expect(await n()).toBe(1); expect(await due(gid)).toBe(true);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 0, toClaude: 0 });
+      });
+      it('változott bolti adat: mehet, ha a Claude idézetei a mostani adatban is benne vannak; ha nem, marad a Claude-nál', async () => {
+        const gid = await scouted();
+        await old(gid); await cachePeers(['801', '802', '803']);
+        await q(`UPDATE games SET store_check = jsonb_set(store_check, '{at}', '"2026-12-25T10:00:00.000Z"') WHERE id = $1`, [gid]);
+        expect(await upgradeOldScoutScores()).toMatchObject({ upgraded: 1 });
+        expect(await due(gid)).toBe(false);
+        await q(`UPDATE publisher_scores SET rubric_version = 5, rescored_at = NULL`);
+        await q(`UPDATE games SET store_check = replace(store_check::text, 'with your own hands', 'in short rounds')::jsonb WHERE id = $1`, [gid]);
+        await q(`UPDATE games SET store_check = jsonb_set(store_check, '{at}', '"2026-12-26T10:00:00.000Z"') WHERE id = $1`, [gid]);
+        expect(await upgradeOldScoutScores()).toMatchObject({ upgraded: 0, toClaude: 1 });
+        expect(await due(gid)).toBe(true);
+      });
+      it('a „Nem érdekel” játékhoz és a részpontok előtti (3-as) ponthoz nem nyúl', async () => {
+        const gid = await scouted();
+        await old(gid); await cachePeers(['801', '802', '803']);
+        await q(`UPDATE publisher_scores SET rubric_version = 3`);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 0, toClaude: 0 });
+        await q(`UPDATE publisher_scores SET rubric_version = 5`);
+        await decideScout(gid, 'nem_erdekel', uid);
+        expect(await upgradeOldScoutScores()).toEqual({ upgraded: 0, toClaude: 0 });
+      });
     });
 
     it('beállítás-változás után újraszámol; ha egy weboldalról igazolt adat elveszne, vagy a bolti adat változott, marad a Claude-nál', async () => {

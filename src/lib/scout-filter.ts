@@ -23,9 +23,12 @@ export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_sc
 export const SCOUT_BIG_SQL = `coalesce((g.studio_size->>'status') = 'ismert' AND (g.studio_size->>'mid')::numeric >=
   coalesce((SELECT (x.value->>'usd')::numeric FROM app_settings x WHERE x.key = 'studio_size.limit'), 1000000), false)`;
 
+/** Videó nélkül úgysem mehet át (Dani 2026-12-26), ezért a Claude-ot nem terheljük vele; ha lesz videója, magától visszakerül a sorba (Dani 2026-12-28). */
+export const ASIDE_TEXT = 'Nincs videó a játékról – félretéve; ha lesz videója, magától sorra kerül';
 export type ScoutScreen = { state: 'atment' | 'elemzes' | 'nem_ment_at'; text: string };
 /** A kártya szövege. Pont nélkül vagy régi szabályú pontnál nem írunk számot. */
-export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null; rubric?: number | null } | null | undefined): ScoutScreen {
+export function scoutScreen(ps: { prescreen: 'atment' | 'nem_ment_at' | 'adat_kell'; stage: StageBrief | null; rubric?: number | null } | null | undefined, opts: { aside?: boolean } = {}): ScoutScreen {
+  if ((!ps || !ps.stage || (ps.rubric ?? 0) < SCREEN_RUBRIC) && opts.aside) return { state: 'elemzes', text: ASIDE_TEXT };
   if (!ps || !ps.stage || (ps.rubric ?? 0) < SCREEN_RUBRIC) return { state: 'elemzes', text: 'Még elemzés alatt – a pontozásra vár' };
   const t = stageText(ps.stage);
   if (ps.prescreen === 'atment') return { state: 'atment', text: `${t} – átment` };

@@ -14,7 +14,7 @@ export const TOPIC_HELP: Record<WaitingTopic, string> = {
   creator: 'creatorok, újságírók levelei, megírt creator-megkeresések',
   projekt: 'futó projektek levelei és minden projekt-döntés',
   jatek: 'új játékok és az Asztalon lévő játékok levelei',
-  egyeb: 'rendezvény, partner és minden, ami a fentiekbe nem fér bele',
+  egyeb: 'rendezvény, partner, spam-gyanús levelek és minden, ami a fentiekbe nem fér bele',
 };
 
 export type TopicInput = { codes: readonly string[]; category: string | null; mailKind: string | null; isPitch: boolean; hasGame: boolean; projectKind: string | null };
