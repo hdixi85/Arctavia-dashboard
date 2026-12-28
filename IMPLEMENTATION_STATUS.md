@@ -1704,3 +1704,8 @@ Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFI
 A GitHub első futásán a `lead-choice` teszt egyszer elbukott; helyben 21 ismétlésből egyszer sem, ezért az okát nem tudjuk biztosan. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
 (pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
 visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`). A `lead-choice` teszt mostantól kiírja a küldés hibáját is, ha újra előfordul.
+
+## 130. „Még rád vár”: szabály-ütközés és spam-gyanú – munkaágon (2026-12-28)
+
+12. tétel: külön „Döntések” képernyő nem készül (Dani: „Igen” a tervre). A Ma oldal „Még rád vár” sorában (`src/lib/waiting.ts`): ütköző szabályok (csak admin dönthet; addig az érintett témában nincs önálló küldés)
+és spam-gyanús levelek (a „Minden egyéb” téma gazdájánál; a szám = a Levelek → Spam-ellenőrzés listája). Migráció nincs. Teszt: `tests/waiting-owners.test.ts`.

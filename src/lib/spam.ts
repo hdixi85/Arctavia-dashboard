@@ -243,3 +243,9 @@ export async function autoSpamFreeCopy(threadId: string, game: string, keyId: st
   await audit({ userId: owner.id, action: 'auto_spam_free_copy', entityType: 'thread', entityId: threadId, details: { game, keyId } });
   return { hidden: true };
 }
+
+/** Hány spam-gyanús levélről kell dönteni – pontosan annyi, amennyi a Levelek → Spam-ellenőrzés oldalon látszik (a Ma „Még rád vár” sorához). */
+export const spamTodoCount = async (): Promise<number> => {
+  const [folder, inbox] = await Promise.all([openSpamCandidates(), inboxSpamSuggestions()]);
+  return folder.length + inbox.length;
+};

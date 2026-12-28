@@ -556,7 +556,7 @@ Visszaváltás: Beállítások → „Vissza az API-ra” (ekkor kell kredit és
    küldés után az ablak bezárul és visszavisz a listára (`Flash.tsx`, `SendSheet` `onSent`); a „Rád vár”-ban csak a nálunk lévő projekt-döntés; az „Érdekel” gomb = jobbra húzás (levelet is kér). Migráció nincs.
    **2. kör (Dani 2026-12-27: „Mehet mind a 6”) – ÖSSZEVONVA (Dani: „Mehet”, 2026-12-27): PR #149** (vitest 1370/1370, e2e 963/963; élesítés ellenőrizve: web + worker success, `/api/health` 200, oldalak 307 (8 bájt)); állapot 118.: „Következő lépés” a játékos levélnél (`src/lib/next-step.ts`: teszt → átnézés → döntés → Asztal), Ma „Még rád vár” (`src/lib/waiting.ts`), egységes nevek:
    a felületen Creatorok (nem influencer), Első szűrés / Félúti ellenőrzés (`screenName`), Teszt (nem QA), levelezés (nem szál) – új szövegben is ezeket használd. Migráció nincs.
-53. **Négy tétel az állapotlistából (Dani 2026-12-28: „Igen” a tervre) – munkaágon, összevonás csak Dani engedélyével** (állapot `IMPLEMENTATION_STATUS.md` 126–129.):
+53. **Négy tétel az állapotlistából (Dani 2026-12-28: „Igen” a tervre) – munkaágon, összevonás csak Dani engedélyével** (állapot `IMPLEMENTATION_STATUS.md` 126–130.):
    (3) tesztek a GitHubon minden feltöltésnél, élesítés- és oldalfigyelés, visszaállítási próba (`docs/TESZTEK-FIGYELES-MENTES.md`); (5) talált játékok: régi pontok átszámolása Claude nélkül, videó nélküliek félretéve (a napi 12 marad);
    (8) Játékfigyelő: Játékok → Játékfigyelő (`docs/JATEKFIGYELO.md`, migráció 132; semmire nem válaszol, nincs scraping); (12) „Döntések” képernyő nem készül: a szabály-ütközés és a spam a Ma oldal „Még rád vár” részébe kerül.
    Migráció: a 131 az UX-szálé (`studio_size`), a következő szabad 133.
