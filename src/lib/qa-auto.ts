@@ -220,7 +220,9 @@ export async function openSuggestions(u: Who, gameId?: string | null): Promise<Q
 export { AUTO_BRIEF };
 
 async function assignFromSuggestion(s: { id: string; game_id: string; access: Access; build_url: string }, testerId: string, device: string, byId: string | null, reasons: string[]) {
-  const r = await insertAssignment({ gameId: s.game_id, testerId, platform: device ? DEVICE_LABEL[device] ?? device : '', buildUrl: s.build_url, brief: AUTO_BRIEF }, byId,
+  // javított build után ez újrateszt: a régi teszthez kötjük (a történet-kapcsolót is örökli)
+  const re = await q1<{ id: string; status: string }>(`SELECT id, status FROM qa_assignments WHERE game_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1`, [s.game_id]);
+  const r = await insertAssignment({ ...(re?.status === 'retest_required' ? { retestOf: re.id } : {}), gameId: s.game_id, testerId, platform: device ? DEVICE_LABEL[device] ?? device : '', buildUrl: s.build_url, brief: AUTO_BRIEF }, byId,
     { auto: byId === null, reasons });
   const upd = await q(`UPDATE qa_suggestions SET status = 'kiosztva', assignment_id = $2, decided_by = $3, decided_at = now() WHERE id = $1 AND status = 'nyitott' RETURNING id`, [s.id, r.id, byId]);
   // kulcs nélküli (link) feladat: a Slack-főüzenet a sorba kerül (próbaüzem / STOP / éles a Slack-beállítás szerint); kulcsnál az Admin jóváhagyása küldi

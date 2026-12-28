@@ -150,6 +150,8 @@ export async function prepareQaFeedback(limit = 30): Promise<{ prepared: number;
      HAVING NOT EXISTS (SELECT 1 FROM qa_assignments x WHERE x.game_id = r.game_id AND x.status IN ('assigned', 'in_progress'))
         AND NOT EXISTS (SELECT 1 FROM qa_reports r2 JOIN qa_assignments a2 ON a2.id = r2.assignment_id WHERE r2.game_id = r.game_id AND a2.status = 'submitted' AND r2.critical)
         AND coalesce((SELECT x.status FROM qa_assignments x WHERE x.game_id = r.game_id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1), '') <> 'retest_required'
+        -- ember már döntött erről a körről (qa-decision.ts) – nem készül második visszajelzés
+        AND NOT EXISTS (SELECT 1 FROM qa_decisions d JOIN qa_assignments da ON da.id = d.assignment_id WHERE da.game_id = r.game_id AND d.created_at >= max(r.created_at))
         AND NOT EXISTS (SELECT 1 FROM qa_feedback f WHERE f.game_id = r.game_id AND f.round_key = array_to_string(array_agg(r.id::text ORDER BY r.id::text), ','))
       ORDER BY max(greatest(r.created_at, a.updated_at)) DESC LIMIT $1`, [limit]);
   for (const rd of rounds) {

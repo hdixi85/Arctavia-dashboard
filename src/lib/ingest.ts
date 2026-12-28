@@ -88,6 +88,9 @@ export async function pendingForChat() {
       WHERE t.hidden_at IS NULL AND NOT t.internal AND t.category = 'normal' AND t.state = 'valaszra_var'
         -- „Nem működik a kulcs” (2026-12-27): az új kulcsot kérő levél kész, ember küldi – amíg új levél nem jön, a chat nem írja át
         AND NOT EXISTS (SELECT 1 FROM qa_key_problems kp WHERE kp.draft_id = d.id AND kp.inbound_message_id = t.last_inbound_id)
+        -- tesztelés utáni döntés (2026-12-28): a levelet a „Mit változtassak?” kérés írja / megírta – amíg új levél nem jön, a rendes feldolgozás nem ír mellé másikat
+        AND NOT EXISTS (SELECT 1 FROM qa_decisions qd JOIN coach_requests qc ON qc.id = qd.coach_request_id WHERE qd.thread_id = t.id AND qd.inbound_message_id = t.last_inbound_id
+              AND (qc.status = 'var' OR (qc.status = 'kesz' AND d.id IS NOT NULL)))
         AND (NOT EXISTS (SELECT 1 FROM briefing_items b WHERE b.thread_id = t.id AND b.last_message_id = t.last_message_id)
              -- V1.8: amihez még nincs teljes választerv (AI-feldolgozásra vár), azt a chat újra megkapja
              OR (t.ai_pending_at IS NOT NULL AND d.id IS NULL)
