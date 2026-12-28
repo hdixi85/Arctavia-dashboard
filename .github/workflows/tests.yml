@@ -1,0 +1,63 @@
+# Teljes tesztsor minden feltöltésnél, bármelyik ágon: típusellenőrzés, build, vitest (3 részben) és a mobilos végigpróba (e2e).
+# Csak kitalált mintaadattal dolgozik, titkot nem kap. Ha csak leírás / kép változott, nem fut.
+# Nyilvános repónál ingyenes; privátnál a havi keretből megy – akkor érdemes a futásokat ritkítani (docs/TESZTEK-FIGYELES-MENTES.md).
+name: Tesztek
+on:
+  push:
+    paths-ignore: ['**.md', 'docs/**', 'kepernyokepek-*/**', 'design/**']
+  workflow_dispatch:
+concurrency:
+  group: tesztek-${{ github.ref }}
+  cancel-in-progress: true   # újabb feltöltésnél a régi futás leáll
+permissions:
+  contents: read
+env:
+  TZ: Europe/Budapest
+  SESSION_SECRET: csak-teszt-0123456789abcdef
+  DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/arctavia_desk
+  TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/arctavia_desk
+  NEXT_TELEMETRY_DISABLED: '1'
+jobs:
+  vitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services: &pg
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: arctavia_desk
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --include=dev
+      - if: matrix.shard == 1
+        run: npm run typecheck
+      - run: npx vitest run --shard=${{ matrix.shard }}/3
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services: *pg
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --include=dev
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run db:reset
+      - name: Végigpróba mobilnézetben
+        run: |
+          (npm start > server.log 2>&1 &)
+          for i in $(seq 60); do curl -sf -o /dev/null localhost:3000/api/health && break; sleep 1; done
+          npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-kepek, path: "e2e-screens\nserver.log", retention-days: 3 }

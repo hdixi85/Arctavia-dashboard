@@ -54,6 +54,7 @@ import { autoSendTick } from '../src/lib/autonomy';
 import { voiceSendTick } from '../src/lib/voice/actions';
 import { leadChoiceTick } from '../src/lib/lead-choice';
 import { recoverStuckJobs } from '../src/lib/send';
+import { watchWeb } from '../src/lib/web-watch';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
 import { detectDevOutreachEvents, devOutreachAutoTick, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
@@ -447,6 +448,11 @@ setInterval(jobTick, 5 * 60_000);
 setInterval(every('Háttérfeladat-figyelés', async () => {
   const r = await checkJobAlerts();
   if (r.notified || r.cleared) console.log(new Date().toISOString(), 'háttérfeladat-figyelés:', JSON.stringify(r));
+}), 5 * 60_000);
+// az oldal figyelése a másik gépről: két hibás ellenőrzés után az adminok értesítést kapnak (Dani 2026-12-28)
+setInterval(every('Weboldal figyelése', async () => {
+  const r = await watchWeb();
+  if (r !== 'rendben' && r !== 'nincs_cim') console.log(new Date().toISOString(), 'weboldal figyelése:', r);
 }), 5 * 60_000);
 setInterval(jobReminders, 60_000);
 setInterval(every('Creator-megkeresések küldési sora', outreach), 30_000);

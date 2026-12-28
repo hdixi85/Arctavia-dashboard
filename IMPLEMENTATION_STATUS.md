@@ -1662,3 +1662,13 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
 - **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
 - Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.
+
+## 125. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – munkaágon (2026-12-28)
+
+Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leírás: `docs/TESZTEK-FIGYELES-MENTES.md`.
+
+- `.github/workflows/tests.yml`: típusellenőrzés, build, vitest 3 részben, e2e – minden feltöltésnél, titok nélkül. Az élesítést nem köti hozzá (`autoDeployTrigger: commit` marad).
+- `.github/workflows/deploy-watch.yml`: a main új változata után megvárja, hogy a web ÉS a worker azt futtassa (`/api/health` → `version`, `worker.version`); 20 perc után hibajegy + e-mail.
+- `.github/workflows/uptime.yml`: 2 óránként kívülről; `src/lib/web-watch.ts`: a worker 5 percenként nézi az oldalt, két hiba után értesíti az adminokat.
+- `npm run backup:check` (`src/lib/backup-check.ts`): a mentésből készült külön adatbázis összevetése az élessel; mindkettőn csak olvas, az éles címét nem fogadja el.
+- Tesztek: `tests/ops-watch.test.ts`. Fizetős próbafelület nem készült (Dani döntése szerint ráér).
