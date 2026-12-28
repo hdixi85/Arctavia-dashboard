@@ -1643,14 +1643,14 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 127. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – munkaágon (2026-12-28)
+## 127. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – élesben, PR #156 (2026-12-28)
 - Dani (képernyőkép): „nem kuldi ki a levelet mert azt irja azota mar kaptunk tole levelet pedig nem es ha kaptunk is volna azzal egyutt kene neznie”.
 - **Ok:** a tervezet a fejlesztő utolsó levelére épül, a levelezés vége viszont a mi régebbi („még nézzük”) levelünk volt; az app ezt új levélnek vette. Minden olyan levelet érintett, amit egy már megválaszolt levelezésben írunk (teszt utáni döntés, új kulcs kérése, kézi válasz).
 - **Javítás** (`freshDraft` a `send.ts`-ben): ha a tervezet a saját levelünk után készült, friss. Ha közben valaki a Gmailből válaszolt, továbbra sem megy ki kétszer. A szinkron sem dobja el az ilyen tervezetet.
 - **Ha tényleg új levél jön:** a teszt utáni levelet a Claude magától újraírja az új levéllel együtt (`renewLetter`); más elavult válasznál a küldés ablakában „Írasd át az új levéllel együtt” gomb van a zsákutca helyett. Levelet egyik sem küld.
 - Migráció nincs; a már bent lévő tervezet az élesítés után küldhető. Teszt: `tests/qa-decision.test.ts`, e2e (tényleges küldésig).
 
-## 126. Tesztek kiosztása a chatből, fontossági sorrendben – munkaágon (2026-12-28)
+## 126. Tesztek kiosztása a chatből, fontossági sorrendben – élesben, PR #156 (2026-12-28)
 - Dani: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak” → „Igen”.
 - `GET/POST /api/ingest/qa-assign` (`src/lib/chat-qa-assign.ts`): tesztelők + a levélből jött VR-játékok; kiosztás ugyanazon az úton, mint az appban (feladat, értesítés, Slack, szabad kulcs kiadása a tesztelőnek). A sorrendet a növekvő határidő adja.
 - Csak admin kulccsal, Dani chatben adott utasítására, indokkal naplózva; ütemezett futásban soha (a pendingben nincs benne). Kulcs / build-link nélkül nem oszt ki; a link csak a játék leveleiből jöhet; nyers kulcsot nem ad vissza; levelet nem küld.
