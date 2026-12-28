@@ -46,6 +46,9 @@ import { LogoutButton } from './LogoutButton';
 import { recentDecisions } from '@/lib/learning';
 import { SettingsForm } from './SettingsForm';
 import { AiBudget } from './AiBudget';
+import { WaitingOwnersForm } from './WaitingOwnersForm';
+import { waitingOwners } from '@/lib/waiting-owners';
+import { assignees } from '@/lib/tasks';
 import { ExternalAi } from './ExternalAi';
 import { listIngestKeys } from '@/lib/ingest';
 import { pendingOptoutCount } from '@/lib/optout';
@@ -61,7 +64,7 @@ type Tab = (typeof SET_TABS)[number][0];
 const ACTION: Record<string, string> = {
   send_approved: 'Küldés jóváhagyva', send_succeeded: 'Küldés sikeres', send_failed: 'Küldés sikertelen', send_uncertain: 'Küldés bizonytalan (időtúllépés)',
   send_reconciled: 'Visszaellenőrzés', send_retry: 'Újrapróbálás', batch_approved: 'Kötegelt jóváhagyás', draft_edited: 'Tervezet szerkesztve',
-  draft_created: 'Tervezet készült', draft_invalidated: 'Tervezet érvénytelenítve', settings_changed: 'Beállítás módosítva', login: 'Belépés',
+  draft_created: 'Tervezet készült', draft_invalidated: 'Tervezet érvénytelenítve', settings_changed: 'Beállítás módosítva', waiting_owners: '„Rád vár” témák kiosztása módosítva', login: 'Belépés',
   login_failed: 'Sikertelen belépés', thread_kesobbre: 'Későbbre', thread_nem_igenyel: 'Nem igényel választ', thread_visszasorol: 'Visszasorolás',
   thread_priority: 'Prioritás felülbírálat', thread_link: 'Projekthez kapcsolás', thread_linked_auto: 'Automatikus projektkapcsolás', thread_category: 'Kategória', sync_manual: 'Kézi frissítés',
   ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', user_role_changed: 'Szerep módosítva', invitation_created: 'Meghívó készült', invitation_sent: 'Meghívó elküldve', invitation_revoked: 'Meghívó visszavonva', invitation_accepted: 'Meghívó elfogadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
@@ -73,6 +76,7 @@ const ACTION: Record<string, string> = {
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string }> }) {
   const sp = await searchParams;
+  const [owners, people] = await Promise.all([waitingOwners(), assignees()]);
   const tab: Tab = (SET_TABS.map((t) => t[0]) as string[]).includes(sp.f ?? '') ? (sp.f as Tab) : sp.gmail ? 'levelezes' : 'altalanos';
   const user = await requirePageUser();
   // Közreműködő / Olvasó: csak a saját fiókja (a levelezés és a csapatbeállítások nem tartoznak rá)
@@ -225,6 +229,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
           <SettingsForm from={cfg.fromAddress} bcc={cfg.bccAddress} copyMode={cfg.copyMode} isAdmin={user.role === 'admin'} />
         </div>
 
+        {user.role === 'admin' && <Sec title="Ki mit kap a „Rád vár” listában?" id="rad-var" note={<span className="muted">{Object.keys(owners).length ? `${Object.keys(owners).length} téma kiosztva` : 'minden az adminnál'}</span>}>
+          <WaitingOwnersForm owners={owners} people={people} /></Sec>}
         <Sec title="Feladói szabályok (Tájékoztató)" note={<span className="muted">{rules.length} szabály</span>}>
         <div className="card"><SenderRules rules={rules} /></div>
 

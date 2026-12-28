@@ -1544,7 +1544,7 @@ Dani (az állapotlista-szálon át): „Csak olyan jatek erkezzen be aki atmegy 
 - A kézi küldés, a „Minden OK”, a hangasszisztens és a húzásos elutasítás ugyanezt az ellenőrzést használja, így ott is javult. Továbbított levelezés válasza magától továbbra sem megy ki (új ok: `belso_tovabbitas`).
 - Migráció és adatpótlás nem kell: a már elakadt tervezet az élesítés után küldhető. Teszt: `tests/internal-forward-send.test.ts`. A menücsomaggal együtt vitest 1309/1309, e2e 943/943.
 
-## 114. Első szűrés: gameplay-videó vagy megkapott build kell – munkaágon, még nem élesítve (2026-12-26)
+## 114. Első szűrés: gameplay-videó vagy megkapott build kell – élesben, PR #144 (2026-12-26)
 - Dani (két PC-s játék képe): „Ezek atmentek a szuron de nincs kiprobalhato build es gameplay video sem ezek nelkul hogy tud atmenni?” → „Eleg az egyik”.
 - **Ok:** a pont nagy részét a hasonló, sikeres játékok adták (21,1 a 28,6-ból, ill. 18,7 a 34,6-ból), a hiányzó adat az arányos számításból kimaradt, az ígért build is pontot ért; feltétel nem volt.
 - **Szabály:** az első szűrésen csak az mehet át, akitől van videó (bolti trailer, YouTube / Vimeo link, csatolt videófájl) VAGY ténylegesen megkapott Steam- / Quest-build, kulcs (`src/lib/ps-proof.ts`). Ígéret és csak Windows-build nem elég. Nélküle „adat kell” – nem elutasítás. Emberi teszt után nem számít.
@@ -1590,7 +1590,7 @@ Dani: „Irja h onallo developer es csak concept van neki de mi a valaszban azt 
 - Csak olvasó végpont darabszámokkal, név és szöveg nélkül: `GET /api/ingest/auto-share`. A küldés szabálya nem változott.
 - Ellenőrzés: vitest 1366/1366, e2e 952/952 (`tests/auto-share.test.ts`). Kép: `kepernyokepek-hibajavitas-1227/` (kitalált adat).
 
-## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – munkaágon, még nem élesítve (2026-12-27)
+## 118. Végigvezetés, gyorsító út, egységes nevek (UX szál) – élesben, PR #149 (2026-12-27)
 - Dani: „Azt is nezd at hogy van e meg gyorsito ut vagy az elnevezesek eleg vilagosak e es ha van valminteendo es tobb lepes akkor megfeleloen vegigvezet e a rendszer” → 6 pontos lista → „Mehet mind a 6”.
 - **„Következő lépés” a játékos levélnél** (`src/lib/next-step.ts`, `NextStepBox.tsx`): Teszt → Átnézés → Döntés → Asztal; mindig csak a soron következő gomb. Csak eligazít: teszt nélkül „Kell” továbbra sem adható, dönteni és az Asztalra tenni csak admin tud
   (a meglévő `lead-choice` „tovabb” útvonalon), levelet nem küld. A kapu hiányzó pontjai (teszt, pénzügyi számítás) linkek.
@@ -1624,3 +1624,10 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **A Claude indoklása megmarad** (`send_approvals.human_reason`): Önállóság → „A Claude indoklása levelenként”. A végpontban nincs benne.
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
+
+## 121. „Rád vár” személyre szólóan, téma szerint – munkaágon, még nem élesítve (2026-12-28)
+- Dani: „Mehet a Rád vár személyre szólóan”; arra, hogy mi döntse el, kinél jelenjen meg: „Téma szerint magától”.
+- **Témák** (minden levél pontosan egybe esik, az első illeszkedő számít): Szerződés és pénz · Tesztelés · Creatorok és sajtó · Futó projektek (a projekt-döntések is) · Játékbeküldések · Minden egyéb.
+- **Kiosztás:** Beállítások → Levelezés → „Ki mit kap a »Rád vár« listában?” (csak admin; aktív Admin / Csapattag). Aminek nincs gazdája, vagy a gazdáját eltávolították, az az adminnál van. Ma (2026-12-28) csak Dani az egyetlen ilyen felhasználó, ezért nála semmi nem változik, amíg nem hív meg valakit.
+- **Személyes lett:** a Ma csempéje, listája, kártyái, a „Minden OK”, a vezetői összefoglaló, a „Még rád vár” (creator-megkeresés, tesztre javasolt játék), a napi összefoglaló, az esti jelentés, a hangasszisztens és a Claude-csatlakozó. A többi: „Másnál vár: N” sor → lista névvel, onnan is megnyitható.
+- Nem változott: ki mihez fér hozzá, mi megy ki magától, a kész tesztek listája (mindkét szerep látja), a Levelek oldal. Migráció nincs. Teszt: `tests/waiting-owners.test.ts`, e2e két felhasználóval.

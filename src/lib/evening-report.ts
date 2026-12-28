@@ -5,7 +5,10 @@ import { kpis, kpiList } from './overview';
 import { CAT_LABEL, type Category } from './autonomy';
 import { shownScore } from './ps-subs';
 import { getStops, STOP_LABEL, STOP_KEYS } from './stops';
-import { pushToAll } from './push';
+import { pushToUsers } from './push';
+import { assignees } from './tasks';
+import { waitingOwners } from './waiting-owners';
+import type { Viewer } from './waiting-topics';
 import { HEARTBEAT_STALE_MS, heartbeatStale } from './worker-jobs';
 import { budapestDay } from './time';
 import { budapestParts, fromBudapest } from './tz';
@@ -25,6 +28,8 @@ export type EveningData = {
   autoSent: ReportLine[];
   /** decisions = a „Döntésre vár” csempe; ebből levél (= a vezetői összefoglaló „N levél vár a döntésedre”) és projekt-döntés */
   decisions: number; decisionsMail: number; decisionsProject: number; topDecisions: ReportLine[];
+  /** személyenként eltérő „Rád vár” (Dani 2026-12-28) – csak akkor van, ha valamelyik téma másé; a megjelenítéskor a megtekintőé kerül a fenti mezőkbe */
+  byUser?: Record<string, OwnDecisions>;
   writing: number; soon: number;
   scored: { n: number; best: { threadId: string; name: string; score: number } | null };
   spam: { inbox: number; folder: number; folderLegit: number };
@@ -47,6 +52,7 @@ export function tomorrowWindow(now: Date): { from: Date; to: Date; label: string
 }
 
 /** Rövid fő mondat – ez megy az értesítésbe is. */
+export type OwnDecisions = Pick<EveningData, 'decisions' | 'decisionsMail' | 'decisionsProject' | 'topDecisions'>;
 export function headlineOf(d: Pick<EveningData, 'inbound' | 'sent' | 'auto' | 'decisions' | 'decisionsMail' | 'decisionsProject' | 'problems'>): string {
   const parts = [`Ma ${n(d.inbound, 'levél jött')}`, `${d.sent} ment ki (${d.auto} magától)`,
     d.decisions ? `${d.decisions} döntés vár rád (${[d.decisionsMail ? `${d.decisionsMail} levél` : '', d.decisionsProject ? `${d.decisionsProject} projekt` : ''].filter(Boolean).join(', ')})` : 'semmi nem vár a döntésedre'];
@@ -67,9 +73,15 @@ export async function buildEveningReport(now = new Date()): Promise<EveningData>
        AND NOT EXISTS (SELECT 1 FROM auto_sends s JOIN send_jobs j ON j.id = s.job_id WHERE NOT s.dry_run AND j.provider_message_id = m.provider_message_id)`))?.n ?? 0;
 
   // a 3 legfontosabb döntés: elöl a kockázatosak, aztán a legfrissebbek (ugyanaz a lista, mint a „Döntésre vár” csempe mögött)
-  const rows = await kpiList('dontes');
-  const top = [...rows].sort((a, b) => Number(!!b.decision?.risky) - Number(!!a.decision?.risky)).slice(0, 3)
-    .map((r) => ({ href: r.href, title: r.title, note: r.decision ? [r.decision.why, r.decision.proposal ? `${r.decision.proposal.label === 'Javaslatom' ? '' : `${r.decision.proposal.label}: `}${r.decision.proposal.why}` : ''].filter(Boolean).join(' · ') : r.sub }));
+  const ownOf = async (u?: Viewer): Promise<OwnDecisions> => {
+    const list = await kpiList('dontes', u), mail = list.filter((r) => r.decision).length;
+    return { decisions: list.length, decisionsMail: mail, decisionsProject: list.length - mail,
+      topDecisions: [...list].sort((a, b) => Number(!!b.decision?.risky) - Number(!!a.decision?.risky)).slice(0, 3)
+        .map((r) => ({ href: r.href, title: r.title, note: r.decision ? [r.decision.why, r.decision.proposal ? `${r.decision.proposal.label === 'Javaslatom' ? '' : `${r.decision.proposal.label}: `}${r.decision.proposal.why}` : ''].filter(Boolean).join(' · ') : r.sub })) };
+  };
+  const common = await ownOf();
+  const byUser: Record<string, OwnDecisions> = {};
+  if (Object.keys(await waitingOwners()).length) for (const u of await assignees()) byUser[u.id] = await ownOf(u);
 
   // ma először pontozott játékok (Publisher Score) és a legjobb közülük
   const sc = await q<{ thread_id: string; name: string; score_min: string; score_max: string }>(`SELECT DISTINCT ON (s.thread_id) s.thread_id, coalesce(nullif(s.game_name, ''), nullif(t.topic, ''), t.subject) AS name, s.score_min, s.score_max
@@ -111,7 +123,7 @@ export async function buildEveningReport(now = new Date()): Promise<EveningData>
     inbound: ex.today.inbound, pitches: ex.today.pitches, informational: ex.today.informational,
     sent: ex.today.sent, auto: autoSent.length, manual,
     autoSent,
-    decisions: k.decisions, decisionsMail: rows.filter((r) => r.decision).length, decisionsProject: k.decisions - rows.filter((r) => r.decision).length, topDecisions: top,
+    ...common, ...(Object.keys(byUser).length ? { byUser } : {}),
     writing: ex.waiting.writing, soon: ex.waiting.soon,
     scored: { n: scoredList.length, best: scoredList[0] ?? null },
     spam: { inbox: sp.inbox, folder: sp.folder, folderLegit: sp.legit },
@@ -140,12 +152,18 @@ export async function eveningReportTick(now = new Date(), at = process.env.EVENI
   const headline = headlineOf(data);
   const ins = await q(`INSERT INTO evening_reports (day, headline, data) VALUES ($1, $2, $3) ON CONFLICT (day) DO NOTHING RETURNING day`, [day, headline, JSON.stringify(data)]);
   if (!ins.length) return { sent: false };      // párhuzamos futás: más már elkészítette
-  await q(`INSERT INTO notifications (user_id, title, body, url) SELECT id, $1, $2, '/ma?esti=1' FROM users WHERE active AND role IN ('admin', 'csapattag')`, ['🌙 Esti jelentés', headline]);
-  await pushToAll({ title: '🌙 Esti jelentés', body: headline, url: '/ma?esti=1' });
+  for (const u of await assignees()) {
+    const own = data.byUser?.[u.id] ? headlineOf({ ...data, ...data.byUser[u.id] }) : headline;
+    await q(`INSERT INTO notifications (user_id, title, body, url) VALUES ($1, $2, $3, '/ma?esti=1')`, [u.id, '🌙 Esti jelentés', own]);
+    await pushToUsers([u.id], { title: '🌙 Esti jelentés', body: own, url: '/ma?esti=1' });
+  }
   return { sent: true, headline };
 }
 
 /** A legutóbbi jelentések (legfrissebb elöl) – a Ma oldal kártyájához. */
-export async function recentEveningReports(limit = 7): Promise<EveningReport[]> {
-  return q<EveningReport>(`SELECT day::text AS day, created_at, headline, data FROM evening_reports ORDER BY day DESC LIMIT $1`, [limit]);
+export async function recentEveningReports(limit = 7, userId?: string): Promise<EveningReport[]> {
+  const rows = await q<EveningReport>(`SELECT day::text AS day, created_at, headline, data FROM evening_reports ORDER BY day DESC LIMIT $1`, [limit]);
+  // a megtekintő a saját „Rád vár” részét látja; másét nem adjuk tovább a böngészőnek
+  return rows.map((r) => { const { byUser, ...data } = r.data, own = userId ? byUser?.[userId] : undefined;
+    return own ? { ...r, data: { ...data, ...own }, headline: headlineOf({ ...data, ...own }) } : { ...r, data }; });
 }

@@ -85,8 +85,8 @@ describe('Ma: „Még rád vár”', () => {
     const a = await createAssignment({ gameId: gid, testerId: dani.id } as never, dani as never);
     await submit(a.id); await q(`UPDATE qa_suggestions SET status = 'nyitott'`);
     expect((await waitingItems(dani)).map((x) => [x.key, x.n])).toEqual([['fejlesztok', 1], ['creatorok', 1], ['tesztre', 1]]);
-    expect((await waitingItems({ role: 'csapattag' })).map((x) => x.key)).toEqual(['creatorok', 'tesztre']);
-    expect(await waitingItems({ role: 'olvaso' })).toEqual([]);
+    expect((await waitingItems({ id: 'x', role: 'csapattag' })).map((x) => x.key)).toEqual([]);
+    expect(await waitingItems({ id: 'x', role: 'olvaso' })).toEqual([]);
     expect((await doneTests(dani)).map((x) => x.id)).toEqual([a.id]);   // a kész teszt külön, névvel (2026-12-27)
     expect(await doneTests({ role: 'olvaso' })).toEqual([]);
   });

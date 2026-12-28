@@ -12,6 +12,8 @@ import { POST as tokenPOST } from '@/app/api/oauth/token/route';
 import { POST as mcpPOST, GET as mcpGET } from '@/app/api/mcp/route';
 import { GET as prmGET } from '@/app/.well-known/oauth-protected-resource/api/mcp/route';
 import { GET as asGET } from '@/app/.well-known/oauth-authorization-server/route';
+import { setWaitingOwners } from '@/lib/waiting-owners';
+import { WAITING_TOPICS } from '@/lib/waiting-topics';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 
@@ -173,8 +175,11 @@ describe('Claude-csatlakozó – eszközök (csak olvasás)', () => {
       (SELECT count(*) FROM mail_threads WHERE unread) u, (SELECT count(*) FROM reply_rules) r, (SELECT count(*) FROM todos) t`));
     const before = await snap();
     const k = await kpis();
+    // „Rád vár” személyre szólóan (2026-12-28): a kérdező a sajátját kapja, a többi „másnál vár”
+    expect((await call(access_token, 'mai_attekintes')).szamok).toMatchObject({ dontesre_var: 0, masnal_var: k.decisions });
+    await setWaitingOwners(Object.fromEntries(WAITING_TOPICS.map((x) => [x, mark.id])), dani.id);
     const day = await call(access_token, 'mai_attekintes');
-    expect(day.szamok).toMatchObject({ valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, romlo_uzlet: k.negatives, dontesre_var: k.decisions });
+    expect(day.szamok).toMatchObject({ valaszra_varo_levelezes: k.newEmails, uj_pitch_24h: k.newPitches, romlo_uzlet: k.negatives, dontesre_var: k.decisions, masnal_var: 0 });
     const list = await call(access_token, 'dontesre_varo_levelek', { limit: 50 });
     expect(list.osszesen).toBe(k.newEmails);
     expect(list.levelezesek.length).toBeLessThanOrEqual(25);
@@ -188,7 +193,7 @@ describe('Claude-csatlakozó – eszközök (csak olvasás)', () => {
     await call(access_token, 'valaszszabalyok');
     expect(await snap()).toBe(before);
     const logged = await q1<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'mcp_tool' AND user_id = $1`, [mark.id]);
-    expect(logged!.n).toBe(6);
+    expect(logged!.n).toBe(7);
   });
 
   it('játék: a belső (bizalmas) adat csak adminnak; ismeretlen játéknál nincs kitalált adat', async () => {
