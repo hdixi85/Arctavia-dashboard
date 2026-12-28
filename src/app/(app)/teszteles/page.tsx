@@ -71,7 +71,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
       <QaResults items={JSON.parse(JSON.stringify(inbox.filter((a) => a.status === 'submitted')))} />
       <QaNew key={`${gameId}:${sp.retest ?? ''}`} testers={testers} games={games}
         preset={{ gameId, retestOf: sp.retest && /^[0-9a-f-]{36}$/i.test(sp.retest) ? sp.retest : null, testerId: sp.tester && /^[0-9a-f-]{36}$/i.test(sp.tester) ? sp.tester : null }} />
-      <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} />
+      <QaSuggestions items={JSON.parse(JSON.stringify(suggestions))} testers={testers} autoOn={autoOn} />
       <QaBoard inbox={JSON.parse(JSON.stringify(inbox))} games={games} keys={JSON.parse(JSON.stringify(keys))} presetGame={gameId} />
       <QaKeyImport admin={isAdmin(u)} enabled={keyImport.enabled} />
       <QaKeyRelease proposals={JSON.parse(JSON.stringify(keyProposals))} holds={keyHolds} admin={isAdmin(u)} enabled={autoKey.enabled} dailyMax={autoKey.dailyMax} />
