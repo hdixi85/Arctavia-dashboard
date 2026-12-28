@@ -10,7 +10,7 @@ import { excludedPeers } from './ps-peers';
 import { CHAT_INPUT_VERSION, LEGACY_INPUT_VERSION, peersFeedback, DIMS, rescoreGame, RUBRIC_VERSION, ScoreItem, scoresForChat, storeGameScore } from './publisher-score';
 import { scoutPoints, SCOUT_RECOMMEND, SCOUT_SCALE, type ScoutPoints } from './ps-subs';
 import { gameHasVideo } from './ps-proof';
-import { scoutScreen, type ScoutScreen } from './scout-filter';
+import { SCOUT_BIG_SQL, scoutScreen, type ScoutScreen } from './scout-filter';
 import { quoteFound } from './tracking';
 import type { PubCheck } from './release-watch-util';
 import { RANK_ORDER, scoutRank, type RankGroup } from './scout-rank';
@@ -133,6 +133,7 @@ async function scoutDueIds(): Promise<{ due: { id: string; group: RankGroup }[];
         EXISTS (SELECT 1 FROM ps_peer_exclusions e WHERE e.game_id = g.id AND e.created_at > ls.created_at) AS need_peers
        FROM games g LEFT JOIN LATERAL (SELECT basis_key, rubric_version, created_at, facts->'scout' AS scout FROM publisher_scores WHERE game_id = g.id AND thread_id IS NULL ORDER BY created_at DESC LIMIT 1) ls ON true
       WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND ${SCOUT_BASE_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel'
+        AND (g.scout_decision = 'erdekel' OR NOT ${SCOUT_BIG_SQL})   -- a túl nagy stúdió játéka ne vigye el a napi pontozási keretet (Dani 2026-12-28)
         AND (g.store_check IS NOT NULL OR EXISTS (SELECT 1 FROM game_links l2 WHERE l2.game_id = g.id))
       ORDER BY g.created_at DESC, g.id`);
   const stale = rows.filter((r) => !r.has_profile || r.need_peers || r.last_rubric !== RUBRIC_VERSION

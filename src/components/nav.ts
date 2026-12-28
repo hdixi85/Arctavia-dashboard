@@ -24,10 +24,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/beallitasok?f=levelezes', label: 'Beállítások', settings: true, area: 'levelek', hint: 'önálló válaszolás, szabályok, olvasottság, küldés' },
   ] },
   { id: 'projektek', label: 'Projektek / Játékok', icon: 'folder', match: ['/projektek', '/jatekok', '/asztalon', '/teszteles'], items: [
-    { href: '/projektek', label: 'Projektek', area: 'projektek', hint: 'futó, asztalon, új témák' },
-    { href: '/jatekok', label: 'Játékok', area: 'jatekok', hint: 'összes, megjelenés után, játékfigyelő' },
-    { href: '/jatekok?nezet=uj', label: 'Kereső', area: 'jatekok', hint: 'talált játékok, fejlesztő-megkeresések' },
+    { href: '/jatekok?nezet=uj', label: 'Kereső', area: 'jatekok', hint: 'mi találtuk, még nem levelezünk' },
+    { href: '/jatekok', label: 'Játékok', area: 'jatekok', hint: 'már levelezünk, értékeljük; játékfigyelő' },
     { href: '/teszteles', label: 'Tesztelés', area: 'teszteles' },
+    { href: '/projektek', label: 'Projektek', area: 'projektek', hint: 'amin már dolgozunk' },
     { href: '/beallitasok?f=projektek', label: 'Beállítások', settings: true, area: 'levelek', hint: 'források, pontozás, pénzügy' },
   ] },
   { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak', '/marketing'], items: [
@@ -50,7 +50,8 @@ export function groupsFor(areas: Area[], role: Role) {
 /** Alsó menü: csoportonként egy fül, a csoport első látható oldalára mutat (pl. Közreműködőnél a Projektek / Játékok → Játékok). */
 export function tabsFor(areas: Area[], role: Role) {
   return groupsFor(areas, role).map((g) => {
-    const home = g.items[0];
+    // a Projektek csoport nyitóoldala a sorrendtől függetlenül a Projektek (ha látja), különben a Játékok – nem a Kereső
+    const home = (g.id === 'projektek' && ['/projektek', '/jatekok'].map((h) => g.items.find((i) => i.href === h)).find(Boolean)) || g.items[0];
     // egyetlen oldal → annak a neve (pl. Tesztelőnél „Tesztelés”); a vegyes csoport a rövid nevét kapja
     const label = g.id === 'projektek' ? (areas.includes('projektek') ? 'Projektek' : home.label) : (g.tabLabel ?? g.label);
     return { id: g.id, href: home.href, label, icon: g.icon, match: g.match };

@@ -17,10 +17,11 @@ export const maTabs = (u: Who, a: 'teendok' | 'feladatok' | 'csapat') => row(a, 
 ]);
 
 export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'teszteles') => row(a, [
-  hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
-  hasArea(u, 'jatekok') && ['jatekok', '/jatekok', 'Játékok'],
+  // a játék útja (Dani 2026-12-28): megtaláljuk → levelezünk → teszteljük → dolgozunk rajta
   hasArea(u, 'jatekok') && ['kereso', '/jatekok?nezet=uj', 'Kereső'],
+  hasArea(u, 'jatekok') && ['jatekok', '/jatekok', 'Játékok'],
   hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
+  hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
 ]);
 export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; temak?: number } = {}) => row(a, [
   ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['temak', '/projektek?f=temak', n('Új témák', c.temak)],

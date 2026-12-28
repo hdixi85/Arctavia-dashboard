@@ -1643,14 +1643,22 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 132. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – élesben, PR #156 (2026-12-28)
+## 128. A játék valódi neve a levél tárgya helyett – munkaágon (2026-12-28)
+- Dani: „Epitsd meg a jateknev javitasokat”. Előzmény: a tesztelő egy másik levelezés tárgyát látta a játék neveként (külön adatlapok, azonos rossz névvel; a teszt és a kulcs a jó fejlesztőhöz tartozott).
+- **Ok:** kulcsszó-egyezésnél a levelezés témája egy másik projekt neve lett, és ebből lett a játék neve; egyébként pedig a levél tárgya. Javítva: a téma csak biztos (partner-domain) egyezésnél a projekté.
+- **Claude + ellenőrzés** (`src/lib/game-names.ts`, `/api/ingest/game-names`, pendingben `gameNames`, migráció 131): a Claude kiírja a nevet, az app csak akkor fogadja el, ha szó szerint szerepel a tárgyban, a levélben, a deckben vagy a boltban. Játékonként egyszer; a meglévők is sorra kerülnek.
+- Az átnevezés átmegy az adatlapra, a levelezés témájára, a pontszámra és a tesztelő kint lévő Slack-üzenetére; a régi név a történetben marad. Új levél után a levelezés ennél a játéknál marad.
+- Kézi javítás: játék oldala → „Név javítása” (Admin / Csapattag); ezt a Claude nem írja felül. Teszt: `tests/game-names.test.ts`, e2e.
+- **SideQuest / Meta vélemények (ellenőrizve 2026-12-28):** a Meta bolti oldalának HTML-jében nincs értékelés-szöveg (csak darabszám), a robots.txt szerint automatikus gyűjtéshez írásos engedély kell; a SideQuest nyilvános leírásában nincs értékelés-lekérés. Szöveges vélemény egyelőre csak a Steamről.
+
+## 127. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – élesben, PR #156 (2026-12-28)
 - Dani (képernyőkép): „nem kuldi ki a levelet mert azt irja azota mar kaptunk tole levelet pedig nem es ha kaptunk is volna azzal egyutt kene neznie”.
 - **Ok:** a tervezet a fejlesztő utolsó levelére épül, a levelezés vége viszont a mi régebbi („még nézzük”) levelünk volt; az app ezt új levélnek vette. Minden olyan levelet érintett, amit egy már megválaszolt levelezésben írunk (teszt utáni döntés, új kulcs kérése, kézi válasz).
 - **Javítás** (`freshDraft` a `send.ts`-ben): ha a tervezet a saját levelünk után készült, friss. Ha közben valaki a Gmailből válaszolt, továbbra sem megy ki kétszer. A szinkron sem dobja el az ilyen tervezetet.
 - **Ha tényleg új levél jön:** a teszt utáni levelet a Claude magától újraírja az új levéllel együtt (`renewLetter`); más elavult válasznál a küldés ablakában „Írasd át az új levéllel együtt” gomb van a zsákutca helyett. Levelet egyik sem küld.
 - Migráció nincs; a már bent lévő tervezet az élesítés után küldhető. Teszt: `tests/qa-decision.test.ts`, e2e (tényleges küldésig).
 
-## 131. Tesztek kiosztása a chatből, fontossági sorrendben – élesben, PR #156 (2026-12-28)
+## 126. Tesztek kiosztása a chatből, fontossági sorrendben – élesben, PR #156 (2026-12-28)
 - Dani: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak” → „Igen”.
 - `GET/POST /api/ingest/qa-assign` (`src/lib/chat-qa-assign.ts`): tesztelők + a levélből jött VR-játékok; kiosztás ugyanazon az úton, mint az appban (feladat, értesítés, Slack, szabad kulcs kiadása a tesztelőnek). A sorrendet a növekvő határidő adja.
 - Csak admin kulccsal, Dani chatben adott utasítására, indokkal naplózva; ütemezett futásban soha (a pendingben nincs benne). Kulcs / build-link nélkül nem oszt ki; a link csak a játék leveleiből jöhet; nyers kulcsot nem ad vissza; levelet nem küld.
@@ -1682,7 +1690,7 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - Két hiba is javítva: a jelzés akkor is fent maradt, amikor már volt szabad tesztelő; az ok felülírta a kártya eredeti megjegyzését (pl. „Tedd a kulcsot a kulcstárba”). Az ok most mindig frissen számolódik (`pickTester`, `openSuggestions`).
 - Az, hogy ki kapja a tesztet, nem változott. Migráció nincs. Teszt: `tests/qa-part2.test.ts`, e2e.
 
-## 126. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – munkaágon (2026-12-28)
+## 131. Tesztek a GitHubon, élesítés- és oldalfigyelés, visszaállítási próba – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leírás: `docs/TESZTEK-FIGYELES-MENTES.md`.
 
@@ -1692,7 +1700,7 @@ Dani 2026-12-28: „Igen” (a 3., 5., 8. tétel terve). Migráció nincs. Leír
 - `npm run backup:check` (`src/lib/backup-check.ts`): a mentésből készült külön adatbázis összevetése az élessel; mindkettőn csak olvas, az éles címét nem fogadja el.
 - Tesztek: `tests/ops-watch.test.ts`. Fizetős próbafelület nem készült (Dani döntése szerint ráér).
 
-## 127. Talált játékok sora rövidebb, Claude nélkül – munkaágon (2026-12-28)
+## 132. Talált játékok sora rövidebb, Claude nélkül – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Élesben mérve (2026-12-28): 519 játék vár, ebből 364-nek régi (4-es / 5-ös) szabály szerinti pontja van.
 
@@ -1702,7 +1710,7 @@ Dani 2026-12-28: „Igen” (5. tétel). A napi 12 marad. Migráció nincs. Éle
   A kártyán: „Nincs videó a játékról – félretéve…”; a pendingben `scoutGames.noVideoAside`.
 - Hány játékot vesz ki ténylegesen a sorból, az csak élesítés után mérhető.
 
-## 128. Játékfigyelő – munkaágon (2026-12-28)
+## 133. Játékfigyelő – munkaágon (2026-12-28)
 
 Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFIGYELO.md`.
 
@@ -1712,16 +1720,38 @@ Dani 2026-12-28: „Igen” (8. tétel). Migráció 132. Leírás: `docs/JATEKFI
 - Az idézetet az app ellenőrzi az oldalon; ahol nem nyithatja meg, ott „nem ellenőrzött”. Számot az összefoglaló csak az idézetből vehet át.
 - Tesztek: `tests/game-watch.test.ts`.
 
-## 129. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
+## 134. Kiment levél, amelynek a rögzítése elakad – munkaágon (2026-12-28)
 
 A GitHubon a `lead-choice` teszt elbukott, helyben nem: a teszt az ABC szerint első mintalevelet választotta, a GitHub adatbázisa más ABC-rendet használ, így ott a szándékosan időtúllépős mintacímzett jutott neki. A teszt javítva;
 az alkalmazás itt jól működött. A küldés átnézésekor viszont valódi hiba került elő: ha a levél kiment, de a rögzítése hibára futott
 (pl. megszakadt adatbázis-kapcsolat), a küldés „sikertelen” lett, és az „Újrapróbálás” másodszor is elküldhette volna. Most azonnal újra rögzíti; ha az sem megy, „ellenőrzés alatt”, és a küldési sor az elküldött levelek között
 visszaellenőrzi (`executeJob` a `send.ts`-ben, `tests/send.test.ts`).
 
-## 130. „Még rád vár”: szabály-ütközés és spam-gyanú – munkaágon (2026-12-28)
+## 135. „Még rád vár”: szabály-ütközés és spam-gyanú – munkaágon (2026-12-28)
 
 12. tétel: külön „Döntések” képernyő nem készül (Dani: „Igen” a tervre). A Ma oldal „Még rád vár” sorában (`src/lib/waiting.ts`): ütköző szabályok (csak admin dönthet; addig az érintett témában nincs önálló küldés)
 és spam-gyanús levelek (a „Minden egyéb” téma gazdájánál; a szám = a Levelek → Spam-ellenőrzés listája). Migráció nincs. Teszt: `tests/waiting-owners.test.ts`.
 
-A 126–130. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2e 990/990 (2026-12-28). Képernyőképek: `kepernyokepek-28/`.
+A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2e 990/990 (2026-12-28). Képernyőképek: `kepernyokepek-28/`.
+
+## 130. Tesztelés: szűrők és videó a javasolt játékoknál (UX szál) – élesben (2026-12-28)
+- Dani: „a tesztelesi feladatoknal jo lenne ha lehetne szurni platformra es pontozasra es a tesztelesre javasolt jatekoknal is legyen beagyazott video”; pontszűrő: „C” (Publisher Score ÉS tesztpont külön).
+- **Szűrő** az oldal tetején (`QaFilterBar.tsx`, `src/lib/qa-filter.ts`, `qa-filter-data.ts`): platform (Quest / PC VR / PC / egyéb vagy nem ismert), Publisher Score és tesztpont (80 vagy több / 60–79 / 60 alatt / még nincs). Egyszerre szűri a kész teszteket, a javasolt játékokat és a feladatokat;
+  a választás a címben van, ezért egy feladatból visszalépve megmarad. Tesztpont-sávnál a javasolt játékok nem látszanak (nincs tesztpontjuk).
+- Platform: a feladatnál megadott eszköz, ha nincs, a játék saját bolti adata, utána az adatlap szövege. Egy játék több platformnál is látszhat. A kártyákon platform és Publisher Score.
+- **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
+- Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
+
+## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
+- Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
+- **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
+- **Fülek a játék útja szerint:** Kereső · Játékok · Tesztelés · Projektek, mindegyik tetején egy mondat (`FlowNote.tsx`). Az alsó menü nyitóoldala nem változott (`tabsFor`).
+- **Javított hiba:** a megkeresett játék a levél kiküldése után egyik alaplistában sem látszott („felderítve” maradt). Most a Kereső „Érdekel” listájában marad (`SCOUT_SENT_SQL`), a fejlesztő válasza után a Játékokba kerül; a régieket a migráció pótolja.
+- **Stúdióméret** (migráció 133, `src/lib/studio-size.ts`, `studio-size-util.ts`): becslés = értékelésszám × eladás/értékelés (Steam 30–60, Meta 50–75; a Publisher Score beállításából) × ár, a stúdió minden fizetős játékára. Forrás: vrdb.app stúdióoldal (csak pontosan egyező névvel) + a Steam nyilvános fejlesztő-keresője (legfeljebb 12 játék).
+  Nem tényadat: akció, bolti jutalék, adó nincs benne; a Meta-ár a mostani, a Steam-ár a listaár. Hiányzó adat → „nem ismert”, nem kerül külön listába. Kieső forrásnál nem mentünk fél eredményt.
+  A Steam fejlesztő-keresője kis- és nagybetűre érzékeny, és egy cégnek több írásmódja is lehet → a szokásos írásmódok találatait összevonjuk (`nameSpellings`).
+  Ismert torzítás: ha egy játék erősen kéri az értékelést, a szorzó túl magas becslést ad.
+- **Túl nagy stúdió:** a középső becslés eléri a határt (Beállítások → Projektek, csak admin). Külön lista a Keresőben; a Ma „új talált játék” csempéjéből és a Claude napi pontozásából kimarad („Érdekel” után nem); levél magától nem megy nekik, az „Elküldöm” gomb működik. A levélben jelentkező fejlesztőkre nem vonatkozik.
+- Worker: 5 percenként legfeljebb 2 stúdió, stúdiónként 30 naponta; 401/403/429-nél a kör leáll. Csak Admin / Csapattag látja.
+- Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
+- Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.

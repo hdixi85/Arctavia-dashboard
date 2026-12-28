@@ -53,6 +53,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   <div className="tiny muted">{r.sub}</div>
                   {/* az év végi / év eleji dátum a SideQuestnél sokszor csak helykitöltő */}
                   {ng.release.startsWith('Hamarosan ·') && !/-(12-31|01-01) /.test(ng.release) && <div className="tiny muted" data-testid="release-date">{ng.release}</div>}
+                  {canDecide && <div className="tiny muted" data-testid="row-studio">Stúdió mérete: {ng.studio}</div>}
                   {ng.decision === 'erdekel' && <div className="tiny"><span className="badge b-ok" data-testid="row-decision">Érdekel</span></div>}
                   {ng.noVideo && <NoVideo />}
                 </Link>

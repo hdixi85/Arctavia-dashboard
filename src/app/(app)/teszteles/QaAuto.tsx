@@ -5,13 +5,17 @@ import { api } from '@/components/api';
 import type { InstantResult } from '@/lib/qa-instant';
 import { instantText } from './instant-text';
 import { Toggle } from '@/components/Toggle';
+import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
+import type { TesterGame } from '@/lib/qa-game';
+import type { GameTags } from '@/lib/qa-filter';
+import { TagBadges } from './QaFilterBar';
 
 /**
  * QA 2. rész: „Tesztelésre javasolt” (build / kulcs érkezett levélben → egy kattintásos kiosztás) és a tesztelők profilja
  * az automatikus kiosztáshoz (alapból KI, csak admin kapcsolja).
  */
 type Suggestion = { id: string; game_id: string; game_name: string; access: 'link' | 'kulcs' | 'melleklet'; build_url: string; auto_note: string; escalated: boolean;
-  proposal: { testerId: string; testerName: string; device: string; reasons: string[] } | null; why: string | null };
+  proposal: { testerId: string; testerName: string; device: string; reasons: string[] } | null; why: string | null; tags: GameTags; /** ugyanaz a videó, mint amit a tesztelő lát */ media: TesterGame | null };
 type Tester = { id: string; name: string; role: string; has_profile: boolean; devices: string[]; vr_experience: 'kezdo' | 'halado' | 'profi'; genres: string[]; available: boolean; max_open: number; open: number; slack_user_id: string | null };
 
 const ACCESS: Record<Suggestion['access'], string> = { link: 'Build-link a levélben', kulcs: 'Kulcs a levélben', melleklet: 'Build-melléklet a levélben' };
@@ -43,6 +47,9 @@ export function QaSuggestions({ items, testers, autoOn }: { autoOn: boolean; ite
             <span className="badge b-info" data-testid="qa-sugg-access">{ACCESS[s.access]}</span>
             {!s.proposal && <span className="badge b-warn" data-testid="qa-sugg-waiting">Még senki nem kapta meg</span>}
           </div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><TagBadges t={s.tags} /></div>
+          {!!(s.media?.videos.length || s.media?.image) && <ThreadVideo m={s.media} />}
+          {!s.media?.videos.length && <NoVideo />}
           {s.build_url && <div className="tiny muted" style={{ wordBreak: 'break-all' }}>Link: {s.build_url}</div>}
           {s.auto_note && <div className="tiny" data-testid="qa-sugg-note">{s.auto_note}</div>}
           {s.proposal

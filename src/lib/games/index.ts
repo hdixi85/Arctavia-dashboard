@@ -1,4 +1,4 @@
-import { SCOUT_PASSED_SQL } from '../scout-filter';
+import { SCOUT_BIG_SQL, SCOUT_PASSED_SQL } from '../scout-filter';
 import { createHash } from 'node:crypto';
 import { withBackoff } from '../ai/budget';
 import { runGameExtract, runGameStage } from '../ai/index';
@@ -26,7 +26,7 @@ export type GameRow = {
   rebuilt_key: string | null; merged_into: string | null; created_at: string; updated_at: string; release_on?: string | null;
   /** felderített Quest-játék (migráció 067): VR-jelleg, kiadó (külön a fejlesztőtől), a chat profilja (fejlesztő / stúdió forrással), „Érdekel / Nem érdekel” (módosítható) */
   scout_vr?: 'vr_only' | 'vr_supported' | null; store_check?: StoreCheck | null; meta_check?: unknown; meta_checked_at?: string | null; publisher?: string; scout_profile?: unknown; scout_decision?: 'erdekel' | 'nem_erdekel' | null;
-  release_watch?: 'megjelent' | 'early_access' | null; release_watch_on?: string | null; release_watch_ea?: boolean; publisher_check?: unknown;
+  release_watch?: 'megjelent' | 'early_access' | null; release_watch_on?: string | null; release_watch_ea?: boolean; publisher_check?: unknown; studio_size?: unknown;
   scout_decided_at?: string | null; scout_decided_by?: string | null;
 };
 
@@ -144,7 +144,7 @@ export async function linkThreadsPending(limit = 10): Promise<number> {
 }
 
 export async function linkThread(threadId: string): Promise<string | null> {
-  const t = await q1<ThreadInfo>(`SELECT id, subject, topic, project_id, links, internal, is_pitch, last_message_id, store_check, mail_kind FROM mail_threads WHERE id = $1`, [threadId]);
+  const t = await q1<ThreadInfo & { game_id: string | null }>(`SELECT id, subject, topic, project_id, game_id, links, internal, is_pitch, last_message_id, store_check, mail_kind FROM mail_threads WHERE id = $1`, [threadId]);
   if (!t) return null;
   const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
   const done = async (gameId: string | null) => {
@@ -180,6 +180,11 @@ export async function linkThread(threadId: string): Promise<string | null> {
   const links = [...(t.links ?? []), ...storeLinks(inbound.map((m) => m.body_text).join('\n')).map((l) => ({ label: l.store, url: l.url }))];
   let gameId: string | null = null;
   for (const l of links) { gameId = gameId ?? await findGameByLink(l.url); }
+  // a levelezésnek már van játéka: új levélnél is az marad (különben átnevezés után a tárgyból új, rossz nevű adatlap lenne – 2026-12-28)
+  if (!gameId && t.game_id && !(await q1(`SELECT 1 FROM thread_game_reviews WHERE thread_id = $1 AND game_id = $2 AND outcome = 'rossz'`, [threadId, t.game_id]))) {
+    const cur = await liveId(t.game_id);
+    if (await q1(`SELECT 1 FROM games WHERE id = $1 AND deleted_at IS NULL`, [cur])) gameId = cur;
+  }
 
   const decks = await deckTextsFor(threadId);
   const ctx = [`Topic: ${t.topic || t.subject}`, `Subject: ${t.subject}`,
@@ -479,7 +484,7 @@ export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout',
 /** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
 /** atment: nyitott és átment a szűrőn (alapnézet); elemzes: nyitott, de (még) nem ment át – a kettő együtt a nyitott (Dani 2026-12-25). */
-export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'osszes';
+export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'nagy' | 'osszes';
 /** A projektkereső állapot-szűrője (Dani 2026-12-20): hamarosan megjelenő / az elmúlt 90 napban megjelent / Early Access / valószínűleg kiadó nélküli. */
 export type WatchFilter = 'hamarosan' | 'megjelent' | 'early_access' | 'nincs_kiado';
 export const WATCH_FILTERS: WatchFilter[] = ['hamarosan', 'megjelent', 'early_access', 'nincs_kiado'];
@@ -490,7 +495,18 @@ export function watchWhere(f: WatchFilter): string {
   return `(g.release_state = 'hamarosan' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g.store_check->'items') = 'array' THEN g.store_check->'items' ELSE '[]'::jsonb END) i0
       WHERE i0->'sq'->>'comingSoon' = 'true' OR i0->'steam'->>'comingSoon' = 'true'))`;
 }
-export const scoutWhere = (f: ScoutFilter) => (f === 'atment' ? `${SCOUT_NEW_SQL} AND ${SCOUT_PASSED_SQL}` : f === 'elemzes' ? `${SCOUT_NEW_SQL} AND NOT ${SCOUT_PASSED_SQL}` : f === 'nyitott' ? SCOUT_NEW_SQL : f === 'osszes' ? SCOUT_BASE_SQL : `g.scout_decision = '${f === 'erdekel' ? 'erdekel' : 'nem_erdekel'}' AND ${SCOUT_BASE_SQL}`);
+/** A már elküldött, még meg nem válaszolt megkeresés játéka: a Kereső „Érdekel” listájában marad, amíg a fejlesztő nem válaszol (Dani 2026-12-28). */
+export const SCOUT_SENT_SQL = `(g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND EXISTS (SELECT 1 FROM dev_outreach o0 WHERE o0.game_id = g.id AND o0.status IN ('elkuldve', 'visszapattant'))
+  AND NOT EXISTS (SELECT 1 FROM mail_threads t1 WHERE t1.game_id = g.id AND NOT EXISTS (SELECT 1 FROM dev_outreach o1 WHERE o1.game_id = g.id AND o1.provider_thread_id = t1.provider_thread_id)))`;
+/** A túl nagy stúdió játéka a nyitottak közül külön listába kerül („nagy”), amíg nem döntöttünk róla. */
+export function scoutWhere(f: ScoutFilter): string {
+  if (f === 'atment') return `${SCOUT_NEW_SQL} AND ${SCOUT_PASSED_SQL} AND NOT ${SCOUT_BIG_SQL}`;
+  if (f === 'elemzes') return `${SCOUT_NEW_SQL} AND NOT ${SCOUT_PASSED_SQL} AND NOT ${SCOUT_BIG_SQL}`;
+  if (f === 'nagy') return `${SCOUT_NEW_SQL} AND ${SCOUT_BIG_SQL}`;
+  if (f === 'nyitott') return SCOUT_NEW_SQL;
+  if (f === 'osszes') return SCOUT_BASE_SQL;
+  return f === 'erdekel' ? `g.scout_decision = 'erdekel' AND ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL})` : `g.scout_decision = 'nem_erdekel' AND ${SCOUT_BASE_SQL}`;
+}
 export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
