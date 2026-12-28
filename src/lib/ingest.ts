@@ -84,7 +84,8 @@ export async function pendingForChat() {
         -- Dani 2026-12-17: van-e már videónk a játékról (a játéknál mentett bolti trailer vagy a játékhoz kötött videólink) – ha nincs, a válasz kérjen egyet
         coalesce(g.trailer IS NOT NULL OR EXISTS (SELECT 1 FROM game_links l WHERE l.game_id = g.id AND l.kind = 'trailer'), false) AS game_video,
         EXISTS (SELECT 1 FROM briefing_items b WHERE b.thread_id = t.id AND b.last_message_id = t.last_message_id) AS briefed,
-        (SELECT pd.decision FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1) AS decision,
+        (SELECT CASE WHEN pd.decision = 'nem_kell' AND EXISTS (SELECT 1 FROM lead_choices l WHERE l.thread_id = t.id AND l.choice = 'tovabb' AND l.status = 'kesz' AND l.created_at > pd.created_at)
+            THEN NULL ELSE pd.decision END FROM publisher_decisions pd WHERE pd.thread_id = t.id ORDER BY pd.created_at DESC LIMIT 1) AS decision,   -- elutasítás után mégis továbbvitt játék: nincs érvényben a „Nem kell"
         ${MISSED_INBOUND_SQL('t')} AS late_inbound,
         t.recap->>'text' AS recap_text, (SELECT count(*)::int FROM mail_messages m WHERE m.thread_id = t.id) AS msg_count
        FROM mail_threads t LEFT JOIN games g ON g.id = t.game_id LEFT JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv'

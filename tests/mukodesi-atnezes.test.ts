@@ -160,7 +160,12 @@ describe('Ami magától nem mehet ki', () => {
   it('már kiment elutasítás után is továbbvihető a játék', async () => {
     const t = await T();
     await q(`INSERT INTO lead_choices (thread_id, user_id, choice, status, result) VALUES ($1, $2, 'elutasit', 'elkuldve', 'Elutasítva – a levél kiment')`, [t.id, dani.id]);
+    await decide(t.id, 'nem_kell', 'Balra húzva: elutasítjuk.', dani.id); await rdy(t.id);
+    const dec = async () => ((await pendingForChat()).threads.find((x) => x.providerThreadId === t.provider_thread_id) as { publisherDecision?: string } | undefined)?.publisherDecision ?? null;
+    expect(await dec()).toBe('nem_kell');
     expect((await chooseLead(t.id, 'tovabb', dani)).choice).toBe('tovabb');
+    expect(await dec()).toBeNull();                      // a Claude sem ír többé elutasítást
+    expect(await autoBlockNow(t.draft!)).toEqual([]);
     expect(await q(`SELECT 1 FROM lead_choices WHERE status = 'visszavonva' AND result LIKE '%felülbírálva%'`)).toHaveLength(1);
   }, 60_000);
 });
