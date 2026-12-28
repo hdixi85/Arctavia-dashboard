@@ -2,7 +2,7 @@ import { isInternalOut } from './internal-out';
 import { workersStopped } from './stops';
 import { detectKeys, maskKeys, type GameKey } from './keys';
 import { isOwnDigestThread } from './digest-util';
-import { runTriage } from './ai';
+import { externalActive, runTriage } from './ai';
 import { companyRuleLines } from './reply-rules';
 import { guardInventedFigures } from './ai/guard';
 import { extractLinks, topicFromSubject } from './topics-util';
@@ -302,6 +302,9 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
     aiMeta = { provider: r.provider, fallback: r.fallback, error: r.error };
     if (rule === 'tajekoztato') triage = { ...triage, category: 'tajekoztato', needsReply: false, priority: 'alacsony', priorityReason: 'Feladói szabály: mindig Tájékoztató.', draftBody: '', projectUpdate: null };
     if (rule === 'normal' && triage.category === 'tajekoztato') triage = { ...triage, category: 'normal' };
+    // Dani 2026-12-26 („a levelet értelmezni és úgy megírni a választ”): külső AI módban a szabályalapú sablon soha nem válasz – nem érti a levelet
+    // (egy ötlet-szakaszban lévő projekttől videót, csapatméretet, eladást kért). A választ a Claude írja; addig a levelezés „AI-feldolgozásra vár”.
+    if (triage.needsReply && aiMeta.provider === 'demo' && externalActive()) triage = { ...triage, draftBody: '' };
     if (triage.needsReply && triage.draftBody) {
       const g = guardInventedFigures(triage.draftBody, [thread.subject, ...messages.map((m) => m.body_text)], triage.lang);
       if (g.replaced.length) triage = { ...triage, draftBody: g.body };
@@ -596,11 +599,13 @@ export async function getThread(id: string, opts: { admin?: boolean } = {}) {
   const P = await import('./publisher-score');
   const ps = await P.latestScore(id);
   const ctl = ps ? await q1<{ ps_profile: string; ps_rights_ok_at: string | null; ps_business_na: string }>(`SELECT ps_profile, ps_rights_ok_at, ps_business_na FROM mail_threads WHERE id = $1`, [id]) : null;
+  const gate = ps ? await P.gateFor(id, ps) : null;
+  const decisions = ps ? await P.decisionsFor(id) : [];
   const publisherScore = ps ? {
     // a saját (bizalmas) kalibráció és a becsült számok csak adminnak
     ...(opts.admin ? ps : P.publicScore(ps)), thresholds: await P.getThresholds(), dimsMeta: P.DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })),
-    autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: await P.gateFor(id, ps).then((g) => ({ status: g.status, items: g.items })),
-    decisions: await P.decisionsFor(id), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
+    autoMeta: P.AUTO_DIMS.map((d) => ({ key: d.key, label: d.label, weight: d.weight })), gate: { status: gate!.status, items: gate!.items, gameId: gate!.gameId },
+    decisions, next: await (await import('./next-step')).nextStepFor(id, ps, gate!.status, decisions[0]?.decision ?? null, !!opts.admin), canDecide: !!opts.admin, rightsOk: !!ctl?.ps_rights_ok_at, businessNa: ctl?.ps_business_na ?? '',
     // döntési kártya – 3. rész (USD, 30k, javaslat + 24 óra, QA, versenytársak, videó): csak admin (pénzügyi adat)
     card: opts.admin ? await (await import('./ps-proposal')).cardExtras(id) : null,
   } : null;
@@ -740,7 +745,7 @@ export const MAX_PENDING_ATTEMPTS = 5;
  * Költségvédelem: tételenként visszalép, ha újra hibázik. Jóváhagyott / sorban álló tervezetet nem ír felül.
  */
 export async function regenerateFallbackDrafts(limit = 5): Promise<number> {
-  const { aiProvider, externalActive } = await import('./ai');
+  const { aiProvider } = await import('./ai');
   if (aiProvider().name === 'demo' || externalActive()) return 0;
   const { aiGate, withBackoff } = await import('./ai/budget');
   if (!(await aiGate('triage')).ok) return 0;

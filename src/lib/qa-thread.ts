@@ -9,8 +9,8 @@ import { z } from 'zod';
 import { audit } from './audit';
 import { q, q1 } from './db';
 import { maskKeys } from './keys';
-import { DIMENSIONS, qaScore, type DimKey } from './qa-dims';
-import { isDim, isText, labelOf, parseDay, parseMinutes, parseNote, plain, QUESTIONS, TEXT_KEYS, type ThreadKey, type ThreadValue } from './qa-thread-parse';
+import { DIMENSIONS, isPoint, qaScore, type DimKey } from './qa-dims';
+import { isDim, isScored, isText, labelOf, parseDay, parseMinutes, parseNote, plain, QUESTIONS, TEXT_KEYS, type ThreadKey, type ThreadValue } from './qa-thread-parse';
 import { budapestDay } from './time';
 
 export type ThreadField = { value: ThreadValue; quote: string; at: string; by: 'app' | 'claude' };
@@ -30,7 +30,7 @@ const quoteIn = (quote: string, text: string) => { const n = norm(quote), t = no
 export type ThreadState = { fields: ThreadFields; missing: ThreadKey[]; dims: number; score: number | null; complete: boolean; hasNotes: boolean; rest: boolean; noteKey: string; notes: Note[]; extractKey: string | null };
 
 export async function threadState(assignmentId: string): Promise<ThreadState> {
-  const a = await q1<{ platform: string; build: string }>(`SELECT platform, build FROM qa_assignments WHERE id = $1`, [assignmentId]);
+  const a = await q1<{ platform: string; build: string; has_story: boolean }>(`SELECT platform, build, has_story FROM qa_assignments WHERE id = $1`, [assignmentId]);
   const notes = await testerNotes(assignmentId);
   const fields: ThreadFields = {};
   let rest = false;
@@ -49,7 +49,8 @@ export async function threadState(assignmentId: string): Promise<ThreadState> {
     if (fields[k] || !n || !quoteIn(v.quote, n.text)) continue;     // a sorszámozott válasz erősebb; törölt / átírt üzenetből nem marad adat
     fields[k] = { value: v.value, quote: v.quote, at: atOf(n), by: 'claude' };
   }
-  const missing = KEYS.filter((k) => !fields[k] && (isDim(k) || k === 'overall' || k === 'playtimeMin' || (k === 'device' && !a?.platform) || (k === 'build' && !a?.build)));
+  if (!a?.has_story) delete fields.s_story;      // erre nem kérdeztünk
+  const missing = KEYS.filter((k) => !fields[k] && (isDim(k) || (k === 's_story' && !!a?.has_story) || k === 'overall' || k === 'playtimeMin' || (k === 'device' && !a?.platform) || (k === 'build' && !a?.build)));
   if (fields.critical?.value === true && !fields.bugs) missing.push('bugs');
   const dims = DIMENSIONS.filter((d) => fields[d.key]).length;
   const score = dims === DIMENSIONS.length ? qaScore(Object.fromEntries(DIMENSIONS.map((d) => [d.key, Number(fields[d.key]!.value)])) as Record<DimKey, number>) : null;
@@ -90,7 +91,7 @@ export async function qaThreadsPending(limit = QA_THREAD_MAX) {
   return {
     items: due.slice(0, limit).map((d) => ({ assignmentId: d.id, game: d.game, noteKey: d.state.noteKey,
       notes: d.state.notes.map((n) => ({ noteId: n.id, sentAt: n.created_at, text: maskKeys(plain(n.text)) })),
-      alreadyFilled: Object.keys(d.state.fields), wanted: KEYS.filter((k) => !d.state.fields[k]).map((k) => ({ field: k, label: labelOf(k) })) })),
+      alreadyFilled: Object.keys(d.state.fields), wanted: KEYS.filter((k) => !d.state.fields[k] && (k !== 's_story' || d.state.missing.includes(k))).map((k) => ({ field: k, label: labelOf(k) })) })),
     remaining: due.length,
   };
 }
@@ -107,8 +108,8 @@ export const QaThreadIngest = z.object({
 export function verifiedValue(k: ThreadKey, value: ThreadValue | undefined, quote: string, day: string): ThreadValue | null {
   const qt = plain(quote).trim();
   if (isText(k)) return qt;
-  if (isDim(k)) {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 10) return null;
+  if (isScored(k)) {
+    if (!isPoint(value)) return null;
     // egyetlen, önálló szám legyen az idézetben (a „/10” nem számít) – ha több is van, nem egyértelmű, melyik a pont
     const nums = qt.replace(/\/\s*10(?!\d)/g, '').match(/\d+(?:[.,]\d+)?/g) ?? [];
     return nums.length === 1 && nums[0] === String(value) ? value : null;

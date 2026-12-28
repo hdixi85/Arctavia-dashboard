@@ -4,11 +4,13 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/components/api';
 import { SendSheet, statusBadge, type Outcome } from '@/components/SendSheet';
+import { goBack } from '@/components/BackButton';
 import { ProjectForm, emptyProject } from '@/components/ProjectForm';
 import type { Card, MessageRow, ThreadSummary } from '@/lib/inbox';
 import { MeetingPanel, StoreCard, SummaryCard } from './ThreadExtras';
 import { GameFacts } from '@/components/GameFacts';
 import { EvaluationPanel } from '@/components/EvaluationPanel';
+import { NextStepBox } from '@/components/NextStepBox';
 import { PublisherScorePanel, type PublisherScoreView } from '@/components/PublisherScorePanel';
 import { TAG_LABEL, type DraftTag } from '@/lib/draft-tags';
 import { fmtDate, fmtDateTime } from '@/lib/time';
@@ -56,6 +58,13 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
   const [sending, setSending] = useState(false);
   const [snooze, setSnooze] = useState('');
   useEffect(() => { setSnooze(toLocalInput(presets()[0][1])); }, []);
+  // a Ma kártya „Átírom” gombja rögtön a levél szövegéhez hozzon (Dani 2026-12-27); a horgonyt levesszük, hogy mentés után ne ugorjon újra
+  useEffect(() => {
+    if (window.location.hash !== '#valasz') return;
+    const go = () => document.getElementById('body')?.scrollIntoView({ block: 'center' });
+    const t = setTimeout(() => { go(); window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search); }, 150);
+    return () => clearTimeout(t);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const ph = useMemo(() => placeholders(body), [body]);
@@ -175,7 +184,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
             setBusy(true);
             const r = await api<{ error?: string }>('/api/sender-rules', 'POST', { pattern, category: 'tajekoztato', threadId: c.id });
             setBusy(false);
-            setMsg(r.ok ? { k: 'ok', t: 'Szabály mentve, a szál Tájékoztató lett. A Beállításokban visszavonható.' } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
+            setMsg(r.ok ? { k: 'ok', t: 'Szabály mentve, a levelezés Tájékoztató lett. A Beállításokban visszavonható.' } : { k: 'bad', t: r.data?.error ?? 'Nem sikerült.' });
             router.refresh();
           };
           return (
@@ -210,6 +219,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       )}
       <SummaryCard c={c} messageCount={messages.length} />
       {quickReply}
+      {data.publisherScore && <NextStepBox s={data.publisherScore.next} threadId={data.card.id} />}
       {data.publisherScore && <PublisherScorePanel s={data.publisherScore} threadId={data.card.id} />}
       {!data.publisherScore && c.is_pitch && <div className="card small muted" data-testid="ps-pending"><b>Publisher Score:</b> még nincs – a Claude a következő futáskor pontozza.</div>}
       {data.evaluation && (
@@ -221,7 +231,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       {c.no_reply_suggested && c.state === 'valaszra_var' && <div className="alert info small" data-testid="noreply-suggestion"><b>Javaslat: nem válaszolunk.</b> {c.no_reply_reason} A „Nincs válasz” gombbal lezárhatod.</div>}
       {c.no_reply_suggested && c.state === 'nem_igenyel' && !c.state_overridden && <div className="alert info small">Az AI nem igénylőnek sorolta: {c.no_reply_reason || 'nincs mire válaszolni'}. Ha mégis válaszolnál, a „Visszasorolás” gombbal tervezet készül.</div>}
 
-      <div className="section-title">Szál előzményei ({messages.length})</div>
+      <div className="section-title">A levelezés előzményei ({messages.length})</div>
       <div className="stack" data-testid="messages">
         {messages.length > 2 && (
           <details className="card small" data-testid="older-messages"><summary className="muted">Korábbi levelek ({messages.length - 2})</summary>
@@ -341,7 +351,7 @@ export function ThreadView({ data, ourAddress, demo, pendingNote = '', canRetry 
       </div>
       </details>
 
-      {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} />}
+      {sending && c.draft_id && <SendSheet draftId={c.draft_id} mode="egyedi" onClose={() => setSending(false)} onDone={() => router.refresh()} onSent={() => goBack(router, '/levelek')} />}
 
       {/* mobilon mindig kéznél: a fő műveletek alul, a menüsor fölött */}
       <nav className="actionbar" aria-label="Műveletek" data-testid="actionbar">

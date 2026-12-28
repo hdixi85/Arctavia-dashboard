@@ -1,3 +1,4 @@
+import { htmlToText } from './html-text';
 import { isTeamAddress, normEmail, parseAddrList } from '../email';
 import { SCOPE_CALENDAR, SCOPE_MODIFY, storedGmail } from './gmail-oauth';
 import {
@@ -31,7 +32,7 @@ function extractText(p: GPart | undefined): string {
   if (!p) return '';
   if (p.mimeType === 'text/plain' && p.body?.data) return b64urlDecode(p.body.data);
   for (const c of p.parts ?? []) { const t = extractText(c); if (t) return t; }
-  if (p.mimeType === 'text/html' && p.body?.data) return b64urlDecode(p.body.data).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (p.mimeType === 'text/html' && p.body?.data) return htmlToText(b64urlDecode(p.body.data));
   return '';
 }
 function attachments(p: GPart | undefined, out: ProviderMessage['attachments'] = []) {

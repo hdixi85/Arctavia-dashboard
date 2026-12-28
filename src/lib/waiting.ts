@@ -1,0 +1,29 @@
+import { q, q1 } from './db';
+import { devOutreachCounts } from './dev-outreach';
+import { qaScore, type DimKey } from './qa-dims';
+import { TODO_STATUS } from './outreach-goals';
+
+/** „Még rád vár” sor a Ma oldalon (Dani 2026-12-27: „Mehet mind a 6”): ami eddig csak a harangból derült ki. A szám = a megnyíló lista. Admin / Csapattag; a fejlesztő-megkeresés csak admin. */
+export type WaitingItem = { key: 'fejlesztok' | 'creatorok' | 'tesztre'; n: number; text: string; href: string };
+export async function waitingItems(u: { role: string }): Promise<WaitingItem[]> {
+  if (u.role !== 'admin' && u.role !== 'csapattag') return [];
+  const [dev, r] = await Promise.all([
+    u.role === 'admin' ? devOutreachCounts() : null,
+    q1<{ creators: number; sugg: number }>(`SELECT (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1))::int AS creators,
+      (SELECT count(*) FROM qa_suggestions WHERE status = 'nyitott')::int AS sugg`, [TODO_STATUS]),
+  ]);
+  return ([
+    { key: 'fejlesztok', n: dev?.waiting ?? 0, text: 'levél fejlesztőnek', href: '/jatekok/megkeresesek' },
+    { key: 'creatorok', n: r?.creators ?? 0, text: 'levél creatornak', href: '/kreatorok/megkeresesek?s=teendo' },
+    { key: 'tesztre', n: r?.sugg ?? 0, text: 'játék tesztre javasolva', href: '/teszteles#javasolt' },
+  ] as WaitingItem[]).filter((x) => x.n > 0);
+}
+
+/** Elkészült, még át nem nézett tesztek a Ma oldalra, névvel és ponttal (Dani 2026-12-27: „nem látom azt, ha a tesztelő letesztelt egy játékot”). Admin / Csapattag. */
+export type DoneTest = { id: string; game: string; tester: string; score: number; critical: boolean };
+export async function doneTests(u: { role: string }): Promise<DoneTest[]> {
+  if (u.role !== 'admin' && u.role !== 'csapattag') return [];
+  const rows = await q<Record<DimKey, number> & { id: string; game: string; tester: string; critical: boolean }>(`SELECT a.id, g.name AS game, t.name AS tester, r.critical, r.s_gameplay, r.s_visual, r.s_technical, r.s_vr, r.s_unique, r.s_replay, r.s_commercial
+    FROM qa_assignments a JOIN qa_reports r ON r.assignment_id = a.id JOIN games g ON g.id = a.game_id JOIN users t ON t.id = a.tester_id WHERE a.status = 'submitted' ORDER BY r.created_at DESC`);
+  return rows.map((r) => ({ id: r.id, game: r.game, tester: r.tester, critical: r.critical, score: qaScore(r) }));
+}

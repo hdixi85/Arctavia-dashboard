@@ -42,7 +42,7 @@ describe('„Döntésre vár” = ami nem megy ki magától + projekt-döntések
     const w = await autoWaiting();
     const human = w.filter((x) => x.reasons.some((r) => !TRANSIENT.includes(r.code))).map((x) => x.threadId);
     const proj = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM project_decisions d JOIN projects p ON p.id = d.project_id
-      WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND p.status = 'aktiv'`))!.n;
+      WHERE d.status = 'nyitott' AND d.side = 'nalunk' AND p.deleted_at IS NULL AND p.status = 'aktiv'`))!.n;   // csak ami nálunk vár döntésre (Dani 2026-12-27)
     expect(human.length).toBeGreaterThan(0);
     const k = await kpis();
     const list = await kpiList('dontes');

@@ -10,5 +10,5 @@ type SP = { ch?: string; hw?: string; sort?: string; q?: string };
 export default async function Page({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const d = await listDatabase({ channel: sp.ch, hardware: sp.hw, sort: sp.sort, q: sp.q });
-  return (<><TopBar title="Influencer-adatbázis" back="/kreatorok/kereses" /><DatabaseView d={JSON.parse(JSON.stringify(d))} sp={sp} keys={{ youtube: !!youtubeKey(), twitch: twitchConfigured() }} /></>);
+  return (<><TopBar title="Creator-adatbázis" back="/kreatorok/kereses" /><DatabaseView d={JSON.parse(JSON.stringify(d))} sp={sp} keys={{ youtube: !!youtubeKey(), twitch: twitchConfigured() }} /></>);
 }

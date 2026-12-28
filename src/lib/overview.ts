@@ -85,9 +85,9 @@ export const KPI_SQL: Record<KpiKind, string> = {
   lehetoseg: `${T_ROW} WHERE t.hidden_at IS NULL AND t.category = 'normal' AND t.state = 'valaszra_var' AND ${OPPORTUNITY}`,
   negativ: `SELECT 'projekt' AS type, n.project_id::text AS id, ${projHref('n2')} AS href, n.name AS title, n.issue AS sub, n.at, false AS unread, n.quote, n.label
     FROM (${NEG_SQL}) n JOIN projects n2 ON n2.id = n.project_id`,
-  // a projekt-döntések; a „nem megy ki magától” levelezéseket a kpis() / kpiList() teszi hozzá (humanDecisions – ugyanaz dönt, mint a küldésről)
+  // a projekt-döntések, de csak ahol nálunk kell dönteni (Dani 2026-12-27) – ami a partnernél vagy másnál van, az a projekt oldalán látszik; a „nem megy ki magától” levelezéseket a kpis() / kpiList() teszi hozzá (humanDecisions – ugyanaz dönt, mint a küldésről)
   dontes: `SELECT 'dontes' AS type, d.id::text AS id, ${projHref('p')} AS href, p.name AS title, d.title AS sub, d.created_at AS at, false AS unread
-      FROM project_decisions d JOIN projects p ON p.id = d.project_id WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND p.status = 'aktiv'`,
+      FROM project_decisions d JOIN projects p ON p.id = d.project_id WHERE d.status = 'nyitott' AND d.side NOT IN ('naluk', 'kulso') AND p.deleted_at IS NULL AND p.status = 'aktiv'`,
 };
 
 /** Ezekből kimarad, ami rád vár (humanDecisions) – így egy levelezés csak egy teendő-csempén szerepel. */

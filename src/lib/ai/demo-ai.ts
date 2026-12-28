@@ -1,3 +1,4 @@
+import { saysNoBuild } from '../build-detect';
 import { domainMatches, normEmail } from '../email';
 import { topicFromSubject } from '../topics-util';
 import { type AIProvider, type FollowUp, type FollowUpInput, FollowUpSchema, type Track, type TrackInput, TrackSchema, type ThreadSummaryAI, type MeetingTime, type StoreVerdict, type SpamCheck, type EvaluationAI, CRITERIA, type Triage, type TriageInput, TriageSchema } from './types';
@@ -129,6 +130,10 @@ export class DemoAI implements AIProvider {
       riskNote = 'A levél ' + riskFlags.map((f) => ({ jogi: 'jogi', penzugyi: 'pénzügyi', szerzodes: 'szerződéses', vallalas: 'vállalást igénylő', tisztazatlan: 'tisztázatlan' }[f])).join(', ') + ' kérdést tartalmaz – csak egyedi jóváhagyással küldhető.';
       body = '';
       summary = 'Érdemi (szerződéses / pénzügyi) válasz kell – a választervet az AI készíti el.';
+    } else if (isPitch && !weReplied && saysNoBuild(last.bodyText)) {
+      // Dani 2026-12-26: még nincs játszható build (ötlet-szakasz) – az anyagbekérő sablon itt hibás, a levelet értelmezni kell
+      body = '';
+      summary = 'A projekt még ötlet-szakaszban van – a választervet az AI írja meg a levél alapján.';
     } else if (isPitch && !weReplied) {
       // a hiányzó anyagokat a teljes szál bejövő leveleiből nézzük, nem csak az utolsóból
       const missing = missingMaterials(input.subject + '\n' + inbound.map((m) => m.bodyText).join('\n'), lang);

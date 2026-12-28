@@ -2,8 +2,9 @@ import { audit } from '../audit';
 import { q, q1 } from '../db';
 import { ConflictError } from '../errors';
 import type { Role } from '../permissions';
-import { DIMENSIONS } from '../qa-dims';
+import { DIMENSIONS, STORY } from '../qa-dims';
 import { loadDraft, reportProblems, revealKey, saveDraft, submitReport, type ReportInput } from '../qa';
+import { reportBrokenKey } from '../qa-key-broken';
 import { budapestDay } from '../time';
 import { slackApi, slackRespond } from './client';
 import { accessReply, draftFromState, formModal, previewModal, type FormDraft } from './messages';
@@ -89,14 +90,14 @@ type Payload = { type: string; team?: { id: string }; user?: { id: string }; cha
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ERR_BLOCK: [RegExp, string][] = [[/eszközt/, 'device'], [/játékidő/, 'playtimeMin'], [/build/, 'build'], [/dátuma/, 'testedOn'], [/összbenyomást/, 'overall'], [/Kritikus/, 'bugs'], [/ténylegesen/, 'flags']];
 
-type Allowed = { error: string } | { u: { id: string; role: Role; name: string }; a: { id: string; tester_id: string; status: string; build: string; platform: string; game_name: string; slack_channel: string | null } };
+type Allowed = { error: string } | { u: { id: string; role: Role; name: string }; a: { id: string; tester_id: string; status: string; build: string; platform: string; game_name: string; slack_channel: string | null; has_story: boolean } };
 async function allowedTester(p: Payload, assignmentId: string, s: SlackSettings): Promise<Allowed> {
   if (s.teamId && p.team?.id !== s.teamId) return { error: 'Ez a Slack-workspace nincs beállítva.' };
   if (!UUID.test(assignmentId)) return { error: 'Ismeretlen feladat.' };
   const u = await mappedUser(p.user?.id);
   if (!u) return { error: 'A Slack-fiókod nincs az Arctavia felhasználódhoz rendelve – szólj az adminnak, vagy használd az appot.' };
-  const a = await q1<{ id: string; tester_id: string; status: string; build: string; platform: string; game_name: string; slack_channel: string | null }>(
-    `SELECT a.id, a.tester_id, a.status, a.build, a.platform, g.name AS game_name, a.slack_channel FROM qa_assignments a JOIN games g ON g.id = a.game_id WHERE a.id = $1`, [assignmentId]);
+  const a = await q1<{ id: string; tester_id: string; status: string; build: string; platform: string; game_name: string; slack_channel: string | null; has_story: boolean }>(
+    `SELECT a.id, a.tester_id, a.status, a.build, a.platform, g.name AS game_name, a.slack_channel, a.has_story FROM qa_assignments a JOIN games g ON g.id = a.game_id WHERE a.id = $1`, [assignmentId]);
   if (!a || a.tester_id !== u.id) return { error: 'Ezt a tesztfeladatot nem neked osztották ki. Véleményt a threadbe írhatsz.' };
   if (a.status !== 'assigned' && a.status !== 'in_progress') return { error: 'Ez a feladat már lezárult vagy be van küldve.' };
   return { u, a };
@@ -129,7 +130,22 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
     }
     await audit({ userId: ok.u.id, action: 'qa_access_slack', entityType: 'qa_assignment', entityId: ok.a.id, details: { key: !!key, build: !!a.build_url } });
     await slackRespond(p.response_url, accessReply({ gameName: ok.a.game_name, key: key?.key ?? null, platform: key?.platform ?? null, expiresOn: key?.expiresOn ?? null, expired: key?.expired ?? false,
-      buildUrl: a.build_url || null, build: a.build, appUrl: (s.appUrl || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''), assignmentId: ok.a.id }));
+      buildUrl: a.build_url || null, build: a.build, appUrl: (s.appUrl || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''), assignmentId: ok.a.id, keyId: key?.keyId ?? null, forGame: key?.forGame ?? null }));
+    return null;
+  }
+
+  if (p.type === 'block_actions' && p.actions?.[0]?.action_id === 'qa_key_broken') {
+    // „Nem működik a kulcs” (Dani 2026-12-27) – csak a kijelölt tesztelő; a válasz privát
+    if (s.channelId && p.channel?.id && p.channel.id !== s.channelId) return null;
+    const [id = '', keyId = ''] = (p.actions[0].value ?? '').split('|');
+    const say = async (text: string) => { if (p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: true, text }); };
+    const ok = await allowedTester(p, id, s);
+    if ('error' in ok || !UUID.test(keyId)) { await say('error' in ok ? ok.error : 'Ismeretlen kulcs.'); return null; }
+    try { await say((await reportBrokenKey(id, keyId, { id: ok.u.id, role: ok.u.role }, 'slack')).text); }
+    catch (e) {
+      if ((e as Error).name !== 'ConflictError' && !(e instanceof ConflictError)) { await say('Most nem sikerült rögzíteni – jelezd az appban, a feladat oldalán.'); throw e; }
+      await say((e as Error).message);
+    }
     return null;
   }
 
@@ -140,7 +156,7 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
     const ok = await allowedTester(p, act.value ?? '', s);
     if ('error' in ok) { if (p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: false, text: ok.error }); return null; }
     const draft = (await mergedDraft(ok.a.id)).data as FormDraft;   // mentett piszkozat + a threadbe írt válaszok
-    const r = await slackApi('views.open', { trigger_id: p.trigger_id, view: formModal({ assignmentId: ok.a.id, gameName: ok.a.game_name, build: ok.a.build, platform: ok.a.platform, today: budapestDay(new Date()) }, draft) });
+    const r = await slackApi('views.open', { trigger_id: p.trigger_id, view: formModal({ assignmentId: ok.a.id, gameName: ok.a.game_name, build: ok.a.build, platform: ok.a.platform, today: budapestDay(new Date()), story: ok.a.has_story }, draft) });
     if (!r.ok && p.response_url) await slackRespond(p.response_url, { response_type: 'ephemeral', replace_original: false, text: 'Az űrlap most nem nyílt meg – töltsd ki az appban („Tesztfeladat megnyitása”).' });
     return null;
   }
@@ -152,10 +168,10 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
     const draft = draftFromState(p.view.state?.values ?? ({} as never));
     const { version } = await saveDraft(id, { id: ok.u.id, role: ok.u.role }, draft, 'slack');   // menthető piszkozat
     const full = toReport(draft);
-    const problems = reportProblems(full);
+    const problems = reportProblems(full, { story: ok.a.has_story });
     if (problems.length) {
       const errors: Record<string, string> = {};
-      for (const d of DIMENSIONS) if (!draft[d.key]) errors[d.key] = 'Kötelező: 1–10.';
+      for (const d of [...DIMENSIONS, ...(ok.a.has_story ? [STORY] : [])]) if (draft[d.key] === undefined) errors[d.key] = 'Kötelező: 0–10.';
       for (const pr of problems) { const b = ERR_BLOCK.find(([re]) => re.test(pr))?.[1]; if (b && !errors[b]) errors[b] = pr; }
       if (!Object.keys(errors).length) errors[DIMENSIONS[0].key] = problems.join(' ');
       return { response_action: 'errors', errors };
@@ -181,8 +197,10 @@ export async function handleInteraction(p: Payload): Promise<Record<string, unkn
   return null;
 }
 
+/** Meg nem adott pont – a 0 valódi pont (játszhatatlan), ezért a hiány nem lehet 0. */
+const MISSING = -1;
 const toReport = (d: FormDraft): ReportInput => ({
-  s_gameplay: d.s_gameplay ?? 0, s_visual: d.s_visual ?? 0, s_technical: d.s_technical ?? 0, s_vr: d.s_vr ?? 0, s_unique: d.s_unique ?? 0, s_replay: d.s_replay ?? 0, s_commercial: d.s_commercial ?? 0,
+  s_gameplay: d.s_gameplay ?? MISSING, s_visual: d.s_visual ?? MISSING, s_technical: d.s_technical ?? MISSING, s_vr: d.s_vr ?? MISSING, s_unique: d.s_unique ?? MISSING, s_replay: d.s_replay ?? MISSING, s_commercial: d.s_commercial ?? MISSING, s_story: d.s_story ?? null,
   strengths: d.strengths ?? '', weaknesses: d.weaknesses ?? '', bugs: d.bugs ?? '', suggestions: d.suggestions ?? '', overall: d.overall ?? '',
   device: d.device ?? '', playtimeMin: d.playtimeMin ?? 0, build: d.build ?? '', testedOn: d.testedOn ?? '', confirmed: d.confirmed === true, critical: d.critical === true,
 });

@@ -100,7 +100,7 @@ export function renderBody(day: string, since: Date, items: DigestItem[], extra:
     items.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
     items.forEach((it, i) => {
       const pre = { atment: 'átment', nem_ment_at: 'nem ment át', adat_kell: 'adat kell' } as Record<string, string>;
-      const L: string[] = [`${i + 1}) ${it.name} – ${it.ps ? `Publisher Score ${it.score}/100 (előszűrés: ${pre[it.ps.prescreen] ?? it.ps.prescreen}, adatbizalom ${it.ps.trust}/100)` : 'Publisher Score: még nincs'}`];
+      const L: string[] = [`${i + 1}) ${it.name} – ${it.ps ? `Publisher Score ${it.score}/100 (első szűrés: ${pre[it.ps.prescreen] ?? it.ps.prescreen}, adatbizalom ${it.ps.trust}/100)` : 'Publisher Score: még nincs'}`];
       const pg = [it.platforms.length ? `Platform: ${it.platforms.join(', ')}` : '', nz(it.genre) ? `Műfaj: ${it.genre}` : ''].filter(Boolean).join(' · ');
       if (pg) L.push(pg);
       L.push(`Tesztelési prioritás: ${it.priority}`);

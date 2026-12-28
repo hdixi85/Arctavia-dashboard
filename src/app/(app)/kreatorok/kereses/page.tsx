@@ -23,7 +23,7 @@ export default async function Page() {
   return (
     <>
       <TopBar title="Creatorok" tabs={mktTabs(user, 'creatorok')} subs={creatorSubs('kereses')} />
-      <Link href="/kreatorok/kereses/adatbazis" className="card small dlink" data-testid="inf-db-link"><b>Influencer-adatbázis: {total} profil</b>
+      <Link href="/kreatorok/kereses/adatbazis" className="card small dlink" data-testid="inf-db-link"><b>Creator-adatbázis: {total} profil</b>
         <div className="tiny muted">Minden keresés és betöltés egy listában, piac-címkékkel (VR / PS VR2 / PC), ingyenes frissítéssel, Excel-letöltéssel ›</div></Link>
       {user.role === 'admin' && <ImportForm />}
       <DiscoveryForm keys={{ youtube: !!youtubeKey(), twitch: twitchConfigured() }} canStart={canSendMail(user)} active={active} quota={{ ...quota, limits: ytLimits() }} />

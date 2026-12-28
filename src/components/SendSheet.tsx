@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api, newKey } from './api';
+import { flash } from './Flash';
 
 export type PreviewData = {
   draftId: string; threadId: string; version: number; expectedLastMessageId: string;
@@ -14,7 +15,7 @@ const MARK_COPY: Record<string, string> = { cc: 'másolatban (CC)', bcc: 'titkos
 export type Outcome = { ok: boolean; status: string; code?: string; message: string; jobId?: string; draftId: string };
 
 const REASON: Record<string, string> = {
-  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a szálban)',
+  ismeretlen_cimzett: 'Ismeretlen címzett (nem szerepel a levelezésben)',
   frissult_szal: 'A tervezet óta új levél került a levelezésbe (a partnertől vagy tőlünk)',
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',
@@ -32,9 +33,10 @@ export function statusBadge(s: string) {
 
 /**
  * Küldés előtti előnézet és rögzített jóváhagyás. Mutatja a tényleges címzetteket és Márk másolatát (CC vagy BCC).
+ * Sikeres küldés után magától bezárul (Dani 2026-12-27); hiba vagy bizonytalan küldés esetén nyitva marad. onSent: hová tovább (alapból onDone).
  * mode='egyedi': megnyitott levélnézetből; mode='lista': kártyáról (kockázatos esetben a levél megnyitását kéri).
  */
-export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string; mode: 'egyedi' | 'lista'; onClose: () => void; onDone: () => void }) {
+export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId: string; mode: 'egyedi' | 'lista'; onClose: () => void; onDone: () => void; onSent?: () => void }) {
   const [pv, setPv] = useState<PreviewData | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,7 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
       ...(pv.optedOut?.length && ack ? { optOutAck: pv.optedOut } : {}),
     });
     setBusy(false);
+    if (r.data?.status === 'elkuldve') { flash('Elküldve'); onClose(); (onSent ?? onDone)(); return; }
     setOut(r.data?.status ? r.data : { ok: false, status: 'elutasitva', message: r.data?.error ?? 'Hiba', draftId });
     if (r.data?.status === 'elutasitva') sent.current = false;
   }
@@ -92,7 +95,6 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
               <div className="alert warn">
                 {mode === 'lista' ? 'Ezt a levelet a megnyitott levélnézetből kell jóváhagyni: ' : 'Figyelem: '}
                 {pv.individualReasons.map((r) => REASON[r] ?? r).join('; ')}.
-                {mode === 'lista' && <> <Link href={`/levelek/${pv.threadId}`}>Levél megnyitása ›</Link></>}
               </div>
             )}
             {mode === 'egyedi' && !!pv.optedOut?.length && (
@@ -108,7 +110,8 @@ export function SendSheet({ draftId, mode, onClose, onDone }: { draftId: string;
                 {out.status === 'ellenorzes_alatt' && <div style={{ marginTop: 8 }}><button className="btn small" disabled={busy} onClick={reconcile}>Visszaellenőrzés az elküldött levelek között</button></div>}
               </div>
             )}
-            {!out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
+            {mode === 'lista' && pv.individualReasons.length > 0 && !out ? <Link className="btn primary" href={`/levelek/${pv.threadId}`} data-testid="open-letter">Megnézem a levelet</Link>
+              : !out?.ok && out?.status !== 'ellenorzes_alatt' && out?.status !== 'mar_jovahagyva' && (
               <button className="btn primary" disabled={blocked || busy} onClick={send} data-testid="confirm-send">
                 {busy ? 'Küldés…' : `Igen, elküldöm (${pv.to.length + pv.cc.length} címzett${pv.bcc.length ? ' + BCC' : ''})`}
               </button>

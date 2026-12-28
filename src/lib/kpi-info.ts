@@ -20,7 +20,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   valaszra: { label: 'válaszra vár', title: 'Válaszra vár',
     explain: 'Minden levelezés, amelyre az app szerint válasz kell (az olvasott is): a „Rád vár” és „A Claude intézi” levelei együtt. Nincs benne a hírlevél / tájékoztató, a „Nem kell válasz”, a „Később” és amit „Törlés innen”-nel kivettél.' },
   dontes: { label: 'rád vár', title: 'Rád vár',
-    explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések. Levelenként látod, miért te, és mit javasol a Claude.' },
+    explain: 'Csak az, amiben neked kell döntened: a levelezések, amelyek kész válasza nem megy ki magától (nem rutin levél, pénzügy, jogi rész, futó tárgyalás, kézzel átírt…), és a nyitott projekt-döntések, amelyekben nálunk kell dönteni. Levelenként látod, miért te, és mit javasol a Claude.' },
   claude: { label: 'a Claude intézi', title: 'A Claude intézi',
     explain: 'Válaszra váró levelezés, amellyel most nincs teendőd: a Claude még írja a választ, vagy a kész válasz hamarosan magától kimegy. Ha kiderül, hogy mégis döntened kell, átkerül a „Rád vár” listára – a kettőben soha nincs ugyanaz a levél.' },
   jatek: { label: 'új játék-megkeresés', period: '24 óra', title: 'Új megkeresések',
@@ -28,7 +28,7 @@ export const KPI_INFO: Record<KpiKind, { label: string; period?: string; title: 
   projekt: { label: 'projekt-hír', period: '24 óra', title: 'Projekt-hírek',
     explain: 'Projekthez kötött levelezés, amelybe az utolsó 24 órában új levél jött a partnertől, és nincs vele teendő. Ha válaszolni vagy dönteni kell rá, akkor nem itt, hanem a „Rád vár” vagy „A Claude intézi” listán van.' },
   lehetoseg: { label: 'kiemelt lehetőség', title: 'Kiemelt lehetőségek',
-    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az előszűrésen nem bukott el Nem 24 órás szám. A Ma oldal játékkártyái ennél többet mutatnak: ott az elmúlt 45 nap már megválaszolt játékai is szerepelnek.' },
+    explain: 'Válaszra váró játékbeküldés, amelynek van Publisher Score-ja, és az első szűrésen nem bukott el. Nem 24 órás szám. A Ma oldal játékkártyái ennél többet mutatnak: ott az elmúlt 45 nap már megválaszolt játékai is szerepelnek.' },
   negativ: { label: 'negatív fejlemény', title: 'Negatív fejlemények',
     explain: 'Aktív projekt, ahol a levelekben romló feltételt találtunk (pl. alacsonyabb díj, kizárólagosság), és az utolsó 24 óra lezárásai / visszalépései.' },
 };

@@ -114,8 +114,9 @@ describe('kiosztás, kulcstár, jóváhagyás gombbal', () => {
 });
 
 describe('értékelő űrlap', () => {
-  it('7 kötelező egész pont 1–10, megerősítés; beküldés után nem módosítható, nem törölhető', async () => {
-    expect(reportProblems(report({ s_vr: 0 }))).toHaveLength(1);
+  it('7 kötelező egész pont 0–10 (0 = játszhatatlan, 2026-12-27), megerősítés; beküldés után nem módosítható, nem törölhető', async () => {
+    expect(reportProblems(report({ s_vr: 0 }))).toHaveLength(0);
+    expect(reportProblems(report({ s_vr: -1 }))).toHaveLength(1);
     expect(reportProblems(report({ s_vr: 11 }))).toHaveLength(1);
     expect(reportProblems(report({ s_vr: 6.5 }))).toHaveLength(1);
     expect(reportProblems(report({ confirmed: false })).join()).toMatch(/ténylegesen játszottál/);
@@ -126,7 +127,7 @@ describe('értékelő űrlap', () => {
     const g = await createGame({ name: 'Frost Arena', origin: 'kezi' });
     const a = await createAssignment({ gameId: g, testerId: tester.id }, admin);
     await expect(submitReport(a.id, tester2, report())).rejects.toThrow(/Nincs ilyen feladatod/);
-    await expect(submitReport(a.id, tester, report({ s_gameplay: 0 }))).rejects.toThrow(/Játékmenet/);
+    await expect(submitReport(a.id, tester, report({ s_gameplay: -1 }))).rejects.toThrow(/Játékmenet/);
     await submitReport(a.id, tester, report());
     await expect(submitReport(a.id, tester, report())).rejects.toThrow(/már beküldted/);
     await expect(q(`UPDATE qa_reports SET s_gameplay = 10`)).rejects.toThrow(/nem módosítható/);

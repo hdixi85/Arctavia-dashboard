@@ -94,7 +94,7 @@ describe('Külső AI mód (chat) + betöltési kulcs', () => {
     expect(d0!.body).not.toContain('9,999');
     expect(d0!.body).not.toContain('[amount]');
     // javított, teljes választerv
-    const r1 = await (await briefPOST(req('/api/ingest/briefing', key, { items: [{ ...item, reply: 'Hi Mira,\n\nThanks for Lantern Drift. Could you share a playable build?\n\nBest regards,\nThe Arctavia Team' }] }))).json();
+    const r1 = await (await briefPOST(req('/api/ingest/briefing', key, { items: [{ ...item, reply: 'Hi Mira,\n\nThanks for Lantern Drift. When is the planned release?\n\nBest regards,\nThe Arctavia Team' }] }))).json();
     expect(r1.results[0].ok).toBe(true);
     const live = (await latestBriefing())!;
     const l = live.items.find((x) => x.subject.startsWith('Publishing pitch: Lantern'))!;
