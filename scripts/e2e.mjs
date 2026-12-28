@@ -2674,6 +2674,10 @@ try {
         (await page.locator('[data-testid=qa-sugg]').count()) === 2 && await page.isVisible('[data-testid=qa-sugg-access]:has-text("Build-link")') && await page.isVisible('[data-testid=qa-sugg-access]:has-text("Kulcs a levélben")'));
       check('Tesztelők panel: az automatikus kiosztás alapból KI', await page.isVisible('[data-testid=qa-testers]') && !(await page.isChecked('[data-testid=qa-auto-toggle]'))
         && (await one(`SELECT value->>'enabled' AS e FROM app_settings WHERE key = 'qa.auto_assign'`))?.e === 'false');
+      const waitCard = page.locator('[data-testid=qa-sugg]', { has: page.locator('[data-testid=qa-sugg-why]') }).first();
+      const waitText = (await waitCard.textContent().catch(() => '')) ?? '';
+      check('Tesztelés: ha senki nem kapta meg, a kártya leírja, miért és mit tehetsz (nincs „Nincs szabad tesztelő”)', waitText.includes('Még senki nem kapta meg') && waitText.includes('Miért?') && waitText.includes('Mit tehetsz?')
+        && !waitText.includes('magától megkapja') && !(await page.textContent('body')).includes('Nincs szabad tesztelő'), waitText.slice(0, 200));
       await shot('75-teszteles-javasolt');
       const s3 = page.locator('[data-testid=qa-sugg]', { hasText: (await one(`SELECT name FROM games WHERE id = $1`, [g3])).name }).first();
       if (await s3.locator(`[data-testid=qa-sugg-tester] option[value="${teoId}"]`).count()) await s3.locator('[data-testid=qa-sugg-tester]').selectOption(teoId);
