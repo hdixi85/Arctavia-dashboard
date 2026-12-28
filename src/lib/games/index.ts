@@ -144,7 +144,7 @@ export async function linkThreadsPending(limit = 10): Promise<number> {
 }
 
 export async function linkThread(threadId: string): Promise<string | null> {
-  const t = await q1<ThreadInfo>(`SELECT id, subject, topic, project_id, links, internal, is_pitch, last_message_id, store_check, mail_kind FROM mail_threads WHERE id = $1`, [threadId]);
+  const t = await q1<ThreadInfo & { game_id: string | null }>(`SELECT id, subject, topic, project_id, game_id, links, internal, is_pitch, last_message_id, store_check, mail_kind FROM mail_threads WHERE id = $1`, [threadId]);
   if (!t) return null;
   const msgs = await q<MessageRow>(`SELECT * FROM mail_messages WHERE thread_id = $1 ORDER BY sent_at, created_at`, [threadId]);
   const done = async (gameId: string | null) => {
@@ -180,6 +180,11 @@ export async function linkThread(threadId: string): Promise<string | null> {
   const links = [...(t.links ?? []), ...storeLinks(inbound.map((m) => m.body_text).join('\n')).map((l) => ({ label: l.store, url: l.url }))];
   let gameId: string | null = null;
   for (const l of links) { gameId = gameId ?? await findGameByLink(l.url); }
+  // a levelezésnek már van játéka: új levélnél is az marad (különben átnevezés után a tárgyból új, rossz nevű adatlap lenne – 2026-12-28)
+  if (!gameId && t.game_id && !(await q1(`SELECT 1 FROM thread_game_reviews WHERE thread_id = $1 AND game_id = $2 AND outcome = 'rossz'`, [threadId, t.game_id]))) {
+    const cur = await liveId(t.game_id);
+    if (await q1(`SELECT 1 FROM games WHERE id = $1 AND deleted_at IS NULL`, [cur])) gameId = cur;
+  }
 
   const decks = await deckTextsFor(threadId);
   const ctx = [`Topic: ${t.topic || t.subject}`, `Subject: ${t.subject}`,

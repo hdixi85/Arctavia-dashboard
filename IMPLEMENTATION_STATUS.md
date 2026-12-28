@@ -1643,14 +1643,22 @@ Migráció 129. Teszt: `tests/tester-feedback.test.ts`, e2e. Képek: `kepernyoke
 - **Kiosztás (Dani: „azért kellett kattintgatnom, mire megtaláltam”):** keresős játékválasztó (`GamePicker.tsx`, `src/lib/qa-pick.ts`), elöl a most tesztelhető, utána a legutóbb levelezett játékok; egyetlen tesztelőnél ő van kiválasztva; a többi mező a „Részletek” alatt; a játék kártyáján „Kiadom tesztelésre”.
 - Teszt: `tests/key-broken.test.ts`; vitest 1384/1384, e2e 969/969. Képek: `kepernyokepek-hibajavitas-1227/`. Valódi Slackben a gomb még nincs kipróbálva.
 
-## 127. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – munkaágon (2026-12-28)
+## 128. A játék valódi neve a levél tárgya helyett – munkaágon (2026-12-28)
+- Dani: „Epitsd meg a jateknev javitasokat”. Előzmény: a tesztelő egy másik levelezés tárgyát látta a játék neveként (külön adatlapok, azonos rossz névvel; a teszt és a kulcs a jó fejlesztőhöz tartozott).
+- **Ok:** kulcsszó-egyezésnél a levelezés témája egy másik projekt neve lett, és ebből lett a játék neve; egyébként pedig a levél tárgya. Javítva: a téma csak biztos (partner-domain) egyezésnél a projekté.
+- **Claude + ellenőrzés** (`src/lib/game-names.ts`, `/api/ingest/game-names`, pendingben `gameNames`, migráció 131): a Claude kiírja a nevet, az app csak akkor fogadja el, ha szó szerint szerepel a tárgyban, a levélben, a deckben vagy a boltban. Játékonként egyszer; a meglévők is sorra kerülnek.
+- Az átnevezés átmegy az adatlapra, a levelezés témájára, a pontszámra és a tesztelő kint lévő Slack-üzenetére; a régi név a történetben marad. Új levél után a levelezés ennél a játéknál marad.
+- Kézi javítás: játék oldala → „Név javítása” (Admin / Csapattag); ezt a Claude nem írja felül. Teszt: `tests/game-names.test.ts`, e2e.
+- **SideQuest / Meta vélemények (ellenőrizve 2026-12-28):** a Meta bolti oldalának HTML-jében nincs értékelés-szöveg (csak darabszám), a robots.txt szerint automatikus gyűjtéshez írásos engedély kell; a SideQuest nyilvános leírásában nincs értékelés-lekérés. Szöveges vélemény egyelőre csak a Steamről.
+
+## 127. A teszt utáni levél nem ment ki („azóta új levél került a levelezésbe”) – élesben, PR #156 (2026-12-28)
 - Dani (képernyőkép): „nem kuldi ki a levelet mert azt irja azota mar kaptunk tole levelet pedig nem es ha kaptunk is volna azzal egyutt kene neznie”.
 - **Ok:** a tervezet a fejlesztő utolsó levelére épül, a levelezés vége viszont a mi régebbi („még nézzük”) levelünk volt; az app ezt új levélnek vette. Minden olyan levelet érintett, amit egy már megválaszolt levelezésben írunk (teszt utáni döntés, új kulcs kérése, kézi válasz).
 - **Javítás** (`freshDraft` a `send.ts`-ben): ha a tervezet a saját levelünk után készült, friss. Ha közben valaki a Gmailből válaszolt, továbbra sem megy ki kétszer. A szinkron sem dobja el az ilyen tervezetet.
 - **Ha tényleg új levél jön:** a teszt utáni levelet a Claude magától újraírja az új levéllel együtt (`renewLetter`); más elavult válasznál a küldés ablakában „Írasd át az új levéllel együtt” gomb van a zsákutca helyett. Levelet egyik sem küld.
 - Migráció nincs; a már bent lévő tervezet az élesítés után küldhető. Teszt: `tests/qa-decision.test.ts`, e2e (tényleges küldésig).
 
-## 126. Tesztek kiosztása a chatből, fontossági sorrendben – munkaágon (2026-12-28)
+## 126. Tesztek kiosztása a chatből, fontossági sorrendben – élesben, PR #156 (2026-12-28)
 - Dani: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak” → „Igen”.
 - `GET/POST /api/ingest/qa-assign` (`src/lib/chat-qa-assign.ts`): tesztelők + a levélből jött VR-játékok; kiosztás ugyanazon az úton, mint az appban (feladat, értesítés, Slack, szabad kulcs kiadása a tesztelőnek). A sorrendet a növekvő határidő adja.
 - Csak admin kulccsal, Dani chatben adott utasítására, indokkal naplózva; ütemezett futásban soha (a pendingben nincs benne). Kulcs / build-link nélkül nem oszt ki; a link csak a játék leveleiből jöhet; nyers kulcsot nem ad vissza; levelet nem küld.

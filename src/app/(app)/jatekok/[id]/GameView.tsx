@@ -36,6 +36,14 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
   const g = d.game;
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [newName, setNewName] = useState(g.name);
+  const [nameMsg, setNameMsg] = useState('');
+  const rename = async () => {
+    setBusy(true); setNameMsg('');
+    const r = await api<{ error?: string }>(`/api/games/${g.id}/name`, 'POST', { name: newName.trim() });
+    setBusy(false); setNameMsg(r.ok ? 'Átnevezve.' : r.data?.error ?? 'Nem sikerült – próbáld újra.');
+    if (r.ok) router.refresh();
+  };
   const [stage, setStage] = useState<Stage>(g.stage);
   const [ball, setBall] = useState(g.ball);
   const [next, setNext] = useState(g.next_step);
@@ -66,6 +74,15 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
             <button className="btn ghost small" disabled={busy} onClick={() => act('/api/games/merge', { action: 'reject', id: m.id }, 'Külön maradnak.')}>Nem ugyanaz</button>
           </div></div>
       ))}
+
+      {/* Dani 2026-12-28: a rossz (levéltárgyból lett) játéknév itt javítható; amit ember ír, azt a Claude nem írja felül */}
+      {qa && <details className="card small" style={{ marginTop: 8 }} data-testid="game-rename"><summary>Név javítása</summary>
+        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+          <input type="text" style={{ flex: 1, minWidth: 0 }} aria-label="A játék neve" maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="game-rename-input" />
+          <button className="btn small" disabled={busy || newName.trim().length < 2 || newName.trim() === g.name} data-testid="game-rename-save"
+            onClick={rename}>Mentés</button>
+        </div>
+        {nameMsg && <div className="muted" role="status" style={{ marginTop: 6 }}>{nameMsg}</div>}</details>}
 
       <div className="sec">Publisher Score</div>
       {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
