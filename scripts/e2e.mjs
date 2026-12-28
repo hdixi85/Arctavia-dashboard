@@ -2441,6 +2441,7 @@ try {
   const kApi = await p2.evaluate(async () => [(await fetch('/api/threads')).status, (await fetch('/api/outreach/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: '00000000-0000-4000-8000-000000000000', version: 1 }], confirm: true }) })).status]);
   check('Közreműködő: levél-API és e-mail küldés tiltva (403)', kApi[0] === 403 && kApi[1] === 403, kApi.join());
   await p2.goto(BASE + '/beallitasok');
+  await p2.waitForSelector('[data-testid=my-role]', { timeout: 10000 }).catch(() => null);   // az oldal betöltő-nézettel indul
   check('Közreműködő: Beállításokban csak a saját fiókja', await p2.isVisible('[data-testid=my-role]') && !(await p2.isVisible('[data-testid=set-team-link]')));
   check('mobilon nincs vízszintes túlcsordulás (meghívott)', await p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await p2.goto(link);
