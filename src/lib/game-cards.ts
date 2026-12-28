@@ -15,6 +15,7 @@ import type { StoreCheck } from './inbox';
 import { leadsForGames, type GameLead, LEAD_LABEL } from './project-leads';
 import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSettings } from './project-score';
 import { getProjSettings } from './project-score-db';
+import { studioChecksOf } from './studio-check';
 import { studioLimit } from './studio-size';
 import { studioView, type StudioSize, type StudioView } from './studio-size-util';
 import { SCOUT_SENT_SQL } from './games';
@@ -120,6 +121,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   const sentOnly = new Set((await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.id = ANY($1) AND ${SCOUT_SENT_SQL}`, [ids])).map((r) => r.id));
   const scoutIds = games.filter((g) => !(g.threads > 0) || sentOnly.has(g.id)).map((g) => g.id);
   const limitUsd = await studioLimit();
+  const checks = mailView ? await studioChecksOf(games.map((g) => (g.studio_size as StudioSize | null)?.key)) : new Map();
   const [leads, psDims, projSettings] = await Promise.all([leadsForGames(scoutIds),
     scoutIds.length ? q<{ game_id: string; dims: Record<string, { rating?: number | null } | undefined> | null }>(`SELECT DISTINCT ON (game_id) game_id, dims FROM publisher_scores
       WHERE thread_id IS NULL AND game_id = ANY($1) ORDER BY game_id, created_at DESC`, [scoutIds]) : Promise.resolve([]),
@@ -152,7 +154,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const scoutBase = scoutCard(g, sentOnly.has(g.id) ? 0 : ts.length, ps, e?.store_links ?? [], videos.length === 0, hist.get(g.id) ?? [], leads.get(g.id) ?? [], dimsOf.get(g.id) ?? {}, projSettings);
     const out = devOut.get(g.id);
     const scout = scoutBase ? { ...scoutBase, outreach: out ? { ...out, at: out.at ? fmtDate(out.at) : null, autoAt: out.autoAt ? fmtDate(out.autoAt) : null } : null,
-      studio: mailView ? studioView(g.studio_size as StudioSize | null, limitUsd) : null } : null;
+      studio: mailView ? studioView(g.studio_size as StudioSize | null, limitUsd, checks.get((g.studio_size as StudioSize | null)?.key ?? '') ?? null, g.scout_decision === 'erdekel', g.scout_decision !== 'nem_erdekel' && !sentOnly.has(g.id)) : null } : null;
     const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
     return {
       id: g.id, name: g.name,

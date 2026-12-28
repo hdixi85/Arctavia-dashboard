@@ -1,4 +1,5 @@
 import { needsProof, stageText, type StageBrief } from './ps-subs';
+import { YEARS_BACK } from './studio-check-util';
 
 /**
  * A talált (levelezés nélküli) VR-játékok szűrője (Dani 2026-12-25: „Csak olyan jatek erkezzen be aki atmegy a szuron”, „1ok”): ugyanaz az első szűrés,
@@ -19,8 +20,12 @@ export const SCOUT_PASSED_SQL = `coalesce((SELECT sf.prescreen = 'atment' AND sf
 /** Mikor ment át először a mostani szűrőn (a Ma „új talált játék” 7 napja innen számít: a pontozási sor hetekig is várhat, a talált dátum ezért nem jó). */
 export const SCOUT_PASSED_AT_SQL = `(SELECT min(sp.created_at) FROM publisher_scores sp WHERE sp.game_id = g.id AND sp.thread_id IS NULL AND sp.prescreen = 'atment' AND sp.rubric_version >= ${SCREEN_RUBRIC} AND ${PROOF_SQL('sp')})`;
 
-/** Túl nagy stúdió (Dani 2026-12-28): a becsült összes eladás eléri a beállított határt. Ismeretlen méretnél hamis – a hiányzó adat miatt senki nem kerül külön listába. */
-export const SCOUT_BIG_SQL = `coalesce((g.studio_size->>'status') = 'ismert' AND (g.studio_size->>'mid')::numeric >=
+/**
+ * Túl nagy stúdió (Dani 2026-12-28): ha van friss (legfeljebb két éves) hivatalos éves bevétel, az dönt; különben a becsült összes eladás.
+ * Ismeretlen méretnél hamis – a hiányzó adat miatt senki nem kerül külön listába. Ugyanez a szabály a kártyán: `studioView`.
+ */
+export const SCOUT_BIG_SQL = `coalesce(coalesce((SELECT sc.official_revenue_usd FROM studio_checks sc WHERE sc.key = g.studio_size->>'key' AND sc.official_year >= extract(year FROM now())::int - ${YEARS_BACK}),
+    CASE WHEN (g.studio_size->>'status') = 'ismert' THEN (g.studio_size->>'mid')::numeric END) >=
   coalesce((SELECT (x.value->>'usd')::numeric FROM app_settings x WHERE x.key = 'studio_size.limit'), 1000000), false)`;
 
 /** Videó nélkül úgysem mehet át (Dani 2026-12-26), ezért a Claude-ot nem terheljük vele; ha lesz videója, magától visszakerül a sorba (Dani 2026-12-28). */

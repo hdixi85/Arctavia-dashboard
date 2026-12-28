@@ -1742,6 +1742,16 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
 - Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
 
+## 136. Hivatalos cégadatok a talált játékok stúdióiról (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+- Dani: „Ilyenkor a neten nezz utana a hivatalos cegadatoknak”; a tervre: „Igen”.
+- **Mikor:** „Érdekel” után mindig, más játéknál 300 000 USD becsült összes eladástól. Stúdiónként egyszer (újra: fél év, ha semmi nem volt, negyedév múlva); az „Érdekel” nélküliekből naponta legfeljebb 10 (Claude-keret).
+- **Ki keres:** az ütemezett Claude webkereséssel (`/api/ingest/studio-checks`, pendingben `studioChecks`, a fejlesztő-megkeresés előtt; futásonként legfeljebb 5). Fizetős jelentést nem vesz, sehova nem regisztrál, magánszemély nevét nem írja be.
+- **Az app ellenőriz** (`src/lib/studio-check.ts`): megnyitja a forrásoldalt; csak akkor veszi fel, ha az idézet szó szerint ott van, és az oldal megnevezi a stúdiót vagy az igazolt cégnevet. Bevételnél az összeg, a pénznem és az év is az idézetben kell legyen; becslő oldal (D&B, Growjo, bevétel-kalkulátor stb.) kiesik.
+- **Mi dönt:** csak éves beszámoló / cégjegyzék, legfeljebb két évvel ezelőtti évről, igazolt cégnévvel – ez a becslés HELYETT dönt a „Túl nagy stúdió” listáról, felfelé és lefelé is (`SCOUT_BIG_SQL`, `studioView`). A cég saját közlése és a régi beszámoló csak látszik. Átváltás USD-re az EKB napi árfolyamával.
+- Megkötés: az éves bevételt ugyanahhoz a határhoz mérjük, mint az összes eladás becslését. PDF-ben vagy képként közzétett beszámolót, és a gépi lekérést tiltó oldalakat (Meta, LinkedIn stb.) az app nem tudja ellenőrizni, ezért onnan nem kerül be adat.
+- A kártyán (Admin / Csapattag) „Hivatalos cégadatok”: cég, ország, alapítás, létszám, bevétel forráslinkkel; ami nincs, „nem található”.
+- Migráció 134 (`studio_checks`). Teszt: `tests/studio-check.test.ts`, e2e.
+
 ## 129. Projektek / Játékok / Kereső átláthatóan, „Érdekel” utáni lépések, stúdióméret (UX szál) – élesben (2026-12-28)
 - Dani: „ha ranyomok az erdekelre mi tortenik nem mutatja meg vilagossan … az adott studionak mennyi bevetele van … a projectek jatekok es kereses kozott nem egyertelmu a kulonbseg”; a tervre: „igen mehet” (határ: 1 000 000 USD).
 - **„Érdekel” után négy lépés** (`OutreachSteps.tsx`): Érdekel → A Claude írja → Átnézed, elküldöd → Válaszra várunk; a mostani kiemelve, alatta egy mondat (az automatikus küldés időpontjával, ha van) és link a levélhez. Ugyanez a sáv a döntés után és az „Érdekel” listában.
