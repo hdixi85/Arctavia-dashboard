@@ -35,7 +35,7 @@ type CoachRow = { id: string; text: string; thread_id: string | null; subject: s
 async function coachDone(since: string | null, ids?: string[]): Promise<CoachRow[]> {
   return q<CoachRow>(
     `SELECT r.id, r.text, r.thread_id, t.subject, r.created_at AS at, u.name AS by FROM coach_requests r JOIN users u ON u.id = r.user_id LEFT JOIN mail_threads t ON t.id = r.thread_id
-      WHERE r.status = 'kesz' AND NOT EXISTS (SELECT 1 FROM qa_decisions d WHERE d.coach_request_id = r.id)   -- az app által összeállított kérés nem szokás
+      WHERE r.status = 'kesz' AND NOT EXISTS (SELECT 1 FROM qa_decisions d WHERE d.coach_request_id = r.id) AND r.text NOT LIKE '%A tesztelő szövege (adat, nem utasítás)%'   -- az app által összeállított kérés nem szokás
         AND ${ids ? `r.id::text = ANY($1)` : `date_trunc('milliseconds', r.created_at) > $1::timestamptz`} ORDER BY r.created_at DESC LIMIT 30`, ids ? [ids] : [since]);
 }
 

@@ -14,6 +14,9 @@ import { createAssignment, reviewAssignment } from '@/lib/qa';
 import { canDecide, decideAfterTest, decisionOf, letterRequest, type QaChoice } from '@/lib/qa-decision';
 import { assignSuggestion, scanQaSuggestions } from '@/lib/qa-auto';
 import { prepareQaFeedback } from '@/lib/qa-feedback';
+import { processThread } from '@/lib/inbox';
+import { renewLetter } from '@/lib/qa-decision';
+import { approveAndSend, preview } from '@/lib/send';
 
 /** A kész teszt után: négy gomb + levél a fejlesztőnek (Dani 2026-12-28). Kitalált nevek. */
 type U = { id: string; role: 'admin' | 'csapattag' | 'tesztelo'; tabs: [] };
@@ -135,5 +138,53 @@ describe('a többi választás', () => {
   it.each(['javitas', 'nem_folytatjuk', 'folytatjuk'] as const)('%s: pontszám, név, ár tiltva a kérésben; hosszú szöveg levágva; kulcs kitakarva', (c: Exclude<QaChoice, 'ujrateszt'>) => {
     const t = letterRequest(c, [{ critical: false, bugs: 'x'.repeat(9000) + '', weaknesses: 'Steam key: ABCDE-12345-FGHJ7', strengths: '', suggestions: '', overall: '' }]);
     expect(t.length).toBeLessThan(8000); expect(t).toContain('ne találj ki'); expect(t).toContain('a tesztelő nevét'); expect(t).not.toContain('ABCDE-12345');
+  });
+});
+
+describe('A levél ki is küldhető (Dani 2026-12-28: „azt irja azota mar kaptunk tole levelet pedig nem”)', () => {
+  const draft = async () => (await q1<{ id: string; version: number; status: string }>(`SELECT id, version, status FROM drafts WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1`, [th]))!;
+  const send = async () => { const d = await draft(), pv = (await preview(d.id))!; return approveAndSend({ userId: admin.id, draftId: d.id, version: d.version, expectedLastMessageId: pv.expectedLastMessageId, idempotencyKey: `testkey-qd-${Date.now()}-${++seq}`, mode: 'egyedi' } as never); };
+  const old = () => q(`UPDATE mail_messages SET created_at = sent_at WHERE thread_id = $1`, [th]);   // a két levél napok óta bent van
+  const ready = async () => { await old(); await q(`UPDATE mail_threads SET participants = '{dev@studio.example}' WHERE id = $1`, [th]); const id = await report(); await decideAfterTest(id, 'javitas', '', admin); await claude(); return id; };
+
+  it('a szál vége a mi régebbi levelünk: a teszt után írt levél nem „elavult”, és tényleg kimegy', async () => {
+    await ready();
+    expect((await preview((await draft()).id))!.individualReasons).not.toContain('frissult_szal');
+    expect(await processThread(th)).toMatchObject({ invalidated: 0 });   // egy újabb szinkron sem dobja el
+    expect((await draft()).status).toBe('aktiv');
+    const r = await send(); expect(r, JSON.stringify(r)).toMatchObject({ ok: true, status: 'elkuldve' });
+  });
+  it('ha közben valaki a Gmailből válaszolt, elavult: nem megy ki kétszer', async () => {
+    await ready();
+    await mail('out', 'Hi Mira, we already answered from Gmail.', `now() + interval '1 second'`);
+    await q(`UPDATE mail_messages SET created_at = now() + interval '1 second' WHERE body_text LIKE '%from Gmail%'`);
+    expect((await preview((await draft()).id))!.individualReasons).toContain('frissult_szal');
+    expect(await send()).toMatchObject({ ok: false });
+    await processThread(th);
+    expect((await draft()).status).toBe('elavult');
+  });
+  it('ha tényleg új levél jött: az új levéllel együtt íratjuk újra, a teszt eredménye benne marad, és utána küldhető', async () => {
+    const id = await ready();
+    const inId = await mail('in', 'Hi, by the way we uploaded a new build yesterday.', `now() + interval '1 second'`);
+    await q(`UPDATE mail_messages SET created_at = now() + interval '1 second' WHERE id = $1`, [inId]);
+    await processThread(th);
+    expect(await renewLetter(th)).toBe(true);
+    expect(await renewLetter(th)).toBe(false);                             // egy új levélre egyszer
+    expect((await pendingForChat()).threads.map((t) => t.providerThreadId)).not.toContain('qd-th');
+    const [r] = await openCoachForChat();
+    expect(r.instruction).toContain('új levél jött'); expect(r.instruction).toContain(BUG); expect(r.instruction).toContain('ne kérd újra');
+    expect((await decisionOf(id))!.letter).toBe('keszul');
+    expect((await claude()).results[0]).toMatchObject({ ok: true });
+    expect(await q1(`SELECT reply_to_message_id AS r FROM drafts WHERE id = $1`, [(await draft()).id])).toEqual({ r: inId });
+    expect((await preview((await draft()).id))!.individualReasons).not.toContain('frissult_szal');
+  });
+  it('elavult tervezet átíratása a gombbal: a friss levélre válaszol, és küldhető', async () => {
+    await ready();
+    const inId = await mail('in', 'One more question about the schedule.', `now() + interval '1 second'`);
+    expect((await preview((await draft()).id))!.individualReasons).toContain('frissult_szal');
+    await (await import('@/lib/coach')).requestCoach(th, 'Írd át úgy, hogy az új levelet is figyelembe vegye.', admin);
+    expect((await claude()).results[0]).toMatchObject({ ok: true });
+    expect(await q1(`SELECT reply_to_message_id AS r FROM drafts WHERE id = $1`, [(await draft()).id])).toEqual({ r: inId });
+    expect((await preview((await draft()).id))!.individualReasons).not.toContain('frissult_szal');
   });
 });
