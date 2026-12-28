@@ -108,7 +108,7 @@ function Manual({ gameId }: { gameId: string }) {
   return (
     <details className="box" data-testid="watch-manual"><summary className="small">+ Vélemény felvétele kézzel (TikTok, Reddit, Meta bolt…)</summary>
       <div className="stack" style={{ marginTop: 6 }}>
-        <div className="field"><label htmlFor={`${id}-t`}>Mit írtak? (bemásolva)</label><textarea id={`${id}-t`} rows={3} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} data-testid="watch-manual-text" /></div>
+        <div className="field"><label htmlFor={`${id}-t`}>Mit írtak? (bemásolva)</label><textarea id={`${id}-t`} rows={3} style={{ minHeight: 90 }} value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} data-testid="watch-manual-text" /></div>
         <div className="field"><label htmlFor={`${id}-p`}>Hol olvastad?</label><input id={`${id}-p`} type="text" placeholder="pl. Meta bolt" value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} data-testid="watch-manual-place" /></div>
         <div className="field"><label htmlFor={`${id}-u`}>Link (nem kötelező)</label><input id={`${id}-u`} type="text" inputMode="url" placeholder="https://…" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></div>
         <div className="grid2" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}>

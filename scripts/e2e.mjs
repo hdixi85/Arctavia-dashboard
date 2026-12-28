@@ -4556,6 +4556,7 @@ try {
     await db.query(`INSERT INTO spam_candidates (provider, provider_thread_id, from_addr, from_name, subject, snippet, sent_at, legit, reason) VALUES ('demo', 'e2e-sp', 'dev@kitalalt.example', 'E2E Fejlesztő', 'E2E spam pitch', 'x', now(), true, 'Valódi játékbeküldésnek tűnik.')`);
     await page.goto(BASE + '/ma');
     const n = Number(await page.textContent('[data-testid=waiting-spam] b').catch(() => '0'));
+    await page.locator('[data-testid=ma-waiting]').screenshot({ path: `${SHOTS}/ma-meg-rad-var.png` }).catch(() => null);
     await page.click('[data-testid=waiting-spam]').catch(() => null); await page.waitForURL('**/levelek?f=spam', { timeout: 10000 }).catch(() => null);
     await page.waitForSelector('[data-testid=spam-item]', { timeout: 10000 }).catch(() => null);
     const shown = await page.locator('[data-testid=spam-item], [data-testid=inbox-spam-item]').count();
