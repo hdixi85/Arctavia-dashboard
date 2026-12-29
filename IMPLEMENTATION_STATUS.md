@@ -1881,7 +1881,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
 
-## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
+## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek – élesben, PR #171 (2026-12-29)
 
 - **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
 - **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
@@ -1899,3 +1899,8 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
 - **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
 - Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
+
+## 151. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
+
+- Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
+- Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
