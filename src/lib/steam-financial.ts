@@ -280,11 +280,14 @@ export async function steamCoverageDay(): Promise<string | null> {
 // Kívánságlista (GetAppWishlistReporting, ugyanaz a Financial kulcs). Forrás: a Steam leírása (ellenőrizve 2026-12-11):
 //  - paraméter: appid + date (GMT); a válasz: wishlist_summary, country_summary[], language_summary[], app_min_date;
 //  - tartományon kívüli napra csak app_min_date jön; a lezárt napok nem változnak (elég egyszer lekérni);
-//  - az appid-ket a saját eladási sorokból vesszük (primary_appid) – ezek biztosan a partnerfiók alkalmazásai.
+//  - az appid-ket a saját eladási sorokból (primary_appid) ÉS a stúdió saját játékainak listájából vesszük (migráció 136) –
+//    különben eladás nélkül (készülő játék, vagy amíg az eladási letöltés nem ad napot) a kívánságlista sem jönne.
 // ---------------------------------------------------------------------------------------------
 const dayStr = (d: Date) => d.toISOString().slice(0, 10);
 export const addDays = (s: string, n: number) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return dayStr(d); };
 const FATAL = ['FORBIDDEN', 'RATE', 'NO_KEY', 'NETWORK'];
+const SOLD_APPS = `SELECT DISTINCT primary_appid AS appid FROM steam_fin_rows WHERE primary_appid > 0`;
+const OWN_APPS = `${SOLD_APPS} UNION SELECT (a->>'steam')::bigint FROM app_settings s, jsonb_array_elements(s.value->'apps') a WHERE s.key = 'marketing.studio' AND a->>'steam' IS NOT NULL`;
 
 /** Kell-e kívánságlista-futás: új app, lemaradás (a tegnapi nap még nincs meg), hiba után óránként. */
 export async function wishlistDue(now = new Date()): Promise<boolean> {
@@ -295,7 +298,7 @@ export async function wishlistDue(now = new Date()): Promise<boolean> {
   if (last?.ok === false && since < 60 * 60_000) return false;
   const yesterday = addDays(dayStr(now), -1);
   const r = await q1(
-    `SELECT 1 FROM (SELECT DISTINCT primary_appid AS appid FROM steam_fin_rows WHERE primary_appid > 0) s LEFT JOIN steam_wl_apps a USING (appid)
+    `SELECT 1 FROM (${OWN_APPS}) s LEFT JOIN steam_wl_apps a USING (appid)
      WHERE a.appid IS NULL OR ((a.next_date IS NULL OR a.next_date < $1::date) AND (a.last_error IS NULL OR a.updated_at < $2::timestamptz - interval '6 hours')) LIMIT 1`,
     [yesterday, now.toISOString()]);
   return !!r;
@@ -314,10 +317,11 @@ export async function syncSteamWishlist(opts: { maxCalls?: number; now?: Date } 
   const finish = (ok: boolean, error: string | null) =>
     q(`UPDATE steam_fin_runs SET finished_at = now(), ok = $2, error = $3, dates_loaded = $4, calls = $5 WHERE id = $1`, [run.id, ok, error, days, calls]);
   try {
-    await q(`INSERT INTO steam_wl_apps (appid) SELECT DISTINCT primary_appid FROM steam_fin_rows WHERE primary_appid > 0 ON CONFLICT DO NOTHING`);
-    const apps = await q<{ appid: string; next_date: string | null }>(
-      `SELECT appid::text, next_date::text FROM steam_wl_apps WHERE (next_date IS NULL OR next_date <= $1::date)
+    await q(`INSERT INTO steam_wl_apps (appid) ${OWN_APPS} ON CONFLICT DO NOTHING`);
+    const apps = await q<{ appid: string; next_date: string | null; sold: boolean }>(
+      `SELECT appid::text, next_date::text, appid IN (${SOLD_APPS}) AS sold FROM steam_wl_apps WHERE (next_date IS NULL OR next_date <= $1::date)
         AND (last_error IS NULL OR updated_at < now() - interval '6 hours') ORDER BY appid`, [yesterday]);
+    let good = 0, refused: SteamError | null = null;
     for (const a of apps) {
       if (calls >= maxCalls) break;
       try {
@@ -349,12 +353,17 @@ export async function syncSteamWishlist(opts: { maxCalls?: number; now?: Date } 
           d = addDays(d, 1);
           await pause(500);
         }
+        good++;
       } catch (e) {
-        if (e instanceof SteamError && FATAL.includes(e.code)) throw e;
+        // a listáról felvett játék lehet másik partnerfiókban: annak az elutasítása csak rá vonatkozik, a többit nem állítja meg
+        const onlyThis = e instanceof SteamError && e.code === 'FORBIDDEN' && !a.sold;
+        if (onlyThis) refused = e as SteamError;
+        else if (e instanceof SteamError && FATAL.includes(e.code)) throw e;
         const msg = e instanceof SteamError ? e.message : clean((e as Error).message);
         await q(`UPDATE steam_wl_apps SET last_error = $2, updated_at = now() WHERE appid = $1`, [a.appid, msg]);
       }
     }
+    if (refused && !good) throw refused;          // mindegyiket elutasította → a kulccsal van a baj
     await finish(true, null);
     return { ok: true, calls, days };
   } catch (e) {

@@ -37,6 +37,10 @@ beforeEach(async () => {
 afterAll(closePool);
 
 describe('egy játék egyszerre egy helyen van', () => {
+  it('a listák játékonkénti kereséseihez van index (nélküle 1000 játéknál 6 mp volt a számlálók ideje)', async () => {
+    const idx = (await q<{ d: string }>(`SELECT indexdef AS d FROM pg_indexes WHERE tablename IN ('mail_threads', 'projects')`)).map((x) => x.d).join('\n');
+    expect(idx).toMatch(/mail_threads USING btree \(game_id\)/); expect(idx).toMatch(/projects USING btree \(game_id\)/);
+  });
   it('Kereső → Játékok → Projektek → elutasított', async () => {
     await q(`UPDATE publisher_scores SET prescreen = 'adat_kell' WHERE thread_id = $1`, [th]);
     expect(await where(game)).toEqual(['bejovo']);

@@ -14,7 +14,7 @@ let userId = '';
 let calls: string[] = [];
 type Day = { pages: { results: Record<string, unknown>[]; max_id: string }[] };
 let server: { changed: Record<string, { dates: string[]; next: string }>; days: Record<string, Day>; status?: number; failDate?: string;
-  wlMin?: Record<string, string>; wlFail?: string };
+  wlMin?: Record<string, string>; wlFail?: string; wlForbid?: string[] };
 
 const row = (over: Record<string, unknown> = {}) => ({
   partnerid: 1, date: '2025/04/28', line_item_type: 'Package', packageid: 500, bundleid: 0, appid: 0, game_item_id: 0, package_sale_type: 'Steam', key_request_id: 0,
@@ -32,6 +32,7 @@ function fake(url: string) {
   if (method === 'GetAppWishlistReporting') {
     const app = u.searchParams.get('appid')!, date = u.searchParams.get('date')!;
     const min = server.wlMin?.[app];
+    if (server.wlForbid?.includes(app)) return Promise.resolve({ status: 403, json: async () => ({}) });
     if (server.wlFail === app) return Promise.resolve({ status: 500, json: async () => ({}) });
     if (!min) return Promise.resolve(json({}));
     if (date < min) return Promise.resolve(json({ app_min_date: min }));   // tartományon kívül: csak app_min_date
@@ -232,6 +233,7 @@ describe('ütemezés és ellenőrzés', () => {
 });
 
 describe('kívánságlista (GetAppWishlistReporting)', () => {
+  beforeEach(async () => { await q(`DELETE FROM app_settings WHERE key = 'marketing.studio'`); });   // a saját játékok listája itt üres; külön eset nézi
   const salesFor = async (appid: number) => {
     server.changed['0'] = { dates: ['2025/04/28'], next: '1' };
     server.days['2025/04/28'] = { pages: [{ results: [row({ primary_appid: appid })], max_id: '1' }] };
@@ -271,6 +273,21 @@ describe('kívánságlista (GetAppWishlistReporting)', () => {
     const tot = v.wishlist.months.reduce((a, m) => ({ adds: a.adds + (m.adds ?? 0), deletes: a.deletes + (m.deletes ?? 0), purchases: a.purchases + (m.purchases ?? 0), days: a.days + m.days }), { adds: 0, deletes: 0, purchases: 0, days: 0 });
     expect(tot).toEqual({ adds: [-5, -4, -3, -2, -1, 0].reduce((a, k) => a + Number(D(k).slice(8, 10)), 0), deletes: 6, purchases: 12, days: 6 });
     expect(v.wishlist.status).toMatchObject({ apps: 1, days: 6, first: D(-5), last: D(0) });
+  });
+
+  it('eladási sor nélkül is jön a stúdió listáján lévő játékra (Dani 2026-12-29); idegen fiók játéka nem állítja meg a többit; ha mindet elutasítja, az kulcshiba', async () => {
+    await q(`INSERT INTO app_settings (key, value) VALUES ('marketing.studio', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [JSON.stringify({ apps: [{ name: 'Másik fiók', steam: 701 }, { name: 'Készülő játék', steam: 702 }, { name: 'Csak Quest', quest: '9' }] })]);
+    try {
+      expect(await wishlistDue(NOW)).toBe(true);
+      server.wlMin = { '702': D(-2) }; server.wlForbid = ['701'];
+      expect(await syncSteamWishlist({ now: NOW })).toMatchObject({ ok: true, days: 2 });
+      expect((await q<{ appid: string; e: boolean }>(`SELECT appid::text, last_error IS NOT NULL AS e FROM steam_wl_apps ORDER BY appid`)).map((a) => [a.appid, a.e])).toEqual([['701', true], ['702', false]]);
+      await q(`UPDATE steam_wl_apps SET last_error = NULL`);
+      server.wlForbid = ['701', '702'];
+      const r = await syncSteamWishlist({ now: NOW });
+      expect(r.ok).toBe(false); expect(r.error).toMatch(/kulcs/);
+    } finally { await q(`DELETE FROM app_settings WHERE key = 'marketing.studio'`); }
   });
 
   it('hívás-keret: a következő futás onnan folytatja, ahol abbamaradt', async () => {
