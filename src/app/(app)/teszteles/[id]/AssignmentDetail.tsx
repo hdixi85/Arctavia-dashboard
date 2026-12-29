@@ -219,7 +219,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
           {v.retestOf && <span className="badge">Újrateszt</span>}
         </div>
         <div className="small">Határidő: <b>{day(v.dueOn)}</b>{v.manager ? <> · Tesztelő: <b>{v.testerName}</b></> : null}{v.manager && v.assignedBy ? <span className="tiny muted"> · kiosztotta: {v.assignedBy}</span> : null}</div>
-        {(v.platform || v.build) && <div className="small">{v.platform && <>Platform / eszköz: <b>{v.platform}</b></>}{v.platform && v.build ? ' · ' : ''}{v.build && <>Build: <b>{v.build}</b></>}</div>}
+        {(v.platform || v.build) && <div className="small">{v.platform && <>Ezen teszteld: <b>{v.platform}</b></>}{v.platform && v.build ? ' · ' : ''}{v.build && <>Build: <b>{v.build}</b></>}</div>}
         {v.buildUrl && <div className="small">Link: <a className="lnk" href={v.buildUrl} target="_blank" rel="noopener noreferrer nofollow" data-testid="qa-build-link">{v.buildUrl}</a></div>}
         <div className="tiny muted">Buildet csak ebből a megbízható forrásból tölts le; levélmellékletet ne futtass.</div>
         {v.brief && <div className="small" style={{ whiteSpace: 'pre-wrap' }} data-testid="qa-brief"><b>Mire figyelj:</b> {v.brief}</div>}

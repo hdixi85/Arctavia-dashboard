@@ -473,7 +473,7 @@ export async function rejectMerge(id: string, userId: string) {
 // ---------------------------------------------------------------------------------------------
 // Lekérdezések a felülethez
 // ---------------------------------------------------------------------------------------------
-export type GameListItem = GameRow & { score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
+export type GameListItem = GameRow & { /** mi kerestük (különben minket kerestek, vagy kézzel vettük fel) */ found?: boolean; /** elutasítottuk (levélben jött játék) */ rejected?: boolean; score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
   steam_pct: string | null; threads: number; header_image: string | null;
   /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
   ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
@@ -518,19 +518,43 @@ export const leadSql = (choice?: 'tovabb' | 'elutasit') => `EXISTS (SELECT 1 FRO
 /** A továbbvitt játékról később „Nem kell” döntés született (pl. a teszt után „Nem folytatjuk”) – 2026-12-28: a legutolsó döntés számít. */
 const LATER_NO = `EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id WHERE lt.game_id = g.id AND lt.hidden_at IS NULL AND lc.choice = 'tovabb' AND lc.status = 'kesz'
   AND (SELECT pd.decision = 'nem_kell' AND pd.created_at > lc.created_at FROM publisher_decisions pd WHERE pd.thread_id = lc.thread_id ORDER BY pd.created_at DESC LIMIT 1))`;
-export const ADVANCED_SQL = `(${leadSql('tovabb')} AND NOT ${LATER_NO})`;
-export const REJECTED_SQL = `(g.stage = 'elutasitott' OR ${leadSql('elutasit')} OR ${LATER_NO})`;
-export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
+/** „Nem kell” a legutolsó döntés a játék levelezésein, és azóta nem mondtuk húzással, hogy mégis érdekel. */
+const NO_SQL = `EXISTS (SELECT 1 FROM (SELECT pd.decision, pd.created_at FROM publisher_decisions pd JOIN mail_threads nt ON nt.id = pd.thread_id WHERE nt.game_id = g.id AND nt.hidden_at IS NULL ORDER BY pd.created_at DESC LIMIT 1) z
+  WHERE z.decision = 'nem_kell' AND NOT EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id WHERE lt.game_id = g.id AND lc.choice = 'tovabb' AND lc.status = 'kesz' AND lc.created_at > z.created_at))`;
+export const REJECTED_SQL = `(g.stage = 'elutasitott' OR ${leadSql('elutasit')} OR ${LATER_NO} OR ${NO_SQL})`;
+/** Az „Elutasított” lista (Dani 2026-12-29: „az elutasított játékok hol vannak?”): a levélben jöttek és a „Nem érdekel” jelölésű találtak egy helyen. */
+export const REJECTED_LIST_SQL = `(${REJECTED_SQL} OR (${scoutWhere('nem_erdekel')}))`;
+/**
+ * A játék útja (Dani 2026-12-29: Kereső → húzás → Játékok → teszt → Projektek) – egy játék egyszerre egy helyen van:
+ *  - Kereső / „Minket kerestek” (INCOMING_SQL): levélben jött, és még nem dőlt el, érdekel-e;
+ *  - Játékok (ACTIVE_SQL): jobbra húztuk, a szűrő átengedte, tesztre adtuk, „Kell” döntés van rá, mi kerestük és érdekel, vagy kézzel vettük fel;
+ *  - Projektek (IN_PROJECT_SQL): élő projektje van (Asztalon vagy futó).
+ * Az első szűrésen átment játékhoz nem kell húzni: magától a Játékok közé kerül (Dani: „ezt a lépést automatizációval és jó szűrővel ki lehetne hagyni”).
+ */
+export const IN_PROJECT_SQL = `(EXISTS (SELECT 1 FROM projects lp WHERE lp.game_id = g.id AND lp.deleted_at IS NULL AND lp.status = 'aktiv')
+  OR EXISTS (SELECT 1 FROM mail_threads pt JOIN projects lq ON lq.id = pt.project_id AND lq.deleted_at IS NULL AND lq.status = 'aktiv' WHERE pt.game_id = g.id AND pt.hidden_at IS NULL))`;
+/** Mi kerestük meg (akkor is, ha azóta válaszolt, és ezért már levelezésünk van). */
+export const FOUND_SQL = `(g.origin = 'scout' OR g.scout_decision IS NOT NULL OR EXISTS (SELECT 1 FROM dev_outreach fo WHERE fo.game_id = g.id))`;
+export const RUNNING_STAGE = `g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`;
+export const ACCEPTED_SQL = `(g.origin <> 'pitch' OR (${FOUND_SQL} AND g.scout_decision IS DISTINCT FROM 'nem_erdekel') OR ${leadSql('tovabb')}
+  OR EXISTS (SELECT 1 FROM qa_assignments qa WHERE qa.game_id = g.id AND qa.status <> 'cancelled')
+  OR EXISTS (SELECT 1 FROM publisher_decisions kd JOIN mail_threads kt ON kt.id = kd.thread_id WHERE kt.game_id = g.id AND kt.hidden_at IS NULL AND kd.decision = 'kell')
+  OR EXISTS (SELECT 1 FROM mail_threads st WHERE st.game_id = g.id AND st.hidden_at IS NULL AND (SELECT s9.prescreen = 'atment' FROM publisher_scores s9 WHERE s9.thread_id = st.id ORDER BY s9.created_at DESC LIMIT 1)))`;
+export const INCOMING_SQL = `(${RUNNING_STAGE} AND NOT ${REJECTED_SQL} AND NOT ${IN_PROJECT_SQL} AND NOT ${ACCEPTED_SQL})`;
+export const ACTIVE_SQL = `(NOT ${REJECTED_SQL} AND NOT ${IN_PROJECT_SQL} AND ((${RUNNING_STAGE} AND ${ACCEPTED_SQL}) OR (${scoutWhere('erdekel')})))`;
+export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter; /** minket kerestek / mi kerestük */ who?: 'ok' | 'mi' }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
   if (f.id) add(`g.id = $?`, f.id);   // egyetlen játék (levélnézet játékkártyája, 2026-12-18)
   if (f.platform) add(`g.platform_group = $?`, f.platform);
   // a húzással eldöntött játék lekerül az alaplistáról (Dani 2026-12-28: „ha valamit jobbra húztunk, az miért marad a játékokban?”); név szerinti keresésnél megvan
-  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')${f.q?.trim() ? '' : ` AND NOT ${leadSql()}`}`);
-  else if (f.stage === 'tovabbvitt') where.push(ADVANCED_SQL);
-  else if (f.stage === 'elutasitott') where.push(REJECTED_SQL);
+  if (f.stage === 'aktiv') where.push(f.q?.trim() ? `(${RUNNING_STAGE} OR ${ACTIVE_SQL})` : ACTIVE_SQL);
+  else if (f.stage === 'bejovo') where.push(f.q?.trim() ? RUNNING_STAGE : INCOMING_SQL);
+  else if (f.stage === 'tovabbvitt') where.push(IN_PROJECT_SQL);
+  else if (f.stage === 'elutasitott') where.push(REJECTED_LIST_SQL);
   else if (f.stage) add(`g.stage = $?`, f.stage);
+  if (f.who) where.push(f.who === 'mi' ? FOUND_SQL : `NOT ${FOUND_SQL} AND g.origin = 'pitch'`);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
   if (f.scout) where.push(scoutWhere(f.scout));
@@ -545,7 +569,7 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,
       ps.score_min AS ps_min, ps.score_max AS ps_max, ps.prescreen AS ps_prescreen, ps.trust AS ps_trust, ps.thread_id AS ps_thread,
-      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads,
+      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads, ${FOUND_SQL} AS found, ${REJECTED_SQL} AS rejected,
       (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
     FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true

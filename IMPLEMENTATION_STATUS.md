@@ -1863,7 +1863,7 @@ Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott ját�
 - A levélben kínált második játék (`thread_games`) a chatből is kiosztható tesztre (`chat-qa-assign.ts`).
 - Teszt: `tests/reply-summary.test.ts`, `tests/game-intel.test.ts`, e2e „Ritmus Major” rész.
 
-## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – munkaágon (2026-12-29)
+## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – élesben, PR #168 (2026-12-29)
 Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpontot egyeztetni (de csak miután csináltál mind a két játékról egy átfogó elemzést …)”; a rövid levél és a második teszt: „Igen, de ezt jó lenne valami félautomatán”.
 - **„Továbbvisszük”:** „Kell” + Asztal; hívást még nem javasol. Ha a fejlesztő levele megválaszolatlan, a Claude egy rövid „megkaptuk, nézzük” levelet ír (ember küldi), különben levél nem készül.
 - **Az Asztal lépései** (`src/lib/desk-steps.ts`, `DeskStepsCard.tsx`, `POST /api/games/[id]/desk`): az Asztalon és a játék oldalán; a fejlesztő másik játékának tesztje egy gombbal kiosztható (javasolt tesztelő, 4 munkanapos határidő; betelt keretnél figyelmeztet). A Ma oldal „Még rád vár” részében is ott a következő lépés.
@@ -1880,6 +1880,20 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - A szűrőn átment kártya fő száma a várható Publisher Score („az adatok X%-a ismert”), a Projekt-pont a részletek között; amíg nem ment át, marad a Projekt-pont. A „Projekt-pont szerint” választható rendezés.
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
+
+## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
+
+- **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
+- **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
+  Az első szűrésen átment, levélben jött játék húzás nélkül a Játékok közé kerül. Az önálló válaszok nem várnak a húzásra.
+- **Játékok:** „Minket kerestek” / „Mi kerestük” szűrő (`honnan`); az „Érdekel” jelölésű talált játék is itt van.
+- **Elutasított** (Dani: „az elutasitott jatekok hol vannak?”): külön fül a Játékok alatt (`/jatekok?s=elutasitott`), a „Nem érdekel” találtakkal együtt; elöl, ahol az elutasító levél még nem ment ki; „Visszavonás” / „Mégis érdekel” (levél nem megy, `letter` a `game-cards.ts`-ben).
+- **Asztal:** magától semmi nem kerül rá (`linkToSameName` a `tracking.ts`-ben; korábban minden érdeklődőnek tűnő levelünkből projekt lett). Csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb és a kézi felvétel teszi (`chooseLead(…, { desk: true })`).
+  „Rendezzük az Asztalt?” (csak admin; `src/lib/desk-tidy.ts`, `POST /api/desk/tidy`): az app által régebben odatett, el nem döntött játékok listája; csak gombnyomásra kerülnek le, visszatehetők. A kártyákon a következő lépés (`deskNext`).
+- Az „Új témák” fül megszűnt; ami nem játék: „Javaslat levélből” a Futó oldal alján.
+- **Tesztelő:** „Erre készült” (Quest, PC…, vagy „nem ismert”) a listában, a feladatnál és a Slack-üzenetben, külön az „Ezen teszteld” mellett. Levélből lett döntést nem kaphat (`src/lib/decision-task.ts`); a nála lévők visszakerülnek a csapathoz (migráció 142).
+- Gyorsítás (migráció 143): index a `mail_threads.game_id` és a `projects.game_id` oszlopon – nélküle 1000 játéknál 6 mp volt a számlálók ideje, vele 23 ms.
+- Tesztek: `tests/desk-tidy.test.ts`, `tests/lead-choice.test.ts`, `tests/task-test.test.ts`, `tests/tracking.test.ts`, e2e „Projektek rendbetétele”.
 
 ## 149. Kívánságlista eladási sor nélkül is – élesben, PR #170 (2026-12-29)
 - **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.

@@ -137,7 +137,7 @@ describe('stúdióméret – működés', () => {
 });
 
 describe('Érdekel → levél → válasz: a játék végig látszik valahol', () => {
-  it('a kiment levél után a Kereső „Érdekel” listájában marad, válasz után a Játékokba kerül', async () => {
+  it('az „Érdekel” játék a Játékok között van, a kiment levél és a válasz után is', async () => {
     NONE();
     const id = await game('Ember Newt', 'Newt Forge');
     await addLink(id, 'https://www.meta.com/experiences/1234567/', { sourceType: 'kezi' });
@@ -147,7 +147,7 @@ describe('Érdekel → levél → válasz: a játék végig látszik valahol', (
     const t = (await q1<{ id: string }>(`INSERT INTO mail_threads (provider, provider_thread_id, subject, last_message_at) VALUES ('demo', 'newt-1', 'Ember Newt', now()) RETURNING id`))!.id;
     await detectDevOutreachEvents();
     const active = async () => (await listGames({ stage: 'aktiv', limit: 300 })).some((g) => g.id === id);
-    expect([await inList('erdekel', id), await active()]).toEqual([true, false]);
+    expect([await inList('erdekel', id), await active()]).toEqual([true, true]);   // Dani 2026-12-29: az „Érdekel” játék a Játékok között van
     const card = (await gameCards(await listGames({ scout: 'erdekel', stage: '' }), true)).find((c) => c.id === id)!;
     expect(card.scout!.outreach!.status).toBe('elkuldve');
     await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, to_addrs, subject, body_text, sent_at) VALUES ($1, 'newt-m1', 'in', 'biz@moth.example', '{info@arctavia.games}', 'Re', 'Sure, let us talk.', now())`, [t]);

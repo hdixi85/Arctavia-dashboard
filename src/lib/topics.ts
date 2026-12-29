@@ -75,7 +75,7 @@ export async function topicDetail(key: string) {
 export type SuggestionRow = { key: string; name: string; org: string; domain: string; thread_count: number; gist: string; answered: boolean; last_at: string; thread_ids: string[] };
 
 /** Projektjavaslatok: témák, amelyekhez nincs projekt, nem zaj (Tájékoztató, „nem válaszolunk”), és nincsenek elvetve. */
-export async function topicSuggestions(): Promise<SuggestionRow[]> {
+export async function topicSuggestions(o: { /** amelyiknek már van játék-adatlapja, az a Játékok fülön van */ withoutGames?: boolean } = {}): Promise<SuggestionRow[]> {
   const rows = await q<SuggestionRow & { senders: string[] }>(`
     WITH th AS (
       SELECT t.*, ${TOPIC_KEY_SQL} AS key FROM mail_threads t
@@ -88,7 +88,7 @@ export async function topicSuggestions(): Promise<SuggestionRow[]> {
       (SELECT array_agg(DISTINCT m.from_addr) FROM mail_messages m WHERE m.thread_id = ANY(array_agg(th.id)) AND m.direction = 'in') AS senders,
       '' AS org, '' AS domain
     FROM th WHERE NOT EXISTS (SELECT 1 FROM topic_dismissals d WHERE d.topic_key = th.key)
-    GROUP BY th.key HAVING bool_or(th.priority <> 'alacsony')   -- csak alacsony prioritású (pl. kulcskérés) témából nem javasolunk projektet
+    GROUP BY th.key HAVING bool_or(th.priority <> 'alacsony')${o.withoutGames ? ` AND NOT bool_or(EXISTS (SELECT 1 FROM games g WHERE g.id = th.game_id AND g.deleted_at IS NULL))` : ''}   -- csak alacsony prioritású (pl. kulcskérés) témából nem javasolunk projektet
     ORDER BY max(th.last_message_at) DESC LIMIT 30`);
   // ha már van ilyen nevű projekt, ne javasoljuk újra (a szálat kézzel lehet hozzákapcsolni)
   const names = new Set((await q<{ n: string }>(`SELECT lower(name) AS n FROM projects WHERE deleted_at IS NULL`)).map((x) => x.n));

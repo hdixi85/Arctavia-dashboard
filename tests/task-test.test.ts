@@ -90,20 +90,20 @@ describe('Egy összefoglaló mindenhol', () => {
 });
 
 describe('Húzás a Játékoknál', () => {
-  it('a jobbra húzott játék lekerül az alaplistáról, a „Továbbvitt” szűrőben és név szerint megvan; visszavonva visszakerül', async () => {
+  it('a még el nem döntött játék a Keresőben van; jobbra húzva a Játékok közé kerül, visszavonva vissza', async () => {
     expect((await gameCards(await listGames({ id: game }), true))[0].lead).toEqual({ threadId: th, choice: null });
-    expect(await inList('aktiv')).toBe(true);
+    expect([await inList('bejovo'), await inList('aktiv')]).toEqual([true, false]);
     await chooseLead(th, 'tovabb', dani);
-    expect([await inList('aktiv'), await inList('tovabbvitt'), await inList('elutasitott'), await inList('aktiv', 'Mélytenger')]).toEqual([false, true, false, true]);
+    expect([await inList('bejovo'), await inList('aktiv'), await inList('tovabbvitt'), await inList('elutasitott'), await inList('aktiv', 'Mélytenger')]).toEqual([false, true, false, false, true]);
     expect((await gameCards(await listGames({ id: game }), true))[0].lead?.choice).toMatchObject({ choice: 'tovabb', undo: true });
     await undoLead(th, dani);
-    expect([await inList('aktiv'), await inList('tovabbvitt')]).toEqual([true, false]);
+    expect([await inList('bejovo'), await inList('aktiv')]).toEqual([true, false]);
   });
-  it('a balra húzott az „Elutasított” szűrőbe kerül; ha a levél nem ment ki, visszajön az alaplistára; „Kell” után nem húzható', async () => {
+  it('a balra húzott az „Elutasított” szűrőbe kerül; ha a levél nem ment ki, visszajön a Keresőbe; „Kell” után nem húzható', async () => {
     await chooseLead(th, 'elutasit', dani);
-    expect([await inList('aktiv'), await inList('elutasitott')]).toEqual([false, true]);
+    expect([await inList('bejovo'), await inList('elutasitott')]).toEqual([false, true]);
     await q(`UPDATE lead_choices SET status = 'sikertelen'`);
-    expect([await inList('aktiv'), await inList('elutasitott')]).toEqual([true, false]);
+    expect([await inList('bejovo'), await inList('elutasitott')]).toEqual([true, false]);
     await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'kell', 'Jó.', 'OK')`, [th]);
     expect((await gameCards(await listGames({ id: game }), true))[0].lead).toBeNull();
     expect(leadSql()).toContain('visszavonva');

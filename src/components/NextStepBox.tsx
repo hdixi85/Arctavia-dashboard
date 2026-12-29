@@ -17,7 +17,7 @@ export function NextStepBox({ s, threadId, inline = false }: { s: NextStep; thre
   const [msg, setMsg] = useState('');
   const desk = async () => {
     setBusy(true); setMsg('');
-    const r = await api<{ error?: string }>(`/api/threads/${threadId}/lead-choice`, 'POST', { choice: 'tovabb' });
+    const r = await api<{ error?: string }>(`/api/threads/${threadId}/lead-choice`, 'POST', { choice: 'tovabb', desk: true });
     setBusy(false);
     if (r.ok) router.refresh(); else setMsg(r.data?.error ?? 'Nem sikerült.');
   };

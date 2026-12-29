@@ -48,7 +48,7 @@ describe('Következő lépés', () => {
     await decide(tid, 'kell', 'teszt: mehet tovább', dani.id);
     expect(await next()).toMatchObject({ key: 'asztal', at: 4, button: 'Asztalra' });
     expect((await next(false)).button).toBeUndefined();
-    const c = await chooseLead(tid, 'tovabb', dani);
+    const c = await chooseLead(tid, 'tovabb', dani, { desk: true });
     expect(c.status).toBe('kesz');
     const p = (await q1<{ project_id: string }>(`SELECT project_id FROM mail_threads WHERE id = $1`, [tid]))!.project_id;
     expect(await next()).toMatchObject({ key: 'asztalon', href: `/asztalon/${p}` });
