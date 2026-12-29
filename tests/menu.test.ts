@@ -18,10 +18,10 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
     expect(labels(h.ma)).toBe('Teendők|Feladatok|Csapat');
     expect(labels(h.projektek)).toBe('Kereső|Játékok|Tesztelés|Projektek');
     expect(labels(h.marketing)).toBe('Creatorok|Heti csomag|Tartalmak|Social');
-    expect(labels(projectSubs('futo', { futo: 3, asztalon: 0 }))).toBe('Futó · 3|Asztalon|Új témák');
-    expect(labels(gameSubs(WHO.admin, 'osszes'))).toBe('Összes|Megjelenés után|Játékfigyelő');
-    expect(labels(gameSubs(WHO.olvaso, 'osszes'))).toBe('Összes|Megjelenés után');
-    expect(labels(scoutSubs(WHO.admin, 'talalatok'))).toBe('Találatok|Fejlesztő-megkeresések');
+    expect(labels(projectSubs('futo', { futo: 3, asztalon: 0 }))).toBe('Asztalon|Futó · 3');
+    expect(labels(gameSubs(WHO.admin, 'osszes'))).toBe('Folyamatban|Elutasított|Megjelenés után|Játékfigyelő');
+    expect(labels(gameSubs(WHO.olvaso, 'osszes'))).toBe('Folyamatban|Elutasított|Megjelenés után');
+    expect(labels(scoutSubs(WHO.admin, 'talalatok'))).toBe('Minket kerestek|Mi kerestük|Fejlesztő-megkeresések');
     expect(labels(creatorSubs('lista'))).toBe('Lista|Keresés|Megkeresések|Sablonok');
     expect(labels(contentSubs('posztok'))).toBe('Kiment posztok|Számok');
   });
@@ -43,7 +43,7 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
       for (const t of Object.values(hubs(u)).flat()) expect(areasOf(u), `${name}: ${t.href}`).toContain(pageArea(t.href.split('?')[0]));
       const social = mktTabs(u, 'social').some((t) => t.href === '/tartalmak/social');
       expect(social, name).toBe(u.role === 'admin' || u.role === 'csapattag');   // a Social oldal másnak átirányít
-      expect(scoutSubs(u, 'talalatok').length, name).toBe(u.role === 'admin' ? 2 : 1);
+      expect(scoutSubs(u, 'talalatok').length, name).toBe(u.role === 'admin' ? 3 : 2);
     }
   });
 

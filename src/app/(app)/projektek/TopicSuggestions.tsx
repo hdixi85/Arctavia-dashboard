@@ -14,9 +14,9 @@ type Item = Omit<SuggestionRow, 'thread_ids'> & { media: ThreadMedia | null; /**
 export function TopicSuggestions({ items, dismissed = [] }: { items: Item[]; dismissed?: { key: string; name: string }[] }) {
   return (
     <div className="stack">
-      {!items.length && <p className="empty">Nincs új téma a levelekben, amihez még nem tartozik projekt.</p>}
+      {!items.length && <p className="empty">Most nincs ilyen javaslat.</p>}
       {items.length > 0 && <>
-        <div className="small muted">Levelekben előkerült játékok és stúdiók, amelyekhez még nincs projekt.</div>
+        <div className="small muted">Levelezések, amelyekhez még nincs projekt, és játék-adatlapjuk sincs.</div>
         <div className="tiny muted" data-testid="topic-hint">Húzd jobbra: az Asztalra kerül · balra: nem kell. Visszavonható, levél egyikből sem megy.</div>
         {items.map((s) => <Topic key={s.key} s={s} />)}
       </>}

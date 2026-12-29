@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/components/api';
+import { isDecisionTask } from '@/lib/decision-task';
 import { personLabel, TesterHint, type Person } from './people';
 
 type S = { id: string; thread_id: string; thread_title: string; title: string; reason: string; kind: string; priority: string; owner_id: string | null; owner_name: string | null;
@@ -32,7 +33,7 @@ export function SuggestionsPanel({ items, people }: { items: S[]; people: Person
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <select value={owner[s.id]} onChange={(e) => setOwner({ ...owner, [s.id]: e.target.value })} aria-label="Felelős" data-testid="suggestion-owner">
               <option value="">Nincs felelős</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}
+              {people.filter((p) => p.role !== 'tesztelo' || !isDecisionTask({ ...s, source: 'level' })).map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}
             </select>
             <button className="btn primary small" disabled={busy === s.id} onClick={() => decide(s, 'elfogad')} data-testid="suggestion-accept">Kiosztom</button>
             <button className="btn ghost small" disabled={busy === s.id} onClick={() => decide(s, 'elvet')} data-testid="suggestion-reject">Nem kell</button>

@@ -6,9 +6,10 @@ import { api } from '@/components/api';
 import { fmtHuf } from '@/lib/finance';
 import { DECISION_COLOR, RISK_COLOR, RISK_LABEL } from '@/lib/labels';
 import { fmtDate } from '@/lib/time';
+import type { DeskNext } from '@/lib/desk-tidy';
 import type { DeskItem } from '@/lib/projects';
 
-export function DeskBoard({ items, canReorder }: { items: DeskItem[]; canReorder: boolean }) {
+export function DeskBoard({ items, canReorder, next = {} }: { items: DeskItem[]; canReorder: boolean; /** a következő lépés projektenként */ next?: Record<string, DeskNext> }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -33,13 +34,14 @@ export function DeskBoard({ items, canReorder }: { items: DeskItem[]; canReorder
               <Link href={`/asztalon/${p.id}`} className="title" style={{ flex: 1 }}>{p.name}</Link>
               {p.rank && <span className="badge" title="Pontszám (0–100)" data-testid="score">{p.rank.score} pont</span>}
             </div>
+            {(next[p.id] || p.next_step) && <div className="small" data-testid="desk-next"><b>Következő lépés:</b> {next[p.id] ? <Link href={next[p.id].href}>{next[p.id].text} ›</Link> : p.next_step}</div>}
             <div className="small muted">{p.partner || '—'}{p.genre ? ` · ${p.genre}` : ''}{p.platforms?.length ? ` · ${p.platforms.join(', ')}` : ''}</div>
             <div className="row">
               {p.rank && <span className="badge" style={{ color: DECISION_COLOR[p.rank.decision] }} data-testid="decision-badge">{p.rank.decision}</span>}
               {p.finance && <span className="badge" style={{ color: RISK_COLOR[p.finance.risk.level] }}>{RISK_LABEL[p.finance.risk.level]}</span>}
               {!p.finance && <span className="badge" style={{ color: 'var(--warn)' }}>Nincs pénzügyi elemzés</span>}
               {p.deal_health === 'romlik' && <span className="badge" style={{ color: 'var(--warn)' }} data-testid="deal-badge">⚠ Romló deal</span>}
-              {p.auto_created && <span className="badge" style={{ color: 'var(--muted)' }}>AI hozta</span>}
+              {p.auto_created && <span className="badge" style={{ color: 'var(--muted)' }}>Az app tette ide</span>}
             </div>
             {p.rank && <div className="small">{p.rank.mainReason}</div>}
             {p.finance && (

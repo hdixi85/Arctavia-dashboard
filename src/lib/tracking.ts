@@ -4,10 +4,9 @@ import { pool, q, q1, tx, type Tx } from './db';
 import { runTrack } from './ai/index';
 import type { Track } from './ai/types';
 import { audit } from './audit';
-import { isFreeMailDomain, isTeamAddress, normEmail } from './email';
-import { addEvent, createProject } from './projects';
+import { isTeamAddress, normEmail } from './email';
+import { addEvent } from './projects';
 import { pushToAll } from './push';
-import { requestAnalysis } from './market';
 import { recordDecision } from './learning';
 import { TOPIC_KEY_SQL } from './topics';
 import { topicFromSubject } from './topics-util';
@@ -118,7 +117,7 @@ export async function trackThread(threadId: string, opts: { quiet?: boolean; all
 
   let out: TrackOutcome;
   if (eligibleLinked) out = await applyToProject(p!, t, lastId, v, ok, !!opts.quiet);
-  else if (ok.interest) out = await createFromThread(t, messages, v, !!opts.quiet);
+  else if (ok.interest) out = await linkToSameName(t, v);
   else out = { tracked: true };
   await markTracked(threadId, lastId);
   return out;
@@ -192,37 +191,17 @@ async function applyToProject(p: P, t: ThreadRow, messageId: string, v: Track, o
   return out;
 }
 
-async function createFromThread(t: ThreadRow & { topic?: string; gist?: string }, messages: MessageRow[], v: Track, quiet: boolean): Promise<TrackOutcome> {
+/**
+ * Az Asztalra magától semmi nem kerül (Dani 2026-12-29: „miért van 40 db az Asztalon”): korábban minden érdeklődőnek tűnő levelünkből (pl. buildet kértünk) projekt lett.
+ * Most csak a már meglévő, azonos nevű élő projekthez kapcsoljuk a levelezést; újat csak ember hoz létre („Kell”, Továbbvisszük, húzás, kézi felvétel).
+ */
+async function linkToSameName(t: ThreadRow & { topic?: string }, v: Track): Promise<TrackOutcome> {
   const name = (v.info.gameName.trim() || t.topic || topicFromSubject(t.subject)).slice(0, 120);
-  const ext = messages.find((m) => m.direction === 'in' && !isTeamAddress(m.from_addr));
-  const raw = ext ? normEmail(ext.from_addr).split('@')[1] ?? '' : '';
-  const domain = raw && !isFreeMailDomain(raw) ? raw : '';   // gmail stb. nem partner domain (bárki írhat róla)
-  // azonos nevű élő projekt → csak kapcsoljuk
-  const same = await q1<{ id: string; kind: string }>(`SELECT id, kind FROM projects WHERE deleted_at IS NULL AND lower(name) = lower($1) LIMIT 1`, [name]);
-  if (same) {
-    await q(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, linked_at = now() WHERE id = $1 AND project_id IS NULL`, [t.id, same.id]);
-    await addEvent(null, { projectId: same.id, kind: 'level', text: `Levélszál kapcsolva (érdeklődő válaszunk alapján): „${t.subject}”`, data: { threadId: t.id } });
-    return { tracked: true, projectId: same.id };
-  }
-  const key = (await q1<{ key: string }>(`SELECT ${TOPIC_KEY_SQL} AS key FROM mail_threads t WHERE t.id = $1`, [t.id]))!.key;
-  const u = v.update;
-  const id = await createProject('asztalon', {
-    name, partner: v.info.partner.trim() || (ext?.from_name ?? ''), keywords: [name], partner_domains: domain ? [domain] : [],
-    genre: v.info.genre.trim(), platforms: v.info.platforms.map((x) => x.trim()).filter(Boolean), business_model: v.info.businessModel ?? 'premium',
-    description: (v.info.description.trim() || t.gist || '').slice(0, 600), ball: u.ball ?? 'naluk',
-    next_step: u.nextStep?.trim() ?? '', next_step_owner: u.nextStepOwner?.trim() ?? '', next_step_due: u.nextStepDue, external_decider: u.externalDecider?.trim() ?? '',
-  }, null, { fromThreadId: t.id });
-  await q(`UPDATE projects SET auto_created = true WHERE id = $1`, [id]);
-  // ugyanannak a témának a többi kapcsolatlan szála is ide kerül
-  const others = await q<{ id: string }>(`SELECT t.id FROM mail_threads t WHERE t.project_id IS NULL AND t.id <> $2 AND ${TOPIC_KEY_SQL} = $1`, [key, t.id]);
-  for (const o of others) await q(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, linked_at = now() WHERE id = $1 AND project_id IS NULL`, [o.id, id]);
-  await addEvent(null, { projectId: id, kind: 'allapot', data: { auto: true, threadId: t.id },
-    text: `AI-követés: automatikusan az Asztalra került, mert érdeklődve válaszoltunk.\nIdézet: „${v.ourStanceQuote}”${others.length ? `\n${others.length} további levélszál kapcsolva.` : ''}` });
-  let analysis = '';
-  try { await requestAnalysis(id, null); analysis = ' A piacelemzés elindult.'; } catch { /* ha nem indítható, a projekt ettől még létrejön */ }
-  await audit({ action: 'project_auto_created', entityType: 'project', entityId: id, details: { threadId: t.id } });
-  if (!quiet) await notifyAll(`Új lehetőség az Asztalon: ${name}`, `Érdeklődő válaszunk alapján automatikusan létrehozva.${analysis}`, `/asztalon/${id}`);
-  return { tracked: true, projectId: id, created: true };
+  const same = await q1<{ id: string }>(`SELECT id FROM projects WHERE deleted_at IS NULL AND status = 'aktiv' AND lower(name) = lower($1) LIMIT 1`, [name]);
+  if (!same) return { tracked: true };
+  await q(`UPDATE mail_threads SET project_id = $2, project_suggestion = NULL, linked_at = now() WHERE id = $1 AND project_id IS NULL`, [t.id, same.id]);
+  await addEvent(null, { projectId: same.id, kind: 'level', text: `Levelezés kapcsolva (érdeklődő válaszunk alapján): „${t.subject}”`, data: { threadId: t.id } });
+  return { tracked: true, projectId: same.id };
 }
 
 /**
