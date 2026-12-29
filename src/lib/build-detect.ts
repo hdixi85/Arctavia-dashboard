@@ -103,7 +103,7 @@ export async function buildUntested(threadIds: string[]): Promise<Set<string>> {
 // ---------------------------------------------------------------------------------------------
 // Steam- / Meta Quest-build (Dani 2026-12-18 és 2026-12-22: Windows-buildet nem próbálunk ki – csak Steam- vagy Quest-build elég)
 // ---------------------------------------------------------------------------------------------
-const ACCEPTED = /\bsteam[ -]?(?:play ?test|builds?|keys?|codes?|beta|demo|access)\b|\bplay ?test (?:keys?|access|invit\w*|link)\b|\b(?:quest|oculus|meta)[ -]?(?:\d ?)?(?:builds?|keys?|demo|apk)\b|\brelease channel\b|\bapp ?lab\b|\bsidequest\b|\bapk\b|\bdemo\b[^.!?\n]{0,30}\bon (?:steam|quest|the meta)\b|(?<!\p{L})(?:steam|quest)[- ]?(?:kulcs|build|demó)\p{L}*/iu;
+const ACCEPTED = /\bsteam[ -]?(?:play ?test|builds?|keys?|codes?|beta|demo|access)\b|\bplay ?test (?:keys?|access|invit\w*|link)\b|\b(?:quest|oculus|meta)[ -]?(?:\d ?)?(?:builds?|keys?|demo|apk)\b|\brelease channel\b|\bapp ?lab\b|\bsidequest\b|\bapk\b|\bdemo\b[^.!?\n]{0,30}\bon (?:steam|quest|the meta)\b|\b(?:build|demo|prototype)\b[^.!?]{0,60}\b(?:for|on)\s+(?:the\s+)?(?:meta\s+quest|quest|steam|oculus)\b|(?<!\p{L})(?:steam|quest)[- ]?(?:kulcs|build|demó)\p{L}*/iu;
 /** Tagadás, feltétel vagy „még nincs kész” ugyanabban a mondatban: ez nem átadott build. */
 const NOT_YET = /\b(?:no|not|never|without|unfortunately|if|once|when|whenever|until|unless|yet|soon|later|would|could|should|might|cannot|can't|waiting|pending|instead of|rather than|working on|set(?:ting)? up|prepar\w+|plan\w*|look(?:ing)? into|will|prefer\w*|requir\w*|need\w*|understand)\b|n[’']t\b|(?<!\p{L})(?:nincs|nem|még|ha|majd|amint|hamarosan)(?!\p{L})/iu;
 
@@ -113,7 +113,7 @@ export function givesSteamOrQuestBuild(text: string): boolean {
 }
 /** Csak Windows-build (PC-s futtatható állomány, letöltés) – Steam- / Quest-build nélkül. */
 export function windowsOnlyBuild(text: string): boolean {
-  return /\bwindows\b|\.(?:exe|msi)\b|\bstandalone\b|\bpc[ -]build\b/i.test(text) && mentionsBuild(text) && !givesSteamOrQuestBuild(text);
+  return /\bwindows\b|\.(?:exe|msi)\b|\bstandalone[ -](?:build|version|exe\w*|download|pc)\b|\bpc[ -]build\b/i.test(text) && mentionsBuild(text) && !givesSteamOrQuestBuild(text);
 }
 
 /**

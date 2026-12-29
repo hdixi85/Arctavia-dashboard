@@ -5,7 +5,8 @@ import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame } from '@/lib/games';
 import type { Role } from '@/lib/permissions';
 import { addKeys, approveKeyRelease, assignmentView, attachKey, cancelAssignment, createAssignment, listKeys, nextDue, addWorkdays, qaInbox, revokeKey, runQaReminders, setDue, startAssignment, submitReport } from '@/lib/qa';
-import { assignSuggestion, assignWarnings, autoAssignTick, deviceFor, moveSuggestion, openSuggestions, qaQueue, queueOrder, resetQueue, saveProfile, setAutoAssign, storeOnlyLink, suggestionWarnings, testDevices } from '@/lib/qa-auto';
+import { windowsOnlyBuild } from '@/lib/build-detect';
+import { accessFrom, assignSuggestion, assignWarnings, autoAssignTick, deviceFor, moveSuggestion, openSuggestions, qaQueue, queueOrder, resetQueue, saveProfile, setAutoAssign, storeOnlyLink, suggestionWarnings, testDevices } from '@/lib/qa-auto';
 import { mapSlackUser } from '@/lib/slack/admin';
 import { setSlackFetchForTests, type SlackResult } from '@/lib/slack/client';
 import { enqueue, processOutbox } from '@/lib/slack/outbox';
@@ -197,5 +198,15 @@ describe('Kulcs visszavonása, határidő (38., 40.)', () => {
     expect(await q1(`SELECT due_on::text AS d, overdue_on FROM qa_assignments WHERE id = $1`, [a.id])).toEqual({ d: addWorkdays(today(), 3), overdue_on: null });
     expect(await q(`SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'Új határidő a teszthez'`, [tester.id])).toHaveLength(1);
     expect(await nextDue(tester.id)).toBe(addWorkdays(addWorkdays(today(), 3), 2));
+  });
+});
+
+describe('Quest-build felismerése (Dani 2026-12-29)', () => {
+  it('„build … for Meta Quest” nem Windows-build, akkor sem, ha a levélben máshol „standalone” szerepel; a valódi Windows-build az marad', () => {
+    const quest = "Here's an early playable build of Neon Marching\nBand for Meta Quest:\nhttps://drive.google.com/file/d/proba/view\n\nLater this may lead to a standalone wellness product.";
+    expect(windowsOnlyBuild(quest)).toBe(false);
+    expect(accessFrom(quest, [])).toMatchObject({ access: 'link', buildUrl: 'https://drive.google.com/file/d/proba/view' });
+    expect(accessFrom('Here is a playable standalone build: https://drive.google.com/file/d/proba2/view', [])).toBeNull();
+    expect(accessFrom('The playable Windows build is here: https://drive.google.com/file/d/proba3/view. We are planning a build for Quest later.', [])).toBeNull();
   });
 });

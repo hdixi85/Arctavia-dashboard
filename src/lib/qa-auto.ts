@@ -234,7 +234,7 @@ export async function freeKeyPlatforms(gameIds: string[]): Promise<Map<string, s
   return new Map(rows.map((r) => [r.game_id, r.p]));
 }
 
-type QueueRow = { id: string; game_id: string; game_name: string; access: Access; build_url: string; auto_note: string; escalated_at: Date | null; created_at: Date; position: number | null; refused: boolean;
+type QueueRow = { id: string; game_id: string; game_name: string; access: Access; build_url: string; auto_note: string; escalated_at: Date | null; created_at: Date; position: number | null; refused: boolean; /** már tesztelt játékhoz új build jött, és a levelet még nem olvastuk ki: lehet, hogy másik játéké (Dani 2026-12-29) */ unread: boolean;
   platforms: string[]; platform_group: string; genre: string };
 export type QueueItem = QueueRow & { vr: boolean; score: number | null; devices: Device[]; hold: string | null };
 /** Sorrend: a kézzel előre tettek, utána VR → Publisher Score (pont nélküli hátul) → aki régebben vár. */
@@ -248,7 +248,8 @@ export async function qaQueue(gameId?: string | null): Promise<QueueItem[]> {
   const rows = await q<QueueRow>(
     `SELECT s.id, s.game_id, g.name AS game_name, s.access, s.build_url, s.auto_note, s.escalated_at, s.created_at, s.position, g.platforms, g.platform_group, g.genre,
         (g.stage = 'elutasitott' OR ${leadSql('elutasit')} OR coalesce((SELECT pd.decision = 'nem_kell' FROM publisher_decisions pd JOIN mail_threads pt ON pt.id = pd.thread_id
-          WHERE pt.game_id = g.id ORDER BY pd.created_at DESC LIMIT 1), false)) AS refused
+          WHERE pt.game_id = g.id ORDER BY pd.created_at DESC LIMIT 1), false)) AS refused,
+        (s.created_at > now() - interval '24 hours' AND EXISTS (SELECT 1 FROM qa_reports qr WHERE qr.game_id = g.id) AND EXISTS (SELECT 1 FROM mail_threads it WHERE it.id = s.thread_id AND it.intel_message_id IS DISTINCT FROM it.last_inbound_id)) AS unread
        FROM qa_suggestions s JOIN games g ON g.id = s.game_id WHERE s.status = 'nyitott' AND ($1::uuid IS NULL OR s.game_id = $1)`, [gameId ?? null]);
   const ids = rows.map((r) => r.game_id);
   const [tags, keys] = await Promise.all([gameTags(ids), freeKeyPlatforms(ids)]);
@@ -256,6 +257,7 @@ export async function qaQueue(gameId?: string | null): Promise<QueueItem[]> {
     const t = tags.get(r.game_id) ?? NO_TAGS, kp = keys.get(r.game_id) ?? [];
     const link = !!r.build_url && !storeOnlyLink(r.build_url);
     const hold = r.refused ? 'Erre a játékra már nemet mondtunk, ezért magától nem osztom ki.'
+      : r.unread ? 'Ezt a játékot már teszteltük, és új build jött. Előbb a Claude megnézi a levélben, melyik játéké.'
       : r.access === 'melleklet' && !kp.length ? 'A mellékletet az app nem adja tovább: tedd fel megosztott mappába, és oszd ki kézzel a linkkel.'
       : !link && !kp.length ? (r.build_url ? 'Csak a bolti oldal linkje jött meg. Kulcs vagy build kell hozzá.' : 'Nincs hozzá szabad kulcs a kulcstárban.') : null;
     return { ...r, vr: r.platform_group === 'vr' || t.plats.some((p) => p === 'quest' || p === 'pcvr'), score: t.ps, devices: testDevices(r, kp, link), hold };
@@ -386,7 +388,7 @@ export async function autoAssignTick(limit = 10): Promise<{ assigned: number; es
   const tell: { id: string; name: string; why: string }[] = [];
   for (const s of await qaQueue()) {
     if (assigned >= limit) break;
-    if (s.hold) { if (!s.escalated_at && !s.refused && s.access !== 'melleklet') tell.push({ id: s.id, name: s.game_name, why: s.hold }); continue; }
+    if (s.hold) { if (!s.escalated_at && !s.refused && !s.unread && s.access !== 'melleklet') tell.push({ id: s.id, name: s.game_name, why: s.hold }); continue; }
     const p = pickTester((await testerCandidates()).filter((c) => c.has_profile), s, s.devices);
     if (!p.tester) { if (!s.escalated_at && !p.full) tell.push({ id: s.id, name: s.game_name, why: p.why }); continue; }
     try {
