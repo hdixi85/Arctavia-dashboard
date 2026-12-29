@@ -27,7 +27,7 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
   };
   return (
     <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
-      <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön; a Meta-oldalak ellenőrzése a játékok Meta-bolti oldalát nézi meg naponta egyszer (állapot, ár, kiadó).
+      <div className="tiny"><b>Források</b> – a Meta Quest- és a SideQuest-adat a SideQuest adatszolgáltatásából jön, a friss Quest-megjelenések a vrdb.app listájából is (naponta legfeljebb 40 új adatlap, elöl a videós, sok értékelésű játékok); a Meta-oldalak ellenőrzése a játékok Meta-bolti oldalát nézi meg naponta egyszer (állapot, ár, kiadó).
         Mindkettő engedéllyel: az app nyíltan, lassan kérdez, és ha elutasítják, megáll. A megjelent / Early Access figyelés: Steam – a nyilvános bolti kereső (az elmúlt 90 napban megjelent és az Early Access VR-játékok, Quest-változat nélkül is; naponta legfeljebb 20 új adatlap), Meta Quest – a SideQuest adatszolgáltatásából (engedéllyel); a kiadót az app a Steam kiadó-keresőjével nézi meg (legfeljebb 3 játék = nagyon kicsi, az első játéka legfeljebb 90 napos = nagyon friss). YouTube: a hivatalos YouTube API-val, naponta egyszer (YouTube-kulcs kell a Renderben).
         Reddit és TikTok: az ütemezett Claude webkeresővel keres; az app ezeket az oldalakat nem nyitja meg (a szabályaik tiltják), csak a kereső találatát menti – ezért „keresőből, nem ellenőrzött”.</div>
       {mine.map((s) => (
@@ -41,14 +41,14 @@ function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAd
       {isAdmin && mine.some((s) => !s.active && NEEDS_NOTE.includes(s.key)) && (
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Engedély: kitől, mikor (pl. SideQuest, szóban, 2026-12-17, Dani)" aria-label="Engedély megjegyzés" data-testid="scout-permission" />
       )}
-      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.steam} ${d.released ?? ''} ${d.publishers ?? ''} ${d.youtube ?? ''}`.replace(/\s+/g, ' ').trim())} data-testid="scout-now">Átnézés most</button>
+      <button className="btn ghost small" disabled={busy} onClick={() => run(() => api('/api/games/scout', 'POST', {}), (d) => `${d.sidequest} ${d.questNew ?? ''} ${d.steam} ${d.released ?? ''} ${d.publishers ?? ''} ${d.youtube ?? ''}`.replace(/\s+/g, ' ').trim())} data-testid="scout-now">Átnézés most</button>
     </div>
   );
 }
 
 const ORDER = SCOUT_TOGGLE_KEYS;
 /** engedély-megjegyzés csak a Meta / SideQuest adatát lekérő forrásokhoz kell (a YouTube hivatalos API, a webkeresésnél az app semmit nem kér le) */
-const NEEDS_NOTE = ['sq_meta', 'sq_native', 'meta_pages', 'quest_released'];
+const NEEDS_NOTE = ['sq_meta', 'sq_native', 'meta_pages', 'quest_released', 'quest_new'];
 const fmtN = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 /** A Projekt-pont súlyai és ajánlott küszöbe – csak admin (Dani 2026-12-17: „a pontozást a legvégén állítom be”). */

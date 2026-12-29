@@ -1845,6 +1845,16 @@ Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk
 - **Tanács:** csak Asztalon lévő játéknál, az összegyűjtött adatokból; ismeretlen számot az app visszadob; új levél vagy teszt után frissül. Saját eladási és pénzügyi adatot nem kap meg.
 - Csak Admin / Csapattag látja. Tesztek: `tests/game-intel.test.ts`, e2e.
 
+## 145. Második forrás az új Quest-játékokhoz (vrdb.app) + a keresés a teljes 90 napra (UI szál, Dani 2026-12-29) – élesben
+- Dani (az állapotlista-szálon át): egy friss, videós Quest-játék „hogy hogy nem kerult fel a listanra?” → terv → „1 epitheted 2. Nem mert szoban engedelyeztek”.
+- **Ok, mérve (2026-12-29):** a felderítés a SideQuest listájából dolgozik, és abból a játék hiányzott. A vrdb.app szerint az elmúlt 90 napban 2079 Quest-játék jelent meg; ebből 976 volt meg a SideQuest listájában (948 azonosítóval, 28 csak név szerint), **1103 hiányzott** (közülük 500-nak van videója).
+- **Engedély:** a vrdb.app szóban engedélyezte az oldalai olvasását (Dani, 2026-12-29) – a forrás mellett is látszik. A nyilvános feltételeik enélkül tiltanák. A robots.txt-ben tiltott részeket nem kérjük le.
+- **Új forrás** (`quest_new`, migráció 139, `src/lib/games/scout-quest-new.ts`, `parseVrdbNew` a `market/sources.ts`-ben): naponta egyszer, 3 mp szünettel; a legújabb 6 oldal minden nap, a régebbiek naponta 10 oldalanként. Alapból BE, admin kikapcsolhatja (Beállítások → Projektek → Források); elutasításnál magától leáll.
+  Naponta legfeljebb 40 új adatlap, elöl a videós és sok értékelésű; alkalmazás és mod nem. Ami már megvan, annak csak a hiányzó adata pótlódik; levelezésben lévő játékhoz és a döntésekhez nem nyúl.
+- **SideQuest:** a „hamarosan” lista a végéig, a megjelentek a teljes 90 napig (eddig mindkettő 10 oldalnál megállt). Az „Átnézés most” gomb rövid futást indít.
+- **Kézi felvétel Meta-linkkel:** a név, a fejlesztő, a műfaj és a leírás a boltból jön (név sem kell hozzá), a fejlesztő kézzel is megadható; a régebben fejlesztő nélkül felvett játékokat a napi futás pótolja – így a stúdióméret is elkészül.
+- A szűrő, a pontszám és a napi 12 Claude-pontozás nem változott. Levelet nem ír. Teszt: `tests/quest-new.test.ts` (10 eset), e2e; a valódi listával is kipróbálva (3 oldal).
+
 ## 146. „Mit válaszolnánk”, koppintható Ma kártyák, téves riasztás – munkaágon (2026-12-29)
 Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott játékcímre reagál (húzgálni nem tudok)”; „Ahol az van, hogy mit válaszolnánk … ott azt írja le, hogy mit írt a fejlesztő”.
 - **Ok és javítás:** a betöltés a bejövő levél összefoglalóját mentette a tervezet mellé (`briefing.ts` → `applyReply`). Most a Claude külön mezőben írja meg, mit válaszolunk (`replySummary`, a pending szabályai közt); ha nincs, a saját levelünk eleje látszik (`src/lib/reply-gist.ts`). A meglévő, el nem küldött tervezeteket a 140-es migráció javítja.

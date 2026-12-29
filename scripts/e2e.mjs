@@ -1814,6 +1814,7 @@ try {
   await page.goto(BASE + '/jatekok?s=');
   { const f = page.locator('[data-testid=add-game-box]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.fill('[data-testid=add-url]', 'https://e2e-studio.itch.io/frost-hollow');
+  await page.fill('[data-testid=add-dev]', 'E2E Kitalált Stúdió');
   await page.fill('input[aria-label="Játék neve"]', 'Frost Hollow E2E');
   await page.click('[data-testid=add-game]');
   await page.waitForSelector('[data-testid=games-msg]', { timeout: 10000 }).catch(() => null);
@@ -3918,6 +3919,8 @@ try {
       const srcTxt3 = async (k) => (await sp3.textContent(`[data-testid=scout-src-${k}]`).catch(() => '')) ?? '';
       check('források: Steam és Meta Quest megjelent / Early Access figyelés alapból KI', /KI/.test(await srcTxt3('steam_released'))
         && /KI/.test(await srcTxt3('quest_released')));
+      const qn = await srcTxt3('quest_new');
+      check('források: a vrdb.app-lista (friss Quest-játékok) alapból BE, az engedély látszik', /BE/.test(qn) && qn.includes('vrdb.app, szóban'), qn);
       await sp3.close();
       const src = (key, active) => page.evaluate(async (b) => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).status, { key, active, note: '' });
       const noNote = await src('quest_released', true), stOn = await src('steam_released', true), stOff = await src('steam_released', false);
