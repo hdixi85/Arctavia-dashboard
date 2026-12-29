@@ -58,6 +58,8 @@ jobs:
           (npm start > server.log 2>&1 &)
           for i in $(seq 60); do curl -sf -o /dev/null localhost:3000/api/health && break; sleep 1; done
           npm run e2e
+      - name: Meta-eladások bővítménye (kitalált Meta-oldallal)
+        run: npm run db:reset && npm run e2e:bovitmeny
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: e2e-kepek, path: "e2e-screens\nserver.log", retention-days: 3 }
