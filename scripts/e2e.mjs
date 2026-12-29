@@ -1526,7 +1526,7 @@ try {
       const cm = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' }), pm = await cm.newPage();
       pm.on('pageerror', (e) => errors.push('video-marketinges: ' + e.message));
       await pm.goto(BASE + '/belepes'); await pm.fill('#email', 'mark.ablonczy@arctavia.games'); await pm.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
-      await pm.click('button[type=submit]'); await pm.waitForURL((x) => !x.pathname.startsWith('/belepes'));
+      await pm.click('button:has-text("Belépés")'); await pm.waitForURL((x) => !x.pathname.startsWith('/belepes'));
       const VM = pm.locator('[data-testid=mv-video][data-kind=uj]').first();
       await pm.goto(BASE + `/marketing/${grId}?n=videok`); await VM.waitFor();
       check('Videó: aki nem a játék felelőse, nem hagyhat jóvá', (await VM.locator('[data-testid=vd]').count()) === 0 && ((await VM.textContent()) ?? '').includes('felelős marketinges jóváhagyására vár'));

@@ -66,7 +66,7 @@ try {
   await own(); await page.waitForSelector('[data-testid=refresh-pair]', { timeout: 8000 }).catch(() => null);
   check('fent lévő bővítménynél nem telepítést kér, hanem összekapcsolást', /fent van/.test(await page.textContent('[data-testid=refresh-meta]')) && !/telepít/.test(await page.textContent('[data-testid=refresh-meta]')));
   await page.click('[data-testid=refresh-pair]'); await until(async () => (await mem()).key?.startsWith('mu_'));
-  check('összekapcsolás a frissítés gombjánál', !!(await one(`SELECT 1 FROM meta_fin_keys WHERE revoked_at IS NULL AND version IS NOT NULL`)) && (await page.locator('[data-testid=refresh-pair]').count()) === 0);
+  check('összekapcsolás a frissítés gombjánál', !!(await until(async () => (await one(`SELECT 1 FROM meta_fin_keys WHERE revoked_at IS NULL AND version IS NOT NULL`)) && (await page.locator('[data-testid=refresh-pair]').count()) === 0, 15_000)));
   await page.click('[data-testid=meta-pair]');
   check('összekapcsolás egy gombbal', !!(await until(async () => (await mem()).key?.startsWith('mu_'))) && !!(await one(`SELECT 1 FROM meta_fin_keys WHERE version IS NOT NULL`)));
 
