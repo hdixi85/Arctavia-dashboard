@@ -6,6 +6,7 @@ import { hasArea } from '@/lib/permissions';
 import { gameRowWithoutMail, ADVANCED_SQL, REJECTED_SQL, listGames, openMergeSuggestions, scoutWhere, WATCH_FILTERS, type ScoutFilter, type WatchFilter } from '@/lib/games';
 import { GamesBoard } from './GamesBoard';
 import { gameCards } from '@/lib/game-cards';
+import { orderByProject, orderScout } from '@/lib/scout-order';
 import { getProjSettings } from '@/lib/project-score-db';
 import { cleanQuery, listSaved } from '@/lib/saved-filters';
 import { FlowNote } from '@/components/FlowNote';
@@ -44,8 +45,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
   ]);
   const mail = hasArea(user, 'levelek');
   const cards0 = await gameCards(games, hasArea(user, 'levelek'));   // levelet csak Admin / Csapattag lát
-  // Projektkereső: alapból a Projekt-pont szerint (a legjobb elöl); a kifejezetten kért rendezés (legújabb stb.) marad
-  const cards = scoutView && !sp.sort ? [...cards0].sort((a, b) => (b.scout?.project.total ?? -1) - (a.scout?.project.total ?? -1)) : cards0;
+  // Kereső: alapból a legígéretesebbek elöl (várható Publisher Score); a kifejezetten kért rendezés (Projekt-pont, legújabb stb.) marad
+  const cards = !scoutView ? cards0 : !sp.sort ? orderScout(cards0) : sp.sort === 'projekt' ? orderByProject(cards0) : cards0;
   const leadCounts = (await q1<{ tovabbvitt: number; elutasitott: number }>(`SELECT count(*) FILTER (WHERE ${ADVANCED_SQL})::int AS tovabbvitt,
       count(*) FILTER (WHERE ${REJECTED_SQL})::int AS elutasitott FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars'`))!;
   const projSettings = scoutView && user.role === 'admin' ? await getProjSettings() : null;

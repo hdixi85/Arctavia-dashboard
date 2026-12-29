@@ -1870,3 +1870,13 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Átfogó elemzés** (a korábbi tanács bővítése, `game-intel.ts`): minden játékról külön rész (ismert, hiányzik, teszt, a fejlesztő véleménye), összevetés, versenytársak – számot, új tényt csak a forrásoldalon ellenőrzött idézettel. Új teszt után várakozás nélkül frissül; a tesztek utáni elemzés elkészültéről értesítés megy.
 - **Időpontot kérek** (csak admin): az elemzés után; korábban csak külön megerősítéssel. A levelet a Claude írja, dátumot nem javasol, ember küldi. `qa_decisions.letter_kind` (migráció 141): teszt / varunk / idopont.
 - Teszt: `tests/game-intel.test.ts` (a teljes út a tényleges küldésig), e2e.
+
+## 148. Kereső: a legígéretesebbek elöl, „Top 10” (UI szál, Dani 2026-12-29) – munkaágon
+- Dani (az állapotlista-szálon át): „a legjobbak/leg potencialisabbak legyenek legelol es most mar csak VR cimek vannak benne?”
+- **Csak VR?** Igen: mérve élesben (2026-12-29) mind a 79, szűrőn átment talált játék VR (platform-részpont 10); a lista feltétele is ez (`SCOUT_BASE_SQL`).
+- **Ok:** a lista a Projekt-pont szerint állt, a szűrőt viszont a Publisher Score dönti el.
+- **Új sorrend** (`src/lib/scout-order.ts`): várható Publisher Score (a hiányzó adat átlagosnak számít), azonos pontnál a több ismert adat. Az arányos pont szándékosan nem rendez: a kevés adatból jöttet túl magasra tenné.
+  Mérés a 79-en (név nélküli statisztika): az arányos és a várható pont első 10-e 8 játékban egyezik; a legnagyobb elmozdulás 20 hely, a középső 3; az ismert adat 40–56 pont a 79-ből. A régi (Projekt-pont) sorrend a statisztikából nem számolható ki.
+- A szűrőn átment kártya fő száma a várható Publisher Score („az adatok X%-a ismert”), a Projekt-pont a részletek között; amíg nem ment át, marad a Projekt-pont. A „Projekt-pont szerint” választható rendezés.
+- „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
+- Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
