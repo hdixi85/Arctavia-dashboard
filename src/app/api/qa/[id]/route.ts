@@ -1,3 +1,4 @@
+import { reassignTest } from '@/lib/qa-again';
 import { z } from 'zod';
 import { chatRunText, maybeStartChatRun } from '@/lib/chat-run';
 import { badId, body, route } from '@/lib/http';
@@ -26,6 +27,7 @@ const B = z.discriminatedUnion('action', [
   z.object({ action: z.literal('decide'), choice: z.enum(['javitas', 'nem_folytatjuk', 'folytatjuk', 'ujrateszt']), note: z.string().max(1000).default('') }),
   // „Továbbvisszük”: a teszt lezárása + „Kell” + Asztal + levél egy gombbal (csak Admin)
   z.object({ action: z.literal('tovabb'), note: z.string().max(1000).default('') }),
+  z.object({ action: z.literal('again'), testerId: z.string().uuid().nullish(), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), buildUrl: z.string().max(500).nullish(), note: z.string().max(1000).default(''), force: z.boolean().default(false) }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('attach_key'), keyId: z.string().uuid().nullable() }),
   z.object({ action: z.literal('approve_key') }),
@@ -36,7 +38,7 @@ const B = z.discriminatedUnion('action', [
   // a .partial() a hiányzó „kritikus” mezőre is beírná a „nem”-et, ezért itt külön opcionális
   z.object({ action: z.literal('draft_fields'), set: DraftSet, clear: z.array(z.enum(Object.keys(Report.shape) as [string, ...string[]])).max(30) }),
 ]);
-const MANAGER = ['review', 'decide', 'cancel', 'attach_key', 'story', 'due'], ADMIN = ['approve_key', 'slack_post', 'tovabb'];
+const MANAGER = ['again', 'review', 'decide', 'cancel', 'attach_key', 'story', 'due'], ADMIN = ['approve_key', 'slack_post', 'tovabb'];
 
 export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { params }) => {
   const { id } = await params;
@@ -63,6 +65,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, u, { 
       const run = r.letter ? await maybeStartChatRun(u.id).catch(() => null) : null;
       return Response.json({ ok: true, ...r, run: run ? chatRunText(run) : null });
     }
+    case 'again': return Response.json({ ok: true, ...(await reassignTest(id, a, u)) });
     case 'due': await setDue(id, a.dueOn, u); break;
     case 'story': await setStory(id, a.on, u); break;
     case 'cancel': await cancelAssignment(id, u); break;

@@ -58,7 +58,7 @@ describe('Következő lépés', () => {
     const a = await createAssignment({ gameId: gid, testerId: dani.id } as never, dani as never);
     await submit(a.id, true);
     await reviewAssignment(a.id, dani as never, 'retest_required', 'új build kell');
-    expect(await next()).toMatchObject({ key: 'ujrateszt', href: `/teszteles?game=${gid}&retest=${a.id}&tester=${dani.id}` });
+    expect(await next()).toMatchObject({ key: 'ujrateszt', href: `/teszteles/${a.id}#ujra` });
     await q(`UPDATE qa_assignments SET status = 'reviewed' WHERE id = $1`, [a.id]);
     expect(await next()).toMatchObject({ key: 'kritikus', href: `/teszteles/${a.id}` });
   });

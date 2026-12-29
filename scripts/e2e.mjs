@@ -2696,7 +2696,7 @@ try {
     await page.goto(BASE + '/teszteles/' + asg);
     await page.locator('[data-testid=qa-review-ok]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=qa-status]:has-text("Átnézve")', { timeout: 10000 }).catch(() => null);
-    check('Admin/Csapattag átnézi: állapot „Átnézve”, újrateszt kiosztható', await page.isVisible('[data-testid=qa-status]:has-text("Átnézve")') && await page.isVisible('[data-testid=qa-retest-new]'));
+    check('Admin/Csapattag átnézi: állapot „Átnézve”, újrateszt kiosztható', await page.isVisible('[data-testid=qa-status]:has-text("Átnézve")') && await page.isVisible('[data-testid=qa-again]'));
     // teszt nélküli döntési szakasz: csak figyelmeztetés
     const other = (await one(`SELECT id FROM games WHERE id <> $1 AND merged_into IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM qa_reports r WHERE r.game_id = games.id) LIMIT 1`, [ownGame])).id;
     const st = await page.evaluate(async (id) => (await (await fetch(`/api/games/${id}/stage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'szerzodeses_targyalas', ball: '', nextStep: '' }) })).json()), other);
@@ -4329,7 +4329,7 @@ try {
         VALUES ($1, $2, $3, 0,0,0,0,0,0,0, '', 'A menü lassú.', 'Az első pályán a labda beleragad a falba, és a játék lefagy.', '', 'Így nem lehetett játszani vele.', 'Quest 3', 10, '1.0', current_date, true, true) RETURNING 1`, [da.id, dg.id, da.tester_id]);
       const outQ = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
       await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-review]');
-      check('kész teszt: négy gomb, kritikus hibánál a „Továbbvisszük” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 4 && await page.isDisabled('[data-testid=qa-decide-tovabb]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
+      check('kész teszt: három döntés és a „Teszt újra kiosztása” gomb, kritikus hibánál a „Továbbvisszük” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 3 && await page.isVisible('[data-testid=qa-again]') && await page.isDisabled('[data-testid=qa-decide-tovabb]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
       await mid('[data-testid=qa-review]'); await page.locator('[data-testid=qa-review]').screenshot({ path: `${SHOTS}/130-negy-gomb.png` });
       await page.fill('[data-testid=qa-review-text]', 'A menüt ne említsd.');
       await page.locator('[data-testid=qa-decide-javitas]').click(); await page.waitForSelector('[data-testid=qa-decision][data-letter=keszul]', { timeout: 10000 }).catch(() => null);
