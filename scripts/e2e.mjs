@@ -4235,7 +4235,7 @@ try {
       VALUES ($1, 'tovabbi_adat', 'ismeretlen', '{"rate":350.5,"date":"2026-12-21","source":"E2E"}', '["E2E: hiányzik a pénzügyi számítás."]', 'E2E: kérjük a pénzügyi adatokat.', 'e2e', now() + interval '24 hours') RETURNING id`, [th.id]);
     await page.goto(BASE + '/ma');
     await page.waitForSelector('[data-testid=ma-proposals]');
-    check('3. rész: Ma oldal – nyitott döntési javaslat (csak admin), link a levelezésre', /További adat/.test(await page.textContent('[data-testid=ma-proposal]')) && !!(await page.$(`[data-testid=ma-proposal] a[href="/levelek/${th.id}"]`)));
+    check('3. rész: Ma oldal – nyitott döntési javaslat (csak admin), link a levelezésre', /További adat/.test(await page.textContent('[data-testid=ma-proposal]')) && !!(await page.$(`a[data-testid=ma-proposal][href="/levelek/${th.id}"]`)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-proposal]');
     check('3. rész: döntési kártya – javaslat indokkal, 24 órás visszaszámlálás, következő lépés', (await page.getAttribute('[data-testid=ps-proposal]', 'data-proposal')) === 'tovabbi_adat'
@@ -4354,9 +4354,17 @@ try {
       check('Ma: ugyanaz a levelezés nincs még egyszer a „Rád vár” listában', await page.locator(`a[href="/levelek/${th.id}"]`).count() === 1);
       await card.screenshot({ path: `${SHOTS}/141-kesz-teszt-kartya.png` });
       const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
-      await card.locator('[data-testid=ma-test-tovabb]').click(); await page.waitForSelector('[data-testid=ma-test-done]', { timeout: 15000 }).catch(() => null);
+      // Dani 2026-12-29: „hiába kattintok a képre … húzgálni nem tudok” – a kártya koppintható és húzható
+      await card.locator('[data-testid=ma-test-open]').click(); await page.waitForURL(`**/jatekok/${g.id}**`, { timeout: 10000 }).catch(() => null);
+      check('Ma: a kész teszt kártyájára koppintva a játék oldala nyílik', page.url().includes(`/jatekok/${g.id}`), page.url());
+      await page.goto(BASE + '/ma'); await card.waitFor({ timeout: 10000 }).catch(() => null); await card.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+      { const cdpM = await page.context().newCDPSession(page), bx = await card.locator('[data-testid=ma-test-score]').boundingBox(), x0 = 60, y = bx.y + bx.height / 2;
+        await cdpM.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+        for (let i = 1; i <= 12; i++) { await cdpM.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (200 * i) / 12, y }] }); await page.waitForTimeout(12); }
+        await cdpM.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      await page.waitForSelector('[data-testid=ma-test-done]', { timeout: 15000 }).catch(() => null);
       const pr = await one(`SELECT id, kind FROM projects WHERE game_id = $1`, [g.id]);
-      check('„Továbbvisszük”: az Asztalon van, a levelet a Claude írja, semmi nem ment ki', pr?.kind === 'asztalon' && !!(await one(`SELECT 1 FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id])) && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [a.id])).status === 'reviewed'
+      check('Jobbra húzás = „Továbbvisszük”: az Asztalon van, a levelet a Claude írja, semmi nem ment ki', pr?.kind === 'asztalon' && !!(await one(`SELECT 1 FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id])) && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [a.id])).status === 'reviewed'
         && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0 && await page.isVisible('[data-testid=ma-test-desk]'), JSON.stringify(pr));
       await one(`INSERT INTO game_intel (game_id, history, history_at, advice, advice_at) VALUES ($1, $2, now(), $3, now()) RETURNING 1`, [g.id,
         JSON.stringify([{ when: '2025. március', kind: 'megjelenes', text: 'Megjelent Meta Questre.', url: 'https://news.example.com/ritmus', quote: 'Ritmus Major launched on Quest in March 2025' }]),

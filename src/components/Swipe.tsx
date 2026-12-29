@@ -10,13 +10,13 @@ export type SwipeSide = 'right' | 'left';
  * Húzással dönthető kártya (Dani 2026-12-25). Csak érintéssel (gépen a gombok); a függőleges görgetést nem zavarja.
  * right / left: a zöld, ill. szürke sávban látszó felirat; blocked: ezt az irányt nem lehet (már ez a döntés), ott csak rugózik.
  */
-export function Swipe({ right, left, blocked, busy, onSwipe, footer, children }: { right: string; left: string; blocked?: SwipeSide | null; busy?: boolean; onSwipe: (s: SwipeSide) => Promise<unknown> | void; footer?: React.ReactNode; children: React.ReactNode }) {
+export function Swipe({ right, left, blocked, busy, enabled = true, onSwipe, footer, children }: { right: string; left: string; blocked?: SwipeSide | null; busy?: boolean; enabled?: boolean; onSwipe: (s: SwipeSide) => Promise<unknown> | void; footer?: React.ReactNode; children: React.ReactNode }) {
   const [dx, setDx] = useState(0);
   const g = useRef<{ id: number; x: number; y: number; axis: 'x' | 'y' | null; need: number; armed: boolean; dx: number } | null>(null);
   const suppress = useRef(false);
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     suppress.current = false;
-    if (busy || e.pointerType === 'mouse' || !e.isPrimary || e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) { g.current = null; return; }
+    if (!enabled || busy || e.pointerType === 'mouse' || !e.isPrimary || e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) { g.current = null; return; }
     g.current = { id: e.pointerId, x: e.clientX, y: e.clientY, axis: null, need: Math.min(NEED, e.currentTarget.offsetWidth / 3), armed: false, dx: 0 };
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {

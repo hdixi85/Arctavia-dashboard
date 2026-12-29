@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { BriefMore } from '@/components/StatusLine';
+import { Swipe } from '@/components/Swipe';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import type { TestDecision } from '@/lib/test-decisions';
 
@@ -15,6 +16,7 @@ export function TestDecisions({ items, total, admin }: { items: TestDecision[]; 
     <div className="stack" style={{ gap: 8 }} data-testid="ma-test-decisions">
       {done.map((d) => <div key={d.id} className="card small stack" style={{ gap: 6 }} role="status" data-testid="ma-test-done"><div><b>✓ {d.game}</b></div><div>{d.text}</div>
         {d.projectId && <Link className="btn small" href={`/asztalon/${d.projectId}`} data-testid="ma-test-desk">Megnézem az Asztalon ›</Link>}</div>)}
+      {admin && open.length > 0 && <div className="tiny muted" data-testid="ma-test-hint">Koppints a kártyára a részletekért. Húzd jobbra: továbbvisszük, balra: nem folytatjuk – előtte rákérdezek.</div>}
       {open.map((t) => <Card key={t.assignmentId} t={t} admin={admin} onDone={(text, projectId) => setDone([...done, { id: t.assignmentId, text, projectId, game: t.game }])} />)}
       {total > items.length && <Link href="/teszteles#atnezes" className="lnk small">További {total - items.length} játék kész tesztje ›</Link>}
     </div>
@@ -35,17 +37,20 @@ function Card({ t, admin, onDone }: { t: TestDecision; admin: boolean; onDone: (
     onDone([r.data?.text, r.data?.run].filter(Boolean).join(' '), r.data?.projectId ?? null);
     router.refresh();
   };
-  const advance = admin && !t.blocked;
+  const advance = admin && !t.blocked, sheet = `/jatekok/${t.gameId}#megtudtuk`;
+  const advanceIt = () => go('tovabb', `Továbbvisszük: ${t.game}?\n\n• „Kell” döntés\n• felkerül az Asztalra\n• a Claude megírja a levelet a fejlesztőnek${t.missing.length ? `\n\nMég hiányzik: ${t.missing.join('; ')}.` : ''}\n\nA levél csak akkor megy ki, ha elküldöd.`);
+  const reject = () => go('nem_folytatjuk', `Nem folytatjuk: ${t.game}? A döntés „Nem kell” lesz. A levél még nem megy ki.`);
   return (
+    <Swipe right="✓ Továbbvisszük" left="Nem folytatjuk ✕" busy={busy} blocked={advance ? null : 'right'} enabled={admin} onSwipe={(s) => (s === 'right' ? advanceIt() : reject())}>
     <article className="card stack" style={{ gap: 8 }} data-testid="ma-test">
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <Link href={sheet} className="cardlink" data-testid="ma-test-open"><span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <b style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{t.game}</b>
         <span className={`badge ${t.critical ? 'b-bad' : 'b-ok'}`} data-testid="ma-test-score">Tesztpont: {t.score}/100</span>
         {t.critical && <span className="badge b-bad">Kritikus hiba</span>}
         <span className="badge">Publisher Score: {t.ps === null ? 'még nincs' : `${t.ps}/100`}</span>
         {t.newLetter && <span className="badge b-info" data-testid="ma-test-letter">Új levél a fejlesztőtől</span>}
-      </div>
-      {!!(t.media?.videos.length || t.media?.image) && <ThreadVideo m={t.media} />}
+      </span></Link>
+      {!!(t.media?.videos.length || t.media?.image) && <ThreadVideo m={t.media} href={sheet} label={t.game} />}
       {!t.media?.videos.length && <NoVideo />}
       {t.overall && <div className="small" style={{ overflowWrap: 'anywhere' }}><b>{t.testers.join(', ')} szerint:</b> {t.overall.length > 260 ? `${t.overall.slice(0, 260).replace(/\s+\S*$/, '')}…` : t.overall}</div>}
       {t.status && <div className="small" data-testid="ma-test-status"><b>{t.newLetter ? 'Az új levél:' : 'A levelezés:'}</b> {t.status.text}<BriefMore s={t.status} /></div>}
@@ -59,14 +64,14 @@ function Card({ t, admin, onDone }: { t: TestDecision; admin: boolean; onDone: (
       {advance && t.missing.length > 0 && <details className="tiny" data-testid="ma-test-missing"><summary>Ami a döntéshez még hiányzik ({t.missing.length})</summary><ul style={{ margin: '4px 0 0 18px' }}>{t.missing.map((m) => <li key={m}>{m}</li>)}</ul></details>}
       <details className="small"><summary>Megjegyzés a levélhez (nem kötelező)</summary>
         <textarea style={{ minHeight: 60, width: '100%', marginTop: 6 }} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a levélhez" data-testid="ma-test-note" /></details>
-      {advance && <><button className="btn primary" disabled={busy} data-testid="ma-test-tovabb"
-        onClick={() => go('tovabb', `Továbbvisszük: ${t.game}?\n\n• „Kell” döntés\n• felkerül az Asztalra\n• a Claude megírja a levelet a fejlesztőnek${t.missing.length ? `\n\nMég hiányzik: ${t.missing.join('; ')}.` : ''}\n\nA levél csak akkor megy ki, ha elküldöd.`)}>Továbbvisszük</button>
+      {advance && <><button className="btn primary" disabled={busy} data-testid="ma-test-tovabb" onClick={advanceIt}>Továbbvisszük</button>
         <div className="tiny muted">„Kell” döntés, felkerül az Asztalra, és a Claude megírja a levelet{t.newLetter ? ', ami a mostani levelükre is válaszol' : ''}.</div></>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className={`btn ${t.critical ? 'primary' : ''}`} disabled={busy} data-testid="ma-test-javitas" onClick={() => go('javitas', `Javítást kérünk: ${t.game}? A Claude megírja a levelet a hibákkal. A levél még nem megy ki.`)}>Javítást kérünk</button>
-        {admin && <button className="btn" disabled={busy} data-testid="ma-test-nem" onClick={() => go('nem_folytatjuk', `Nem folytatjuk: ${t.game}? A döntés „Nem kell” lesz. A levél még nem megy ki.`)}>Nem folytatjuk</button>}
+        {admin && <button className="btn" disabled={busy} data-testid="ma-test-nem" onClick={reject}>Nem folytatjuk</button>}
       </div>
       {err && <div className="alert bad small" role="alert" data-testid="ma-test-error">{err}</div>}
     </article>
+    </Swipe>
   );
 }
