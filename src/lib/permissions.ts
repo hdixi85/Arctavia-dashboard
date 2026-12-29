@@ -60,6 +60,7 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', 'similar-games': 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
+    ux: 'altalanos',   // használat rögzítése: mindenki a saját lépéseit küldi; a listát és a döntést a végpont csak adminnak engedi
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
     'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi
     'dev-outreach': 'jatekok',     // proaktív fejlesztő-megkeresés – egyelőre csak admin (lásd apiDenied)

@@ -1885,3 +1885,13 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
 - **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
 - Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
+
+## 151. Használhatósági mérés (UX szál, Dani 2026-12-29) – munkaágon
+- Dani (a hibajavító szálon át): „kellene az app moge egy analitika (UX) hogy nezze hogy melyik gomb utan mit nyomtunk …”, a tervre: „Igen, add át a UX szálnak”. Élesítés csak Dani külön engedélyével. Leírás: `docs/HASZNALHATOSAG.md`.
+- **Rögzítés** (`src/lib/ux-recorder.ts` → `POST /api/ux`, migráció 144): alapból KI, admin kapcsolja. Kötegelve megy (20 mp / 40 lépés / oldal elhagyása). Csak a program saját szavai mehetnek át (`src/lib/ux-shared.ts`: oldalminta, gombazonosító, művelet-szólista), és a szerver újra szűr. A felhasználó azonosítója nem kerül a táblába, csak a szerepe.
+- **Elemzés** (`src/lib/ux-analysis.ts`): elakadás-jelek (ismételt gomb, oda-vissza, nem reagáló elem, letiltott gomb, hiba, félbehagyás, „Nem ezt akartam”) és célok (levél, teszt, továbbvitel, elutasítás, visszavonás). A „Mégse” / „Vissza” meggondolás, nem elakadás.
+- **Heti lista** (`uxTick`, worker): hétfő reggel legfeljebb 5 elakadás; a Claude javaslata a `/api/ingest/ux` végponton (pending `uxFindings`); döntés: `/beallitasok/hasznalat`, csak admin. 90 nap után a lépések és a listák is törlődnek.
+- **Gombnevek:** a build végén a `scripts/ux-labels.ts` gyűjti ki a forráskódból (`.next/ux-labels.json`, nincs a repóban).
+- Új oldalnál / mappánál a `SEGMENTS` listát bővítsd (a teszt szól); ha egy cél gombjának `data-testid`-je változik, a `GOALS`-t is.
+- Bekapcsolt rögzítésnél az aloldalak fejlécében a Beállítások ikon helyén a „Nem ezt akartam” áll (négy ikon levágná a címet); a Beállítások az „A” menüből nyílik.
+- Teszt: `tests/ux-analytics.test.ts`, e2e „használhatóság”. Valódi iPhone-on nem kipróbálva.

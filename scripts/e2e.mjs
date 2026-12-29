@@ -5003,6 +5003,45 @@ try {
     check('Tartalmak: a link-mező úgy néz ki, mint a többi (teljes szélesség, 44 px)', await page.evaluate(() => { const i = document.querySelector('input[type=url]'); return !!i && i.offsetHeight >= 44 && i.offsetWidth > 250; }));
   }
 
+  // Használhatósági mérés (Dani 2026-12-29): alapból KI; csak a gombok kerülnek be, beírt szöveg soha; „Nem ezt akartam”; heti lista és döntés
+  {
+    const uc = await rawContext({ storageState: await ctx.storageState(), ...devices['iPhone 13'] }), up = await uc.newPage();
+    up.on('pageerror', (e) => errors.push(`ux: ${e.message}`)); up.on('dialog', (d) => d.dismiss());
+    const evs = async () => (await db.query('SELECT kind, page, elem, result, act FROM ux_events ORDER BY at, n')).rows;
+    const until = async (f) => { for (let i = 0; i < 40; i++) { if (await f()) return true; await up.waitForTimeout(250); } return false; };
+    await up.goto(BASE + '/ma'); await up.waitForTimeout(800);
+    check('használhatóság: alapból nem jegyez fel semmit, a gomb sem látszik', !(await up.isVisible('[data-testid=ux-miss]')) && (await evs()).length === 0);
+    await up.goto(BASE + '/beallitasok'); await up.click('[data-testid=ux-link]'); await up.waitForSelector('[data-testid=ux-empty]');
+    await up.click('[data-testid=ux-toggle]');
+    check('használhatóság: bekapcsolva megjelenik a „Nem ezt akartam” gomb', await up.waitForSelector('[data-testid=ux-miss]', { timeout: 10000 }).then(() => true, () => false));
+    await up.goto(BASE + '/levelek?q=TITKOSKERESO'); await up.waitForSelector('html[data-ux]');
+    await up.locator('.tabbar a[href="/ma"]').tap(); await up.waitForURL('**/ma'); await up.waitForTimeout(600);
+    await up.goto(BASE + '/beallitasok'); await up.waitForSelector('html[data-ux]');
+    await up.fill('#pw-cur', 'TITKOSJELSZO1'); await up.fill('#pw-new', 'TITKOSJELSZO2'); await up.fill('#pw-new2', 'TITKOSJELSZO2');
+    await up.locator('button:has-text("Jelszó módosítása")').tap(); await up.waitForSelector('text=/jelszó/i'); await up.waitForTimeout(1200);
+    await up.locator('[data-testid=ux-miss]').first().tap();
+    check('használhatóság: a „Nem ezt akartam” egy koppintás, visszajelzéssel', await up.waitForSelector('.flash:has-text("nem ezt akartad")', { timeout: 5000 }).then(() => true, () => false));
+    const saved = await until(async () => (await evs()).some((e) => e.kind === 'nemezt') && (await evs()).some((e) => e.elem === 'link:/ma')), all = await evs();
+    check('használhatóság: a linkről az látszik, hova visz; a hibás mentés hibaként kerül be', saved && all.some((e) => e.elem === 'link:/ma' && e.result === 'oldal') && all.some((e) => e.kind === 'gomb' && e.page === '/beallitasok' && e.result === 'hiba'), JSON.stringify(all).slice(0, 600));
+    check('használhatóság: beírt szöveg és keresőszó nem kerül az adatbázisba', !/TITKOS/i.test(JSON.stringify(all)));
+    await up.goto(BASE + '/beallitasok/hasznalat');
+    check('használhatóság: az eset rögtön látszik a listában, olvasható gombnévvel', await up.waitForSelector('[data-testid=ux-live]:has-text("Jelszó módosítása"):has-text("Nem ezt akartam")', { timeout: 8000 }).then(() => true, () => false));
+    check('használhatóság: nincs vízszintes túlcsordulás', await up.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await db.query(`INSERT INTO ux_findings (week_start, key, rank, kind, page, elem, n, kinds, roles, cases, suggestion) VALUES ('2026-12-21', '/ma|ov-ok', 1, 'ismetles', '/ma', 'ov-ok', 2, '{"ismetles":2}', '{tesztelo}', '[]', 'A gomb jelezze rögtön, hogy dolgozik.')`);
+    await up.goto(BASE + '/ma'); await up.click('[data-testid=waiting-ux]'); await up.waitForSelector('[data-testid=ux-suggestion]');
+    await up.click('[data-testid=ux-yes]');
+    check('használhatóság: a javaslatról a Ma oldalról nyíló listában lehet dönteni', await up.waitForSelector('[data-testid=ux-decided]:has-text("Javítsuk")', { timeout: 8000 }).then(() => true, () => false)
+      && (await db.query(`SELECT decision FROM ux_findings`)).rows[0].decision === 'javitsuk');
+    await up.click('[data-testid=ux-undo]'); await up.waitForSelector('[data-testid=ux-yes]');
+    const anonU = await browser.newContext();
+    check('használhatóság: belépés nélkül zárt', (await anonU.request.post(BASE + '/api/ux', { data: {} })).status() === 401 && (await anonU.request.get(BASE + '/api/ingest/ux')).status() === 401 && (await anonU.request.get(BASE + '/beallitasok/hasznalat', { maxRedirects: 0 })).status() === 307);
+    await anonU.close();
+    await up.click('[data-testid=ux-toggle]'); await up.waitForSelector('html:not([data-ux])', { timeout: 10000 }); const cnt = (await evs()).length;
+    await up.goto(BASE + '/levelek'); await up.waitForTimeout(800);
+    check('használhatóság: kikapcsolva nem jegyez fel többet', (await evs()).length === cnt && (await up.request.post(BASE + '/api/ux', { data: { sid: '3f2b8c1e-0000-4000-8000-000000000001', sent: 1, ev: [{}] } })).status() === 202);
+    await db.query('DELETE FROM ux_findings'); await db.query('DELETE FROM ux_events'); await uc.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
