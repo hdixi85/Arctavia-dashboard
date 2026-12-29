@@ -2,7 +2,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { api } from './api';
 import { Note, useAct } from './MarketingPlan';
+import { fileB64 } from './meta-ext';
 import { Toggle } from './Toggle';
 import { CHANNEL_LABEL, CHANNEL_RULES, type Channel } from '@/lib/marketing-plan-shared';
 import { type Agreement, TRUST } from '@/lib/marketing-video-shared';
@@ -104,7 +106,7 @@ export function VideoMode({ gameId, mode, hour }: { gameId: string; mode: 'gomb'
   const save = (m: string, h: number) => act(`/api/marketing/games/${gameId}/video-mode`, 'PUT', { mode: m, hour: h }, 'Mentve.');
   return (
     <div className="card stack" style={{ gap: 6 }} data-testid="vm"><b>Hogyan menjenek ki a videók?</b>
-      {MODES.map(([k, l, d]) => <label key={k} className="row" style={{ gap: 10, alignItems: 'flex-start' }}><input type="radio" name="vm" checked={mode === k} disabled={busy} onChange={() => save(k, hour)} data-testid={`vm-${k}`} /><span className="small"><b>{l}</b><div className="tiny muted">{d}</div></span></label>)}
+      {MODES.map(([k, l, d]) => <label key={k} className="row" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="radio" name="vm" checked={mode === k} disabled={busy} onChange={() => save(k, hour)} data-testid={`vm-${k}`} /><span className="small" style={{ minWidth: 0 }}><b>{l}</b><div className="tiny muted">{d}</div></span></label>)}
       {mode === 'auto' && <div className="field"><label htmlFor="vm-h">Hány órakor?</label><select id="vm-h" value={hour} disabled={busy} onChange={(e) => save(mode, Number(e.target.value))} data-testid="vm-hour">{Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{i}:00</option>)}</select></div>}
       <div className="tiny muted">Mindhárom módban csak olyan videó mehet ki, amelyet te jóváhagytál. Automatikus módban a bekapcsolás után jóváhagyottak.</div>
       <Note msg={msg} id="vm-msg" />
@@ -126,7 +128,8 @@ export function LinkImport() {
   const send = async (source: 'steam' | 'meta', f: File | undefined) => {
     if (!f) return;
     setWait(true); setMsg(null);
-    const r = await fetch(`/api/marketing/links?source=${source}`, { method: 'POST', body: f, headers: { 'content-type': 'application/octet-stream' } }).catch(() => null), j = (await r?.json().catch(() => null)) as { error?: string; matched?: number; other?: number; lower?: number } | null;
+    if (f.size > 3_000_000) { setWait(false); return setMsg({ t: 'bad', m: 'Túl nagy fájl (legfeljebb 3 MB).' }); }
+    const r = await fileB64(f).then((data) => api<{ error?: string; matched?: number; other?: number; lower?: number }>('/api/marketing/links', 'POST', { source, data })).catch(() => null), j = r?.data;
     setWait(false);
     if (!r?.ok || !j) return setMsg({ t: 'bad', m: j?.error ?? 'Nem sikerült beolvasni.' });
     if (j.matched) router.refresh();

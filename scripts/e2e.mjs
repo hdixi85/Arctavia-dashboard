@@ -1552,6 +1552,7 @@ try {
     await page.click('[data-testid=vl] > summary');
     await page.setInputFiles('[data-testid=vl-steam]', { name: 'utm.csv', mimeType: 'text/csv', buffer: Buffer.from('alma,korte\n1,2') });
     await wait('[data-testid=vl-msg]:has-text("alma")');
+    check('Eredmény-fájl: ismeretlen oszlopoknál kiírja, mit látott', (await tx('[data-testid=vl-msg]')).includes('alma'), await tx('[data-testid=vl-msg]'));
     await page.setInputFiles('[data-testid=vl-steam]', { name: 'utm.csv', mimeType: 'text/csv', buffer: Buffer.from(`UTM Source,UTM Content,Total Visits,Wishlists,Purchases\nreddit,${vCode.code},120,14,3`) });
     await wait('[data-testid=vl-msg]:has-text("1 videó")');
     await page.reload(); await page.waitForSelector('[data-testid=vp-links]');
@@ -1565,7 +1566,7 @@ try {
     check('Beállítások: videótár-kapcsolat ellenőrzése, CORS-szöveg a saját címmel, YouTube nincs bekötve', (await page.inputValue('[data-testid=vs-cors]')).includes(BASE) && (await tx('[data-testid=vs-yt]')).includes('Még nincs összekapcsolva') && await noOverflow());
     await page.locator('[data-testid=vs]').screenshot({ path: `${SHOTS}/153-videotar-beallitas.png` });
     const vAnon = await (await browser.newContext()).newPage();
-    check('Videótár: belépés nélkül zárt', (await vAnon.request.get(BASE + '/api/media/' + (await one(`SELECT id FROM media_files`)).id, { maxRedirects: 0 })).status() === 401 && (await vAnon.request.post(BASE + '/api/marketing/links?source=steam', { data: 'x' })).status() === 401);
+    check('Videótár: belépés nélkül zárt', (await vAnon.request.get(BASE + '/api/media/' + (await one(`SELECT id FROM media_files`)).id, { maxRedirects: 0 })).status() === 401 && (await vAnon.request.post(BASE + '/api/marketing/links', { data: { source: 'steam', data: 'eA==' } })).status() === 401);
     await vAnon.context().close();
     await db.query(`DELETE FROM link_results`); await db.query(`DELETE FROM video_publications`); await db.query(`DELETE FROM marketing_assets WHERE video_id IS NOT NULL`); await db.query(`DELETE FROM media_files`); await db.query(`DELETE FROM content_posts WHERE id = $1`, [vPost.id]);
     await page.goto(BASE + `/marketing/${grId}?n=videok`);
