@@ -1,5 +1,5 @@
 import { audit } from '../audit';
-import { q, q1, tx } from '../db';
+import { q, q1 } from '../db';
 import { testerGames, type TesterGame } from '../qa-game';
 import { threadState } from '../qa-thread';
 import { labelOf, QUESTIONS } from '../qa-thread-parse';
@@ -17,6 +17,8 @@ import { getSlackSettings, slackInUse, type SlackSettings } from './settings';
  */
 export type OutboxKind = 'qa_main' | 'qa_thread_intro' | 'qa_status' | 'qa_confirmation' | 'qa_reminder' | 'qa_note_ack' | 'test';
 const THREAD: OutboxKind[] = ['qa_thread_intro', 'qa_confirmation', 'qa_reminder', 'qa_note_ack'];
+/** Csak nyitott feladatnál van értelme (a státuszfrissítés és a visszaigazolás lezárt feladatnál is mehet). */
+const OPEN_ONLY: OutboxKind[] = ['qa_main', 'qa_thread_intro', 'qa_reminder', 'qa_note_ack'];
 const MAX_ATTEMPTS = 5;
 const FALLBACK_URL = () => (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
 
@@ -86,13 +88,28 @@ export async function processOutbox(limit = 10): Promise<{ sent: number; dryRun:
   // elakadt „küldés alatt”: főüzenetnél bizonytalan (lehet, hogy kiment) → ismeretlen; a többi újrapróbálható
   await q(`UPDATE slack_outbox SET status = CASE WHEN kind = 'qa_main' THEN 'unknown' ELSE 'pending' END,
       last_error = 'Megszakadt küldés – az eredmény bizonytalan.' WHERE status = 'sending' AND next_at < now() - interval '10 minutes'`);
-  const rows = await tx(async (c) => (await c.query<Row>(`UPDATE slack_outbox SET status = 'sending', next_at = now()
-      WHERE id IN (SELECT id FROM slack_outbox WHERE status = 'pending' AND next_at <= now() ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED)
-      RETURNING id, kind, assignment_id, attempts`, [limit])).rows);
   const live = s.live && slackConfigured() && !!s.channelId;
-  for (const r of rows) {
-    const a = r.assignment_id ? await loadAssignment(r.assignment_id) : null;
-    const msg = await build(r.kind, a, s).catch(() => null);
+  // egyesével foglalunk le (2026-12-28): ha a folyamat közben leáll, legfeljebb az éppen küldött üzenet bizonytalan, a többi sorban marad
+  for (let n = 0; n < limit; n++) {
+    if (n && (await getSlackSettings()).paused) return { ...out, paused: true };
+    const r = (await q<Row>(`UPDATE slack_outbox SET status = 'sending', next_at = now()
+      WHERE id = (SELECT id FROM slack_outbox WHERE status = 'pending' AND next_at <= now() ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING id, kind, assignment_id, attempts`))[0];
+    if (!r) break;
+    let a: ARow | null, msg: Awaited<ReturnType<typeof build>>;
+    try {
+      a = r.assignment_id ? await loadAssignment(r.assignment_id) : null;
+      if (a && OPEN_ONLY.includes(r.kind) && a.status !== 'assigned' && a.status !== 'in_progress') {
+        await q(`UPDATE slack_outbox SET status = 'skipped', last_error = $2 WHERE id = $1`, [r.id, a.status === 'cancelled' ? 'A tesztfeladatot visszavonták.' : 'A teszt közben elkészült, már nincs mit kiküldeni.']);
+        continue;
+      }
+      msg = await build(r.kind, a, s);
+    } catch (e) {
+      // átmeneti hiba az üzenet összeállításánál (pl. adatbázis): semmi nem ment ki, ezért újrapróbálható – nem veszhet el csendben
+      await q(`UPDATE slack_outbox SET status = $2, attempts = attempts + 1, last_error = $3, next_at = now() + interval '2 minutes' WHERE id = $1`,
+        [r.id, r.attempts + 1 >= MAX_ATTEMPTS ? 'failed' : 'pending', `Nem sikerült összeállítani: ${(e as Error).message}`.slice(0, 300)]);
+      out.failed++; continue;
+    }
     if (!msg) { await q(`UPDATE slack_outbox SET status = 'skipped', last_error = 'Nincs mit küldeni (hiányzó adat).' WHERE id = $1`, [r.id]); continue; }
     const preview = msg.text.slice(0, 2000);
     if (!live) { await q(`UPDATE slack_outbox SET status = 'dry_run', preview = $2, channel = $3 WHERE id = $1`, [r.id, preview, s.channelId]); out.dryRun++; continue; }
