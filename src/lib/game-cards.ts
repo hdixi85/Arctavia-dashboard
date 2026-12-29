@@ -24,6 +24,7 @@ import { publisherLine, type PubCheck } from './release-watch-util';
 import { devOutreachByGame } from './dev-outreach';
 import { suggestedGames } from './qa-auto';
 import { leadChoicesFor, type LeadState } from './lead-choice';
+import { NEEDS_KIND_SQL } from './sent-kinds';
 import { statusForThreads } from './thread-status';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
@@ -49,6 +50,8 @@ export type GameCard = {
   qaSuggested?: boolean;
   /** húzás (Dani 2026-12-28): melyik levelezésről döntünk, és van-e már döntés – csak Admin / Csapattag kártyáján; null: nincs pontozott levelezése, vagy már „Kell” / „Nem kell” */
   lead?: { threadId: string; choice: LeadState | null } | null;
+  /** elutasított játék: kiment-e a levél – nem: még visszavonható úgy, hogy a fejlesztő nem tud róla (Dani 2026-12-29) */
+  letter?: 'nem' | 'igen' | 'nem_tudni' | null;
 };
 
 export type ScoutCard = {
@@ -136,6 +139,9 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   const devOut = await devOutreachByGame(scoutIds);
   const qaSugg = mailView ? await suggestedGames(ids) : new Set<string>();
   const [status, choices] = mailView ? await Promise.all([statusForThreads(threads.map((t) => t.id)), leadChoicesFor(threads.map((t) => t.id))]) : [new Map(), new Map()] as [Awaited<ReturnType<typeof statusForThreads>>, Map<string, LeadState>];
+  const rejected = games.filter((g) => g.rejected).map((g) => g.id);
+  const letters = new Map(mailView && rejected.length ? (await q<{ game_id: string; sent: boolean; unknown: boolean; at: string | null }>(`SELECT t.game_id, bool_or(${REJECT_MAIL}) AS sent, bool_or(${NEEDS_KIND_SQL}) AS unknown,
+      max(m.sent_at) FILTER (WHERE ${REJECT_MAIL}) AS at FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE t.game_id = ANY($1) AND t.hidden_at IS NULL AND m.direction = 'out' GROUP BY t.game_id`, [rejected])).map((r) => [r.game_id, r] as const) : []);
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -166,7 +172,10 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const brief = ts.map((t) => status.get(t.id)).find((x) => x?.written) ?? null;
     const prepared = ts.map((t) => status.get(t.id)?.prepared).find((x) => !!x) ?? null;
     const chosen = ts.find((t) => choices.has(t.id));
-    const leadThread = chosen?.id ?? (!scout && ps?.threadId && decision !== 'kell' && decision !== 'nem_kell' ? ps.threadId : null);
+    const rej = !scout && g.rejected && (!chosen || choices.get(chosen.id)!.choice === 'tovabb') ? letters.get(g.id) ?? { sent: false, unknown: false, at: null } : null;
+    const live = chosen ? choices.get(chosen.id)! : null;
+    const letter = !g.rejected || scout ? null : live?.choice === 'elutasit' ? (live.status === 'elkuldve' ? 'igen' as const : 'nem' as const) : rej!.sent ? 'igen' as const : rej!.unknown ? 'nem_tudni' as const : 'nem' as const;
+    const leadThread = chosen?.id ?? (rej ? ps?.threadId ?? ts[0]?.id ?? null : !scout && ps?.threadId && decision !== 'kell' && decision !== 'nem_kell' ? ps.threadId : null);
     return {
       id: g.id, name: g.name,
       meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
@@ -187,11 +196,17 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
         threads: ts.length, lastAt: latest?.last_message_at ? fmtDate(latest.last_message_at) : null,
       } : null,
       qaSuggested: qaSugg.has(g.id),
-      lead: mailView && leadThread ? { threadId: leadThread, choice: choices.get(leadThread) ?? null } : null,
+      letter: mailView ? letter : null,
+      // húzás nélkül elutasított játék is visszavonható: „Mégis érdekel”
+      lead: mailView && leadThread ? { threadId: leadThread, choice: rej ? { choice: 'elutasit', status: 'elutasitva', undo: false, again: true,
+        text: rej.sent ? `Elutasítva – a levél kiment${rej.at ? ` (${fmtDate(rej.at)})` : ''}` : rej.unknown ? 'Elutasítva – hogy a levél kiment-e, a levelezésben nézd meg' : 'Elutasítva – elutasító levél nem ment ki' } : choices.get(leadThread) ?? null } : null,
     };
   }));
 }
 
+/** Elutasító levelünk: az appból „elutasítás” témával ment, vagy a Claude annak sorolta be. */
+const REJECT_MAIL = `(coalesce(m.sent_kind, '') = 'elutasitas' OR EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id
+  WHERE j.provider_message_id = m.provider_message_id AND coalesce(a.auto_category, d.auto_category) = 'elutasitas'))`;
 const CAME: Record<string, string> = { pitch: 'Minket kerestek', kezi: 'Kézzel vettétek fel', csv: 'CSV-ből', versenytars: 'Versenytárs' };
 const foundAt = (l: { kind: string; url: string }[]) => [...new Set(l.map((x) => (x.kind === 'quest' ? 'Meta Quest' : x.kind === 'steam' ? 'Steam' : SQ_URL.test(x.url) ? 'SideQuest' : '')).filter(Boolean))].map((label) => ({ label }));
 const SQ_URL = /sidequestvr\.com\/app\//i;

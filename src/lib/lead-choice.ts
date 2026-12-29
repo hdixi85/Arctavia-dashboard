@@ -53,7 +53,7 @@ export async function chooseLead(threadId: string, choice: LeadChoice, u: Who, o
        FROM mail_threads t LEFT JOIN mail_messages m ON m.id = t.last_inbound_id WHERE t.id = $1`, [threadId]);
   if (!t || t.hidden || t.internal) throw new ConflictError('NOT_FOUND', 'Nincs ilyen levelezés.');
   const s = await latestScore(threadId);
-  if (!s) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
+  if (!s && choice === 'elutasit') throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
   // 2026-12-28: a már kiment elutasítás után is meg lehet gondolni magunkat (továbbvisszük) – a régi döntés a naplóban marad
   if (choice === 'tovabb') await q(`UPDATE lead_choices SET status = 'visszavonva', result = result || ' (felülbírálva: továbbvisszük)', updated_at = now() WHERE thread_id = $1 AND choice = 'elutasit' AND status = 'elkuldve'`, [threadId]);
   const live = await q1<Row>(`SELECT * FROM lead_choices WHERE thread_id = $1 AND ${LIVE_SQL}`, [threadId]);
@@ -73,11 +73,13 @@ export async function chooseLead(threadId: string, choice: LeadChoice, u: Who, o
   };
 
   if (choice === 'tovabb') {
+    // „Mégis érdekel” egy elutasított játéknál (2026-12-29): a játék állapota se maradjon elutasított, különben az Elutasított listában ragadna
+    await q(`UPDATE games SET stage = 'ertekeles_alatt', stage_by = 'kezi', stage_reason = 'Mégis érdekel.', stage_quote = '', stage_at = now(), updated_at = now() WHERE id = (SELECT game_id FROM mail_threads WHERE id = $1) AND stage = 'elutasitott'`, [threadId]);
     // előbb a jelölés (dupla húzásnál csak az egyik jut tovább), utána a projekt
     const row = upgrade ? live! : await ins({ status: 'kesz', project_id: t.project_id, project_created: false });
     if (t.project_id || !o.desk) return toState(row);
     try {
-      const name = ((s as { gameName?: string }).gameName || t.topic || t.subject).trim().slice(0, 200);
+      const name = ((s as { gameName?: string } | null)?.gameName || t.topic || t.subject).trim().slice(0, 200);
       const domain = (t.from_addr ?? '').split('@')[1]?.toLowerCase() ?? '';
       const id = await createProject('asztalon', { name, partner: (t.from_name ?? '').slice(0, 200), keywords: [name], partner_domains: domain && !isFreeMailDomain(domain) ? [domain] : [], ball: t.open ? 'nalunk' : 'naluk' }, u.id, { fromThreadId: threadId });
       return toState((await q1<Row>(`UPDATE lead_choices SET project_id = $2, project_created = true, updated_at = now() WHERE id = $1 RETURNING *`, [row.id, id]))!);

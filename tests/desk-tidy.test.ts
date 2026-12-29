@@ -5,6 +5,7 @@ import { deskNext, deskTidyView, tidyDesk, untidy } from '@/lib/desk-tidy';
 import { gameCards } from '@/lib/game-cards';
 import { listGames } from '@/lib/games';
 import { madeForText } from '@/lib/made-for';
+import { chooseLead } from '@/lib/lead-choice';
 import { createAssignment } from '@/lib/qa';
 import { testerGames } from '@/lib/qa-game';
 import { mainMessage } from '@/lib/slack/messages';
@@ -71,6 +72,33 @@ describe('egy játék egyszerre egy helyen van', () => {
     const cards = await gameCards(await listGames({ stage: 'aktiv', limit: 300 }), true);
     expect(cards.find((c) => c.id === f)!.came).toBe('Mi kerestük: Meta Quest');
     expect((await gameCards(await listGames({ id: game }), true))[0].came).toBe('Minket kerestek');
+  });
+});
+
+describe('elutasított játékok egy helyen (Dani 2026-12-29)', () => {
+  const card = async () => (await gameCards(await listGames({ stage: 'elutasitott', limit: 300 }), true)).find((c) => c.id === game);
+  it('a ki nem ment levél visszavonható; a kiment is visszahozható; levél egyikből sem megy', async () => {
+    await q(`UPDATE publisher_scores SET prescreen = 'adat_kell' WHERE thread_id = $1`, [th]);
+    await q(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'nem_kell', 'Nem illik.', 'OK')`, [th]);
+    await q(`DELETE FROM mail_messages WHERE thread_id = $1 AND direction = 'out'`, [th]);
+    expect(await card()).toMatchObject({ letter: 'nem', lead: { threadId: th, choice: { again: true, undo: false, text: 'Elutasítva – elutasító levél nem ment ki' } } });
+    await q(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, subject, body_text, sent_at) VALUES ($1, 'teszt-ki', 'out', 'info@arctavia.games', 'Re', 'Not a fit.', now())`, [th]);
+    expect((await card())!.letter).toBe('nem_tudni');
+    await q(`UPDATE mail_messages SET sent_kind = 'elutasitas' WHERE provider_message_id = 'teszt-ki'`);
+    expect((await card())!.letter).toBe('igen');
+    await q(`UPDATE games SET stage = 'elutasitott' WHERE id = $1`, [game]);
+    const n = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM send_jobs`))!.n;
+    await chooseLead(th, 'tovabb', dani);
+    expect([await where(game), (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM send_jobs`))!.n]).toEqual([['aktiv'], n]);
+  });
+  it('a „Nem érdekel” jelölésű talált játék is itt van; pont nélküli elutasított is visszahozható', async () => {
+    const f = await mkGame('Nem Kellett Talált', { origin: 'scout', stage: 'felderitve' });
+    await q(`UPDATE games SET platform_group = 'vr', platforms = '{Quest}', scout_decision = 'nem_erdekel' WHERE id = $1`, [f]);
+    expect(await where(f)).toEqual(['elutasitott']);
+    await q(`DELETE FROM publisher_scores WHERE thread_id = $1`, [th]); await q(`UPDATE games SET stage = 'elutasitott' WHERE id = $1`, [game]);
+    expect((await card())!.lead).toMatchObject({ threadId: th });
+    await chooseLead(th, 'tovabb', dani);
+    expect(await where(game)).toEqual(['aktiv']);
   });
 });
 

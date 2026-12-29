@@ -4987,6 +4987,15 @@ try {
     await page.goto(BASE + '/jatekok'); await page.waitForSelector('[data-testid=games]');
     check('„Érdekel” után a Játékok között van, projekt nélkül', await has('E2E Rend Alfa') === 1 && !(await one(`SELECT project_id FROM mail_threads WHERE id = $1`, [a.t])).project_id);
     await page.goto(BASE + '/jatekok?nezet=uj'); await page.waitForSelector('[data-testid=games]'); await shot('rend-mi-kerestuk');
+    // elutasított játékok: külön fül, elöl, ahol a levél még nem ment ki; visszahozható
+    await db.query(`INSERT INTO publisher_decisions (thread_id, decision, reason, gate_status) VALUES ($1, 'nem_kell', 'E2E', 'OK')`, [b.t]);
+    await page.goto(BASE + '/jatekok'); await page.click('[data-testid=tab-elutasitott]'); await page.waitForURL(/s=elutasitott/);
+    const rejB = page.locator('[data-testid=rej-nem] [data-testid=lead-done]:has-text("E2E Rend Beta")'); await rejB.waitFor({ timeout: 10000 }).catch(() => null);
+    check('Játékok → „Elutasított” fül: elöl, ahol a levél még nem ment ki, „Mégis érdekel” gombbal', await rejB.count() === 1 && /nem ment ki/.test((await rejB.textContent()) ?? '') && await rejB.locator('[data-testid=lead-again]').isVisible() && await noOverflow());
+    await shot('rend-elutasitott');
+    await rejB.locator('[data-testid=lead-again]').click(); await page.waitForSelector('[data-testid=lead-done].right:has-text("E2E Rend Beta")', { timeout: 10000 }).catch(() => null);
+    await page.goto(BASE + '/jatekok'); await page.waitForSelector('[data-testid=games]');
+    check('„Mégis érdekel” után újra a Játékok között van', await has('E2E Rend Beta') === 1);
     // az Asztal rendezése
     const p = (await one(`INSERT INTO projects (name, partner, kind, status, auto_created) VALUES ('E2E Rend Gamma', 'Kitalált Stúdió', 'asztalon', 'aktiv', true) RETURNING id`)).id;
     await page.goto(BASE + '/asztalon'); await page.waitForSelector('[data-testid=desk-tidy]', { timeout: 10000 }).catch(() => null);

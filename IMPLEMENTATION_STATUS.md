@@ -1887,6 +1887,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
   Az első szűrésen átment, levélben jött játék húzás nélkül a Játékok közé kerül. Az önálló válaszok nem várnak a húzásra.
 - **Játékok:** „Minket kerestek” / „Mi kerestük” szűrő (`honnan`); az „Érdekel” jelölésű talált játék is itt van.
+- **Elutasított** (Dani: „az elutasitott jatekok hol vannak?”): külön fül a Játékok alatt (`/jatekok?s=elutasitott`), a „Nem érdekel” találtakkal együtt; elöl, ahol az elutasító levél még nem ment ki; „Visszavonás” / „Mégis érdekel” (levél nem megy, `letter` a `game-cards.ts`-ben).
 - **Asztal:** magától semmi nem kerül rá (`linkToSameName` a `tracking.ts`-ben; korábban minden érdeklődőnek tűnő levelünkből projekt lett). Csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb és a kézi felvétel teszi (`chooseLead(…, { desk: true })`).
   „Rendezzük az Asztalt?” (csak admin; `src/lib/desk-tidy.ts`, `POST /api/desk/tidy`): az app által régebben odatett, el nem döntött játékok listája; csak gombnyomásra kerülnek le, visszatehetők. A kártyákon a következő lépés (`deskNext`).
 - Az „Új témák” fül megszűnt; ami nem játék: „Javaslat levélből” a Futó oldal alján.

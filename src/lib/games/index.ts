@@ -473,7 +473,7 @@ export async function rejectMerge(id: string, userId: string) {
 // ---------------------------------------------------------------------------------------------
 // Lekérdezések a felülethez
 // ---------------------------------------------------------------------------------------------
-export type GameListItem = GameRow & { /** mi kerestük (különben minket kerestek, vagy kézzel vettük fel) */ found?: boolean; score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
+export type GameListItem = GameRow & { /** mi kerestük (különben minket kerestek, vagy kézzel vettük fel) */ found?: boolean; /** elutasítottuk (levélben jött játék) */ rejected?: boolean; score: number | null; coverage: number | null; confidence: string | null; verdict: string | null; steam_reviews: number | null;
   steam_pct: string | null; threads: number; header_image: string | null;
   /** a játék levelezései közül a legjobb legutóbbi Publisher Score (Dani 2026-12-16: a régi pontszám helyett ez látszik) */
   ps_min: string | null; ps_max: string | null; ps_prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; ps_trust: number | null; ps_thread: string | null };
@@ -522,6 +522,8 @@ const LATER_NO = `EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON 
 const NO_SQL = `EXISTS (SELECT 1 FROM (SELECT pd.decision, pd.created_at FROM publisher_decisions pd JOIN mail_threads nt ON nt.id = pd.thread_id WHERE nt.game_id = g.id AND nt.hidden_at IS NULL ORDER BY pd.created_at DESC LIMIT 1) z
   WHERE z.decision = 'nem_kell' AND NOT EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id WHERE lt.game_id = g.id AND lc.choice = 'tovabb' AND lc.status = 'kesz' AND lc.created_at > z.created_at))`;
 export const REJECTED_SQL = `(g.stage = 'elutasitott' OR ${leadSql('elutasit')} OR ${LATER_NO} OR ${NO_SQL})`;
+/** Az „Elutasított” lista (Dani 2026-12-29: „az elutasított játékok hol vannak?”): a levélben jöttek és a „Nem érdekel” jelölésű találtak egy helyen. */
+export const REJECTED_LIST_SQL = `(${REJECTED_SQL} OR (${scoutWhere('nem_erdekel')}))`;
 /**
  * A játék útja (Dani 2026-12-29: Kereső → húzás → Játékok → teszt → Projektek) – egy játék egyszerre egy helyen van:
  *  - Kereső / „Minket kerestek” (INCOMING_SQL): levélben jött, és még nem dőlt el, érdekel-e;
@@ -549,7 +551,7 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   if (f.stage === 'aktiv') where.push(f.q?.trim() ? `(${RUNNING_STAGE} OR ${ACTIVE_SQL})` : ACTIVE_SQL);
   else if (f.stage === 'bejovo') where.push(f.q?.trim() ? RUNNING_STAGE : INCOMING_SQL);
   else if (f.stage === 'tovabbvitt') where.push(IN_PROJECT_SQL);
-  else if (f.stage === 'elutasitott') where.push(REJECTED_SQL);
+  else if (f.stage === 'elutasitott') where.push(REJECTED_LIST_SQL);
   else if (f.stage) add(`g.stage = $?`, f.stage);
   if (f.who) where.push(f.who === 'mi' ? FOUND_SQL : `NOT ${FOUND_SQL} AND g.origin = 'pitch'`);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
@@ -566,7 +568,7 @@ export async function listGames(f: { id?: string; platform?: string; stage?: str
   p.push(Math.min(f.limit ?? 60, 300));
   return q<GameListItem>(`SELECT g.*, s.score, s.coverage, s.confidence, s.verdict, m.reviews_total AS steam_reviews, m.positive_pct AS steam_pct,
       ps.score_min AS ps_min, ps.score_max AS ps_max, ps.prescreen AS ps_prescreen, ps.trust AS ps_trust, ps.thread_id AS ps_thread,
-      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads, ${FOUND_SQL} AS found,
+      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads, ${FOUND_SQL} AS found, ${REJECTED_SQL} AS rejected,
       (SELECT (e.data->'images'->>'header') FROM game_evaluations e JOIN mail_threads t ON t.id = e.thread_id WHERE t.game_id = g.id ORDER BY e.updated_at DESC LIMIT 1) AS header_image
     FROM games g LEFT JOIN game_scores s ON s.game_id = g.id
     LEFT JOIN LATERAL (SELECT reviews_total, positive_pct FROM game_metrics WHERE game_id = g.id AND store = 'steam' ORDER BY day DESC LIMIT 1) m ON true

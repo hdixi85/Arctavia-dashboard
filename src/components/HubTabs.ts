@@ -27,8 +27,8 @@ export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'tes
 export const projectSubs = (a: 'futo' | 'asztalon', c: { futo?: number; asztalon?: number } = {}) => row(a, [
   ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['futo', '/projektek', n('Futó', c.futo)],
 ]);
-export const gameSubs = (u: Who, a: 'osszes' | 'megjelenes' | 'figyelo') => row(a, [
-  ['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],
+export const gameSubs = (u: Who, a: 'osszes' | 'elutasitott' | 'megjelenes' | 'figyelo', c: { elutasitott?: number } = {}) => row(a, [
+  ['osszes', '/jatekok', 'Folyamatban'], ['elutasitott', '/jatekok?s=elutasitott', n('Elutasított', c.elutasitott)], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],
   canSendMail(u) && ['figyelo', '/jatekok/figyelo', 'Játékfigyelő'],
 ]);
 export const scoutSubs = (u: Who, a: 'bejovo' | 'talalatok' | 'fejlesztok', c: { bejovo?: number; talalatok?: number; varo?: number } = {}) => row(a, [
