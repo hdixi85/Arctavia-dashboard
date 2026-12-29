@@ -32,7 +32,7 @@ export function IntelImages({ v }: { v: GameIntelView }) {
             // eslint-disable-next-line @next/next/no-img-element
             : <a href={mailFile(i.messageId, i.idx)} target="_blank" rel="noreferrer"><img src={mailFile(i.messageId, i.idx)} alt={i.reading} loading="lazy" style={{ maxWidth: '100%', maxHeight: 320, borderRadius: 10, display: 'block' }} /></a>}
           <div>{i.reading}</div>
-          <div className="tiny muted">Levélben kaptuk, {day(i.at)}. A Claude olvasta le, nézd meg a képet is.</div>
+          <div className="tiny muted">Levélben kaptuk ({day(i.at)}). A Claude olvasta le, nézd meg a képet is.</div>
         </div>
       ))}
     </div>
@@ -53,7 +53,7 @@ export function IntelHistory({ v }: { v: GameIntelView }) {
             <div className="tiny muted">„{h.quote}” <a href={h.url} target="_blank" rel="noreferrer">{host(h.url)} ›</a></div>
           </div>
         ))}
-        {v.history.length > 0 && <div className="tiny muted">A Claude kereste a neten, az app a forrásoldalon ellenőrizte. Utoljára: {day(v.historyAt)}.</div>}
+        {v.history.length > 0 && <div className="tiny muted">A Claude kereste a neten, az app a forrásoldalon ellenőrizte. Utoljára: {day(v.historyAt)}</div>}
       </div>
     </div>
   );
