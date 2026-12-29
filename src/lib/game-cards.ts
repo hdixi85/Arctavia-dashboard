@@ -1,10 +1,11 @@
 import { releaseState, type ReleaseState } from './release-state';
+import { PROJ_TITLE, type ScoutRank } from './scout-order';
 import { q } from './db';
 import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
 import { withVimeo } from './vimeo';
 import { psBriefsForGames, type GamePsBrief } from './publisher-score';
 import { scoutScreen, type ScoutScreen } from './scout-filter';
-import { needsProof, PROOF_TEXT, shownScore, stageText, type StageBrief } from './ps-subs';
+import { expectedScore, needsProof, PROOF_TEXT, shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
 import { budapestDay, fmtDate } from './time';
 import { metaStatusLine, type MetaCheck } from './market/meta-page';
@@ -52,7 +53,8 @@ export type GameCard = {
 
 export type ScoutCard = {
   /** „szerzett / 60” (a hiányzó részpont 0); null = még nincs pont */
-  points: ScoutPoints | null; /** az első szűrés eredménye szövegesen (scout-filter.ts) */ screen: ScoutScreen; potentialText: string;
+  points: ScoutPoints | null; /** az első szűrés eredménye szövegesen (scout-filter.ts) */ screen: ScoutScreen;
+  /** a szűrőn átment játék sorrendje és fő száma (várható Publisher Score; known: a most megszerezhető pontok hány százalékáról van adat); null = még nem ment át */ rank: ScoutRank | null; potentialText: string;
   devType: DevType; devName: string; devLine: string; publisher: string;
   typeEvidence: ScoutFact | null; website: ScoutFact | null; prevGames: ScoutFact[]; publishers: ScoutFact[]; facts: ScoutFact[];
   contact: { email: string | null; url: string } | null; researched: boolean;
@@ -172,9 +174,9 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
       nextStep: g.next_step, hasDemo: g.has_demo,
       steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
-      // felderített Quest-játéknál a kép sarkában a Projekt-pont (100; projektkereső), nem a levelezéses játékok várható Publisher Score-ja
-      score: scout ? scout.project.total : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: 100, noImage: scout ? 'nincs kép' : undefined,
-      scoreTitle: scout ? 'Projekt-pont (projektkereső): csak mért és nyilvános adatból, a hiányzó adat 0' : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
+      // talált játéknál a kép sarkában: a szűrőn átment játéknál a várható Publisher Score (ez adja a sorrendet is), amíg nem ment át, a Projekt-pont
+      score: scout && !scout.rank ? scout.project.total : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: 100, noImage: scout ? 'nincs kép' : undefined,
+      scoreTitle: scout && !scout.rank ? PROJ_TITLE : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
       image, videos, mainStore: main,
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
       scout,
@@ -220,8 +222,10 @@ function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, lin
   const pl = publisherLine(pc);
   const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
+  const screen = scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), st = ps?.stage;
   return {
-    points: ps?.scout ?? null, screen: scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), potentialText: p?.potential ?? '',
+    points: ps?.scout ?? null, screen,
+    rank: ps && st && st.available > 0 && screen.state === 'atment' ? { expected: expectedScore(ps.scoreMin, ps.scoreMax), shown: shownScore(ps.scoreMin, ps.scoreMax), known: Math.round((1 - (st.stageMax - st.stageMin) / st.available) * 100) } : null, potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,
