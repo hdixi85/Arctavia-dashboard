@@ -1900,7 +1900,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
 - Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
 
-## 151. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
+## 152. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
 
 - Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
 - Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
