@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { apiDenied } from '@/lib/permissions';
-import { decideUx, ingestUx, recordUx, setUxEnabled, uxEnabled, uxFindingsOpen, uxForChat, uxPage, UxSuggestionsIn, uxTick, uxTodo } from '@/lib/ux';
+import { decideUx, ingestUx, recordUx, setUxDaily, setUxEnabled, uxEnabled, uxFindingsOpen, uxForChat, uxPage, UxSuggestionsIn, uxTick, uxTodo } from '@/lib/ux';
 import { GOALS, goalStats, goalTries, rank, stucksOf, type UxRow } from '@/lib/ux-analysis';
 import { elemText, setLabels } from '@/lib/ux-labels';
 import { actOf } from '@/lib/ux-recorder';
@@ -156,8 +156,9 @@ describe('adatbázis', () => {
     await q(`DELETE FROM ux_events`);
   });
 
-  it('hetente egyszer készül a lista; a Claude javasol, Dani dönt; 90 nap után minden törlődik', async () => {
-    const put = async (rows: UxRow[]) => { for (const r of rows) await q(`INSERT INTO ux_events (sid, n, at, role, kind, page, pn, elem, result, act) VALUES ($1,$2,$3,'tesztelo',$4,$5,$6,$7,$8,$9)`, [r.sid, r.n, r.at, r.kind, r.page, r.pn, r.elem, r.result, r.act]); };
+  const put = async (rows: UxRow[]) => { for (const r of rows) await q(`INSERT INTO ux_events (sid, n, at, role, kind, page, pn, elem, result, act) VALUES ($1,$2,$3,'tesztelo',$4,$5,$6,$7,$8,$9)`, [r.sid, r.n, r.at, r.kind, r.page, r.pn, r.elem, r.result, r.act]); };
+  it('heti módban hetente egyszer készül a lista; a Claude javasol, Dani dönt; 90 nap után minden törlődik', async () => {
+    await setUxDaily(false, dani);
     await put([tap('mentes', 'hiba', { page: '/teszteles/:x' }), tap('masik', 'valtozas'), ev('nemezt')]);
     const monday = new Date('2026-12-28T05:30:00Z'); expect((await uxTick(monday)).found).toBeNull();      // hétfő 6:30: még korán
     expect((await uxTick(NOW)).found).toBe(2); expect((await uxTick(NOW)).found).toBeNull();
@@ -172,10 +173,37 @@ describe('adatbázis', () => {
     expect((await ingestUx({ items: [{ id: c.items[0].id!, suggestion: 'Már eldöntött tételt nem ír át.' }] })).saved).toBe(0);
     // ugyanaz a hiba a következő héten: az elvetett nem jön vissza
     clock = NOW.getTime() - 3600_000; await put([tap('mentes', 'hiba', { page: '/teszteles/:x' })]);
-    const p = await uxPage(NOW); expect(p.current).toEqual([]); expect(p.weeks[0].items).toHaveLength(2);
+    const p = await uxPage(NOW); expect(p.current).toEqual([]); expect(p.last!.items).toHaveLength(2);
     expect((await uxTick(new Date('2026-12-30T12:00:00Z'))).deleted).toBe(0);
     await q(`UPDATE ux_findings SET created_at = '2026-12-28T07:00:00Z'`);
     const later = await uxTick(new Date('2027-04-01T12:00:00Z')); expect(later.deleted).toBe(6);
     expect((await q1<{ n: number }>(`SELECT ((SELECT count(*) FROM ux_events) + (SELECT count(*) FROM ux_findings))::int AS n`))!.n).toBe(0);
+  });
+
+  it('napi lista (alapból): reggel 7 után az előző napról, egyszer; a nyitott tétel nem vész el, az ismétlődő nem duplázódik; hetire váltva nem jön újra', async () => {
+    await q(`DELETE FROM app_settings WHERE key IN ('ux.daily', 'ux.week', 'ux.day')`);
+    await expect(setUxDaily(false, { id: dani.id, role: 'csapattag' })).rejects.toThrow('Admin');
+    const day = async (d: string, rows: () => UxRow[]) => { clock = new Date(`${d}T09:00:00Z`).getTime(); await put(rows()); };
+    const T = (s: string) => new Date(`2026-12-${s}:00Z`), page = '/teszteles/:x', sug = async () => { for (const x of (await uxForChat()).items) await ingestUx({ items: [{ id: x.id!, suggestion: `Javaslat ehhez: ${x.title}, jobban látszódjon.` }] }); };
+    await day('2026-12-29', () => [tap('mentes', 'hiba', { page }), tap('masik', 'hiba', { page })]);
+    await day('2026-12-30', () => [tap('mentes', 'hiba', { page })]);   // aznapi: a másnapi listába való
+    expect((await uxTick(T('30T05:30'))).found).toBeNull();             // 6:30: még korán
+    expect((await uxTick(T('30T06:05'))).found).toBe(2); expect((await uxTick(T('30T09:00'))).found).toBeNull();
+    expect((await uxPage(T('30T09:00'))).last).toMatchObject({ week: '2026-12-29', days: 1 });
+    await sug(); expect(await uxTodo()).toBe(2);
+    expect((await uxTick(T('31T06:05'))).found).toBe(1);
+    expect(await uxFindingsOpen()).toBe(1); expect(await uxTodo()).toBe(1);   // a „mentes” frissebb tétele vár javaslatra, a „masik” nem veszett el
+    let p = await uxPage(T('31T09:00')); expect(p.daily).toBe(true);
+    expect([p.last!.items.map((x) => x.title), p.earlier.map((x) => x.title), p.older.map((x) => x.items.map((y) => y.title))]).toEqual([['Mentés'], ['masik'], [['Mentés']]]);
+    // „Javítsuk” után másnap nem kérdezi újra; elakadás nélküli napról nincs új lista
+    await sug(); await decideUx(p.last!.items[0].id!, 'javitsuk', dani); await q(`UPDATE ux_findings SET decided_at = '2026-12-31T10:00:00Z' WHERE decision IS NOT NULL`);
+    await day('2026-12-31', () => [tap('mentes', 'hiba', { page })]);
+    expect((await uxTick(new Date('2027-01-01T06:05:00Z'))).found).toBe(0); expect(await uxTodo()).toBe(1);
+    p = await uxPage(new Date('2027-01-01T09:00:00Z')); expect(p.last!.week).toBe('2026-12-30');
+    // hetire váltva a már naponta látott hét nem jön újra; a következő hétfőn igen, és az azonos kezdőnapú napi listával sem ütközik
+    await setUxDaily(false, dani); expect((await uxTick(new Date('2027-01-01T10:00:00Z'))).found).toBeNull();
+    await q(`UPDATE ux_findings SET week_start = '2026-12-28' WHERE key LIKE '%masik'`);
+    expect((await uxTick(new Date('2027-01-04T06:05:00Z'))).found).toBe(2);
+    p = await uxPage(new Date('2027-01-04T09:00:00Z')); expect(p.last).toMatchObject({ week: '2026-12-28', days: 7 }); expect(p.last!.items).toHaveLength(2); expect(p.earlier).toEqual([]);
   });
 });

@@ -5218,6 +5218,13 @@ try {
     check('használhatóság: az eset rögtön látszik a listában, olvasható gombnévvel', await up.waitForSelector('[data-testid=ux-live]:has-text("Jelszó módosítása"):has-text("Nem ezt akartam")', { timeout: 8000 }).then(() => true, () => false));
     check('használhatóság: nincs vízszintes túlcsordulás', await up.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await db.query(`INSERT INTO ux_findings (week_start, key, rank, kind, page, elem, n, kinds, roles, cases, suggestion) VALUES ('2026-12-21', '/ma|ov-ok', 1, 'ismetles', '/ma', 'ov-ok', 2, '{"ismetles":2}', '{tesztelo}', '[]', 'A gomb jelezze rögtön, hogy dolgozik.')`);
+    await db.query(`INSERT INTO ux_findings (week_start, days, key, rank, kind, page, elem, n, kinds, roles, cases, suggestion) VALUES ('2026-12-26', 1, '/ma|quick-send', 1, 'ismetles', '/ma', 'quick-send', 1, '{"ismetles":1}', '{tesztelo}', '[]', 'Korábbi, még nyitott javaslat.')`);
+    await up.goto(BASE + '/beallitasok/hasznalat');
+    check('használhatóság: napi lista az alap, és a korábbról nyitva maradt tétel is látszik', (await up.getAttribute('[data-testid=ux-daily]', 'aria-checked')) === 'true' && await up.isVisible('[data-testid=ux-earlier]:has-text("Korábbi, még nyitott")'));
+    await up.locator('[data-testid=ux-earlier]').scrollIntoViewIfNeeded(); await up.screenshot({ path: `${SHOTS}/ux-napi-lista.png` });
+    await up.click('[data-testid=ux-daily]');
+    check('használhatóság: a lista hetire állítható', await until(async () => (await db.query(`SELECT value FROM app_settings WHERE key = 'ux.daily'`)).rows[0]?.value?.enabled === false));
+    await db.query(`DELETE FROM ux_findings WHERE key = '/ma|quick-send'`); await db.query(`DELETE FROM app_settings WHERE key = 'ux.daily'`);
     await up.goto(BASE + '/ma'); await up.click('[data-testid=waiting-ux]'); await up.waitForSelector('[data-testid=ux-suggestion]');
     await up.click('[data-testid=ux-yes]');
     check('használhatóság: a javaslatról a Ma oldalról nyíló listában lehet dönteni', await up.waitForSelector('[data-testid=ux-decided]:has-text("Javítsuk")', { timeout: 8000 }).then(() => true, () => false)
