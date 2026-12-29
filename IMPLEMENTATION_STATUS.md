@@ -1833,3 +1833,14 @@ Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorr
 ## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – kész a munkaágon (2026-12-28)
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
+
+## 144. Kész teszt egy kártyán, „Továbbvisszük”, „Amit eddig megtudtunk” (képekkel), előélet, tanács – munkaágon (2026-12-29)
+
+Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk oket valamint az uj levelenek a tartalma is sok informaciot hordoz de nem tudom hova tesszuk/mentodik”; a tervre: „Epitsd meg de pl vannak benne kepek a jatekrol abban eladasok hasznalok stb... a jatek historya utan is utana kene nezni foleg ha megjelent mar es valami tanacs esetleg melle ha mar az asztalra kerul”.
+- **Ma-kártya** (`src/lib/test-decisions.ts`, `ma/TestDecisions.tsx`): játékonként videó, pontok, a tesztelő véleménye, az új levél lényege, és a döntés gombjai. Ugyanaz a levelezés a „Rád vár” listában nem jelenik meg még egyszer.
+- **„Továbbvisszük”** (`advanceAfterTest`, csak admin; a teszt oldalán is): teszt lezárva, „Kell” rögzítve (a hiányzó elemek az indokban), Asztalon-projekt, és egy levélkérés a Claude-nak, amely a megválaszolatlan levélre is válaszol. Levél magától nem megy ki. Kritikus hibánál nem lehet.
+- **Levelek kiolvasása** (`src/lib/game-intel.ts`, `/api/ingest/game-intel`, migráció 138): adatok az adatlapra szó szerinti idézettel, egyező számmal. Képek és PDF-ek (`src/lib/mail-files.ts`): a postafiókból kérésre, nem tároljuk; a képről leolvasott adat külön jelölést kap, és a kép megnyitható mellette, mert az app nem tudja ellenőrizni. Friss levél mindig sorra kerül, régiekből naponta legfeljebb 15.
+- **Több játék egy levélben** (`thread_games`): a kínált további játék külön adatlapot kap, a buildje a saját nevén kerül a tesztek sorába. Az elutasítása a levelezés fő játékát nem érinti.
+- **Előélet:** átment, letesztelt vagy Asztalon lévő játéknál a Claude keres a neten; csak a forrásoldalon ellenőrzött idézet kerül be; 60 naponta újra, naponta legfeljebb 6.
+- **Tanács:** csak Asztalon lévő játéknál, az összegyűjtött adatokból; ismeretlen számot az app visszadob; új levél vagy teszt után frissül. Saját eladási és pénzügyi adatot nem kap meg.
+- Csak Admin / Csapattag látja. Tesztek: `tests/game-intel.test.ts`, e2e.

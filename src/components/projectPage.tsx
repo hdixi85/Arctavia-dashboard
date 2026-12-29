@@ -8,6 +8,9 @@ import { hasArea } from '@/lib/permissions';
 import { listAnalyses } from '@/lib/market';
 import { evaluationForProject } from '@/lib/evaluation';
 import { psBriefForProject } from '@/lib/publisher-score';
+import Link from 'next/link';
+import { AdviceCard } from '@/components/GameIntel';
+import { gameOfProject, intelFor } from '@/lib/game-intel';
 import { ownLaunchCurve } from '@/lib/launch-curve';
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -35,9 +38,14 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
       curve: user.role === 'admin' ? await ownLaunchCurve() : ('rejtett' as const),
     };
   }
+  // tanács + adatok az Asztalon (Dani 2026-12-29) – levelekből készül, ezért csak Admin / Csapattag
+  const gameId = tab === 'asztalon' && mail && canSendMail(user) ? await gameOfProject(id) : null;
+  const intel = gameId ? await intelFor(gameId) : null;
   return (
     <>
       <TopBar title={d.project.name} back={back} />
+      {intel && <div style={{ marginBottom: 12 }}><AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />
+        <Link className="lnk small" href={`/jatekok/${gameId}#megtudtuk`} data-testid="project-game-intel">Amit eddig megtudtunk a játékról ›</Link></div>}
       <ProjectView key={`${d.project.updated_at}-${d.finance?.version ?? 0}`} data={JSON.parse(JSON.stringify({ ...d, suggestions, analyses, evaluation, ps }))} finance={finance && JSON.parse(JSON.stringify(finance))} />
     </>
   );
