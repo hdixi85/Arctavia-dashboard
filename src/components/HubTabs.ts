@@ -23,8 +23,9 @@ export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'tes
   hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
   hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
 ]);
-export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; /** null: nincs joga a levelekhez */ temak?: number | null } = {}) => row(a, [
-  ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], c.temak !== null && ['temak', '/projektek?f=temak', n('Új témák', c.temak)],
+// Dani 2026-12-29: az „Új témák” fül megszűnt – a játék a Játékok fülön van, a többi „Javaslat levélből” néven a Futó oldal alján
+export const projectSubs = (a: 'futo' | 'asztalon', c: { futo?: number; asztalon?: number } = {}) => row(a, [
+  ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['futo', '/projektek', n('Futó', c.futo)],
 ]);
 export const gameSubs = (u: Who, a: 'osszes' | 'megjelenes' | 'figyelo') => row(a, [
   ['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],
