@@ -1028,16 +1028,17 @@ try {
   await page.click('[data-testid=sync-now]');
   await page.waitForTimeout(1500);
   execSync('npx tsx scripts/games.ts', { stdio: 'pipe' });
-  await page.goto(BASE + '/jatekok');
+  await page.goto(BASE + '/jatekok?nezet=bejovo');   // Dani 2026-12-29: a levélben jött, el nem döntött játék a Keresőben van
   await page.waitForSelector('[data-testid=games]');
-  check('Játékok: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
+  check('Kereső → Minket kerestek: a pitchekből adatlap készült', await page.isVisible('[data-testid=game-card]:has-text("Glacier Run")') && await page.isVisible('[data-testid=game-card]:has-text("Rustwood Tactics")'));
+  await page.goto(BASE + '/jatekok'); await page.waitForSelector('[data-testid=games]');
   // 2026-12-20 (a fejlesztő szál jelezte): a „Minden állapot” kiválasztható (eddig az üres érték kimaradt a címsorból, és visszaállt „Aktív”-ra)
   { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.selectOption('[data-testid=g-stage]', 'minden');
   await page.waitForURL(/s=minden/, { timeout: 10000 }).catch(() => null);
   await page.waitForSelector('[data-testid=games]');
   check('Játékok: „Minden állapot” kiválasztható és megmarad', page.url().includes('s=minden') && (await page.inputValue('[data-testid=g-stage]')) === 'minden', page.url());
-  await page.goto(BASE + '/jatekok');
+  await page.goto(BASE + '/jatekok?nezet=bejovo');
   await page.waitForSelector('[data-testid=games]');
   {
     const gc = page.locator('[data-testid=game-card]:has-text("Glacier Run")').first();
@@ -1047,6 +1048,7 @@ try {
     await gc.locator('[data-testid=game-mail-msg]').first().waitFor({ timeout: 10000 }).catch(() => null);
     check('Játékok-kártya: kattintásra lenyílik a teljes levelezés', (await gc.locator('[data-testid=game-mail-msg]').count()) > 0 && ((await gc.locator('[data-testid=game-mail-msg]').first().textContent()) ?? '').length > 20);
   }
+  await page.goto(BASE + '/jatekok'); await page.waitForSelector('[data-testid=games]');
   check('kulcskérés / kérdés nem lesz játék', !(await one(`SELECT 1 AS x FROM games WHERE name ILIKE '%steam key%' OR name ILIKE 'Question about%'`)));
   // Dani 2026-12-17: a Claude dönt – a még át nem nézett javaslat összecsukva („a Claude a következő feldolgozáskor eldönti”), kézzel is eldönthető
   check('összevonási javaslat azonos névnél, más feladónál: összecsukva, a Claude-ra vár', await page.isVisible('[data-testid=merge-waiting] > summary:has-text("a Claude a következő feldolgozáskor eldönti")')
@@ -1840,9 +1842,9 @@ try {
     && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
   const noteG = (await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? '';
   check('Fülek a játék útja szerint: Kereső → Játékok → Tesztelés → Projektek', (await page.locator('.toptabs a').allTextContents()).join('|') === 'Kereső|Játékok|Tesztelés|Projektek');
-  await page.click('[data-testid=tab-kereso]');
+  await page.click('[data-testid=tab-kereso]'); await page.waitForURL(/nezet=bejovo/, { timeout: 10000 }).catch(() => null); await page.click('[data-testid=tab-talalatok]');
   await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
-  check('Kereső és Játékok: egy mondat a fül tetején, mi van itt', /Már levelezünk/.test(noteG) && /még nem levelezünk/.test((await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? ''), noteG);
+  check('Kereső és Játékok: egy mondat a fül tetején, mi van itt', /Ami érdekel minket/.test(noteG) && /még nem levelezünk/.test((await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? ''), noteG);
   {   // túl nagy stúdió (Dani 2026-12-28): külön lista, becslés a kártyán; levél magától nem megy
     const size = { key: 'e2e giant', name: 'E2E Giant', status: 'ismert', games: [{ store: 'quest', id: '1', name: 'E2E Giant Hit', reviews: 40000, priceUsd: 19.99, free: false }], counted: 1, min: 39980000, mid: 49975000, max: 59970000, more: false,
       sources: [{ label: 'vrdb.app (Meta Quest)', url: 'https://vrdb.app/studios' }], at: new Date().toISOString() };
@@ -2775,7 +2777,7 @@ try {
     // QA 2. rész: „Tesztelésre javasolt” + egy kattintásos kiosztás, tesztelő-profil / automatikus kiosztás (alapból KI),
     // csatolmány (kép + link), a tesztek Claude-összefoglalója és a fejlesztői visszajelzés állapota
     {
-      await page.goto(BASE + '/jatekok');
+      await page.goto(BASE + '/jatekok?s=minden');
       await page.waitForSelector('[data-testid=game-card]', { timeout: 15000 }).catch(() => null);
       const cardIds = [...new Set((await page.locator('[data-testid=game-card] a[href^="/jatekok/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href'))))
         .map((h) => (h ?? '').split('/')[2]).filter((x) => /^[0-9a-f-]{36}$/.test(x ?? '')))];
@@ -2788,7 +2790,7 @@ try {
       const [g3, g4] = free;
       check('QA javaslat: van két tesztfeladat nélküli játékkártya a próbához', !!g3 && !!g4, String(free.length));
       await db.query(`INSERT INTO qa_suggestions (game_id, access, build_url) VALUES ($1, 'link', 'https://store.steampowered.com/app/2/'), ($2, 'kulcs', '')`, [g3, g4]);
-      await page.goto(BASE + '/jatekok');
+      await page.goto(BASE + '/jatekok?s=minden');
       await page.waitForSelector('[data-testid=game-card]', { timeout: 15000 }).catch(() => null);
       check('Játékok fül: a kártyán „🧪 Tesztelésre javasolt” jelzés', (await page.locator('[data-testid=game-card-qa-sugg]').count()) >= 1);
 
