@@ -1809,7 +1809,7 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
 - Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
 
-## 143. Tesztek sora, automatikus kiosztás, a tesztelő összefoglalója, tesztelés- és Slack-javítások – munkaágon (2026-12-28)
+## 143. Tesztek sora, automatikus kiosztás, a tesztelő összefoglalója, tesztelés- és Slack-javítások – élesben, PR #164 (2026-12-29)
 
 Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak … en ezt a kiosztast automatizalnam valamilyen szinten” → terv → „Igen”; a tesztelő összefoglalója: „2. Igen”.
 - **Sor** (`qaQueue` a `qa-auto.ts`-ben, migráció 137: `qa_suggestions.position`): VR → Publisher Score → aki régebben vár. Átrendezhető („Legyen az első”, „Előrébb”, „Hátrébb”), kivehető, visszaállítható az alapsorrend. Az új játék a kézzel előre tettek mögé kerül.
@@ -1834,7 +1834,18 @@ Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorr
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
 
-## 145. Második forrás az új Quest-játékokhoz (vrdb.app) + a keresés a teljes 90 napra (UI szál, Dani 2026-12-29) – munkaágon
+## 144. Kész teszt egy kártyán, „Továbbvisszük”, „Amit eddig megtudtunk” (képekkel), előélet, tanács – munkaágon (2026-12-29)
+
+Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk oket valamint az uj levelenek a tartalma is sok informaciot hordoz de nem tudom hova tesszuk/mentodik”; a tervre: „Epitsd meg de pl vannak benne kepek a jatekrol abban eladasok hasznalok stb... a jatek historya utan is utana kene nezni foleg ha megjelent mar es valami tanacs esetleg melle ha mar az asztalra kerul”.
+- **Ma-kártya** (`src/lib/test-decisions.ts`, `ma/TestDecisions.tsx`): játékonként videó, pontok, a tesztelő véleménye, az új levél lényege, és a döntés gombjai. Ugyanaz a levelezés a „Rád vár” listában nem jelenik meg még egyszer.
+- **„Továbbvisszük”** (`advanceAfterTest`, csak admin; a teszt oldalán is): teszt lezárva, „Kell” rögzítve (a hiányzó elemek az indokban), Asztalon-projekt, és egy levélkérés a Claude-nak, amely a megválaszolatlan levélre is válaszol. Levél magától nem megy ki. Kritikus hibánál nem lehet.
+- **Levelek kiolvasása** (`src/lib/game-intel.ts`, `/api/ingest/game-intel`, migráció 138): adatok az adatlapra szó szerinti idézettel, egyező számmal. Képek és PDF-ek (`src/lib/mail-files.ts`): a postafiókból kérésre, nem tároljuk; a képről leolvasott adat külön jelölést kap, és a kép megnyitható mellette, mert az app nem tudja ellenőrizni. Friss levél mindig sorra kerül, régiekből naponta legfeljebb 15.
+- **Több játék egy levélben** (`thread_games`): a kínált további játék külön adatlapot kap, a buildje a saját nevén kerül a tesztek sorába. Az elutasítása a levelezés fő játékát nem érinti.
+- **Előélet:** átment, letesztelt vagy Asztalon lévő játéknál a Claude keres a neten; csak a forrásoldalon ellenőrzött idézet kerül be; 60 naponta újra, naponta legfeljebb 6.
+- **Tanács:** csak Asztalon lévő játéknál, az összegyűjtött adatokból; ismeretlen számot az app visszadob; új levél vagy teszt után frissül. Saját eladási és pénzügyi adatot nem kap meg.
+- Csak Admin / Csapattag látja. Tesztek: `tests/game-intel.test.ts`, e2e.
+
+## 145. Második forrás az új Quest-játékokhoz (vrdb.app) + a keresés a teljes 90 napra (UI szál, Dani 2026-12-29) – élesben
 - Dani (az állapotlista-szálon át): egy friss, videós Quest-játék „hogy hogy nem kerult fel a listanra?” → terv → „1 epitheted 2. Nem mert szoban engedelyeztek”.
 - **Ok, mérve (2026-12-29):** a felderítés a SideQuest listájából dolgozik, és abból a játék hiányzott. A vrdb.app szerint az elmúlt 90 napban 2079 Quest-játék jelent meg; ebből 976 volt meg a SideQuest listájában (948 azonosítóval, 28 csak név szerint), **1103 hiányzott** (közülük 500-nak van videója).
 - **Engedély:** a vrdb.app szóban engedélyezte az oldalai olvasását (Dani, 2026-12-29) – a forrás mellett is látszik. A nyilvános feltételeik enélkül tiltanák. A robots.txt-ben tiltott részeket nem kérjük le.

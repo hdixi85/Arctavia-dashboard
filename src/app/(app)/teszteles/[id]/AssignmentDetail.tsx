@@ -174,7 +174,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
     const go = async (choice: string, q: string) => {
       if (!confirm(q)) return;
       setBusy(true);
-      const x = await api<{ error?: string; text?: string; run?: string | null }>(`/api/qa/${v.id}`, 'POST', { action: 'decide', choice, note }).catch(() => null);
+      const x = await api<{ error?: string; text?: string; run?: string | null }>(`/api/qa/${v.id}`, 'POST', choice === 'tovabb' ? { action: 'tovabb', note } : { action: 'decide', choice, note }).catch(() => null);
       setBusy(false);
       if (!x?.ok) { setDecErr(x?.data?.error ?? 'Nem sikerült – próbáld újra.'); return; }
       setDecErr('');
@@ -194,7 +194,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
         <label className="field"><span className="lbl">Megjegyzés a levélhez (nem kötelező)</span><textarea style={{ minHeight: 60 }} maxLength={1000} value={note} placeholder="pl. a hangokat ne említsd" onChange={(e) => setNote(e.target.value)} data-testid="qa-review-text" /></label>
         {opt('javitas', 'Javítást kérünk', 'Köszönjük, ezeket a hibákat találtuk, kérünk javított buildet. Utána újrateszt.', 'Levelet kérsz a fejlesztőnek a hibákról, és javított buildet kérünk? A levél még nem megy ki.', { primary: crit })}
         {opt('nem_folytatjuk', 'Nem folytatjuk', 'Köszönjük, ezeket találtuk, ezért most nem folytatjuk. A játék „Nem kell” lesz.', 'Nem folytatjuk ezt a játékot? A döntés „Nem kell” lesz. A levél még nem megy ki.', { off: v.admin ? undefined : 'Ezt csak Admin döntheti el.' })}
-        {opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
+        {v.admin ? opt('tovabb', 'Továbbvisszük', '„Kell” döntés, felkerül az Asztalra, és a Claude megírja a levelet.', 'Továbbvisszük ezt a játékot? „Kell” döntés, és felkerül az Asztalra. A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })
+          : opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
         {v.status === 'submitted' && opt('ujrateszt', 'Újrateszt, levél nélkül', 'Csak a tesztelő kap új feladatot.', 'Újratesztet kérsz? A fejlesztőnek nem megy levél.')}
         {decErr && <div className="alert bad small" role="alert" data-testid="qa-decide-error">{decErr}</div>}
         {v.status === 'submitted' && <details data-testid="qa-close-only"><summary className="tiny">Lezárom levél és döntés nélkül</summary>

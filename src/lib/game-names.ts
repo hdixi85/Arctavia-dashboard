@@ -51,7 +51,7 @@ export async function gameNamesForChat(limit = 20) {
 
 export const GameNamesIn = z.object({ items: z.array(z.object({ gameId: z.string().uuid(), name: z.string().trim().min(2).max(80).nullable(), reason: z.string().trim().max(300).default('') })).min(1).max(40) });
 
-const GENERIC = /^(new )?(vr |pc |quest |indie )?(game|games|project|publishing|pitch|inquiry|enquiry|proposal|partnership|demo|prototype|concept|arctavia|xreal)( games?| pitch| inquiry| enquiry| proposal| project| concept| partnership| interactive)*$/i;
+export const GENERIC = /^(new )?(vr |pc |quest |indie )?(game|games|project|publishing|pitch|inquiry|enquiry|proposal|partnership|demo|prototype|concept|arctavia|xreal)( games?| pitch| inquiry| enquiry| proposal| project| concept| partnership| interactive)*$/i;
 /** A név egész szavanként benne van-e valamelyik szövegben (kis- és nagybetű, írásjel nem számít). Üresre egyszerűsödő (pl. csak nem latin betűs) névnél szó szerint. */
 export function nameFound(name: string, texts: string[]): boolean {
   const n = normName(name);

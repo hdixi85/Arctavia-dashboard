@@ -4301,7 +4301,7 @@ try {
         VALUES ($1, $2, $3, 0,0,0,0,0,0,0, '', 'A menü lassú.', 'Az első pályán a labda beleragad a falba, és a játék lefagy.', '', 'Így nem lehetett játszani vele.', 'Quest 3', 10, '1.0', current_date, true, true) RETURNING 1`, [da.id, dg.id, da.tester_id]);
       const outQ = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
       await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-review]');
-      check('kész teszt: négy gomb, kritikus hibánál a „Folytatjuk” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 4 && await page.isDisabled('[data-testid=qa-decide-folytatjuk]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
+      check('kész teszt: négy gomb, kritikus hibánál a „Továbbvisszük” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 4 && await page.isDisabled('[data-testid=qa-decide-tovabb]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
       await mid('[data-testid=qa-review]'); await page.locator('[data-testid=qa-review]').screenshot({ path: `${SHOTS}/130-negy-gomb.png` });
       await page.fill('[data-testid=qa-review-text]', 'A menüt ne említsd.');
       await page.locator('[data-testid=qa-decide-javitas]').click(); await page.waitForSelector('[data-testid=qa-decision][data-letter=keszul]', { timeout: 10000 }).catch(() => null);
@@ -4333,6 +4333,50 @@ try {
       await mid('[data-testid=game-rename]'); await page.screenshot({ path: `${SHOTS}/131-atnevezes.png` });
       await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [dt.id]);
     }
+    // Dani 2026-12-29: kész teszt + új levél egy kártyán, „Továbbvisszük” egy gombbal; a levél és a képek adatai az adatlapon; tanács az Asztalon
+    {
+      const cp = await page.context().newPage(); await cp.setViewportSize({ width: 640, height: 360 });
+      await cp.setContent('<body style="margin:0;background:#fff;font:20px sans-serif"><div style="padding:24px"><b>Monthly active users</b><div style="display:flex;gap:18px;align-items:end;height:230px;margin-top:20px">' + [40, 70, 95, 150, 210].map((h, i) => `<div style="width:80px;height:${h}px;background:#e2703a;color:#fff;text-align:center">${['4,100', '7,200', '9,800', '15,400', '21,600'][i]}</div>`).join('') + '</div></div></body>');
+      const png = (await cp.screenshot()).toString('base64'); await cp.close();
+      const body = 'Hi, thank you for your answer! Ritmus Major has 98,000+ installs so far. Target price: $14.99. We plan a new free song pack every month.';
+      const g = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ('Ritmus Major', 'ritmus major', 'pitch', 'ertekeles_alatt', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`);
+      const th = await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, game_id, state, category, topic) VALUES ('demo', 'e2e-ti', 'Publishing partnership', $1, 'valaszra_var', 'normal', 'Ritmus Major') RETURNING id`, [g.id]);
+      const att = [{ name: 'image.png', size: Buffer.from(png, 'base64').length, mimeType: 'image/png' }];
+      const m = await one(`INSERT INTO mail_messages (thread_id, provider_message_id, direction, from_addr, from_name, to_addrs, subject, body_text, sent_at, attachments) VALUES ($1, 'e2e-ti-1', 'in', 'marta@minta.example', 'Minta Márta', '{info@arctavia.games}', 'Publishing partnership', $2, now(), $3) RETURNING id`, [th.id, body, JSON.stringify(att)]);
+      await one(`INSERT INTO demo_mailbox (provider_message_id, provider_thread_id, direction, from_addr, to_addrs, subject, body_text, attachments) VALUES ('e2e-ti-1', 'e2e-ti', 'in', 'marta@minta.example', '{info@arctavia.games}', 'Publishing partnership', $1, $2) RETURNING 1`, [body, JSON.stringify([{ ...att[0], data: png }])]);
+      await one(`UPDATE mail_threads SET last_message_id = $2, last_inbound_id = $2, last_message_at = now(), intel_message_id = $2, intel_game_id = game_id, intel_at = now(), participants = '{marta@minta.example}', recap = $3 WHERE id = $1 RETURNING 1`, [th.id, m.id, JSON.stringify({ messageId: m.id, text: 'A stúdió elküldte a letöltési és játékosszámokat, és havonta ingyenes dalcsomagot tervez. Kiadót keresnek a marketinghez.' })]);
+      for (const [field, value, quote, img] of [['letoltes', '98 000+ letöltés', 'Ritmus Major has 98,000+ installs so far', false], ['ar', '14,99 $', 'Target price: $14.99', false], ['tervek', 'Havonta új, ingyenes dalcsomag', 'We plan a new free song pack every month', false], ['aktiv_jatekosok', '21 600 havi játékos', '21,600', true]])
+        await one(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_idx, source_at, quote) VALUES ($1, $2, $3, 'allitas', $4, $5, $6, now(), $7) RETURNING 1`, [g.id, field, value, img ? 'kep' : 'email', m.id, img ? 0 : null, quote]);
+      await one(`INSERT INTO mail_image_notes (message_id, idx, game_id, kind, reading) VALUES ($1, 0, $2, 'jatekosok', 'Havi aktív játékosok oszlopdiagramja öt időszakról, a legutolsó kiírt érték 21,600. Az időszakok nincsenek feliratozva.') RETURNING 1`, [m.id, g.id]);
+      const a = await one(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on, submitted_at) SELECT $1, id, id, 'submitted', current_date, now() FROM users WHERE email = 'dani@arctavia.games' RETURNING id, tester_id`, [g.id]);
+      await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+        VALUES ($1, $2, $3, 8,7,8,9,8,8,8, 'Pontos a ritmus.', 'A menü zsúfolt.', '', '', 'Nagyon jó a ritmusérzet, a dalválaszték bőséges. A menü kissé zsúfolt.', 'Quest 3', 50, '1.0', current_date, true, false) RETURNING 1`, [a.id, g.id, a.tester_id]);
+      await page.goto(BASE + '/ma'); const card = page.locator('[data-testid=ma-test]', { hasText: 'Ritmus Major' }); await card.waitFor({ timeout: 10000 }).catch(() => null);
+      const ct = (await card.textContent().catch(() => '')) ?? '';
+      check('Ma: kész teszt kártyája – pont, a teszt véleménye, az új levél lényege', ct.includes('80/100') && ct.includes('ritmusérzet') && ct.includes('Az új levél:') && ct.includes('dalcsomagot') && await card.locator('[data-testid=ma-test-tovabb]').isVisible() && await noOverflow(), ct.slice(0, 200));
+      check('Ma: ugyanaz a levelezés nincs még egyszer a „Rád vár” listában', await page.locator(`a[href="/levelek/${th.id}"]`).count() === 1);
+      await card.screenshot({ path: `${SHOTS}/141-kesz-teszt-kartya.png` });
+      const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
+      await card.locator('[data-testid=ma-test-tovabb]').click(); await page.waitForSelector('[data-testid=ma-test-done]', { timeout: 15000 }).catch(() => null);
+      const pr = await one(`SELECT id, kind FROM projects WHERE game_id = $1`, [g.id]);
+      check('„Továbbvisszük”: az Asztalon van, a levelet a Claude írja, semmi nem ment ki', pr?.kind === 'asztalon' && !!(await one(`SELECT 1 FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id])) && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [a.id])).status === 'reviewed'
+        && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0 && await page.isVisible('[data-testid=ma-test-desk]'), JSON.stringify(pr));
+      await one(`INSERT INTO game_intel (game_id, history, history_at, advice, advice_at) VALUES ($1, $2, now(), $3, now()) RETURNING 1`, [g.id,
+        JSON.stringify([{ when: '2025. március', kind: 'megjelenes', text: 'Megjelent Meta Questre.', url: 'https://news.example.com/ritmus', quote: 'Ritmus Major launched on Quest in March 2025' }]),
+        JSON.stringify({ summary: 'Érdemes továbbvinni: a teszt jó, és a játéknak már van közönsége. Előbb az eladásokat kell tisztázni.', strengths: ['Jó ritmusérzet a teszt szerint'], risks: ['A letöltésszám a fejlesztő állítása, és nem eladás'], steps: [{ text: 'Kérjünk eladási adatot az elmúlt időszakról', why: 'a letöltés önmagában nem mutat bevételt' }, { text: 'Kérjük, hogy egyszerűsítsék a menüt', why: 'a tesztelő zsúfoltnak találta' }], questions: ['Mennyi a fizető játékosok aránya?'] })]);
+      await page.click('[data-testid=ma-test-desk]'); await page.waitForURL(`**/asztalon/${pr?.id}`); await page.waitForSelector('[data-testid=game-advice]', { timeout: 10000 }).catch(() => null);
+      check('Asztalon: tanács a játékhoz, link az összegyűjtött adatokra', ((await page.textContent('[data-testid=game-advice]')) ?? '').includes('Következő lépések') && await page.isVisible('[data-testid=project-game-intel]') && await noOverflow());
+      await page.locator('[data-testid=game-advice]').screenshot({ path: `${SHOTS}/142-tanacs.png` });
+      await page.goto(BASE + '/jatekok/' + g.id); await page.waitForSelector('[data-testid=game-image] img');
+      await page.locator('[data-testid=game-image]').scrollIntoViewIfNeeded(); await page.waitForFunction(() => { const i = document.querySelector('[data-testid=game-image] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => null);
+      check('Játék adatlapja: adatok idézettel, a kép és az előélet', await page.evaluate(() => (document.querySelector('[data-testid=game-image] img')?.naturalWidth ?? 0) > 0) && ((await page.textContent('[data-testid=game-facts]')) ?? '').includes('98 000+') && await page.isVisible('[data-testid=fact-image]') && await page.isVisible('[data-testid=game-history-item]') && await noOverflow());
+      await page.addStyleTag({ content: 'nav{visibility:hidden}' }); await page.locator('[data-testid=game-facts]').screenshot({ path: `${SHOTS}/143-megtudtuk.png` }); await page.locator('[data-testid=game-images]').screenshot({ path: `${SHOTS}/144-kepek.png` });
+      await page.goto(BASE + '/levelek/' + th.id); await page.waitForSelector('[data-testid=intel-saved]', { timeout: 10000 }).catch(() => null);
+      check('Levél: kiírja, hány adat került az adatlapra', ((await page.textContent('[data-testid=intel-saved] summary').catch(() => '')) ?? '').includes('4 adat'));
+      const stat = await page.evaluate(async (u) => (await fetch(u)).status, `/api/mail-files/${m.id}:7`);
+      check('nem létező melléklet: 404', stat === 404, String(stat));
+      await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [th.id]);
+    }
     const ua = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [ug.id]);
     check('Következő lépés: a teszt fut, nincs vele teendő', await step('fut'));
     await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
@@ -4340,8 +4384,8 @@ try {
     await one(`UPDATE qa_assignments SET status = 'submitted', submitted_at = now() WHERE id = $1 RETURNING 1`, [ua.id]);
     await page.goto(BASE + '/ma'); await page.waitForSelector('[data-testid=ma-tests]', { timeout: 10000 }).catch(() => null);
     const nSub = (await one(`SELECT count(*)::int AS n FROM qa_assignments WHERE status = 'submitted'`)).n;
-    check('Ma: „kész teszt – nézd át”, névvel és ponttal, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && ((await page.textContent('[data-testid=ma-tests]')) ?? '').includes('80/100') && await noOverflow());
-    await mid('[data-testid=ma-tests]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
+    check('Ma: „kész teszt – döntsd el”, névvel és ponttal, a szám egyezik', ((await page.textContent('[data-testid=waiting-teszt_atnezes]').catch(() => '')) ?? '').startsWith(String(nSub)) && ((await page.textContent('[data-testid=ma-test-decisions]')) ?? '').includes('80/100') && await noOverflow());
+    await mid('[data-testid=ma-test-decisions]'); await page.screenshot({ path: `${SHOTS}/ux-2-meg-rad-var.png` });
     await page.click('[data-testid=waiting-teszt_atnezes]'); await page.waitForURL('**/teszteles#atnezes'); await page.waitForSelector('#atnezes ~ [data-testid=qa-item]', { timeout: 10000 }).catch(() => null);
     await page.locator('[data-testid=qa-results]').screenshot({ path: `${SHOTS}/129-kesz-tesztek.png` }).catch(() => null);
     check('Ma → Tesztelés: annyi átnézendő teszt van, amennyit a sor ír', await page.locator('#atnezes ~ [data-testid=qa-item]').count() === nSub, String(nSub));

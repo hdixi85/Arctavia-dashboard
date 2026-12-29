@@ -326,9 +326,10 @@ export class GmailProvider implements MailProvider {
     return true;
   }
 
-  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number): Promise<Uint8Array | null> {
+  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number, nth = 0): Promise<Uint8Array | null> {
     const m = await this.api<GMessage>(`/messages/${encodeURIComponent(providerMessageId)}?format=full`);
-    const find = (p: GPart | undefined): GPart | null => { if (!p) return null; if (p.filename === name) return p; for (const c of p.parts ?? []) { const f = find(c); if (f) return f; } return null; };
+    let left = nth;   // azonos nevű mellékletek közül hányadik (több beillesztett „image.png”)
+    const find = (p: GPart | undefined): GPart | null => { if (!p) return null; if (p.filename === name && left-- === 0) return p; for (const c of p.parts ?? []) { const f = find(c); if (f) return f; } return null; };
     const part = find(m.payload);
     if (!part || (part.body?.size ?? 0) > maxBytes) return null;
     const data = part.body?.data ?? (part.body?.attachmentId
