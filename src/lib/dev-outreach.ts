@@ -20,9 +20,9 @@ import { isTeamAddress, isValidEmail, normEmail } from './email';
 import { ConflictError } from './errors';
 import { addEvent } from './games';
 import { mailProvider } from './mail';
-import { isOptedOut } from './optout';
+import { isOptedOut, isOptoutSuggested } from './optout';
 import { MONEY } from './outreach-requests';
-import { gapSeconds, markCc, outreachUsage, dailyLimit } from './outreach';
+import { gapSeconds, markCc, outreachUsage, dailyLimit, recordSent } from './outreach';
 import { incompleteParts } from './placeholders';
 import { notifyAdmins } from './rule-conflicts';
 import { decideScout, scoutContextFor } from './scout-vr';
@@ -111,12 +111,38 @@ export async function addressProblem(addr: string | null): Promise<string | null
   return null;
 }
 
+/** A játék levelezései a visszapattant megkeresésünkén kívül (az nem valódi levelezés a fejlesztővel). */
+const REAL_THREADS = (game: string) => `(SELECT count(*)::int FROM mail_threads t WHERE t.game_id = ${game}
+  AND NOT EXISTS (SELECT 1 FROM dev_outreach b WHERE b.provider_thread_id = t.provider_thread_id AND b.bounced_at IS NOT NULL))`;
+/**
+ * Írtunk-e már ennek a stúdiónak / címre (2026-12-28, működési átnézés: két játékkal ugyanaz a stúdió két „első” levelet kapott volna).
+ * null = nem; különben a magyar ok, a teendővel.
+ */
+export async function studioAlready(gameId: string, to: string | null, ownId: string | null): Promise<string | null> {
+  const o = await q1<{ game: string; same_address: boolean; live: boolean }>(`SELECT g.name AS game, ($2::text IS NOT NULL AND lower(d.to_email) = $2) AS same_address, d.status IN ('elkuldve', 'valaszolt') AS live
+    FROM dev_outreach d JOIN games g ON g.id = d.game_id JOIN games me ON me.id = $1
+    WHERE d.id IS DISTINCT FROM $3::uuid AND d.game_id <> $1 AND d.status IN ('sorban', 'kuldes_alatt', 'ellenorizendo', 'elkuldve', 'valaszolt')
+      AND (($2::text IS NOT NULL AND lower(d.to_email) = $2) OR (length(trim(me.developer)) > 2 AND lower(trim(me.developer)) = lower(trim(g.developer))))
+    ORDER BY d.created_at LIMIT 1`, [gameId, to ? normEmail(to) : null, ownId]);
+  if (o) return `${o.same_address ? 'Erre a címre' : 'Ennek a stúdiónak'} már ${o.live ? 'írtunk' : 'megy egy első levél'} (${o.game}) – másik „első levél” nem megy nekik, abban a levelezésben említsd meg ezt a játékot is.`;
+  const m = to ? await q1<{ subject: string }>(`SELECT t.subject FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE m.direction = 'in' AND lower(m.from_addr) = $1 AND NOT t.internal ORDER BY m.sent_at DESC LIMIT 1`, [normEmail(to)]) : null;
+  return m ? `Ezzel a címmel már levelezünk („${m.subject.slice(0, 80)}”) – ott folytasd, „első levél” nem megy nekik.` : null;
+}
+/** Friss ellenőrzés sorba állításkor ÉS küldés előtt – a kézi és az automatikus út ugyanazt nézi. */
+async function sendConflict(d: { id: string; game_id: string; to_email: string | null }): Promise<string | null> {
+  const g = await q1<{ dec: string | null; threads: number }>(`SELECT scout_decision AS dec, ${REAL_THREADS('g.id')} AS threads FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [d.game_id]);
+  if (!g) return 'A játék adatlapja már nincs meg (összevonták vagy törölték).';
+  if (g.dec !== 'erdekel') return 'A játék már nem „Érdekel”.';
+  if (g.threads > 0) return 'Közben levelezés indult a játékkal – ott válaszolj.';
+  return studioAlready(d.game_id, d.to_email, d.id);
+}
+
 // ---------------------------------------------------------------------------------------------
 // 1) Kérés: az admin „Megkeresés” gombja
 // ---------------------------------------------------------------------------------------------
 export async function requestDevOutreach(gameId: string, userId: string): Promise<{ id: string }> {
   const g = await q1<{ name: string; scout_decision: string | null; threads: number }>(`SELECT g.name, g.scout_decision,
-      (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
+      ${REAL_THREADS('g.id')} AS threads FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [gameId]);
   if (!g) throw new ConflictError('NOT_FOUND', 'Nincs ilyen játék.');
   if (g.scout_decision !== 'erdekel') throw new ConflictError('NOT_INTERESTED', 'Megkeresés csak „Érdekel” jelölésű felderített játékhoz indítható.');
   if (g.threads > 0) throw new ConflictError('HAS_MAIL', 'Ezzel a játékkal már levelezünk – a levelezésben válaszolj.');
@@ -124,6 +150,8 @@ export async function requestDevOutreach(gameId: string, userId: string): Promis
   if (open) throw new ConflictError('OPEN_EXISTS', `Ehhez a játékhoz már van megkeresés (${DEV_STATUS_LABEL[open.status] ?? open.status}).`);
   const sent = await q1<{ sent_at: string }>(`SELECT sent_at FROM dev_outreach WHERE game_id = $1 AND status IN ('elkuldve', 'valaszolt') ORDER BY sent_at DESC LIMIT 1`, [gameId]);
   if (sent) throw new ConflictError('ALREADY_SENT', `Ezt a fejlesztőt már megkerestük (${new Date(sent.sent_at).toLocaleDateString('hu-HU', { timeZone: 'Europe/Budapest' })}).`);
+  const studio = await studioAlready(gameId, null, null);
+  if (studio) throw new ConflictError('STUDIO', studio);
   const r = await q1<{ id: string }>(`INSERT INTO dev_outreach (game_id, requested_by) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`, [gameId, userId]);
   if (!r) throw new ConflictError('OPEN_EXISTS', 'Ehhez a játékhoz már van megkeresés.');
   await addEvent(gameId, { at: new Date(), kind: 'allapot', sourceType: 'kezi', text: 'Megkeresés kérve – a Claude megírja az első levelet (átnézed és elküldöd, vagy ha az automatikus küldés be van kapcsolva, 12 óra után magától kimegy).' });
@@ -143,12 +171,18 @@ type ReqRow = { id: string; game_id: string };
 /** A felderítés igazolt kapcsolata (a forrásoldalon az app szó szerint ellenőrizte), ha van benne e-mail. */
 const knownContact = (p: { contact?: { email: string | null; url: string } | null } | null) => (p?.contact?.email ? { email: p.contact.email, url: p.contact.url } : null);
 
+/** Nem lesz levél: látható állapot + értesítés (2026-12-28: eddig szó nélkül eltűnt, és a felhasználó a levelet várta). */
+async function skipRequest(id: string, why: string): Promise<void> {
+  const r = await q1<{ name: string }>(`UPDATE dev_outreach d SET status = 'kihagyva', note = $2, done_at = now(), updated_at = now() FROM games g WHERE d.id = $1 AND d.status = 'chatre_var' AND g.id = d.game_id RETURNING g.name`, [id, why.slice(0, 400)]);
+  if (r) await notifyAdmins(`Nem készült megkereső levél: ${r.name}`, `${why.slice(0, 300)} Kérheted újra, vagy jelöld „Nem érdekel”-nek.`, '/jatekok/megkeresesek').catch(() => {});
+}
+
 export async function devOutreachForChat() {
   const rows = await q<ReqRow>(`SELECT id, game_id FROM dev_outreach WHERE status = 'chatre_var' ORDER BY created_at LIMIT ${REQUESTS_PER_RUN}`);
   const requests = [];
   for (const r of rows) {
     const ctx = await scoutContextFor(r.game_id);
-    if (!ctx) continue;
+    if (!ctx) { await skipRequest(r.id, 'A játék adatlapja már nincs meg (összevonták vagy törölték).'); continue; }   // különben minden futásban itt akadna
     const p = ctx.profile;
     requests.push({
       requestId: r.id, game: ctx.name, developer: ctx.developer || p?.developerName || '', context: ctx.context, links: ctx.links,
@@ -209,13 +243,13 @@ export async function ingestDevOutreach(items: z.infer<typeof Item>[], keyId: st
     const r = await q1<ReqRow>(`SELECT id, game_id FROM dev_outreach WHERE id = $1 AND status = 'chatre_var'`, [it.requestId]);
     if (!r) { results.push({ requestId: it.requestId, ok: false, reason: 'Nincs ilyen váró kérés (már kész, kihagyva vagy „Nem érdekel”).' }); continue; }
     if (it.skip) {
-      await q(`UPDATE dev_outreach SET status = 'kihagyva', note = $2, done_at = now(), updated_at = now() WHERE id = $1 AND status = 'chatre_var'`, [r.id, (it.reason || 'A Claude kihagyta.').slice(0, 400)]);
+      await skipRequest(r.id, it.reason || 'A Claude nem tudott tisztességes levelet írni ehhez a játékhoz.');
       results.push({ requestId: r.id, ok: true, status: 'kihagyva' }); continue;
     }
     const problem = firstLetterProblem(it.subject, it.body);
     if (problem) { results.push({ requestId: r.id, ok: false, reason: problem }); continue; }
     const ctx = await scoutContextFor(r.game_id);
-    if (!ctx) { results.push({ requestId: r.id, ok: false, reason: 'A játék már nem létezik.' }); continue; }
+    if (!ctx) { await skipRequest(r.id, 'A játék adatlapja már nincs meg (összevonták vagy törölték).'); results.push({ requestId: r.id, ok: false, reason: 'A játék már nem létezik.' }); continue; }
     const p = ctx.profile;
     const sources = [ctx.name, ctx.developer ?? "", ctx.context, ctx.storeText, ...(p ? [p.website?.quote ?? '', p.potential, ...[...p.prevGames, ...p.publishers, ...p.studioFacts].map((f) => `${f.text} ${f.quote}`)] : []), DEV_SIGNATURE];
     const g = guardInventedFigures(`${it.subject}\n${it.body}`, sources, 'en');
@@ -240,7 +274,9 @@ export async function ingestDevOutreach(items: z.infer<typeof Item>[], keyId: st
     // 12 órás automatikus küldés (migráció 107): csak igazolt forrású címmel – kézzel megadott címnél / cím nélkül csak „Elküldöm” gombbal
     const big = await isBigStudio(r.game_id);   // túl nagy stúdiónak levél magától nem megy (Dani 2026-12-28)
     if (big && to && !note) note = 'Túl nagy lehet nekünk ez a stúdió (becslés), ezért a levél magától nem megy ki – ha mégis írnál nekik, küldd el az „Elküldöm” gombbal.';
-    const autoAt = to && auto.enabled && !big ? new Date(Date.now() + DEV_AUTO_HOURS * 3_600_000) : null;
+    const dup = to ? await studioAlready(r.game_id, to.email, r.id) : null;
+    if (dup) note = dup;
+    const autoAt = to && auto.enabled && !big && !dup ? new Date(Date.now() + DEV_AUTO_HOURS * 3_600_000) : null;
     const upd = await q(`UPDATE dev_outreach SET status = $2, subject = $3, body = $4, to_email = $5, email_source = $6, email_url = $7, email_quote = $8, cc = $9, note = $10,
         auto_send_at = $11, version = version + 1, updated_at = now() WHERE id = $1 AND status = 'chatre_var' RETURNING id`,
     [r.id, status, it.subject, ensureSig(it.body), to?.email ?? null, to?.source ?? '', to?.url ?? null, to?.quote ?? '', cc, note, autoAt]);
@@ -266,8 +302,10 @@ export async function listDevOutreach(): Promise<DevOutreach[]> {
   return q<DevOutreach>(`SELECT d.id, d.game_id, g.name AS game_name, g.developer, d.status, d.to_email, d.email_source, d.email_url, d.subject, d.body, d.cc, d.version, d.note, d.last_error,
       d.created_at, d.sent_at, d.replied_at, d.bounced_at, d.bounce_note, d.reply_thread_id, d.queued_at, d.auto_send_at, d.auto_queued_at
     FROM dev_outreach d JOIN games g ON g.id = d.game_id
-    WHERE d.status = ANY($1) OR (d.status IN ('elkuldve', 'valaszolt', 'visszapattant') AND coalesce(d.sent_at, d.updated_at) > now() - interval '60 days')
-    ORDER BY CASE WHEN d.status IN ('piszkozat', 'nincs_cim', 'sikertelen', 'ellenorizendo') THEN 0 WHEN d.status IN ('chatre_var', 'sorban', 'kuldes_alatt') THEN 1 ELSE 2 END,
+    WHERE d.status = ANY($1)
+      OR (d.status = 'kihagyva' AND d.updated_at > now() - interval '60 days' AND NOT EXISTS (SELECT 1 FROM dev_outreach n WHERE n.game_id = d.game_id AND n.created_at > d.created_at))
+      OR (d.status IN ('elkuldve', 'valaszolt', 'visszapattant') AND coalesce(d.sent_at, d.updated_at) > now() - interval '60 days')
+    ORDER BY CASE WHEN d.status IN ('piszkozat', 'nincs_cim', 'sikertelen', 'ellenorizendo', 'kihagyva') THEN 0 WHEN d.status IN ('chatre_var', 'sorban', 'kuldes_alatt') THEN 1 ELSE 2 END,
       coalesce(d.sent_at, d.created_at) DESC LIMIT 200`, [OPEN_STATUSES]);
 }
 
@@ -281,7 +319,7 @@ export async function devOutreachCounts(): Promise<{ waiting: number; writing: n
 export async function devOutreachByGame(gameIds: string[]): Promise<Map<string, { status: string; label: string; at: string | null; autoAt: string | null }>> {
   if (!gameIds.length) return new Map();
   const rows = await q<{ game_id: string; status: string; at: string | null; auto_at: string | null }>(`SELECT DISTINCT ON (game_id) game_id, status, auto_send_at AS auto_at, coalesce(sent_at, updated_at) AS at FROM dev_outreach
-    WHERE game_id = ANY($1) AND status NOT IN ('elvetve', 'kihagyva') ORDER BY game_id, created_at DESC`, [gameIds]);
+    WHERE game_id = ANY($1) AND status <> 'elvetve' ORDER BY game_id, created_at DESC`, [gameIds]);
   return new Map(rows.map((r) => [r.game_id, { status: r.status, label: DEV_STATUS_LABEL[r.status] ?? r.status, at: r.at, autoAt: r.auto_at }]));
 }
 
@@ -319,6 +357,8 @@ export async function sendDevOutreach(id: string, version: number, userId: strin
   if (bad) throw new ConflictError('BAD_ADDRESS', bad);
   const problem = firstLetterProblem(d.subject, d.body);
   if (problem) throw new ConflictError('INVALID', problem);
+  const conflict = await sendConflict({ id, game_id: d.game_id, to_email: d.to_email });
+  if (conflict) throw new ConflictError('CONFLICT', conflict);
   const r = await q(`UPDATE dev_outreach SET status = 'sorban', approved_version = version, approved_by = $3, approved_at = now(), queued_at = clock_timestamp(), queued_by = $3,
       marker = 'devout-' || id || '-v' || version, last_error = NULL, auto_send_at = NULL, updated_at = now()
     WHERE id = $1 AND version = $2 AND status IN ('piszkozat', 'sikertelen') RETURNING id`, [id, version, userId]);
@@ -332,8 +372,10 @@ export async function notInterestedDev(id: string, userId: string) {
   const d = await q1<{ status: string; game_id: string }>(`SELECT status, game_id FROM dev_outreach WHERE id = $1`, [id]);
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
   if (['kuldes_alatt', 'ellenorizendo'].includes(d.status)) throw new ConflictError('LOCKED', 'Épp küldés alatt van – várd meg, utána döntsd el.');
-  await q(`UPDATE dev_outreach SET status = 'elvetve', note = 'Nem érdekel.', auto_send_at = NULL, done_at = now(), updated_at = now() WHERE id = $1 AND status NOT IN ('kuldes_alatt', 'ellenorizendo')`, [id]);
-  const g = await q1<{ dec: string | null; scout: boolean }>(`SELECT scout_decision AS dec, NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.game_id = g.id) AS scout FROM games g WHERE g.id = $1`, [d.game_id]);
+  await q(`UPDATE dev_outreach SET status = 'elvetve', note = 'Nem érdekel.', auto_send_at = NULL, done_at = now(), updated_at = now()
+    -- a már kiment levél állapota (elküldve / válaszolt / visszapattant) megmarad – csak a játék lesz „Nem érdekel” (2026-12-28)
+    WHERE id = $1 AND status IN ('chatre_var', 'piszkozat', 'nincs_cim', 'sorban', 'sikertelen', 'kihagyva')`, [id]);
+  const g = await q1<{ dec: string | null; scout: boolean }>(`SELECT scout_decision AS dec, ${REAL_THREADS('g.id')} = 0 AS scout FROM games g WHERE g.id = $1`, [d.game_id]);
   if (g?.scout && g.dec !== 'nem_erdekel') await decideScout(d.game_id, 'nem_erdekel', userId).catch(() => {});
   await audit({ userId, action: 'dev_outreach_not_interested', entityType: 'dev_outreach', entityId: id, details: { previous: d.status } });
 }
@@ -403,14 +445,10 @@ export async function devOutreachAutoTick(now = new Date()): Promise<{ queued: n
     const used = (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outreach WHERE auto_queued_at IS NOT NULL
       AND (auto_queued_at AT TIME ZONE 'Europe/Budapest')::date = ($1::timestamptz AT TIME ZONE 'Europe/Budapest')::date`, [now.toISOString()]))!.n;
     if (used >= s.dailyMax) { capped++; continue; }   // holnap megy (a piszkozat és a határidő marad)
-    const g = await q1<{ dec: string | null; threads: number }>(`SELECT scout_decision AS dec, (SELECT count(*)::int FROM mail_threads t WHERE t.game_id = g.id) AS threads
-      FROM games g WHERE g.id = $1 AND g.merged_into IS NULL AND g.deleted_at IS NULL`, [d.game_id]);
     const why = !['felderites', 'claude'].includes(d.email_source) ? 'a cím nem igazolt forrásból van'
-      : !g ? 'a játék már nincs meg'
-      : g.dec !== 'erdekel' ? 'a játék már nem „Érdekel”'
-      : g.threads > 0 ? 'közben levelezés indult a játékkal'
       : (await isBigStudio(d.game_id)) ? 'túl nagy lehet nekünk ez a stúdió (becslés)'
-      : (await addressProblem(d.to_email)) ?? firstLetterProblem(d.subject, d.body);
+      : (await isOptoutSuggested(d.to_email)) ? 'a címről leiratkozási kérés jött, amiről még nem döntöttél'
+      : (await sendConflict(d)) ?? (await addressProblem(d.to_email)) ?? firstLetterProblem(d.subject, d.body);
     if (why) {
       await q(`UPDATE dev_outreach SET auto_send_at = NULL, note = $2, updated_at = now() WHERE id = $1 AND status = 'piszkozat'`, [d.id, `Nem ment ki magától: ${why}. Nézd át, és küldd el kézzel, ha jó.`.slice(0, 400)]);
       skipped++;
@@ -450,13 +488,17 @@ export async function devOutreachSendTick(now = new Date()): Promise<'kuldve' | 
   if (problem) return fail(`${problem} – nem küldtük el.`);
   const dec = await q1<{ d: string | null }>(`SELECT scout_decision AS d FROM games WHERE id = $1`, [c.game_id]);
   if (dec?.d === 'nem_erdekel') return fail('Közben „Nem érdekel” lett – nem küldtük el.', 'elvetve');
+  const conflict = await sendConflict(c);
+  if (conflict) return fail(`${conflict} – nem küldtük el.`);
   const cfg = await getSendConfig();
   try {
     const r = await mailProvider().send({ providerThreadId: '', inReplyTo: { providerMessageId: '', rfc822MessageId: null }, from: normEmail(cfg.fromAddress),
       to: [c.to_email!], cc: c.cc.filter((x) => normEmail(x) !== normEmail(c.to_email!)), bcc: [], subject: c.subject, body: c.body, marker: c.marker });
-    await q(`UPDATE dev_outreach SET status = 'elkuldve', sent_at = $2, provider_message_id = $3, provider_thread_id = $4, last_error = NULL, done_at = now(), updated_at = now() WHERE id = $1`,
-      [c.id, now.toISOString(), r.providerMessageId, r.providerThreadId || null]);
-    await addEvent(c.game_id, { at: now, kind: 'valasz', sourceType: 'email', text: `Megkeresés elküldve: ${c.to_email}.`, dedupe: `devout:${c.id}` });
+    await recordSent('A megkeresés', async () => {
+      await q(`UPDATE dev_outreach SET status = 'elkuldve', sent_at = $2, provider_message_id = $3, provider_thread_id = $4, last_error = NULL, done_at = now(), updated_at = now() WHERE id = $1`,
+        [c.id, now.toISOString(), r.providerMessageId, r.providerThreadId || null]);
+    });
+    await addEvent(c.game_id, { at: now, kind: 'valasz', sourceType: 'email', text: `Megkeresés elküldve: ${c.to_email}.`, dedupe: `devout:${c.id}` }).catch((e) => console.error('megkeresés-esemény:', (e as Error).message));
     await audit({ userId: null, action: 'dev_outreach_sent', entityType: 'dev_outreach', entityId: c.id, details: { to: c.to_email, cc: c.cc } });
     return 'kuldve';
   } catch (e) {
@@ -476,7 +518,7 @@ export async function recoverStuckDevOutreach(limit = 5): Promise<{ moved: numbe
   for (const d of due) {
     try {
       const found = await mailProvider().findSentByMarker(d.marker, { to: [d.to_email], subject: d.subject });
-      if (found) await q(`UPDATE dev_outreach SET status = 'elkuldve', sent_at = coalesce(sent_at, now()), provider_message_id = $2, last_error = NULL, updated_at = now() WHERE id = $1`, [d.id, found.providerMessageId]);
+      if (found) await q(`UPDATE dev_outreach SET status = 'elkuldve', sent_at = coalesce(sent_at, $3::timestamptz, now()), provider_message_id = $2, provider_thread_id = coalesce(provider_thread_id, $4), done_at = now(), last_error = NULL, updated_at = now() WHERE id = $1`, [d.id, found.providerMessageId, found.sentAt ?? null, found.providerThreadId ?? null]);
       else await q(`UPDATE dev_outreach SET status = 'sikertelen', last_error = 'Visszaellenőrizve: nem ment el. Újra elküldhető.', updated_at = now() WHERE id = $1`, [d.id]);
       reconciled++;
     } catch { /* a következő kör újra próbálja */ }

@@ -97,5 +97,7 @@ export const VERDICT_LABEL = { teszteld: 'Teszteld', kerj_adatot: 'Kérj adatot'
 
 export const FIELD_LABEL: Record<string, string> = {
   finanszirozasi_igeny: 'Finanszírozási igény', uzleti_ajanlat: 'Üzleti ajánlat', megjelenes: 'Megjelenés', fejlesztesi_allapot: 'Fejlesztési állapot',
-  csapatmeret: 'Csapatméret', wishlist: 'Wishlist', eladas: 'Eladás', ar: 'Ár', jatekosadat: 'Játékosadat', motor: 'Motor', egyeb: 'Egyéb',
+  csapatmeret: 'Csapatméret', wishlist: 'Wishlist', eladas: 'Eladás', ar: 'Ár', jatekosadat: 'Játékosadat', motor: 'Motor',
+  letoltes: 'Letöltések', aktiv_jatekosok: 'Aktív játékosok', ertekeles: 'Értékelés (szerintük)', uzleti_modell: 'Üzleti modell', hasonlo_jatekok: 'Hasonló játékok (szerintük)', miben_mas: 'Miben más',
+  tartalom: 'Tartalom', kozosseg: 'Közösség', marketing: 'Marketing', tervek: 'Tervek', studio: 'Stúdió', platformok: 'Platformok', mit_kernek: 'Mit kérnek tőlünk', egyeb: 'Egyéb',
 };

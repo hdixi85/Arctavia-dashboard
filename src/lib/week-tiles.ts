@@ -17,7 +17,8 @@ export const WEEK_SQL: Record<WeekKind, string> = {
   ujjatek: `SELECT 'jatek' AS type, g.id::text AS id, '/jatekok/' || g.id AS href, g.name AS title,
       concat_ws(' · ', nullif(array_to_string(g.platforms, ', '), ''), nullif(g.developer, ''),
         CASE WHEN EXISTS (SELECT 1 FROM project_leads pl WHERE pl.game_id = g.id) THEN 'projektkereső' ELSE 'bolti felderítés' END) AS sub,
-      ${SCOUT_PASSED_AT_SQL} AS at, false AS unread
+      ${SCOUT_PASSED_AT_SQL} AS at, false AS unread, (g.scout_decision IS NOT NULL) AS decided,
+      (SELECT ARRAY[sr.score_min + sr.score_max, sr.score_min] FROM publisher_scores sr WHERE sr.game_id = g.id AND sr.thread_id IS NULL ORDER BY sr.created_at DESC LIMIT 1) AS rank
     FROM games g
     WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin = 'scout' AND ${SCOUT_PASSED_AT_SQL} > now() - interval '7 days' AND ${SCOUT_PASSED_SQL} AND NOT ${SCOUT_BIG_SQL}
       AND g.scout_decision IS DISTINCT FROM 'nem_erdekel' AND ${SCOUT_BASE_SQL}`,
@@ -43,10 +44,10 @@ export async function weekCounts(): Promise<WeekCounts> {
 
 const fmtInt = (n: number) => new Intl.NumberFormat('hu-HU').format(n);
 
-/** A csempe mögötti lista (legfrissebb elöl). */
+/** A csempe mögötti lista: legfrissebb elöl; a talált játékoknál a legígéretesebb (Dani 2026-12-29; ugyanaz a pont, mint a Keresőben), a már eldöntött a végén. */
 export async function weekList(kind: WeekKind): Promise<KpiRow[]> {
-  const rows = await q<KpiRow & { followers?: string | number | null; game?: string | null }>(`SELECT * FROM (${WEEK_SQL[kind]}) w ORDER BY w.at DESC NULLS LAST LIMIT 500`);
-  return rows.map(({ followers, game, ...r }) => {
+  const rows = await q<KpiRow & { followers?: string | number | null; game?: string | null; decided?: boolean; rank?: unknown }>(`SELECT * FROM (${WEEK_SQL[kind]}) w ORDER BY ${kind === 'ujjatek' ? 'w.decided, w.rank DESC NULLS LAST, ' : ''}w.at DESC NULLS LAST LIMIT 500`);
+  return rows.map(({ followers, game, decided: _d, rank: _r, ...r }) => {
     if (kind === 'ujcreator') {
       const f = followers == null ? null : Number(followers);
       return { ...r, sub: `${CHANNEL_LABEL[r.sub as Channel] ?? r.sub}${f != null && Number.isFinite(f) ? ` · ${fmtInt(f)} követő` : ''}` };

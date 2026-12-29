@@ -153,6 +153,8 @@ export const BRIEF_PRIORITY = ['nagyon_magas', 'magas', 'kozepes', 'alacsony'] a
 export const BriefingItemSchema = z.object({
   priority: z.enum(BRIEF_PRIORITY), summary: z.string().max(500), suggestedAction: z.string().max(400), needsReply: z.boolean(), waitingFor: z.string().max(200),
   reply: z.string().max(5000), replyLang: z.string().max(5), isNewGame: z.boolean(),
+  /** 1–2 magyar mondat arról, mit írunk MI a reply-ban (nem a bejövő levélről) – Dani 2026-12-29 */
+  replySummary: z.string().max(300).optional(),
   metrics: z.array(z.object({ label: z.string().max(60), value: z.string().max(80), quote: z.string().max(400) })).max(6),
   warnings: z.array(z.object({ text: z.string().max(300), quote: z.string().max(400) })).max(4),
 });

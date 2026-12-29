@@ -75,7 +75,7 @@ export function storeLinesOf(sc: StoreCheck | null): string {
       i.charts?.last30 ? `steamPlayersLast30DaysAvg=${i.charts.last30.avg ?? 'n/a'}; peak=${i.charts.last30.peak ?? 'n/a'}` : '',
       s.shortDescription ? `storeDescription=${s.shortDescription}` : '', s.developers?.length ? `developers=${s.developers.join(', ')}` : '',
       s.publishers?.length ? `publishers=${s.publishers.join(', ')}` : '', s.earlyAccess ? 'earlyAccess=true' : '');
-    if (qd) parts.push(`store=Meta Quest (vrdb.app); rating=${qd.rating ?? 'n/a'}; ratings=${qd.ratingCount ?? 'n/a'}; release=${qd.releaseDate ?? 'n/a'}`);
+    if (qd) parts.push(`store=Meta Quest (vrdb.app); rating=${qd.rating ?? 'n/a'}; ratings=${qd.ratingCount ?? 'n/a'}; release=${qd.releaseDate ?? 'n/a'}`, qd.description ? `storeDescription=${qd.description}` : '');
     const sq = i.sq;
     if (sq) parts.push(`store=${sq.meta ? 'Meta Quest' : 'SideQuest'} (data: SideQuest listing); name=${sq.name}; status=${sq.comingSoon ? 'coming soon' : 'released'}; release=${sq.releaseDate ? `${sq.releaseDate} (SideQuest listing date – often a placeholder or outdated, do not rely on it)` : 'n/a'}; earlyAccess=${sq.earlyAccess}`,
       `genres=${sq.genres.join('/') || 'n/a'}; ratings=${sq.ratingCount ?? 'n/a'}; rating=${sq.rating ?? 'n/a'}; trailer=${sq.trailer ? 'yes' : 'no'}`,

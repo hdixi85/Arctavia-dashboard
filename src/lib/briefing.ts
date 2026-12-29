@@ -9,6 +9,7 @@ import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
 import { CLEAR_PENDING, defaultRecipients, type MessageRow, syncInbox } from './inbox';
 import { incompleteParts } from './placeholders';
+import { draftAbout } from './reply-gist';
 import { getSendConfig } from './settings';
 import { aiGate } from './ai/budget';
 import { quoteFound } from './tracking';
@@ -97,8 +98,10 @@ async function applyReply(threadId: string, body: string, lang: string, summary:
     // 2026-12-20 (átnézés): a csak csapatnak szóló belső továbbítás (az info@-ról) nem válasz (PR #90) – különben a chat válasza minden futásban elveszne
     // QA 2. rész (2026-12-20): nyitott tesztelés utáni visszajelzésnél a visszajelzés létrejötte ELŐTT küldött levelünk (pl. „kipróbáljuk”) nem válasz rá
     const outs = t.last_message_id !== t.last_inbound_id ? (await c.query<{ from_addr: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[] }>(
-      `SELECT from_addr, to_addrs, cc_addrs, bcc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)`,
-      [threadId, lastIn.sent_at, fbAt])).rows : [];
+      `SELECT from_addr, to_addrs, cc_addrs, bcc_addrs FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at >= $2 AND ($3::timestamptz IS NULL OR sent_at > $3)
+          -- 2026-12-28: a partner levele előtt rögzített levelünk nem válasz rá (egyszerre írtunk, vagy a levele a spamből került elő)
+          AND created_at >= (SELECT li.created_at FROM mail_messages li WHERE li.id = $4)`,
+      [threadId, lastIn.sent_at, fbAt, lastIn.id])).rows : [];
     const realReply = outs.some((m) => !isInternalOut({ ...m, direction: 'out' }, cfg.fromAddress));
     if (realReply || (t.state_overridden && t.state !== 'valaszra_var')) return { draftId: null, edited: true };
     const r = defaultRecipients(lastIn, false, cfg.fromAddress);
@@ -145,7 +148,7 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
       WHERE id = $1 AND state = 'valaszra_var' AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv')`, [threadId]);
     await audit({ action: 'ai_pending', entityType: 'thread', entityId: threadId, details: { reason: 'nem_teljes', source, parts: incomplete.slice(0, 5) } });
   }
-  const applied: { draftId: string | null; edited: boolean; stale?: boolean } = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', ai.summary, expectInbound) : { draftId: null, edited: false };
+  const applied: { draftId: string | null; edited: boolean; stale?: boolean } = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', draftAbout(reply, ai.replySummary, ai.summary), expectInbound) : { draftId: null, edited: false };
   // közben új levél jött: semmit nem tárolunk – a szál a következő körben az új levéllel együtt kerül a chathez
   if (applied.stale) return { ...ai, reply: '', metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
     draftId: null, draftEdited: false, links: [], stale: true };

@@ -4,7 +4,7 @@
  *  Csapattag: Ma, Levelek, Projektek, Játékok, Creatorok; válaszol, küld, szerkeszt; beállítást és tesztkulcsot nem lát.
  *  Közreműködő: csak Játékok és Creatorok; szerkeszt, piszkozatot ír, e-mailt NEM küld; leveleket nem lát.
  *  Olvasó: csak a neki engedélyezett fülek (Projektek / Játékok / Creatorok); semmit nem módosít, nem küld.
- *  Tesztelő: csak a Tesztelés fül és abban kizárólag a saját feladatai (játék, brief, build, kulcs, űrlap);
+ *  Tesztelő: csak a Tesztelés fül és abban kizárólag a saját feladatai (játékteszt: brief, build, kulcs, űrlap; és a neki osztott sima feladat: cím, határidő, üzenet);
  *    levelet, pénzügyet, tárgyalást, más tesztelő adatait nem látja.
  */
 export type Role = 'admin' | 'csapattag' | 'kozremukodo' | 'olvaso' | 'tesztelo';
@@ -18,7 +18,7 @@ export const ROLE_DESC: Record<Role, string> = {
   csapattag: 'levelek, projektek, játékok, creatorok; válaszol és küld; tesztkulcsot kezel (csak az utolsó 4 karaktert látja); felhasználót és bizalmas eladási adatot nem lát',
   kozremukodo: 'csak Játékok és Creatorok; szerkeszt, piszkozatot ír; e-mailt nem küld, leveleket nem lát',
   olvaso: 'csak a kiválasztott füleket látja; semmit nem módosít',
-  tesztelo: 'csak a neki kiosztott játéktesztet látja (brief, build, kulcs, értékelő űrlap); levelet, pénzügyet nem',
+  tesztelo: 'csak a neki kiosztott játéktesztet (brief, build, kulcs, értékelő űrlap) és feladatot látja; levelet, pénzügyet nem',
 };
 export const AREA_LABEL: Record<Area, string> = { ma: 'Ma', levelek: 'Levelek', projektek: 'Projektek', jatekok: 'Játékok', kreatorok: 'Creatorok', teszteles: 'Tesztelés' };
 export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok', kreatorok: '/kreatorok', teszteles: '/teszteles' };
@@ -55,7 +55,7 @@ export function pageArea(pathname: string): Area | null {
 export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
   const seg = pathname.replace(/^\/api\//, '').split('/')[0] ?? '';
   const map: Record<string, Area | 'altalanos' | 'admin'> = {
-    threads: 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
+    threads: 'levelek', 'mail-files': 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', voice: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
     qa: 'teszteles', games: 'jatekok', 'similar-games': 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', influencers: 'kreatorok',

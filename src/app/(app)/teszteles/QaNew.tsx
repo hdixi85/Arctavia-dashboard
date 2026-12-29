@@ -5,7 +5,7 @@ import { api } from '@/components/api';
 import type { InstantResult } from '@/lib/qa-instant';
 import { Toggle } from '@/components/Toggle';
 import { GamePicker, type PickGame } from './GamePicker';
-import { instantText } from './instant-text';
+import { instantText, warnText } from './instant-text';
 
 type Tester = { id: string; name: string; role: string };
 /** Új tesztfeladat: játék → tesztelő → Kiosztás; minden más a „Részletek” alatt, nem kötelező. */
@@ -18,10 +18,11 @@ export function QaNew({ testers, games, preset }: { testers: Tester[]; games: Pi
   const urlOf = (id: string) => games.find((g) => g.id === id)?.url ?? '';
   const [v, setV] = useState({ gameId: preset.gameId ?? '', testerId: preset.testerId ?? defTester, dueOn: '', platform: '', build: '', buildUrl: urlOf(preset.gameId ?? ''), brief: '', hasStory: false });
   const pick = (id: string) => setV({ ...v, gameId: id, buildUrl: !v.buildUrl || v.buildUrl === urlOf(v.gameId) ? urlOf(id) : v.buildUrl });
-  const create = async () => {
+  const create = async (force = false): Promise<void> => {
     setBusy(true);
-    const r = await api<{ error?: string; dueOn?: string; instant?: InstantResult }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf, hasStory: v.hasStory || (preset.retestOf ? undefined : false) });
+    const r = await api<{ error?: string; warnings?: string[]; dueOn?: string; instant?: InstantResult }>('/api/qa', 'POST', { ...v, dueOn: v.dueOn || null, retestOf: preset.retestOf, hasStory: v.hasStory || (preset.retestOf ? undefined : false), force });
     setBusy(false);
+    if (r.ok && r.data?.warnings?.length) return confirm(warnText(r.data.warnings)) ? create(true) : undefined;
     if (r.ok) {
       setMsg(`Kiosztva: ${games.find((g) => g.id === v.gameId)?.name ?? 'játék'} → ${testers.find((t) => t.id === v.testerId)?.name ?? ''}, határidő: ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}`);
       setV({ gameId: '', testerId: defTester, dueOn: '', platform: '', build: '', buildUrl: '', brief: '', hasStory: false });
@@ -55,7 +56,7 @@ export function QaNew({ testers, games, preset }: { testers: Tester[]; games: Pi
             </div>
           </details>
           {v.buildUrl && <div className="tiny muted" style={{ overflowWrap: 'anywhere' }} data-testid="qa-new-url-note">Build-link: {v.buildUrl}</div>}
-          <button className="btn primary" disabled={busy || !v.gameId || !v.testerId} onClick={create} data-testid="qa-new-save">Kiosztás</button>
+          <button className="btn primary" disabled={busy || !v.gameId || !v.testerId} onClick={() => create()} data-testid="qa-new-save">Kiosztás</button>
           <div className="tiny muted">A kiosztás azonnal kimegy a Slack-csatornába a kérdésekkel. Ha Adminként osztod ki, és van szabad kulcs, a tesztelő rögtön megkapja (a kulcsot csak ő látja).</div>
         </div>
       </details>

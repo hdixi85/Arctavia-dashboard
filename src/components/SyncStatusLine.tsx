@@ -16,8 +16,10 @@ export function SyncStatusLine({ s, busy, onRefresh }: { s: SyncStatus; busy: bo
 
   const errNewer = !!s.lastError && (!s.lastSync || new Date(s.lastError.at) > new Date(s.lastSync));
   const grant = errNewer && /invalid_grant|unauthori[sz]ed|token|401|403|insufficient/i.test(s.lastError!.message);
-  const workerDown = mins(s.heartbeat, now) > 5;
-  const old = mins(s.lastSync, now) > 5;
+  // a nyitva hagyott / háttérből visszahozott oldal adata régi, nem a háttérfolyamat állt le (Dani 2026-12-29: téves „nem fut – utoljára 6 perce”)
+  const read = new Date(s.at).getTime();
+  const workerDown = mins(s.heartbeat, read) > 5;
+  const old = mins(s.lastSync, read) > 12;
   let cls = 'muted', text = `Postafiók szinkron: ${ago(s.lastSync, now) ?? 'még nem volt'} ✓`;
   if (errNewer) { cls = 'bad'; text = grant ? 'A postafiók nem frissül: lejárt vagy visszavont Gmail-engedély – Beállítások → Gmail újracsatlakoztatása.' : `A postafiók nem frissül: ${s.lastError!.message}`; }
   else if (workerDown) { cls = 'bad'; text = `A háttérfolyamat (Render „worker”) nem fut${s.heartbeat ? ` – utoljára ${ago(s.heartbeat, now)}` : ''}; a postafiók csak gombnyomásra frissül. Utolsó szinkron: ${ago(s.lastSync, now) ?? 'még nem volt'}.`; }

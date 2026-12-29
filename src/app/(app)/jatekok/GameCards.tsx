@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
+import { LeadSwipe } from '@/components/LeadSwipe';
+import { BriefMore } from '@/components/StatusLine';
 import { OutreachSteps } from '@/components/OutreachSteps';
 import { SwipeDecide, useSwipeDecide } from '@/components/SwipeDecide';
 import { api } from '@/components/api';
@@ -53,15 +55,25 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
     router.refresh();
   };
   const pr = s.project;
+  // egy kártyán egy fő pontszám (Dani 2026-12-28): a szűrőn átment játéknál a Publisher Score, a Projekt-pont a részletek között
+  const proj = (
+    <div className="tiny" data-testid="proj-score">
+      <b>Projekt-pont:</b>{' '}
+      <span className={`badge ${pr.recommend ? 'b-ok' : 'b-muted'}`} data-testid="proj-points">{pr.total}/{pr.of}</span>
+      {pr.missing > 0 && <span className="muted"> · nincs adat: {pr.missing} pontnyi szempont</span>}
+    </div>
+  );
   const details = s.website || s.prevGames.length || s.publishers.length || s.facts.length || s.contact || s.history.length;
   return (
     <div className="stack" style={{ gap: 4 }} data-testid="scout-info">
-      <div className="tiny" data-testid="proj-score">
-        <b>Projekt-pont:</b>{' '}
-        <span className={`badge ${pr.recommend ? 'b-ok' : 'b-muted'}`} data-testid="proj-points">{pr.total}/{pr.of}</span>
-        {pr.missing > 0 && <span className="muted"> · nincs adat: {pr.missing} pontnyi szempont</span>}
-      </div>
+      {s.rank ? (
+        <div className="tiny" data-testid="scout-rank">
+          <b>Publisher Score (várható):</b>{' '}<span className="badge b-ok">{s.rank.shown}/100</span>
+          <span className="muted"> · az adatok {s.rank.known}%-a ismert</span>
+        </div>
+      ) : proj}
       <details className="tiny" data-testid="proj-breakdown"><summary>Pontok részletei</summary>
+        {s.rank && proj}
         <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
           {pr.criteria.map((c) => <li key={c.key} data-testid={`proj-c-${c.key}`}><b>{c.label}</b>: {c.points}/{c.weight}{c.rating !== null ? <span className="muted"> ({c.rating}/10 – {c.note})</span> : <span className="muted"> – {c.note}</span>}</li>)}
         </ul>
@@ -178,7 +190,9 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
   return (
     <div className="gfeat" data-testid="game-cards">
       {cards.map((g) => (
-        <SwipeDecide key={g.id} gameId={g.id} name={g.name} decision={g.scout?.decision ?? null} enabled={!!g.scout && canDecide && !g.scout.outreach} letter={canOutreach}>
+        // levélből jött játék: ugyanaz a húzás, mint a Kiemelt lehetőségeknél (csak admin); talált játék: Érdekel / Nem érdekel
+        <LeadSwipe key={g.id} threadId={g.lead?.threadId ?? ''} name={g.name} choice={g.lead?.choice ?? null} keepCard enabled={!!g.lead && canOutreach}>
+        <SwipeDecide gameId={g.id} name={g.name} decision={g.scout?.decision ?? null} enabled={!!g.scout && canDecide && !g.scout.outreach} letter={canOutreach}>
         <article className="fcard gfcard gcard" data-testid="game-card">
           <div className="rbox"><Media g={g} />{g.scout && <span className={`rstate ${g.scout.state.kind}`} data-testid="release-state">{g.scout.state.label}</span>}</div>
           <div className="gbody">
@@ -196,6 +210,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
             </div>
             <div className="stack ginfo" data-testid="game-card-info">
               {g.mail?.summary && <p className="p-sum" data-testid="game-card-summary">{g.mail.summary}</p>}
+              {g.mail && <BriefMore s={g.mail} />}
               {g.scout && <Scout gameId={g.id} s={g.scout} canDecide={canDecide} canOutreach={canOutreach} />}
               {g.mail && (
                 <div className="p-line" data-testid="game-card-mailcount">
@@ -216,6 +231,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
           </div>
         </article>
         </SwipeDecide>
+        </LeadSwipe>
       ))}
     </div>
   );

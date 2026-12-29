@@ -2,15 +2,20 @@
 
 **Az app egyik platformra sem posztol.** A csomagot a Claude írja, ember hagyja jóvá, és a posztot ember teszi ki.
 (Dani döntése, 2026-12-22: az első játéknál, a COVR-nál minden poszt emberi jóváhagyással és kézi kitétellel megy. Automatikus kitétel csak új, külön döntés után.)
+(Dani új döntése, 2026-12-29: „Igen, csak az általam jóváhagyott videó mehessen ki”. A posztolás terve jóváhagyásra vár; amíg nem épül meg, a fenti kézi kitétel marad.)
 
 Hol: alsó menü → Marketing → **Heti csomag**. Csak Admin és Csapattag látja.
 
 ## Egyszeri beállítás játékonként
-1. **Profil**: célközönség, hangnem, miért egyedi, csatornák, heti darabszám. Az üres mezőkhöz a Claude javaslatot ír a hivatalos Steam-oldal alapján.
+1. **Profil**: célközönség, hangnem, miért egyedi, csatornák, heti darabszám. Az üres mezőkhöz a Claude javaslatot ír a bolti oldal (Steam, vagy csak Questen lévő játéknál a Meta-oldal másolata) alapján.
 2. **Elfogadott állítások**: szám, dátum és ajánlat (akció, kulcs stb.) csak innen – vagy nyilvánosnak jelölt naptári eseményből – kerülhet posztba. A Claude javaslata magától soha nem lesz elfogadva.
 3. **„Jogunk van a játékot reklámozni”**: csak admin kapcsolja.
 4. **Anyagok**: videó / kép linkje; a „Felhasználhatjuk” kapcsoló nélkül nem használható. YouTube- és TikTok-poszt videó nélkül nem hagyható jóvá. A fájlt az app nem tárolja.
 5. **Aktiválom**.
+
+## Saját játékaink a listában
+A stúdió játékai maguktól a listába kerülnek „Nem indult” állapotban. Amíg admin meg nem nyomja a **Marketing indítása** gombot, a Claude nem dolgozik rajtuk.
+Indítás után a Claude javaslatot ír a profil üres mezőibe; a jogot, az állításokat és az **Aktiválom** gombot továbbra is ember kezeli.
 
 ## Heti menet
 | Mikor | Mi történik |

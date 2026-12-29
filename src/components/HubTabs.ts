@@ -23,8 +23,8 @@ export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'tes
   hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
   hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
 ]);
-export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; temak?: number } = {}) => row(a, [
-  ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['temak', '/projektek?f=temak', n('Új témák', c.temak)],
+export const projectSubs = (a: 'futo' | 'asztalon' | 'temak', c: { futo?: number; asztalon?: number; /** null: nincs joga a levelekhez */ temak?: number | null } = {}) => row(a, [
+  ['futo', '/projektek', n('Futó', c.futo)], ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], c.temak !== null && ['temak', '/projektek?f=temak', n('Új témák', c.temak)],
 ]);
 export const gameSubs = (u: Who, a: 'osszes' | 'megjelenes' | 'figyelo') => row(a, [
   ['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],

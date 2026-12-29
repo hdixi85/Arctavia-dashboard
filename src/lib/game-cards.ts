@@ -1,10 +1,11 @@
 import { releaseState, type ReleaseState } from './release-state';
+import { PROJ_TITLE, type ScoutRank } from './scout-order';
 import { q } from './db';
 import { storeTrailer, threadMedia, videoFromUrl, videoKey, type FeaturedVideo } from './featured';
 import { withVimeo } from './vimeo';
 import { psBriefsForGames, type GamePsBrief } from './publisher-score';
 import { scoutScreen, type ScoutScreen } from './scout-filter';
-import { needsProof, PROOF_TEXT, shownScore, stageText, type StageBrief } from './ps-subs';
+import { expectedScore, needsProof, PROOF_TEXT, shownScore, stageText, type StageBrief } from './ps-subs';
 import { BALL_LABEL, STAGE_LABEL } from './games/util';
 import { budapestDay, fmtDate } from './time';
 import { metaStatusLine, type MetaCheck } from './market/meta-page';
@@ -22,6 +23,8 @@ import { SCOUT_SENT_SQL } from './games';
 import { publisherLine, type PubCheck } from './release-watch-util';
 import { devOutreachByGame } from './dev-outreach';
 import { suggestedGames } from './qa-auto';
+import { leadChoicesFor, type LeadState } from './lead-choice';
+import { statusForThreads } from './thread-status';
 import { decisionHistory, devLine, type DecisionHistory, type DevType, type ScoutFact, type ScoutPoints, type ScoutProfile } from './scout-vr';
 
 /**
@@ -41,14 +44,17 @@ export type GameCard = {
   /** felderített VR-játék (levelezés nélkül, Dani 2026-12-17): potenciál, ki fejleszti (forrással), döntés, levélterv */
   scout: ScoutCard | null;
   /** csak Admin / Csapattag (különben null) */
-  mail: { summary: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
+  mail: { summary: string | null; /** a kibontható rész – ugyanaz, mint a levélkártyákon */ more: string | null; prepared: string | null; waitingFor: string | null; messages: number; inbound: number; outbound: number; threads: number; lastAt: string | null } | null;
   /** QA 2. rész: build / kulcs érkezett levélben, és nincs nyitott tesztfeladat – csak Admin / Csapattag kártyáján */
   qaSuggested?: boolean;
+  /** húzás (Dani 2026-12-28): melyik levelezésről döntünk, és van-e már döntés – csak Admin / Csapattag kártyáján; null: nincs pontozott levelezése, vagy már „Kell” / „Nem kell” */
+  lead?: { threadId: string; choice: LeadState | null } | null;
 };
 
 export type ScoutCard = {
   /** „szerzett / 60” (a hiányzó részpont 0); null = még nincs pont */
-  points: ScoutPoints | null; /** az első szűrés eredménye szövegesen (scout-filter.ts) */ screen: ScoutScreen; potentialText: string;
+  points: ScoutPoints | null; /** az első szűrés eredménye szövegesen (scout-filter.ts) */ screen: ScoutScreen;
+  /** a szűrőn átment játék sorrendje és fő száma (várható Publisher Score; known: a most megszerezhető pontok hány százalékáról van adat); null = még nem ment át */ rank: ScoutRank | null; potentialText: string;
   devType: DevType; devName: string; devLine: string; publisher: string;
   typeEvidence: ScoutFact | null; website: ScoutFact | null; prevGames: ScoutFact[]; publishers: ScoutFact[]; facts: ScoutFact[];
   contact: { email: string | null; url: string } | null; researched: boolean;
@@ -129,6 +135,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   const dimsOf = new Map(psDims.map((r) => [r.game_id, r.dims ?? {}]));
   const devOut = await devOutreachByGame(scoutIds);
   const qaSugg = mailView ? await suggestedGames(ids) : new Set<string>();
+  const [status, choices] = mailView ? await Promise.all([statusForThreads(threads.map((t) => t.id)), leadChoicesFor(threads.map((t) => t.id))]) : [new Map(), new Map()] as [Awaited<ReturnType<typeof statusForThreads>>, Map<string, LeadState>];
   const byGame = new Map<string, ThreadRow[]>();
   for (const t of threads) byGame.set(t.game_id, [...(byGame.get(t.game_id) ?? []), t]);
   const dec = new Map(decisions.map((d) => [d.game_id, d.decision]));
@@ -155,7 +162,11 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const out = devOut.get(g.id);
     const scout = scoutBase ? { ...scoutBase, outreach: out ? { ...out, at: out.at ? fmtDate(out.at) : null, autoAt: out.autoAt ? fmtDate(out.autoAt) : null } : null,
       studio: mailView ? studioView(g.studio_size as StudioSize | null, limitUsd, checks.get((g.studio_size as StudioSize | null)?.key ?? '') ?? null, g.scout_decision === 'erdekel', g.scout_decision !== 'nem_erdekel' && !sentOnly.has(g.id)) : null } : null;
-    const summary = ts.map((t) => t.recap?.text || t.brief?.summary || '').find((x) => x.trim()) || null;
+    // ugyanaz az összefoglaló, mint a levélkártyákon: a legutóbbi levelezésé, amelyikről a Claude már írt
+    const brief = ts.map((t) => status.get(t.id)).find((x) => x?.written) ?? null;
+    const prepared = ts.map((t) => status.get(t.id)?.prepared).find((x) => !!x) ?? null;
+    const chosen = ts.find((t) => choices.has(t.id));
+    const leadThread = chosen?.id ?? (!scout && ps?.threadId && decision !== 'kell' && decision !== 'nem_kell' ? ps.threadId : null);
     return {
       id: g.id, name: g.name,
       meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
@@ -163,19 +174,20 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
       nextStep: g.next_step, hasDemo: g.has_demo,
       steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
-      // felderített Quest-játéknál a kép sarkában a Projekt-pont (100; projektkereső), nem a levelezéses játékok várható Publisher Score-ja
-      score: scout ? scout.project.total : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: 100, noImage: scout ? 'nincs kép' : undefined,
-      scoreTitle: scout ? 'Projekt-pont (projektkereső): csak mért és nyilvános adatból, a hiányzó adat 0' : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
+      // talált játéknál a kép sarkában: a szűrőn átment játéknál a várható Publisher Score (ez adja a sorrendet is), amíg nem ment át, a Projekt-pont
+      score: scout && !scout.rank ? scout.project.total : ps ? shownScore(ps.scoreMin, ps.scoreMax) : null, scoreOf: 100, noImage: scout ? 'nincs kép' : undefined,
+      scoreTitle: scout && !scout.rank ? PROJ_TITLE : undefined, prescreen: ps?.prescreen ?? null, trust: ps?.trust ?? null, stage: ps?.stage ?? null, decision,
       image, videos, mainStore: main,
       verdict: goFurther(ps ? { prescreen: ps.prescreen, stage: ps.stage } : null, decision),
       scout,
       mail: mailView && ts.length ? {
-        summary: summary ? maskKeys(summary).slice(0, 700) : null,
+        summary: brief?.text ?? null, more: brief?.more ?? null, prepared,
         waitingFor: (latest?.brief?.waitingFor ?? '').trim() || null,
         messages: ts.reduce((n, t) => n + t.n_in + t.n_out, 0), inbound: ts.reduce((n, t) => n + t.n_in, 0), outbound: ts.reduce((n, t) => n + t.n_out, 0),
         threads: ts.length, lastAt: latest?.last_message_at ? fmtDate(latest.last_message_at) : null,
       } : null,
       qaSuggested: qaSugg.has(g.id),
+      lead: mailView && leadThread ? { threadId: leadThread, choice: choices.get(leadThread) ?? null } : null,
     };
   }));
 }
@@ -210,8 +222,10 @@ function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, lin
   const pl = publisherLine(pc);
   const pcl = (p as { publisherCheck?: { kind: string; evidence: ScoutFact | null } | null } | null)?.publisherCheck ?? null;
   const devType = p?.developerType ?? 'ismeretlen', devName = p?.developerName || '';
+  const screen = scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), st = ps?.stage;
   return {
-    points: ps?.scout ?? null, screen: scoutScreen(ps, { aside: noVideo && g.scout_decision !== 'erdekel' }), potentialText: p?.potential ?? '',
+    points: ps?.scout ?? null, screen,
+    rank: ps && st && st.available > 0 && screen.state === 'atment' ? { expected: expectedScore(ps.scoreMin, ps.scoreMax), shown: shownScore(ps.scoreMin, ps.scoreMax), known: Math.round((1 - (st.stageMax - st.stageMin) / st.available) * 100) } : null, potentialText: p?.potential ?? '',
     devType, devName, devLine: devLine(devType, devName), publisher: g.publisher ?? '',
     typeEvidence: p?.typeEvidence ?? null, website: p?.website ?? null, prevGames: p?.prevGames ?? [], publishers: p?.publishers ?? [], facts: p?.studioFacts ?? [],
     contact: p?.contact ?? null, researched: !!p, sources, dataCredit, release, state: releaseState(g.store_check ?? null, meta, { kind: g.release_watch, ea: eaAny }), metaLine: metaStatusLine(meta), noVideo,

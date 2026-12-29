@@ -5,7 +5,8 @@ import { projectTabs, projectSubs } from '@/components/HubTabs';
 import { requirePageUser } from '@/lib/auth';
 import { LinkReviewList } from '@/components/LinkReviewList';
 import { BALL_LABEL, PRIORITY_LABEL } from '@/lib/labels';
-import { listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
+import { hasArea } from '@/lib/permissions';
+import { cardsWithoutMail, listProjects, projectCounts, type ProjectFilter } from '@/lib/projects';
 import { budapestDay, fmtDate, fmtShort } from '@/lib/time';
 import { NewProjectButton } from './NewProjectButton';
 import { TopicSuggestions } from './TopicSuggestions';
@@ -19,9 +20,11 @@ const CHIPS: [ProjectFilter, string][] = [['aktiv', 'Aktív'], ['nalunk', 'Nálu
 export default async function Page({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const sp = await searchParams;
   const filter = (CHIPS.map((c) => c[0]) as string[]).includes(sp.f ?? '') ? (sp.f as ProjectFilter) : 'aktiv';
-  const [items, counts, sugg, user] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions(), requirePageUser()]);
-  const topicsView = sp.f === 'temak';
-  const subs = projectSubs(topicsView ? 'temak' : 'futo', { futo: counts.futo, asztalon: counts.asztalon, temak: sugg.length });
+  const [items0, counts, sugg, user] = await Promise.all([listProjects('futo', filter), projectCounts(), topicSuggestions(), requirePageUser()]);
+  const mail = hasArea(user, 'levelek');   // az „Új témák” levelekből készül – csak Admin / Csapattag látja (2026-12-28)
+  const items = cardsWithoutMail(items0, mail);
+  const topicsView = sp.f === 'temak' && mail;
+  const subs = projectSubs(topicsView ? 'temak' : 'futo', { futo: counts.futo, asztalon: counts.asztalon, temak: mail ? sugg.length : null });
   if (topicsView) {
     // Dani 2026-12-26: itt is legyen videó (a téma legfrissebb levelezése, amelyhez van), és húzással lehessen dönteni
     const ids = sugg.flatMap((s) => s.thread_ids);

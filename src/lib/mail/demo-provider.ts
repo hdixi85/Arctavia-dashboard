@@ -83,9 +83,9 @@ export class DemoMailProvider implements MailProvider {
   }
 
   async findSentByMarker(marker: string) {
-    const rows = await q<{ provider_message_id: string }>(
-      `SELECT provider_message_id FROM demo_mailbox WHERE direction = 'out' AND headers->>'X-Arctavia-Send-Id' = $1`, [marker]);
-    return rows[0] ? { providerMessageId: rows[0].provider_message_id } : null;
+    const rows = await q<{ provider_message_id: string; provider_thread_id: string; sent_at: Date }>(
+      `SELECT provider_message_id, provider_thread_id, sent_at FROM demo_mailbox WHERE direction = 'out' AND headers->>'X-Arctavia-Send-Id' = $1`, [marker]);
+    return rows[0] ? { providerMessageId: rows[0].provider_message_id, providerThreadId: rows[0].provider_thread_id, sentAt: new Date(rows[0].sent_at) } : null;
   }
 
   async scopes() { return { modify: true, calendar: true }; }
@@ -112,9 +112,9 @@ export class DemoMailProvider implements MailProvider {
     return true;
   }
   /** Demó: a melléklet tartalma a demo_mailbox attachments mezőjében (base64), ha van. */
-  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number) {
+  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number, nth = 0) {
     const r = await q<{ attachments: { name: string; data?: string }[] }>(`SELECT attachments FROM demo_mailbox WHERE provider_message_id = $1`, [providerMessageId]);
-    const a = r[0]?.attachments?.find((x) => x.name === name);
+    const a = r[0]?.attachments?.filter((x) => x.name === name)[nth];
     if (!a?.data) return null;
     const buf = Buffer.from(a.data, 'base64');
     return buf.length > maxBytes ? null : new Uint8Array(buf);

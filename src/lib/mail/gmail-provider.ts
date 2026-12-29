@@ -1,5 +1,5 @@
 import { htmlToText } from './html-text';
-import { isTeamAddress, normEmail, parseAddrList } from '../email';
+import { headerAddrs, isTeamAddress, normEmail } from '../email';
 import { SCOPE_CALENDAR, SCOPE_MODIFY, storedGmail } from './gmail-oauth';
 import {
   type MailProvider, type OutgoingMessage, type ProviderMessage, type ProviderThread,
@@ -30,11 +30,13 @@ function header(p: GPart | undefined, name: string): string {
 }
 function extractText(p: GPart | undefined): string {
   if (!p) return '';
-  if (p.mimeType === 'text/plain' && p.body?.data) return b64urlDecode(p.body.data);
-  for (const c of p.parts ?? []) { const t = extractText(c); if (t) return t; }
+  // üres (csak szóköz / sortörés) szöveges rész nem tartalom: ilyenkor a HTML-rész számít (2026-12-28)
+  if (p.mimeType === 'text/plain' && p.body?.data) { const t = b64urlDecode(p.body.data); return t.trim() ? t : ''; }
+  for (const c of p.parts ?? []) { const t = extractText(c); if (t.trim()) return t; }
   if (p.mimeType === 'text/html' && p.body?.data) return htmlToText(b64urlDecode(p.body.data));
   return '';
 }
+const sentAtOf = (m: GMessage | null): Date | undefined => (Number(m?.internalDate) > 0 ? new Date(Number(m!.internalDate)) : undefined);
 function attachments(p: GPart | undefined, out: ProviderMessage['attachments'] = []) {
   if (!p) return out;
   if (p.filename && p.body?.attachmentId) out.push({ name: p.filename, size: p.body.size ?? 0, mimeType: p.mimeType ?? 'application/octet-stream' });
@@ -148,7 +150,7 @@ export class GmailProvider implements MailProvider {
         providerMessageId: m.id, providerThreadId: m.threadId, rfc822MessageId: header(p, 'Message-ID') || null,
         direction: isOut ? 'out' : 'in', from: normEmail(fromRaw), fromName,
         replyTo: header(p, 'Reply-To') ? normEmail(header(p, 'Reply-To')) : null,
-        to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), bcc: parseAddrList(header(p, 'Bcc').split(',')),
+        to: headerAddrs(header(p, 'To')), cc: headerAddrs(header(p, 'Cc')), bcc: headerAddrs(header(p, 'Bcc')),
         subject: header(p, 'Subject'), bodyText: extractText(p), attachments: attachments(p),
         isAutomated: !!(header(p, 'List-Unsubscribe') || /auto-/i.test(header(p, 'Auto-Submitted')) || /no-?reply/i.test(fromRaw)),
         sentAt: new Date(Number(m.internalDate ?? Date.now())),
@@ -308,7 +310,7 @@ export class GmailProvider implements MailProvider {
       const fromRaw = header(p, 'From');
       out.push({
         providerThreadId: t.id, messageId: m.id, from: normEmail(fromRaw), fromName: fromRaw.replace(/<[^>]+>/, '').replace(/"/g, '').trim(),
-        to: parseAddrList(header(p, 'To').split(',')), cc: parseAddrList(header(p, 'Cc').split(',')), subject: header(p, 'Subject'),
+        to: headerAddrs(header(p, 'To')), cc: headerAddrs(header(p, 'Cc')), subject: header(p, 'Subject'),
         bodyText: extractText(p).slice(0, 6000), sentAt: new Date(Number(m.internalDate ?? Date.now())),
         bulk: !!(header(p, 'List-Unsubscribe') || /bulk|list|junk/i.test(header(p, 'Precedence')) || /auto-/i.test(header(p, 'Auto-Submitted'))),
         attachments: attachments(p).map((a) => a.name),
@@ -324,9 +326,10 @@ export class GmailProvider implements MailProvider {
     return true;
   }
 
-  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number): Promise<Uint8Array | null> {
+  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number, nth = 0): Promise<Uint8Array | null> {
     const m = await this.api<GMessage>(`/messages/${encodeURIComponent(providerMessageId)}?format=full`);
-    const find = (p: GPart | undefined): GPart | null => { if (!p) return null; if (p.filename === name) return p; for (const c of p.parts ?? []) { const f = find(c); if (f) return f; } return null; };
+    let left = nth;   // azonos nevű mellékletek közül hányadik (több beillesztett „image.png”)
+    const find = (p: GPart | undefined): GPart | null => { if (!p) return null; if (p.filename === name && left-- === 0) return p; for (const c of p.parts ?? []) { const f = find(c); if (f) return f; } return null; };
     const part = find(m.payload);
     if (!part || (part.body?.size ?? 0) > maxBytes) return null;
     const data = part.body?.data ?? (part.body?.attachmentId
@@ -351,18 +354,34 @@ export class GmailProvider implements MailProvider {
       'Content-Transfer-Encoding: 8bit',
     ].filter(Boolean);
     const raw = b64urlEncode(lines.join('\r\n') + '\r\n\r\n' + m.body);
-    const r = await this.api<{ id: string; threadId: string }>('/messages/send', { method: 'POST', body: JSON.stringify(m.providerThreadId ? { raw, threadId: m.providerThreadId } : { raw }) });   // üres szálazonosító = új levél (pl. továbbítás)
+    await this.accessToken();   // ha a belépés nem megy, a levél biztosan nem indult el – ez „sikertelen”, nem bizonytalan
+    let r: { id: string; threadId: string };
+    try {
+      r = await this.api('/messages/send', { method: 'POST', body: JSON.stringify(m.providerThreadId ? { raw, threadId: m.providerThreadId } : { raw }) });   // üres szálazonosító = új levél (pl. továbbítás)
+      if (!r?.id) throw new Error('a válaszban nincs levélazonosító');
+    } catch (e) {
+      // 2026-12-28 (működési átnézés): megszakadt kapcsolat, 5xx vagy olvashatatlan válasz után nem tudjuk, elment-e – ez nem „sikertelen” (az újraküldés
+      // másodszor is elküldené), hanem „ellenőrzés alatt”. Biztosan nem ment el: a Google érdemi elutasítása (4xx) vagy a kvóta.
+      const err = e as Error;
+      if (err.name === 'ProviderTimeoutError' || err.name === 'ProviderRateLimitError' || (err.name === 'ProviderSendError' && !/Gmail API hiba 5\d\d/.test(err.message))) throw e;
+      throw new ProviderTimeoutError(`A küldés közben megszakadt a kapcsolat: ${err.message.slice(0, 200)}`);
+    }
     return { providerMessageId: r.id, providerThreadId: r.threadId };
   }
 
   async findSentByMarker(marker: string, hint: { to: string[]; subject: string }) {
     // 1) saját Message-ID alapján; 2) tartalék: elküldött levelek a címzettnek, ellenőrizve a fejlécet
-    const byId = await this.api<{ messages?: { id: string }[] }>(`/messages?q=${encodeURIComponent(`rfc822msgid:${marker}@arctavia-desk`)}`);
-    if (byId.messages?.[0]) return { providerMessageId: byId.messages[0].id };
+    const byId = await this.api<{ messages?: { id: string; threadId?: string }[] }>(`/messages?q=${encodeURIComponent(`rfc822msgid:${marker}@arctavia-desk`)}`);
+    const hit = byId.messages?.[0];
+    if (hit) {
+      // a tényleges küldési idő kell (nem a visszaellenőrzésé) – ha nem kérhető le, a hívó a jóváhagyás idejével számol
+      const m = await this.api<GMessage>(`/messages/${hit.id}?format=metadata&metadataHeaders=X-Arctavia-Send-Id`).catch(() => null);
+      return { providerMessageId: hit.id, providerThreadId: hit.threadId ?? m?.threadId, sentAt: sentAtOf(m) };
+    }
     const cand = await this.api<{ messages?: { id: string }[] }>(`/messages?maxResults=10&q=${encodeURIComponent(`in:sent newer_than:2d to:${hint.to[0] ?? ''}`)}`);
     for (const { id } of cand.messages ?? []) {
       const m = await this.api<GMessage>(`/messages/${id}?format=metadata&metadataHeaders=X-Arctavia-Send-Id`);
-      if (header(m.payload, 'X-Arctavia-Send-Id') === marker) return { providerMessageId: id };
+      if (header(m.payload, 'X-Arctavia-Send-Id') === marker) return { providerMessageId: id, providerThreadId: m.threadId, sentAt: sentAtOf(m) };
     }
     return null;
   }

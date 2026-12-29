@@ -80,8 +80,8 @@ async function liveId(id: string): Promise<string> {
  * Adat felvétele forrással. Ha ugyanarra a mezőre más érték jön, a korábbi (régebbi forrásdátumú) érték „lecserélt” lesz,
  * de visszakereshető marad (pl. 50 000 USD → 20 000 USD). Ugyanaz az érték ugyanabból a forrásból nem kerül be kétszer.
  */
-export async function addFact(gameId: string, f: { field: string; value: string; kind: 'teny' | 'allitas' | 'becsles' | 'belso'; sourceType: 'store' | 'email' | 'deck' | 'kezi' | 'csv' | 'ai' | 'belso';
-  sourceRef?: string | null; sourceAt?: Date | string | null; quote?: string }): Promise<boolean> {
+export async function addFact(gameId: string, f: { field: string; value: string; kind: 'teny' | 'allitas' | 'becsles' | 'belso'; sourceType: 'store' | 'email' | 'deck' | 'kezi' | 'csv' | 'ai' | 'belso' | 'kep';
+  /** képnél: a melléklet sorszáma a levélben */ sourceIdx?: number | null; sourceRef?: string | null; sourceAt?: Date | string | null; quote?: string }): Promise<boolean> {
   const value = f.value.trim().slice(0, 200);
   if (!value) return false;
   const at = f.sourceAt ? new Date(f.sourceAt) : new Date();
@@ -91,8 +91,8 @@ export async function addFact(gameId: string, f: { field: string; value: string;
     if (await c.query(`SELECT 1 FROM game_facts WHERE game_id = $1 AND field = $2 AND lower(value) = lower($3) AND coalesce(source_ref, '') = coalesce($4, '')`, [gameId, f.field, value, f.sourceRef ?? null]).then((r) => r.rowCount)) return false;
     const newer = cur.filter((x) => (x.source_at ? x.source_at.getTime() : 0) > at.getTime());
     const supersededAt = newer.length ? new Date(Math.min(...newer.map((x) => x.source_at!.getTime()))) : null;
-    await c.query(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [gameId, f.field, value, f.kind, f.sourceType, f.sourceRef ?? null, at, (f.quote ?? '').slice(0, 400), supersededAt]);
+    await c.query(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at, source_idx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [gameId, f.field, value, f.kind, f.sourceType, f.sourceRef ?? null, at, (f.quote ?? '').slice(0, 400), supersededAt, f.sourceIdx ?? null]);
     if (!supersededAt && cur.length) {
       await c.query(`UPDATE game_facts SET superseded_at = $3 WHERE game_id = $1 AND field = $2 AND superseded_at IS NULL AND id = ANY($4)`, [gameId, f.field, at, cur.map((x) => x.id)]);
       await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type, source_ref, dedupe_key) VALUES ($1,$2,'valtozas',$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
@@ -109,16 +109,21 @@ export async function addEvent(gameId: string, e: { at: Date | string; kind: str
 
 /** Levél-jog nélküli nézet (2026-12-17, kódátnézés): a levelekből készült bejegyzések (válaszunk / levelük részlete, belső visszajelzés,
  *  levélből írt AI-indok), a levélből idézett adatok, a partner címei és a szakasz idézete nem látszik. A bolti, kézi és CSV-adat marad. */
-export function gameWithoutMail<T extends { threads: unknown[]; events: { source_type: string }[]; facts: { source_type: string }[]; contacts: unknown[]; game: { stage_quote: string | null } }>(d: T): T {
+export function gameWithoutMail<T extends { threads: unknown[]; events: { source_type: string }[]; facts: { source_type: string }[]; contacts: unknown[]; links?: { source_type: string; kind: string }[]; merges?: unknown[]; game: { stage_quote: string | null; stage_reason?: string; studio_size?: unknown } }>(d: T): T {
   return {
     ...d,
     threads: [],
     events: d.events.filter((e) => ['kezi', 'store', 'scout', 'csv', 'osszevonas', 'valtozas'].includes(e.source_type)),
     facts: d.facts.filter((f) => ['store', 'kezi', 'csv'].includes(f.source_type)),
     contacts: [],
-    game: { ...d.game, stage_quote: '' },
+    // 2026-12-28: a levélben kapott link (pl. build, pitch deck; a nyilvános bolti oldal marad), a szakasz indoklása, a stúdió becsült mérete és az összevonási javaslat indoka is levélből jön
+    ...(d.links ? { links: d.links.filter((l) => l.source_type !== 'email' || ['steam', 'quest', 'store'].includes(l.kind)) } : {}), ...(d.merges ? { merges: [] } : {}),
+    game: gameRowWithoutMail(d.game),
   };
 }
+
+/** A játéklista sora levél-jog nélkül. */
+export const gameRowWithoutMail = <T extends object>(g: T): T => ({ ...g, stage_quote: '', ...('stage_reason' in g ? { stage_reason: '' } : {}), ...('studio_size' in g ? { studio_size: null } : {}), ...('scout_profile' in g ? { scout_profile: null } : {}) });
 
 export async function suggestMerge(a: string, b: string, reason: string) {
   const [x, y] = a < b ? [a, b] : [b, a];
@@ -480,8 +485,8 @@ export type GameListItem = GameRow & { score: number | null; coverage: number | 
  */
 export const SCOUT_BASE_SQL = `g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv')
   AND ('Quest' = ANY(g.platforms) OR g.release_watch IS NOT NULL OR (g.origin = 'scout' AND EXISTS (SELECT 1 FROM project_leads pl0 WHERE pl0.game_id = g.id AND pl0.status = 'jatek')))
-  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id)`;
-/** Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
+  AND NOT EXISTS (SELECT 1 FROM mail_threads t0 WHERE t0.game_id = g.id) AND NOT EXISTS (SELECT 1 FROM marketing_profiles mp0 WHERE mp0.game_id = g.id)`;
+/** (A saját, marketinglistán lévő játékunk nem talált játék.) Nyitott: még nem döntöttünk róla (és kézzel sem léptették tovább). */
 export const SCOUT_NEW_SQL = `g.scout_decision IS NULL AND g.stage = 'felderitve' AND ${SCOUT_BASE_SQL}`;
 /** atment: nyitott és átment a szűrőn (alapnézet); elemzes: nyitott, de (még) nem ment át – a kettő együtt a nyitott (Dani 2026-12-25). */
 export type ScoutFilter = 'atment' | 'elemzes' | 'nyitott' | 'erdekel' | 'nem_erdekel' | 'nagy' | 'osszes';
@@ -496,7 +501,7 @@ export function watchWhere(f: WatchFilter): string {
       WHERE i0->'sq'->>'comingSoon' = 'true' OR i0->'steam'->>'comingSoon' = 'true'))`;
 }
 /** A már elküldött, még meg nem válaszolt megkeresés játéka: a Kereső „Érdekel” listájában marad, amíg a fejlesztő nem válaszol (Dani 2026-12-28). */
-export const SCOUT_SENT_SQL = `(g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND EXISTS (SELECT 1 FROM dev_outreach o0 WHERE o0.game_id = g.id AND o0.status IN ('elkuldve', 'visszapattant'))
+export const SCOUT_SENT_SQL = `(g.platform_group = 'vr' AND g.origin IN ('scout', 'kezi', 'csv') AND EXISTS (SELECT 1 FROM dev_outreach o0 WHERE o0.game_id = g.id AND (o0.status IN ('elkuldve', 'visszapattant') OR (o0.status = 'elvetve' AND o0.bounced_at IS NOT NULL)))
   AND NOT EXISTS (SELECT 1 FROM mail_threads t1 WHERE t1.game_id = g.id AND NOT EXISTS (SELECT 1 FROM dev_outreach o1 WHERE o1.game_id = g.id AND o1.provider_thread_id = t1.provider_thread_id)))`;
 /** A túl nagy stúdió játéka a nyitottak közül külön listába kerül („nagy”), amíg nem döntöttünk róla. */
 export function scoutWhere(f: ScoutFilter): string {
@@ -505,15 +510,26 @@ export function scoutWhere(f: ScoutFilter): string {
   if (f === 'nagy') return `${SCOUT_NEW_SQL} AND ${SCOUT_BIG_SQL}`;
   if (f === 'nyitott') return SCOUT_NEW_SQL;
   if (f === 'osszes') return SCOUT_BASE_SQL;
-  return f === 'erdekel' ? `g.scout_decision = 'erdekel' AND ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL})` : `g.scout_decision = 'nem_erdekel' AND ${SCOUT_BASE_SQL}`;
+  return f === 'erdekel' ? `g.scout_decision = 'erdekel' AND ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL})` : `g.scout_decision = 'nem_erdekel' AND ((${SCOUT_BASE_SQL}) OR ${SCOUT_SENT_SQL})`;
 }
+/** Élő húzásos döntés a játék bármelyik levelezésén (lead_choices): továbbvittük / elutasítottuk. */
+export const leadSql = (choice?: 'tovabb' | 'elutasit') => `EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id
+  WHERE lt.game_id = g.id AND lt.hidden_at IS NULL AND lc.status NOT IN ('visszavonva', 'sikertelen')${choice ? ` AND lc.choice = '${choice}'` : ''})`;
+/** A továbbvitt játékról később „Nem kell” döntés született (pl. a teszt után „Nem folytatjuk”) – 2026-12-28: a legutolsó döntés számít. */
+const LATER_NO = `EXISTS (SELECT 1 FROM lead_choices lc JOIN mail_threads lt ON lt.id = lc.thread_id WHERE lt.game_id = g.id AND lt.hidden_at IS NULL AND lc.choice = 'tovabb' AND lc.status = 'kesz'
+  AND (SELECT pd.decision = 'nem_kell' AND pd.created_at > lc.created_at FROM publisher_decisions pd WHERE pd.thread_id = lc.thread_id ORDER BY pd.created_at DESC LIMIT 1))`;
+export const ADVANCED_SQL = `(${leadSql('tovabb')} AND NOT ${LATER_NO})`;
+export const REJECTED_SQL = `(g.stage = 'elutasitott' OR ${leadSql('elutasit')} OR ${LATER_NO})`;
 export async function listGames(f: { id?: string; platform?: string; stage?: string; verdict?: string; demo?: boolean; origin?: string; q?: string; sort?: string; limit?: number; scout?: ScoutFilter; watch?: WatchFilter }): Promise<GameListItem[]> {
   const where = [`g.merged_into IS NULL`, `g.deleted_at IS NULL`];
   const p: unknown[] = [];
   const add = (sql: string, v: unknown) => { p.push(v); where.push(sql.replace('$?', `$${p.length}`)); };
   if (f.id) add(`g.id = $?`, f.id);   // egyetlen játék (levélnézet játékkártyája, 2026-12-18)
   if (f.platform) add(`g.platform_group = $?`, f.platform);
-  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`);
+  // a húzással eldöntött játék lekerül az alaplistáról (Dani 2026-12-28: „ha valamit jobbra húztunk, az miért marad a játékokban?”); név szerinti keresésnél megvan
+  if (f.stage === 'aktiv') where.push(`g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')${f.q?.trim() ? '' : ` AND NOT ${leadSql()}`}`);
+  else if (f.stage === 'tovabbvitt') where.push(ADVANCED_SQL);
+  else if (f.stage === 'elutasitott') where.push(REJECTED_SQL);
   else if (f.stage) add(`g.stage = $?`, f.stage);
   if (f.verdict) add(`s.verdict = $?`, f.verdict);
   if (f.demo) where.push(`g.has_demo`);
@@ -549,8 +565,8 @@ export async function gameDetail(id: string) {
   if (!g) return null;
   const [links, facts, events, contacts, metrics, score, threads, merges, projects] = await Promise.all([
     q<{ id: string; kind: string; url: string; source_type: string; source_at: string | null; checked_at: string | null }>(`SELECT id, kind, url, source_type, source_at, checked_at FROM game_links WHERE game_id = $1 ORDER BY kind, created_at`, [id]),
-    q<{ id: string; field: string; value: string; kind: string; source_type: string; source_ref: string | null; source_at: string | null; quote: string; superseded_at: string | null }>(
-      `SELECT id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at FROM game_facts WHERE game_id = $1 ORDER BY field, source_at DESC NULLS LAST`, [id]),
+    q<{ id: string; field: string; value: string; kind: string; source_type: string; source_ref: string | null; source_at: string | null; quote: string; superseded_at: string | null; source_idx: number | null; created_at: string }>(
+      `SELECT id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at, source_idx, created_at FROM game_facts WHERE game_id = $1 ORDER BY field, source_at DESC NULLS LAST`, [id]),
     q<{ id: number; at: string; kind: string; text: string; source_type: string; source_ref: string | null }>(`SELECT id, at, kind, text, source_type, source_ref FROM game_events WHERE game_id = $1 ORDER BY at DESC, id DESC LIMIT 200`, [id]),
     q<{ email: string; name: string; role: string; first_at: string | null; last_at: string | null }>(`SELECT email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $1 ORDER BY last_at DESC NULLS LAST`, [id]),
     q<{ store: string; day: string; reviews_total: number | null; positive_pct: string | null; ccu_avg: string | null; rating: string | null; rating_count: number | null }>(`SELECT store, day::text, reviews_total, positive_pct, ccu_avg, rating, rating_count FROM game_metrics WHERE game_id = $1 ORDER BY day`, [id]),

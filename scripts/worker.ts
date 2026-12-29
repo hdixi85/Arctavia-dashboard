@@ -5,10 +5,12 @@ import { regenerateFallbackDrafts, syncInbox, workerHeartbeat } from '../src/lib
 import { fireDueReminders } from '../src/lib/reminders';
 import { createFollowUps } from '../src/lib/followup';
 import { dailySummary } from '../src/lib/summary';
+import { closeTriedTasks } from '../src/lib/task-test';
+import { reopenMissedOnce } from '../src/lib/missed-inbound';
 import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
 import { weeklyReportTick } from '../src/lib/weekly-report';
-import { marketingTick, pilotTick } from '../src/lib/marketing-plan';
+import { marketingTick, pilotTick, studioTick } from '../src/lib/marketing-plan';
 import { videoTick } from '../src/lib/marketing-video';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
@@ -126,7 +128,7 @@ async function tick() {
     // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
     // + megjelent / Early Access VR-játékok (Dani 2026-12-20): Steam (Quest-változat nem kell) és Meta Quest (a SideQuest adatszolgáltatásából)
     const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources
-      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released')`);
+      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released', 'quest_new')`);
     if (vr?.due) console.log(new Date().toISOString(), 'VR-felderítés:', JSON.stringify(await scoutAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
   try {
@@ -276,9 +278,17 @@ async function reminders() {
     if (d.sent) console.log(new Date().toISOString(), 'napi összefoglaló:', d.body);
   } catch (e) { jobError('összefoglaló hiba', e); }
   try {
+    // egyszer: az elmúlt 21 napban elsiklott (a levelünkkel egy időben írt) partnerlevelek vissza a válaszra várók közé (2026-12-28)
+    const mi = await reopenMissedOnce();
+    if (mi) console.log(new Date().toISOString(), 'elsiklott levél újranyitva:', mi);
+  } catch (e) { jobError('elsiklott levelek hiba', e); }
+  try {
     // Dani 2026-12-22: a megválaszolatlan levelekből jövő javaslat magától feladat lesz, és kiosztásra vár
     const pr = await promoteSuggestions();
     if (pr) console.log(new Date().toISOString(), 'kiosztásra váró új feladat:', pr);
+    // a már kiadott teszt elvégzi a „Próbáld ki a játékot” feladatot (Dani 2026-12-28)
+    const ct = await closeTriedTasks();
+    if (ct) console.log(new Date().toISOString(), 'kiadott teszttel lezárt feladat:', ct);
   } catch (e) { jobError('feladat-javaslat hiba', e); }
   try {
     const e = await eveningReportTick();
@@ -296,6 +306,8 @@ async function reminders() {
   try {
     // marketing (V1.8 12.; Dani 2026-12-22): heti csomag kérése, „Ki kell tenni” értesítés – semmit nem publikál
     if (await pilotTick()) console.log(new Date().toISOString(), 'marketing: a pilot-játék profilja létrejött');
+    const st = await studioTick();
+    if (st) console.log(new Date().toISOString(), `marketing: ${st} saját játék a listában (egyik sem indult el)`);
     const mk = await marketingTick();
     if (mk.requested || mk.due || mk.missed || mk.reminded) console.log(new Date().toISOString(), 'marketing:', JSON.stringify(mk));
     const mv = await videoTick();
@@ -460,6 +472,8 @@ const jobHistory = every('Előzmény-import', historyImport);
 void resetRunningJobs().then(() => runJob('Egyszeri karbantartás', oneTime)).then(syncTick).then(jobTick);
 jobReminders();
 setInterval(syncTick, minutes * 60_000);
+// életjel percenként, a szinkron ütemétől függetlenül: 5 perces szinkronnál az 5 perces határ rendszeresen téves riasztást adott (Dani 2026-12-29)
+setInterval(() => { void workerHeartbeat().catch(() => {}); }, 60_000);
 setInterval(jobTick, 5 * 60_000);
 // elakadt / ismétlődően hibázó háttérfeladat → értesítés az adminoknak, egyszer gondonként (4. csomag, Dani 2026-12-20)
 setInterval(every('Háttérfeladat-figyelés', async () => {

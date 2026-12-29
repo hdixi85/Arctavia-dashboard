@@ -20,6 +20,8 @@ const REASON: Record<string, string> = {
   kockazat: 'Jogi, pénzügyi, szerződéses vagy vállalást igénylő téma',
   kezi_tervezet: 'Kézi tervezet',
   leiratkozott: 'A címzett kérte, hogy ne keressük (leiratkozási lista)',
+  dontes_utkozik: 'A döntésed mást mond, mint ez a levél (továbbvitted, de ez elutasítás – vagy az elutasítás már folyamatban van)',
+  atiras_var: 'Átírást kértél („Mit változtassak?”), és az még nem készült el',
 };
 
 export function statusBadge(s: string) {

@@ -6,6 +6,26 @@ export function normEmail(s: string): string {
   return (m ? m[1] : s).trim().toLowerCase();
 }
 
+/**
+ * Címek egy levél fejlécéből (To / Cc / Bcc). A név idézőjelben vesszőt is tartalmazhat („"Minta, Anna" <anna@…>”) – a vesszőnél csak
+ * az idézőjelen és a < > jelen kívül vágunk (2026-12-28: különben a „"minta” is címzett lett, és a válasz nem ment ki).
+ */
+export function headerAddrs(s: string): string[] {
+  const out: string[] = [];
+  let cur = '', quoted = false, angle = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\' && quoted) { cur += ch + (s[++i] ?? ''); continue; }
+    if (ch === '"' && !angle) quoted = !quoted;
+    else if (ch === '<' && !quoted) angle = true;
+    else if (ch === '>' && !quoted) angle = false;
+    if (!quoted && !angle && (ch === ',' || ch === ';')) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  // csoportnév („Csapat: a@b.hu; ”) és hibás darab nem cím
+  return parseAddrList(out.map((x) => (/<[^>]+>/.test(x) ? x.slice(x.lastIndexOf('<')) : x.replace(/^[^:"@]*:/, ''))).filter((x) => x.includes('@')));
+}
+
 export function isValidEmail(s: string | null | undefined): boolean {
   return !!s && EMAIL_RE.test(s.trim());
 }

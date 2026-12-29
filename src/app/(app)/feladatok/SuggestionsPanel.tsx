@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/components/api';
+import { personLabel, TesterHint, type Person } from './people';
 
 type S = { id: string; thread_id: string; thread_title: string; title: string; reason: string; kind: string; priority: string; owner_id: string | null; owner_name: string | null;
   due_on: string | null; due_quote: string | null; open: boolean };
@@ -9,7 +10,7 @@ const KIND: Record<string, string> = { feladat: 'Feladat', adatbekeres: 'Adatbek
 const PRIO: Record<string, string> = { magas: 'Magas', kozepes: 'Közepes', alacsony: 'Alacsony' };
 
 /** 16.1: a levelekből javasolt teendők – feladat csak elfogadás után lesz belőlük (jóváhagyásos mód). */
-export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: string; name: string }[] }) {
+export function SuggestionsPanel({ items, people }: { items: S[]; people: Person[] }) {
   const router = useRouter();
   const [owner, setOwner] = useState<Record<string, string>>(Object.fromEntries(items.map((s) => [s.id, s.owner_id ?? ''])));
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,11 +32,12 @@ export function SuggestionsPanel({ items, people }: { items: S[]; people: { id: 
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <select value={owner[s.id]} onChange={(e) => setOwner({ ...owner, [s.id]: e.target.value })} aria-label="Felelős" data-testid="suggestion-owner">
               <option value="">Nincs felelős</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}
             </select>
             <button className="btn primary small" disabled={busy === s.id} onClick={() => decide(s, 'elfogad')} data-testid="suggestion-accept">Kiosztom</button>
             <button className="btn ghost small" disabled={busy === s.id} onClick={() => decide(s, 'elvet')} data-testid="suggestion-reject">Nem kell</button>
           </div>
+          {people.some((p) => p.id === owner[s.id] && p.role === 'tesztelo') && <TesterHint />}
         </div>
       );
   return (

@@ -33,6 +33,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <div className="stack" data-testid="kpi-list" data-kind={kind}>
         <div className="card small"><b data-testid="kpi-list-count">{rows.length}</b> db · <span className="muted">{info.explain}</span></div>
         {games && canDecide && rows.length > 0 && <div className="tiny muted" data-testid="swipe-hint">{user?.role === 'admin' ? 'Húzd jobbra: Érdekel, és a Claude megírja a megkereső levelet · balra: Nem érdekel. Visszavonható.' : 'Húzd jobbra: Érdekel · balra: Nem érdekel. Visszavonható.'}</div>}
+        {games && rows.length > 1 && <div className="tiny muted" data-testid="best-first">A legígéretesebbek vannak elöl.</div>}
         {rows.length === 0 && <p className="empty">Most nincs ilyen.</p>}
         {rows.map((r) => {
           const key = `${r.type}-${r.id}`;
@@ -51,6 +52,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                     {r.at && <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>{fmtShort(r.at)}</span>}
                   </div>
                   <div className="tiny muted">{r.sub}</div>
+                  {ng.score !== null && <div className="tiny" data-testid="row-ps"><b>Publisher Score (várható):</b> {ng.score}/100</div>}
                   {/* az év végi / év eleji dátum a SideQuestnél sokszor csak helykitöltő */}
                   {ng.release.startsWith('Hamarosan ·') && !/-(12-31|01-01) /.test(ng.release) && <div className="tiny muted" data-testid="release-date">{ng.release}</div>}
                   {canDecide && <div className="tiny muted" data-testid="row-studio">Stúdió mérete: {ng.studio}</div>}
@@ -72,7 +74,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               </div>
               {r.sub && <div className="tiny muted">{r.type === 'dontes' ? `Döntés: ${r.sub}` : r.sub}</div>}
               {'owner' in r && r.owner && <div className="tiny"><span className="badge b-info" data-testid="row-owner">Nála vár: {r.owner}</span></div>}
-              {status && <StatusLine s={status} />}
+              {status && <StatusLine s={status} compact />}
               {noVideo && <NoVideo />}
             </>
           );

@@ -13,7 +13,7 @@ import { Toggle } from '@/components/Toggle';
 const LABEL: Record<string, [string, string]> = {
   chatre_var: ['A Claude írja', 'b-info'], piszkozat: ['Jóváhagyásra vár', 'b-warn'], nincs_cim: ['Nincs cím – add meg', 'b-warn'], sorban: ['Sorban – küldésre vár', 'b-info'],
   kuldes_alatt: ['Küldés alatt', 'b-info'], elkuldve: ['Elküldve', 'b-ok'], ellenorizendo: ['Ellenőrizendő', 'b-warn'], sikertelen: ['Sikertelen', 'b-bad'],
-  valaszolt: ['Válaszolt', 'b-ok'], visszapattant: ['Visszapattant (kézbesíthetetlen cím)', 'b-bad'],
+  valaszolt: ['Válaszolt', 'b-ok'], visszapattant: ['Visszapattant (kézbesíthetetlen cím)', 'b-bad'], kihagyva: ['Nem készült levél', 'b-warn'],
 };
 const SOURCE: Record<string, string> = { felderites: 'a felderítés ellenőrizte', claude: 'a Claude találta, az app ellenőrizte', kezi: 'kézzel megadva' };
 const EDITABLE = ['piszkozat', 'nincs_cim', 'sikertelen'];
@@ -41,6 +41,7 @@ function Row({ d }: { d: DevOutreach }) {
   const send = () => { if (confirm(`Elküldöd a levelet ide: ${d.to_email}${d.cc.length ? ` (CC: ${d.cc.join(', ')})` : ''}?`)) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'send', version: d.version }), 'Sorba állítva – a worker pár percen belül elküldi (napi keret szerint).'); };
   const notInterested = () => { if (confirm('Nem érdekel? A megkeresés lekerül, és a játék a Keresőben „Nem érdekel” lesz (bármikor visszaállítható).')) call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'nem_erdekel' }), 'Levéve a listáról.'); };
   const autoStop = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'auto_stop' }), 'Nem megy ki magától – csak az „Elküldöm” gombbal.');
+  const again = () => call(() => api(`/api/games/${d.game_id}/dev-outreach`, 'POST', {}), 'Újra kérve – a Claude megírja, és szólok, ha kész.');
   const unqueue = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'unqueue' }), 'Kivéve a sorból – újra jóváhagyásra vár.');
   const retry = () => call(() => api(`/api/dev-outreach/${d.id}`, 'POST', { action: 'retry', toEmail: retryTo.trim() }), 'Új piszkozat készült erre a címre – küldeni az „Elküldöm” gombbal kell.');
   const [label, cls] = LABEL[d.status] ?? [d.status, 'b-muted'];
@@ -83,8 +84,9 @@ function Row({ d }: { d: DevOutreach }) {
         {editable && dirty && <button type="button" className="btn small" disabled={busy} onClick={save} data-testid="devout-save">Mentés</button>}
         {editable && <button type="button" className="btn small primary" disabled={busy || dirty || !d.to_email} onClick={send} title={dirty ? 'Előbb mentsd a változást.' : !d.to_email ? 'Előbb adj meg címet.' : ''} data-testid="devout-send">Elküldöm</button>}
         {d.status === 'piszkozat' && d.auto_send_at && <button type="button" className="btn small ghost" disabled={busy} onClick={autoStop} data-testid="devout-auto-stop">Ne küldd magától</button>}
+        {d.status === 'kihagyva' && <button type="button" className="btn small" disabled={busy} onClick={again} data-testid="devout-again">Kérem újra</button>}
         {d.status === 'sorban' && <button type="button" className="btn small ghost" disabled={busy} onClick={unqueue} data-testid="devout-unqueue">Kivétel a sorból</button>}
-        {['chatre_var', 'piszkozat', 'nincs_cim', 'sikertelen', 'sorban', 'visszapattant'].includes(d.status) && (
+        {['chatre_var', 'piszkozat', 'nincs_cim', 'sikertelen', 'sorban', 'visszapattant', 'kihagyva'].includes(d.status) && (
           <button type="button" className="btn small ghost" disabled={busy} onClick={notInterested} data-testid="devout-no">Nem érdekel</button>
         )}
       </div>

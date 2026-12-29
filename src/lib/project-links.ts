@@ -182,7 +182,7 @@ const GAME_REF_TABLES: [string, string][] = [['mail_threads', 'game_id'], ['proj
   ['campaigns', 'game_id'], ['competitor_alerts', 'game_id'], ['competitor_alerts', 'competitor_id'], ['competitor_analyses', 'game_id'], ['content_posts', 'game_id'],
   ['creator_outreach', 'game_id'], ['game_announcements', 'game_id'], ['game_competitors', 'game_id'], ['game_competitors', 'competitor_id'], ['game_finance_versions', 'game_id'],
   ['game_keys', 'game_id'], ['game_store_checks', 'game_id'], ['outreach_drafts', 'game_id'], ['qa_assignments', 'game_id'], ['qa_reports', 'game_id'],
-  ['sales_imports', 'default_game'], ['sales_monthly', 'game_id'], ['store_reviews', 'game_id']];
+  ['sales_imports', 'default_game'], ['sales_monthly', 'game_id'], ['store_reviews', 'game_id'], ['thread_games', 'game_id'], ['mail_image_notes', 'game_id']];
 
 /**
  * Ha egy levélből lett adatlap már csak a levelekből számolt adatokat tartalmazza (AI-állapot, bolti pillanatkép, pontszám), és semmi más nem

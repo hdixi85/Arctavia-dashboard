@@ -85,9 +85,20 @@ export const BLOCKING_FIRST_CONTACT = new Set(['jogi', 'tisztazatlan', 'szerzode
  * Dani 2026-12-17 (5A): szerződés, NDA, kizárólagosság (vagy term sheet / szándéknyilatkozat) a levélben → az önálló küldés megáll, ember dönt.
  * Szerveroldali ellenőrzés – külső AI módban a chat kockázati jelölésére nem hagyatkozunk. Teljes szóként (a „contractor” vagy az „exclusively on Quest” nem számít).
  */
-const LEGAL = new RegExp(`${B}(contracts?|agreements?|NDAs?|non[- ]?disclosure|exclusivity|exclusive (deal|rights?|publishing|licen[cs]e|agreement|partnership|contract|distribution)|term[- ]sheets?|letters? of intent|LOI|szerződés\\p{L}*|titoktartás\\p{L}*|kizárólagos\\p{L}*)${E}`, 'iu');
+const LEGAL = new RegExp(`${B}(contracts?|agreements?|NDAs?|non[- ]?disclosure|N\\.D\\.A|exclusivity|exclusive (deal|rights?|publishing|publishers?|terms?|licen[cs](e|ing)|agreement|partnership|contract|distribution)|contractual(ly)?|term[- ]sheets?|heads of terms|letters? of intent|LOI|MOU|memorandum of understanding|licen[cs]ing (deal|terms)|IP (rights|ownership|transfer)|buy-?outs?|szerződés\\p{L}*|megállapodás\\p{L}*|titoktartás\\p{L}*|kizárólagos\\p{L}*|exkluzív\\p{L}*|exkluzivitás\\p{L}*)${E}`, 'iu');
 export function legalTerms(...texts: string[]): boolean {
   return texts.some((t) => LEGAL.test(t ?? ''));
+}
+/** Melléklet szövege: csak ha maga az irat szerződés / NDA / term sheet – egy pitch deckben elejtett „agreement” vagy „exclusive” szó nem állítja meg a rutin választ (2026-12-28). */
+const DOC_LEGAL = new RegExp(`${B}(NDA|non[- ]?disclosure|confidentiality agreement|(this|publishing|licen[cs]e|license|development|distribution) agreement|term[- ]sheet|heads of terms|letter of intent|memorandum of understanding|governing law|hereinafter|titoktartási|szándéknyilatkozat|(kiadói|megbízási|licenc)?szerződés)${E}`, 'iu');
+export function documentLegal(docs: string[]): boolean {
+  return docs.some((t) => DOC_LEGAL.test(t ?? ''));
+}
+
+/** Egy levelezés bejövő oldalán (szöveg, tárgy, mellékletnév, melléklet) van-e jogi vagy pénzügyi feltétel – közös a döntési javaslatnál és a tesztelés utáni visszajelzésnél. */
+export type InboundMail = { body: string; subject: string; names: string[]; docs: string[] };
+export function legalOrMoney(ms: InboundMail[]): boolean {
+  return ms.some((m) => legalTerms(m.body, m.subject, m.names.join('\n')) || moneyOffer(m.body) || moneyOffer(m.subject) || documentLegal(m.docs));
 }
 
 /**
