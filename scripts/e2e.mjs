@@ -5019,7 +5019,7 @@ try {
     await shot('rend-teszt-platform');
     // „Teszt újra kiosztása” (Dani 2026-12-29): a lezárt teszt oldalán egy gomb, minden előre kitöltve
     await db.query(`UPDATE qa_assignments SET status = 'reviewed' WHERE id = $1`, [asgR]);
-    await page.goto(BASE + '/teszteles/' + asgR + '#ujra'); await page.waitForSelector('[data-testid=qa-again-go]', { timeout: 10000 }).catch(() => null);
+    await page.goto(BASE + '/teszteles'); await page.goto(BASE + '/teszteles/' + asgR + '#ujra'); await page.waitForSelector('[data-testid=qa-again-go]', { timeout: 10000 }).catch(() => null);
     check('Lezárt teszt: a „Teszt újra kiosztása” a linkről nyitva, a tesztelő előre kitöltve', await page.isVisible('[data-testid=qa-again-go]') && !!(await page.inputValue('[data-testid=qa-again-tester]')) && await noOverflow());
     await page.fill('[data-testid=qa-again-note]', 'Most a legújabb builddel próbáld.'); await page.locator('[data-testid=qa-again]').screenshot({ path: `${SHOTS}/rend-ujra-kiosztas.png` });
     const yes = (d) => d.accept().catch(() => null); page.on('dialog', yes);

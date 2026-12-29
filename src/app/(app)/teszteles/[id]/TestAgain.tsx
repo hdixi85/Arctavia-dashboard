@@ -13,7 +13,12 @@ export function TestAgain({ id, testers, testerId, buildUrl, today }: { id: stri
   const [v, setV] = useState({ testerId: testers.some((t) => t.id === testerId) ? testerId : '', dueOn: '', buildUrl, note: '' });
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   // a Ma oldalról és a listából ide visz a link: nyíljon ki
-  useEffect(() => { if (location.hash === '#ujra' && box.current) { box.current.open = true; box.current.scrollIntoView({ block: 'center' }); } }, []);
+  useEffect(() => {
+    const open = () => { if (location.hash === '#ujra' && box.current && !box.current.open) { box.current.open = true; box.current.scrollIntoView({ block: 'center' }); } };
+    open(); const t = setTimeout(open, 400);   // appon belüli lapozásnál a cím a megjelenés után is frissülhet
+    addEventListener('hashchange', open);
+    return () => { clearTimeout(t); removeEventListener('hashchange', open); };
+  }, []);
   const go = async (force = false): Promise<void> => {
     setBusy(true); setErr('');
     const r = await api<AgainResult & { error?: string }>(`/api/qa/${id}`, 'POST', { action: 'again', ...v, dueOn: v.dueOn || null, force }).catch(() => null);
