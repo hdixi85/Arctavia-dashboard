@@ -4048,6 +4048,33 @@ try {
           && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')), scr);
         await page.screenshot({ path: `${SHOTS}/projektkereso-atment.png` }).catch(() => null);
         await card('E2E Swipe Alfa').screenshot({ path: `${SHOTS}/projektkereso-kartya.png` }).catch(() => null);
+        {   // a legígéretesebbek elöl + „Top 10” (Dani 2026-12-29)
+          const ids = [];
+          for (let i = 0; i < 12; i++) {
+            const id = await mk(`E2E Rang ${String(i + 1).padStart(2, '0')}`, sq(881000 + i, { comingSoon: false, releaseStatus: 'RELEASED' }), 10 + i); ids.push(id);
+            await one(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, score_min, score_max, trust, prescreen, source, rubric_version, facts) VALUES ($1, 'e2e', 'E2E', '{}', $2, $3, 60, 'atment', 'app', 7, $4) RETURNING id`,
+              [id, 40 + i, 90 + i, JSON.stringify({ stage: { stage: 1, stageMin: 40 + i, stageMax: 69 + i, available: 79, threshold: 45, prop: 60, limit: 'vr', proof: 'video' } })]);
+          }
+          await page.goto(BASE + '/jatekok?nezet=uj');
+          await page.waitForSelector('[data-testid=scout-top]', { timeout: 10000 }).catch(() => null);
+          const names = (await page.locator('[data-testid=games] > [data-testid=game-cards] [data-testid=game-card] .p-title').allTextContents());
+          check('Kereső: „Top 10”, a legmagasabb pontú elöl, a többi lenyitható', /^Top 10/.test((await page.textContent('[data-testid=scout-top]').catch(() => '')) ?? '') && names.length === 10 && names[0] === 'E2E Rang 12' && names[1] === 'E2E Rang 11'
+            && /A többi játék \(\d+\)/.test((await page.textContent('[data-testid=games-more] summary').catch(() => '')) ?? ''), names.join(', '));
+          const c12 = page.locator('[data-testid=game-card]:has-text("E2E Rang 12")').first();
+          check('Kereső: az átment játék fő száma a várható Publisher Score, a sorban is ez áll; a Projekt-pont a részletek között', (await c12.locator('[data-testid=featured-score]').textContent().catch(() => '')) === '76/100'
+            && /76\/100.*63%-a ismert/.test((await c12.locator('[data-testid=scout-rank]').textContent().catch(() => '')) ?? '') && !(await c12.locator('[data-testid=proj-score]').isVisible()));
+          check('Kereső Top 10: nincs vízszintes túlcsordulás', await noOverflow());
+          await page.screenshot({ path: `${SHOTS}/kereso-top10.png` }).catch(() => null);
+          await c12.screenshot({ path: `${SHOTS}/kereso-top10-kartya.png` }).catch(() => null);
+          await page.goto(BASE + '/jatekok?nezet=uj&sort=projekt');
+          await page.waitForSelector('[data-testid=proj-score]', { timeout: 10000 }).catch(() => null);
+          check('Kereső: Projekt-pont szerinti rendezésnél nincs „Top 10”, és a kártyán a Projekt-pont a fő szám', !(await page.isVisible('[data-testid=scout-top]')) && await page.locator('[data-testid=proj-score]').first().isVisible() && !(await page.isVisible('[data-testid=scout-rank]')));
+          await page.goto(BASE + '/ma/lista/ujjatek');
+          await page.waitForSelector('[data-testid=best-first]', { timeout: 10000 }).catch(() => null);
+          check('Új játékok lista: a legígéretesebb elöl, a pontjával', /E2E Rang 12/.test((await page.locator('[data-testid=kpi-row]').first().textContent().catch(() => '')) ?? '') && /76\/100/.test((await page.locator('[data-testid=row-ps]').first().textContent().catch(() => '')) ?? ''));
+          await page.screenshot({ path: `${SHOTS}/uj-jatekok-rang.png` }).catch(() => null);
+          await db.query(`DELETE FROM games WHERE id = ANY($1)`, [ids]);
+        }
         await page.goto(BASE + '/jatekok?nezet=uj&q=E2E%20Scout%20Alpha');
         check('Projektkereső: név szerint keresve a még elemzés alatt lévő játék is megvan', await page.locator('[data-testid=game-card]:has-text("E2E Scout Alpha")').count() === 1);
         await page.goto(BASE + '/jatekok?nezet=uj&q=E2E%20Swipe%20Alfa');
