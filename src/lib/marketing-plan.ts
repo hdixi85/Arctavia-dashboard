@@ -3,7 +3,7 @@
  *  - Játékonként marketingprofil (admin aktiválja, a publikálási jogot admin rögzíti), naptár, anyagok (link + jog).
  *  - Heti csomag: a Claude írja (ütemezett futás), az app tételenként ellenőrzi (szám / dátum forrás, embargó, jog, hossz, ismétlés),
  *    EGY jóváhagyás az egész csomagra; ami utána változik, új jóváhagyást kér, a többié megmarad. Minden jóváhagyás változtathatatlan jegyzék.
- *  - Jóváhagyni az admin és a játék felelős marketingese tud. Esedékességkor értesít, ember teszi ki, és a linkkel jelzi. Kivétel (Dani 2026-12-29): ha az admin a játéknál bekapcsolta, a jóváhagyott YouTube-tételt az app teszi ki, de csak admin által jóváhagyott videóval (`video-publish.ts`).
+ *  - Jóváhagyni az admin és a játék felelős marketingese tud. Esedékességkor értesít, ember teszi ki, és a linkkel jelzi. Kivétel (Dani 2026-12-29): ha az admin a játéknál bekapcsolta, a jóváhagyott YouTube-tételt az app teszi ki, de csak az admin vagy a felelős marketinges által jóváhagyott videóval (`video-publish.ts`).
  *  - A kitett poszt a Tartalmak naplójába kerül; az 1 / 3 / 7 / 14 / 30 napos számok visszamennek a Claude-nak a következő csomaghoz.
  */
 import { createHash } from 'node:crypto';

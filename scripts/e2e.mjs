@@ -1447,7 +1447,7 @@ try {
     // Videók (V1.8 13., Dani 2026-12-23): ötlet kérése → Claude → „Felvesszük” → új videó pontozása kiposztolás előtt → régi videó + tanulás
     await page.click('[data-testid=mk-view-videok]');
     await page.waitForSelector('[data-testid=mk-videos]');
-    check('Videók: üresen kiírja, mi kell a tanuláshoz, és hogy az app csak jóváhagyott videót tesz ki', (await tx('[data-testid=mv-no-old]')).includes('legalább 5 videót') && (await tx('[data-testid=mk-videos]')).includes('csak azt teszi ki, amit az admin jóváhagyott'));
+    check('Videók: üresen kiírja, mi kell a tanuláshoz, és hogy az app csak jóváhagyott videót tesz ki', (await tx('[data-testid=mv-no-old]')).includes('legalább 5 videót') && (await tx('[data-testid=mk-videos]')).includes('csak azt teszi ki, amit az admin vagy a felelős marketinges jóváhagyott'));
     await page.click('[data-testid=mv-idea-ask]');
     await wait('[data-testid=mv-idea][data-status=claude_irja]');
     await page.click('[data-testid=mv-new-form] > summary');
@@ -1521,6 +1521,27 @@ try {
     check('Videó: jóváhagyás előtt nincs „Kiteszem” gomb', (await V2.locator('[data-testid=vp-open]').count()) === 0);
     await page.goto(BASE + '/ma'); await openRest();
     check('Ma: a jóváhagyásra váró videó a „Még rád vár” részben', ((await page.textContent('body')) ?? '').includes('videó vár a jóváhagyásodra'));
+    // a felelős marketinges is jóváhagyhat, kitenni nem tud (Dani 2026-12-29)
+    {
+      const cm = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' }), pm = await cm.newPage();
+      pm.on('pageerror', (e) => errors.push('video-marketinges: ' + e.message));
+      await pm.goto(BASE + '/belepes'); await pm.fill('#email', 'mark.ablonczy@arctavia.games'); await pm.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
+      await pm.click('button[type=submit]'); await pm.waitForURL((x) => !x.pathname.startsWith('/belepes'));
+      const VM = pm.locator('[data-testid=mv-video][data-kind=uj]').first();
+      await pm.goto(BASE + `/marketing/${grId}?n=videok`); await VM.waitFor();
+      check('Videó: aki nem a játék felelőse, nem hagyhat jóvá', (await VM.locator('[data-testid=vd]').count()) === 0 && ((await VM.textContent()) ?? '').includes('felelős marketinges jóváhagyására vár'));
+      await db.query(`UPDATE marketing_profiles SET owner_id = (SELECT id FROM users WHERE email = 'mark.ablonczy@arctavia.games') WHERE game_id = $1`, [grId]);
+      await pm.reload(); await VM.locator('[data-testid=vd-yes]').click(); await VM.locator('[data-testid=vd-rights]').click(); await VM.locator('[data-testid=vd-save]').click();
+      await VM.locator('[data-testid=vd-state]').waitFor({ timeout: 10000 });
+      const vmT = (await VM.textContent()) ?? '';
+      check('Videó: a felelős marketinges jóváhagyta; kitenni nem tud, kiírja, hogy az admin teszi ki', vmT.includes('Jóváhagyva – ') && vmT.includes('Kitenni az admin tudja') && (await VM.locator('[data-testid=vp-open]').count()) === 0
+        && (await pm.locator('[data-testid=vm]').count()) === 0 && (await one(`SELECT count(*)::int AS n FROM notifications WHERE title LIKE '%marketinges jóváhagyott%'`)).n > 0, vmT.slice(-200));
+      await VM.screenshot({ path: `${SHOTS}/153-video-marketinges.png`, style: 'header, nav { visibility: hidden !important }' });
+      await cm.close();
+      await db.query(`UPDATE marketing_profiles SET owner_id = NULL WHERE game_id = $1`, [grId]);
+      await db.query(`UPDATE marketing_videos SET human = NULL, human_first = NULL, human_by = NULL, human_at = NULL, asset_id = NULL WHERE game_id = $1`, [grId]);
+      await db.query(`DELETE FROM marketing_assets WHERE video_id IS NOT NULL`);
+    }
     await page.goto(BASE + `/marketing/${grId}?n=videok`);
     await V2.locator('[data-testid=vd-yes]').click();
     check('Videó: jogi pipa nélkül nem hagyható jóvá', await V2.locator('[data-testid=vd-save]').isDisabled());

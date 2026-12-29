@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Note, useAct } from './MarketingPlan';
 import { CHANNEL_LABEL, type Channel } from '@/lib/marketing-plan-shared';
-import { Decide, LinkImport, Pub, PublishBox, Trust, VideoMode } from './VideoPublish';
+import { Decide, decided, LinkImport, Pub, PublishBox, Trust, VideoMode } from './VideoPublish';
 import { VideoUpload } from './VideoUpload';
 import type { PubView } from '@/lib/video-results';
 import type { GameVideos, IdeaRow, VideoView } from '@/lib/marketing-video';
@@ -43,7 +43,7 @@ function Idea({ i }: { i: IdeaRow }) {
   );
 }
 
-type Ctx = { admin: boolean; channels: Channel[]; youtube: string | null; pubs: PubView[] };
+type Ctx = { admin: boolean; approver: boolean; channels: Channel[]; youtube: string | null; pubs: PubView[] };
 function Video({ v, onFixed, ctx }: { v: VideoView; onFixed?: () => void; ctx?: Ctx }) {
   const { busy, msg, act } = useAct();
   const [link, setLink] = useState('');
@@ -82,8 +82,10 @@ function Video({ v, onFixed, ctx }: { v: VideoView; onFixed?: () => void; ctx?: 
       {v.hasComments && <div className="tiny muted">A bemásolt kommentek az átnézés után törlődnek.</div>}
       <Note msg={msg} id="mv-video-msg" />
       {v.kind === 'uj' && v.status === 'kesz' && ctx && !v.file_id && <div className="tiny muted">Kitenni innen csak a videótárba feltöltött videót lehet. Töltsd fel a fájlt.</div>}
-      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx?.admin && <Decide v={v} />}
-      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx && !ctx.admin && <div className="tiny muted">{v.human === 'igen' ? '✓ Az admin jóváhagyta.' : v.human === 'nem' ? '✕ Az admin szerint nem mehet ki.' : 'Az admin jóváhagyására vár.'}</div>}
+      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx?.approver && <Decide v={v} admin={ctx.admin} />}
+      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx && !ctx.approver && <div className="tiny muted">{v.human ? decided(v) : 'Az admin vagy a felelős marketinges jóváhagyására vár.'}</div>}
+      {ctx?.approver && !ctx.admin && v.human === 'nem' && v.human_admin && <div className="tiny muted">Az admin utasította el, ezért csak ő engedheti ki.</div>}
+      {ctx?.approver && !ctx.admin && v.human === 'igen' && playable && pubs.length === 0 && <div className="tiny muted">Kitenni az admin tudja.</div>}
       {pubs.map((p) => <Pub key={`${p.id}${p.status}`} p={p} admin={ctx!.admin} fileId={playable ? v.file_id : null} />)}
       {ctx?.admin && v.human === 'igen' && playable && <PublishBox v={v} channels={ctx.channels} pubs={pubs} youtube={ctx.youtube} />}
       {v.status === 'hiba' && <div className="stack" style={{ gap: 6 }}>
@@ -119,11 +121,11 @@ const OLD = { title: '', fileUrl: '', postUrl: '', publishedAt: '', views: '', l
 const NUMS = [['views', 'Nézés'], ['likes', 'Lájk'], ['comments', 'Komment'], ['shares', 'Megosztás'], ['saves', 'Mentés']] as const;
 const int = (s: string) => { const t = s.replace(/[\s.\u00a0\u202f]/g, ''); return t === '' ? null : /^\d+$/.test(t) ? Number(t) : NaN; };
 
-export function MarketingVideos({ gameId, d, channels, assets, admin, pubs, youtube, store, mode, hour }: { gameId: string; d: GameVideos; channels: Channel[]; assets: AssetOpt[]; admin: boolean; pubs: PubView[]; youtube: string | null; store: boolean; mode: 'gomb' | 'terv' | 'auto'; hour: number }) {
+export function MarketingVideos({ gameId, d, channels, assets, admin, approver, pubs, youtube, store, mode, hour }: { gameId: string; d: GameVideos; channels: Channel[]; assets: AssetOpt[]; admin: boolean; approver: boolean; pubs: PubView[]; youtube: string | null; store: boolean; mode: 'gomb' | 'terv' | 'auto'; hour: number }) {
   const { busy, msg, setMsg, act } = useAct();
   const [f, setF] = useState({ ...NEW, channel: channels[0] ?? '' }), [o, setO] = useState(OLD);
   const [fix, setFix] = useState<{ id: string; title: string; channel: Channel; caption: string } | null>(null), [openUp, setOpenUp] = useState(false);
-  const ctx: Ctx = { admin, channels, youtube, pubs };
+  const ctx: Ctx = { admin, approver, channels, youtube, pubs };
   const [openNew, setOpenNew] = useState(false), [openOld, setOpenOld] = useState(false);
   const url = `/api/marketing/games/${gameId}/videos`;
   const news = d.videos.filter((v) => v.kind === 'uj'), olds = d.videos.filter((v) => v.kind === 'regi');
@@ -189,7 +191,7 @@ export function MarketingVideos({ gameId, d, channels, assets, admin, pubs, yout
           <div><button className="btn primary small" disabled={busy || !o.title.trim() || !o.fileUrl.trim() || !o.postUrl.trim()} onClick={saveOld} data-testid="mv-old-save">Felvétel</button></div>
         </div></details>
       {olds.length > 0 && <details className="card"><summary><b>Felvett régi videók ({olds.length})</b></summary><div className="stack" style={{ marginTop: 8 }}>{olds.map((v) => <Video key={`${v.id}${v.status}`} v={v} />)}</div></details>}
-      <p className="tiny muted" style={{ margin: 0 }}>Az app nem vág videót, és csak azt teszi ki, amit az admin jóváhagyott. A pontszám tanács.</p>
+      <p className="tiny muted" style={{ margin: 0 }}>Az app nem vág videót, és csak azt teszi ki, amit az admin vagy a felelős marketinges jóváhagyott. A pontszám tanács.</p>
     </div>
   );
 }

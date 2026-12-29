@@ -11,21 +11,23 @@ import { type Agreement, TRUST } from '@/lib/marketing-video-shared';
 import type { VideoView } from '@/lib/marketing-video';
 import type { PubView } from '@/lib/video-results';
 
-/** A videó jóváhagyása, kitétele és eredménye (Dani 2026-12-29). Jóváhagyni és kitenni csak admin tud. */
+/** A videó jóváhagyása, kitétele és eredménye (Dani 2026-12-29). Jóváhagyni az admin és a játék felelős marketingese tud, kitenni csak admin. */
 const hu = (n: number) => Math.round(n).toLocaleString('hu-HU');
 const dec = (n: number) => String(n).replace('.', ',');
 const when = (s: string) => new Date(s).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-export function Decide({ v }: { v: VideoView }) {
+/** Ki döntött a videóról – név szerint, mert ketten is dönthetnek. */
+export const decided = (v: VideoView) => `${v.human === 'igen' ? '✓ Jóváhagyva' : '✕ Nem mehet ki'}${v.human_name ? ` – ${v.human_name}` : ''}`;
+export function Decide({ v, admin }: { v: VideoView; admin: boolean }) {
   const { busy, msg, act } = useAct();
   const [mode, setMode] = useState<'' | 'igen' | 'nem'>(''), [rights, setRights] = useState(false), [note, setNote] = useState(''), [serious, setSerious] = useState(false);
-  const go = async () => { if (await act(`/api/marketing/videos/${v.id}/decide`, 'POST', { decision: mode, note, serious: mode === 'nem' && serious, rightsOk: rights }, mode === 'igen' ? 'Jóváhagyva. Most már kiteheted.' : 'Rendben, ez nem megy ki.')) setMode(''); };
+  const go = async () => { if (await act(`/api/marketing/videos/${v.id}/decide`, 'POST', { decision: mode, note, serious: mode === 'nem' && serious, rightsOk: rights }, mode === 'igen' ? admin ? 'Jóváhagyva. Most már kiteheted.' : 'Jóváhagyva. Szóltam az adminnak, ő teszi ki.' : 'Rendben, ez nem megy ki.')) setMode(''); };
   const needNote = (mode === 'igen') === (v.verdict !== 'mehet');   // ahol eltérsz a Claude ítéletétől, ott az indokból tanul
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="vd">
-      {v.human && <div className="small" data-testid="vd-state"><b>{v.human === 'igen' ? '✓ Jóváhagytad' : '✕ Nem engedted ki'}</b>{v.human_note ? `: ${v.human_note}` : ''}</div>}
+      {v.human && <div className="small" data-testid="vd-state"><b>{decided(v)}</b>{v.human_note ? `: ${v.human_note}` : ''}</div>}
       {mode === '' ? <div className="row" style={{ gap: 6 }}>
-        {v.human !== 'igen' && <button className={`btn small${v.verdict === 'mehet' ? ' primary' : ''}`} onClick={() => setMode('igen')} data-testid="vd-yes">{v.human ? 'Mégis jóváhagyom' : 'Jóváhagyom'}</button>}
+        {v.human !== 'igen' && (admin || !v.human_admin) && <button className={`btn small${v.verdict === 'mehet' ? ' primary' : ''}`} onClick={() => setMode('igen')} data-testid="vd-yes">{v.human ? 'Mégis jóváhagyom' : 'Jóváhagyom'}</button>}
         {v.human !== 'nem' && <button className="btn ghost small" onClick={() => setMode('nem')} data-testid="vd-no">{v.human ? 'Mégsem mehet ki' : 'Nem mehet ki'}</button>}</div>
         : <div className="box stack" style={{ gap: 8 }}>
           {mode === 'igen' && <Toggle on={rights} onChange={setRights} label="Minden felhasználható benne" note="Zene, betűtípus, felvétel, más arca vagy hangja." testid="vd-rights" onText="IGEN" offText="NEM" />}
@@ -108,16 +110,16 @@ export function VideoMode({ gameId, mode, hour }: { gameId: string; mode: 'gomb'
     <div className="card stack" style={{ gap: 6 }} data-testid="vm"><b>Hogyan menjenek ki a videók?</b>
       {MODES.map(([k, l, d]) => <label key={k} className="row" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="radio" name="vm" style={{ flexShrink: 0 }} checked={mode === k} disabled={busy} onChange={() => save(k, hour)} data-testid={`vm-${k}`} /><span className="small" style={{ minWidth: 0 }}><b>{l}</b><div className="tiny muted">{d}</div></span></label>)}
       {mode === 'auto' && <div className="field"><label htmlFor="vm-h">Hány órakor?</label><select id="vm-h" value={hour} disabled={busy} onChange={(e) => save(mode, Number(e.target.value))} data-testid="vm-hour">{Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{i}:00</option>)}</select></div>}
-      <div className="tiny muted">Mindhárom módban csak olyan videó mehet ki, amelyet te jóváhagytál. Automatikus módban a bekapcsolás után jóváhagyottak.</div>
+      <div className="tiny muted">Mindhárom módban csak olyan videó mehet ki, amelyet te vagy a felelős marketinges jóváhagyott. Automatikus módban a bekapcsolás után jóváhagyottak.</div>
       <Note msg={msg} id="vm-msg" />
     </div>
   );
 }
 
 export function Trust({ a }: { a: Agreement }) {
-  return <div className="card small" data-testid="vt"><b>Mennyire ítél úgy a Claude, mint te?</b>
-    <div>{a.n === 0 ? 'Még nem döntöttél egyetlen átnézett videóról sem.' : `${a.n} videóból ${a.same} esetben egyezett${a.pct !== null ? ` (${a.pct}%)` : ''}${a.serious ? `, ${a.serious} súlyos hibát nem vett észre` : ''}.`}</div>
-    <div className="tiny muted">{a.ready ? 'Elérte a mércét. Ha szeretnéd, beszélhetünk a jóváhagyás nélküli módról.' : `A mérce: legalább ${TRUST.videos} videó, ${TRUST.pct}% egyezés és egyetlen súlyos tévedés sem. Addig (és utána is, amíg másképp nem döntesz) te hagysz jóvá mindent.`}</div></div>;
+  return <div className="card small" data-testid="vt"><b>Mennyire ítél úgy a Claude, mint ti?</b>
+    <div>{a.n === 0 ? 'Még nem döntöttetek egyetlen átnézett videóról sem.' : `${a.n} videóból ${a.same} esetben egyezett${a.pct !== null ? ` (${a.pct}%)` : ''}${a.serious ? `, ${a.serious} súlyos hibát nem vett észre` : ''}.`}</div>
+    <div className="tiny muted">{a.ready ? 'Elérte a mércét. Ha szeretnéd, beszélhetünk a jóváhagyás nélküli módról.' : `A mérce: legalább ${TRUST.videos} videó, ${TRUST.pct}% egyezés és egyetlen súlyos tévedés sem. Addig (és utána is, amíg másképp nem döntesz) ti hagytok jóvá mindent.`}</div></div>;
 }
 
 /** A Steam UTM-riport és a Meta Short Links táblázat feltöltése. */

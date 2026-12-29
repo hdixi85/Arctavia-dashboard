@@ -40,7 +40,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           {(Object.keys(VIEWS) as View[]).map((v) => <Link key={v} href={`/marketing/${id}?n=${v}`} className={`chip2${v === view ? ' on' : ''}`} data-testid={`mk-view-${v}`}>{VIEWS[v]}</Link>)}
         </div>
         {view === 'csomag' && <MarketingPackages m={data} approver={approver} />}
-        {videos && <MarketingVideos gameId={id} d={videos} channels={data.profile.channels} assets={data.assets.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, title: a.title, url: a.url }))} admin={isAdmin(u)}
+        {videos && <MarketingVideos gameId={id} d={videos} channels={data.profile.channels} assets={data.assets.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, title: a.title, url: a.url }))} admin={isAdmin(u)} approver={approver}
           pubs={JSON.parse(JSON.stringify(pubs)) as typeof pubs} youtube={yt && !yt.broken ? yt.title : null} store={r2Ready()} mode={data.profile.video_mode} hour={data.profile.video_hour} />}
         {view === 'naptar' && <MarketingCalendar gameId={id} events={data.events} approver={approver} />}
         {view === 'anyagok' && <MarketingAssets gameId={id} assets={data.assets} />}

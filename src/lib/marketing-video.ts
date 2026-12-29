@@ -3,14 +3,14 @@
  *  - Régi videó: a Claude megnézi a fájlt (első 2 mp, vágás, felirat, mi látszik), az app a mért számokkal együtt, platformonként összehasonlítja.
  *  - Új videó: 100 pontos átnézés kiposztolás ELŐTT, időkódos javításokkal; a javított változat új sor.
  *  - Hetente egy konkrét videóötlet: mit vegyetek fel, hogyan kezdődjön, milyen hosszú legyen.
- * Az app NEM vág. A pontszám tanács: kimenni csak admin által jóváhagyott videó tud (Dani 2026-12-29; lásd `video-publish.ts`), a feltöltött fájl a videótárban van (`video-store.ts`).
+ * Az app NEM vág. A pontszám tanács: kimenni csak ember (admin vagy a játék felelős marketingese) által jóváhagyott videó tud (Dani 2026-12-29; lásd `video-publish.ts`), a feltöltött fájl a videótárban van (`video-store.ts`).
  */
 import { z } from 'zod';
 import { audit } from './audit';
 import { addManualMetrics, addPost, ContentError, METRICS, parsePostUrl } from './content';
 import { q, q1, tx } from './db';
 import { ConflictError } from './errors';
-import { assetsOf, CHANNEL_LABEL, CHANNELS, type Channel, claimProblems, confirmedTexts, eventsOf, getProfile, mustProfile, notify, type Profile, storeTexts, unsourced, weekBounds, weekOf } from './marketing-plan';
+import { assetsOf, canApprove, CHANNEL_LABEL, CHANNELS, type Channel, claimProblems, confirmedTexts, eventsOf, getProfile, mustProfile, notify, type Profile, storeTexts, unsourced, weekBounds, weekOf } from './marketing-plan';
 import { commentThemes, type RepeatTheme, videoLearnings } from './marketing-video-data';
 import {
   canReview, capScores, CRITERIA, fileLink, HOOK_TYPES, type HookType, type IdeaStatus, type Measures, type PlatformLearning, reviewProblems, type ReviewResult, type Scores, SENTIMENT, type Sentiment, SEVERITY, type Severity, type Shot,
@@ -25,7 +25,7 @@ type Who = { id: string; role: string };
 const staff = (u: Who) => { if (u.role !== 'admin' && u.role !== 'csapattag') throw new ConflictError('FORBIDDEN', 'Ehhez Admin vagy Csapattag jogosultság kell.'); };
 const asConflict = async <T>(f: () => Promise<T>): Promise<T> => { try { return await f(); } catch (e) { if (e instanceof ContentError) throw new ConflictError('INVALID', e.message); throw e; } };
 
-export type VideoRow = { id: string; game_id: string; kind: 'regi' | 'uj' | 'versenytars'; title: string; channel: Channel; file_id: string | null; competitor_id: string | null; human: 'igen' | 'nem' | null; human_first: 'igen' | 'nem' | null; human_serious: boolean; human_note: string; human_at: string | null; file_url: string; caption: string; asset_id: string | null; post_id: string | null; prev_id: string | null; idea_id: string | null;
+export type VideoRow = { id: string; game_id: string; kind: 'regi' | 'uj' | 'versenytars'; title: string; channel: Channel; file_id: string | null; competitor_id: string | null; human: 'igen' | 'nem' | null; human_first: 'igen' | 'nem' | null; human_serious: boolean; human_note: string; human_by: string | null; human_at: string | null; file_url: string; caption: string; asset_id: string | null; post_id: string | null; prev_id: string | null; idea_id: string | null;
   comments: string; status: VideoStatus; error: string; attempts: number; measures: Measures | null; scores: Scores | null; score: number | null; verdict: Verdict | null; result: ReviewResult | null; reviewed_at: string | null; created_at: string };
 export type IdeaRow = { id: string; game_id: string; week_start: string; status: IdeaStatus; request_note: string; error: string; title: string; channel: string; length_s: number | null; hook: string; overlay: string; shots: Shot[]; record: string; why: string; based_on: string[]; from_data: boolean };
 
@@ -137,12 +137,12 @@ export async function requestIdea(gameId: string, note: string, user: Who, now =
 // ---------------------------------------------------------------------------------------------
 // Nézet
 // ---------------------------------------------------------------------------------------------
-export type VideoView = Omit<VideoRow, 'comments'> & { hasComments: boolean; post_url: string | null; prev_score: number | null; file: { name: string; size: number; status: string } | null };
+export type VideoView = Omit<VideoRow, 'comments'> & { hasComments: boolean; post_url: string | null; prev_score: number | null; human_name: string | null; human_admin: boolean; file: { name: string; size: number; status: string } | null };
 export type Rival = { title: string; durationS: number; avgShotS: number; firstActionS: number | null };
 export type GameVideos = { rivals: Rival[]; rivalsPending: number; agreement: Agreement; queue: { left: number; max: number }; videos: VideoView[]; ideas: IdeaRow[]; learnings: PlatformLearning[]; themes: RepeatTheme[]; active: boolean };
 export async function gameVideos(gameId: string, now = new Date()): Promise<GameVideos> {
   const [videos, ideas, learnings, themes, p, agree, left] = await Promise.all([
-    q<VideoRow & { post_url: string | null; prev_score: number | null; f_name: string | null; f_size: string | null; f_status: string | null }>(`SELECT v.*, c.url AS post_url, o.score AS prev_score, f.name AS f_name, f.size AS f_size, f.status AS f_status FROM marketing_videos v LEFT JOIN media_files f ON f.id = v.file_id LEFT JOIN content_posts c ON c.id = v.post_id AND c.deleted_at IS NULL LEFT JOIN marketing_videos o ON o.id = v.prev_id
+    q<VideoRow & { post_url: string | null; prev_score: number | null; human_name: string | null; human_admin: boolean; f_name: string | null; f_size: string | null; f_status: string | null }>(`SELECT v.*, hu.name AS human_name, coalesce(hu.role = 'admin', false) AS human_admin, c.url AS post_url, o.score AS prev_score, f.name AS f_name, f.size AS f_size, f.status AS f_status FROM marketing_videos v LEFT JOIN users hu ON hu.id = v.human_by LEFT JOIN media_files f ON f.id = v.file_id LEFT JOIN content_posts c ON c.id = v.post_id AND c.deleted_at IS NULL LEFT JOIN marketing_videos o ON o.id = v.prev_id
         WHERE v.game_id = $1 AND v.archived_at IS NULL ORDER BY v.created_at DESC LIMIT 200`, [gameId]),
     q<IdeaRow>(`SELECT * FROM marketing_video_ideas WHERE game_id = $1 AND status <> 'elvetve' AND (status = 'felvesszuk' OR week_start >= $2) ORDER BY week_start DESC LIMIT 8`, [gameId, weekOf(now)]),
     videoLearnings(gameId), commentThemes(gameId), getProfile(gameId), claudeAgreement(), reviewsLeft(now)]);
@@ -152,22 +152,28 @@ export async function gameVideos(gameId: string, now = new Date()): Promise<Game
 }
 
 const rivalsOf = (rows: VideoRow[]): Rival[] => rows.filter((v) => v.status === 'kesz' && v.measures).map((v) => ({ title: v.title, durationS: v.measures!.durationS, avgShotS: avgShot(v.measures!), firstActionS: v.measures!.firstActionS }));
-/** Mennyire egyezik a Claude ítélete az admin első döntésével (minden saját játéknál együtt). */
+/** Mennyire egyezik a Claude ítélete az első emberi döntéssel (minden saját játéknál együtt). */
 export async function claudeAgreement(): Promise<Agreement> {
   const rows = await q<{ verdict: Verdict; human: 'igen' | 'nem'; serious: boolean }>(`SELECT verdict, human_first AS human, human_serious AS serious FROM marketing_videos WHERE kind = 'uj' AND human_first IS NOT NULL AND verdict IS NOT NULL`);
   return agreement(rows);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Az admin döntése a videóról (Dani 2026-12-29: „csak az általam jóváhagyott videó mehessen ki”)
+// Az emberi döntés a videóról (Dani 2026-12-29: „csak az általam jóváhagyott videó mehessen ki”, majd: „A marketinges is engedelyezhet videot”)
+// Dönt: admin, vagy a játék felelős marketingese. Amit admin utasított el, azt csak admin engedheti ki.
 // ---------------------------------------------------------------------------------------------
 export const DecideInput = z.object({ decision: z.enum(['igen', 'nem']), note: z.string().trim().max(600).default(''), serious: z.boolean().default(false), rightsOk: z.boolean().default(false) });
 export async function decideVideo(id: string, d: z.infer<typeof DecideInput>, user: Who, base: string): Promise<{ readyNotice: boolean }> {
-  if (user.role !== 'admin') throw new ConflictError('FORBIDDEN', 'A videót csak admin hagyhatja jóvá.');
+  staff(user);
+  let gameId = '', title = '';
   const before = (await claudeAgreement()).ready;
   await tx(async (c) => {
     const v = (await c.query<VideoRow>(`SELECT * FROM marketing_videos WHERE id = $1 AND kind = 'uj' AND archived_at IS NULL FOR UPDATE`, [id])).rows[0];
     if (!v) throw new ConflictError('NOT_FOUND', 'Nincs ilyen videó.');
+    gameId = v.game_id; title = v.title;
+    const who = (await c.query<{ owner: string | null; by_admin: boolean }>(`SELECT p.owner_id AS owner, coalesce((SELECT u.role = 'admin' FROM users u WHERE u.id = $2), false) AS by_admin FROM marketing_profiles p WHERE p.game_id = $1`, [v.game_id, v.human_by])).rows[0];
+    if (!canApprove(user, who?.owner ?? null)) throw new ConflictError('FORBIDDEN', 'A videóról csak admin vagy a játék felelős marketingese dönthet.');
+    if (user.role !== 'admin' && d.decision === 'igen' && v.human === 'nem' && who?.by_admin) throw new ConflictError('FORBIDDEN', 'Ezt a videót az admin elutasította, ezért csak ő engedheti ki.');
     if (v.status !== 'kesz' || !v.verdict) throw new ConflictError('INVALID', 'Ezt a videót a Claude még nem nézte át.');
     if (d.decision === 'igen') {
       if (!d.rightsOk) throw new ConflictError('RIGHTS', 'Jelöld be, hogy a videóban minden (zene, felvétel) felhasználható.');
@@ -175,7 +181,7 @@ export async function decideVideo(id: string, d: z.infer<typeof DecideInput>, us
     } else {
       if ((await c.query(`SELECT 1 FROM video_publications WHERE video_id = $1 AND status IN ('feltoltes', 'ellenorizni', 'kesz')`, [id])).rowCount) throw new ConflictError('BUSY', 'Ez a videó már kint van, vagy épp megy ki. Levenni a platformon tudod.');
       if (v.verdict === 'mehet' && d.note.length < 3) throw new ConflictError('NOTE', 'A Claude szerint mehetne. Írd le röviden, mi a baj vele – ebből tanul.');
-      await c.query(`UPDATE video_publications SET status = 'visszavonva', finished_at = now(), error = 'Az admin mégsem engedte ki.' WHERE video_id = $1 AND status IN ('varakozik', 'hiba')`, [id]);
+      await c.query(`UPDATE video_publications SET status = 'visszavonva', finished_at = now(), error = 'Mégsem engedték ki.' WHERE video_id = $1 AND status IN ('varakozik', 'hiba')`, [id]);
       await c.query(`UPDATE marketing_assets SET archived_at = now() WHERE video_id = $1 AND archived_at IS NULL`, [id]);
     }
     await c.query(`UPDATE marketing_videos SET human = $2, human_first = coalesce(human_first, $2), human_serious = human_serious OR $3, human_note = $4, human_by = $5, human_at = now() WHERE id = $1`, [id, d.decision, d.decision === 'nem' && d.serious, d.note, user.id]);
@@ -191,10 +197,15 @@ export async function decideVideo(id: string, d: z.infer<typeof DecideInput>, us
     }
     await audit({ userId: user.id, action: d.decision === 'igen' ? 'marketing_video_approved' : 'marketing_video_refused', entityType: 'marketing_video', entityId: id, details: { verdict: v.verdict, score: v.score, serious: d.serious, note: d.note } }, c);
   });
+  // kitenni csak admin tud: tudnia kell róla, ha a marketinges jóváhagyott valamit
+  if (user.role !== 'admin' && d.decision === 'igen') {
+    const p = await mustProfile(gameId);
+    await notify(null, '🎬 A marketinges jóváhagyott egy videót', `${p.game_name} – ${title}. ${p.video_mode === 'gomb' ? 'Kiteheted.' : 'A YouTube-ra a beállított mód szerint megy ki.'}`, `/marketing/${gameId}?n=videok`);
+  }
   // egyszer szólunk, ha a mérce teljesül; az automatikus módról akkor is Dani dönt
   if (before || !(await claudeAgreement()).ready) return { readyNotice: false };
   const first = await q(`INSERT INTO app_settings (key, value) VALUES ('video.trust_notice', $1) ON CONFLICT (key) DO NOTHING RETURNING key`, [JSON.stringify({ at: new Date().toISOString() })]);
-  if (first.length) await notify(null, '🎬 A Claude ítélete elég megbízható lett', `Legalább ${TRUST.videos} videónál ${TRUST.pct}% felett egyezett veled, súlyos tévedés nélkül. Te döntöd el, legyen-e jóváhagyás nélküli mód.`, '/marketing');
+  if (first.length) await notify(null, '🎬 A Claude ítélete elég megbízható lett', `Legalább ${TRUST.videos} videónál ${TRUST.pct}% felett egyezett veletek, súlyos tévedés nélkül. Te döntöd el, legyen-e jóváhagyás nélküli mód.`, '/marketing');
   return { readyNotice: first.length > 0 };
 }
 

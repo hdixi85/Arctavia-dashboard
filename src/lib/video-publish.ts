@@ -16,7 +16,7 @@ import { type StepResult, uploadVideo, videoState } from './youtube-upload';
 
 /**
  * Videó kitétele (Dani 2026-12-29: „csak az általam jóváhagyott videó mehessen ki”).
- *  - YouTube-ra az app tölti fel (gombra, az elfogadott heti csomag szerint, vagy automatikus módban) – MINDEN módban csak admin által jóváhagyott, változatlan fájlt.
+ *  - YouTube-ra az app tölti fel (gombra, az elfogadott heti csomag szerint, vagy automatikus módban) – MINDEN módban csak ember (admin vagy a játék felelős marketingese) által jóváhagyott, változatlan fájlt. Kitenni gombbal csak admin tud.
  *  - A többi helyen ember teszi ki: az app adja a fájlt, a szöveget és az egyedi linket, ő visszaírja a poszt linkjét.
  *  - Kitétel előtt közvetlenül mindent újra ellenőriz (jóváhagyás, jog, embargó, lejárt akció, napi határ, vészleállítás). Ha bizonytalan, hogy kint van-e, soha nem próbálja újra magától.
  */
@@ -76,7 +76,7 @@ export const fullText = (p: Pick<PubRow, 'channel' | 'body' | 'link' | 'meta_lin
 export function publishProblems(v: Pick<Vid, 'human' | 'archived_at' | 'f_status'>, p: Pick<PubRow, 'channel' | 'title' | 'body' | 'link' | 'meta_link'>, profile: Profile, events: EventRow[], at: Date, assetOk: boolean): Problem[] {
   const out: Problem[] = [], add = (code: Problem['code'], text: string) => { out.push({ code, text }); };
   const r = CHANNEL_RULES[p.channel], all = `${p.title}\n${p.body}`, day = budapestDay(at);
-  if (v.archived_at || v.human !== 'igen') add('jog', 'a videót admin még nem hagyta jóvá');
+  if (v.archived_at || v.human !== 'igen') add('jog', 'a videót még senki nem hagyta jóvá');
   if (v.f_status !== 'kesz') add('anyag', 'a videófájl nincs a videótárban');
   if (!assetOk) add('jog', 'a videó felhasználási joga nincs jóváhagyva');
   if (profile.status !== 'aktiv') add('profil', 'a játék marketingprofilja nem aktív');

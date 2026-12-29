@@ -3,7 +3,7 @@ import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { createGame } from '@/lib/games';
 import { addEvent, addProfile, gameMarketing, ingestMarketing, MarketingIngest, marketingForChat, marketingTick, packageAction, requestPackage, updateProfile } from '@/lib/marketing-plan';
-import { claudeAgreement, DecideInput, decideVideo, ingestVideos, reviewsLeft, VideoIngest, videosForChat, videosOpen } from '@/lib/marketing-video';
+import { claudeAgreement, DecideInput, decideVideo, gameVideos, ingestVideos, reviewsLeft, VideoIngest, videosForChat, videosOpen } from '@/lib/marketing-video';
 import { agreement, CRITERIA, uploadType, WEEKLY_REVIEWS } from '@/lib/marketing-video-shared';
 import { apiDenied } from '@/lib/permissions';
 import { checkR2, corsJson, looksLikeVideo, presign, r2Missing, r2Ready, signUrl } from '@/lib/r2';
@@ -164,7 +164,7 @@ describe('adatbázis', () => {
     expect(await videosOpen()).toBe(0);
     expect(await reviewsLeft(new Date(Date.now() + 8 * 86_400_000))).toBe(WEEKLY_REVIEWS);
   });
-  it('jóváhagyás: csak admin, jogi pipával; eltérésnél indok; az első döntés számít a mérésben', async () => {
+  it('jóváhagyás: kívülálló csapattag nem, jogi pipával; eltérésnél indok; az első döntés számít a mérésben', async () => {
     const u = await upload();
     expect((await err(decideVideo(u.videoId, DecideInput.parse({ decision: 'igen', rightsOk: true }), admin, 'https://d')))?.message).toMatch(/még nem nézte át/);
     await review(u.videoId);
@@ -178,6 +178,35 @@ describe('adatbázis', () => {
     await decideVideo(u.videoId, DecideInput.parse({ decision: 'igen', rightsOk: true }), admin, 'https://d');
     expect(await claudeAgreement()).toMatchObject({ n: 1, same: 0, serious: 1 });
     expect(await q1(`SELECT source, rights_ok, url FROM marketing_assets WHERE video_id = $1`, [u.videoId])).toEqual({ source: 'videotar', rights_ok: true, url: `https://d/api/media/${u.id}` });
+  });
+
+  it('jóváhagyás: a játék felelős marketingese is, de az admin elutasítását nem írhatja felül, és kitenni nem tud', async () => {
+    const yes = DecideInput.parse({ decision: 'igen', rightsOk: true }), no = DecideInput.parse({ decision: 'nem', note: 'Rossz zene' });
+    const wait = async (u: unknown) => (await waitingItems(u as never)).find((x) => x.key === 'video');
+    const u = await upload(); await review(u.videoId);
+    await updateProfile(game, { ownerId: team.id }, admin);
+    expect(await wait(team)).toMatchObject({ n: 1, href: `/marketing/${game}?n=videok` });
+    expect(await wait(admin)).toMatchObject({ n: 1 });
+    await decideVideo(u.videoId, yes, team, 'https://d');
+    expect(await q1(`SELECT human, human_by FROM marketing_videos WHERE id = $1`, [u.videoId])).toEqual({ human: 'igen', human_by: team.id });
+    expect((await gameVideos(game)).videos[0]).toMatchObject({ human: 'igen', human_admin: false, human_name: expect.any(String) });
+    // az admin megtudja, mert kitenni csak ő tud
+    expect(await q(`SELECT user_id, body FROM notifications WHERE title LIKE '%marketinges jóváhagyott%'`)).toEqual([{ user_id: admin.id, body: expect.stringContaining('Kiteheted.') }]);
+    expect((await err(queueVideo(u.videoId, QueueInput.parse({ channel: 'youtube', title: 'Breach the room', body: 'Clear it.' }), team)))?.code).toBe('FORBIDDEN');
+    const p = await queue(u.videoId);
+    // az admin visszavonja → a marketinges már nem engedheti ki újra, az admin igen
+    await decideVideo(u.videoId, no, admin, 'https://d');
+    expect((await pub(p)).status).toBe('visszavonva');
+    expect((await err(decideVideo(u.videoId, yes, team, 'https://d')))?.message).toMatch(/admin elutasította/);
+    await decideVideo(u.videoId, yes, admin, 'https://d');
+    // a saját elutasítását a marketinges is megváltoztathatja
+    await decideVideo(u.videoId, no, team, 'https://d'); await decideVideo(u.videoId, yes, team, 'https://d');
+    // ha már nem ő a felelős, nem dönthet, és nem is várja semmi
+    await updateProfile(game, { ownerId: null }, admin);
+    expect((await err(decideVideo(u.videoId, no, team, 'https://d')))?.code).toBe('FORBIDDEN');
+    const w = await upload({ title: 'Másik', data: video(3000, 3) }); await review(w.videoId);
+    expect(await wait(team)).toBeUndefined();
+    expect((await err(decideVideo(w.videoId, yes, { id: team.id, role: 'kozremukodo' }, 'https://d')))?.code).toBe('FORBIDDEN');
   });
 
   it('YouTube-kitétel: jóváhagyás nélkül nem; jóváhagyva kimegy, bekerül a Tartalmakba, kétszer nem megy', async () => {

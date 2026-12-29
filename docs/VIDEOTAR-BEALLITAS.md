@@ -35,7 +35,7 @@ Az app így feltölteni tud, és a csatorna adatait olvassa. Törölni, átírni
 
 - **Feltöltés:** Marketing → a játék → Videók → „Videók feltöltése”. Telefonról is, egyszerre több, videónként legfeljebb 400 MB.
 - **Átnézés:** a Claude az ütemezett futásaiban nézi meg, hetente legfeljebb 10 saját videót; a többi sorban vár. A játék versenytársainak Steam-trailereihez is hozzáméri.
-- **Jóváhagyás:** csak admin. E nélkül semmilyen módban nem megy ki videó. Ha az admin mást dönt, mint a Claude, indokot kér: ebből látszik, mennyire bízhatunk az ítéletében (mérce: 20 videó, 90%, egyetlen súlyos tévedés sem).
+- **Jóváhagyás:** az admin vagy a játék felelős marketingese (Marketing → a játék → Profil → „Felelős marketinges”; csak admin állítja). E nélkül semmilyen módban nem megy ki videó. Amit az admin elutasított, azt csak ő engedheti ki. Ha a marketinges jóváhagy valamit, az admin értesítést kap; gombbal kitenni csak admin tud, de a „heti csomag szerint” és az „Automatikusan” módban a marketinges jóváhagyása után is magától kimegy. Ha a döntés más, mint a Claude-é, indokot kér: ebből látszik, mennyire bízhatunk az ítéletében (mérce: 20 videó, 90%, egyetlen súlyos tévedés sem).
 - **Kitétel módja játékonként:** „Csak gombra” (alap) · „A jóváhagyott heti csomag szerint” · „Automatikusan” (naponta legfeljebb egy, a bekapcsolás után jóváhagyott videó).
 - **Az app csak YouTube-ra tesz ki.** Más helyre (Instagram, TikTok, Reddit, X, Discord, Facebook) előkészíti a szöveget és a linket, ember teszi ki, és bemásolja a poszt linkjét.
 - **Közvetlenül kitétel előtt** újra ellenőrzi: jóváhagyás, változatlan fájl, jogok, embargó, lejárt akció, forrás nélküli szám, napi határ, vészleállítás.

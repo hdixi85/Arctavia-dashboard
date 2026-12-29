@@ -1,6 +1,6 @@
 # Videók: heti ötlet, pontozás kiposztolás előtt, tanulás
 
-**A videót ti készítitek és ti töltitek fel.** Az app nem vág videót, és csak azt teszi ki (YouTube-ra), amit az admin jóváhagyott. A feltöltés, a kitétel és az eredmény leírása: `VIDEOTAR-BEALLITAS.md`.
+**A videót ti készítitek és ti töltitek fel.** Az app nem vág videót, és csak azt teszi ki (YouTube-ra), amit az admin vagy a játék felelős marketingese jóváhagyott. A feltöltés, a kitétel és az eredmény leírása: `VIDEOTAR-BEALLITAS.md`.
 (Dani döntése, 2026-12-23: először a csapat készíti a videókat, a Claude a régiekből tanul. Próbavágás csak külön kérésre, éles gépi vágás csak külön engedéllyel.)
 
 Hol: Marketing → **Heti csomag** → a játék → **Videók**. Csak Admin és Csapattag látja.
