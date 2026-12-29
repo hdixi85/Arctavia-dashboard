@@ -1910,7 +1910,7 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - **Nem ismert:** a jelentésből a játékon belüli vásárlás nem választható szét; a valódi Meta-oldalon még nincs kipróbálva.
 - Teszt: `tests/meta-sales.test.ts`, `npm run e2e:bovitmeny` (valódi Chromium, kitalált Meta-oldal), e2e.
 
-## 152. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
+## 152. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – élesben, PR #173
 
 - Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
 - Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
