@@ -1871,7 +1871,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Időpontot kérek** (csak admin): az elemzés után; korábban csak külön megerősítéssel. A levelet a Claude írja, dátumot nem javasol, ember küldi. `qa_decisions.letter_kind` (migráció 141): teszt / varunk / idopont.
 - Teszt: `tests/game-intel.test.ts` (a teljes út a tényleges küldésig), e2e.
 
-## 148. Kereső: a legígéretesebbek elöl, „Top 10” (UI szál, Dani 2026-12-29) – munkaágon
+## 148. Kereső: a legígéretesebbek elöl, „Top 10” (UI szál, Dani 2026-12-29) – élesben, PR #169
 - Dani (az állapotlista-szálon át): „a legjobbak/leg potencialisabbak legyenek legelol es most mar csak VR cimek vannak benne?”
 - **Csak VR?** Igen: mérve élesben (2026-12-29) mind a 79, szűrőn átment talált játék VR (platform-részpont 10); a lista feltétele is ez (`SCOUT_BASE_SQL`).
 - **Ok:** a lista a Projekt-pont szerint állt, a szűrőt viszont a Publisher Score dönti el.
