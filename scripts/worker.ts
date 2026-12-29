@@ -128,7 +128,7 @@ async function tick() {
     // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
     // + megjelent / Early Access VR-játékok (Dani 2026-12-20): Steam (Quest-változat nem kell) és Meta Quest (a SideQuest adatszolgáltatásából)
     const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources
-      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released')`);
+      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released', 'quest_new')`);
     if (vr?.due) console.log(new Date().toISOString(), 'VR-felderítés:', JSON.stringify(await scoutAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
   try {

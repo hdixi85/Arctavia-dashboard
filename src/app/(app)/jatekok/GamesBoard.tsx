@@ -64,6 +64,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
   const [msg, setMsg] = useState('');
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
+  const [dev, setDev] = useState('');
   const href = (patch: SP) => { const x = { ...sp, ...patch }; const qs = Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join('&'); return `/jatekok${qs ? '?' + qs : ''}`; };
   const run = async (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => {
     setBusy(true); setMsg(''); const r = await fn(); setBusy(false); setMsg(r.ok ? ok(r.data) : r.data?.error ?? 'Nem sikerült.'); router.refresh();
@@ -162,9 +163,10 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
 
       <details className="addbox" data-testid="add-game-box">
       <summary className="pbtn accent"><Icon name="plus" size={18} /> Játék felvétele</summary>
-      <form className="card stack" style={{ gap: 6, marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); }); }}>
+      <form className="card stack" style={{ gap: 6, marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); run(() => api('/api/games', 'POST', { url, name, developer: dev }), (d) => (d.existed ? 'Ez a játék már megvan – megnyitottam.' : 'Felvéve.') + (d.note ? ` ${d.note}` : '')).then(() => { setUrl(''); setName(''); setDev(''); }); }}>
         <input type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Store-link (Steam, Meta Quest, SideQuest, itch.io…)" aria-label="Store-link" required data-testid="add-url" />
-        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam-linknél nem kell)" aria-label="Játék neve" />
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Játék neve (Steam- és Meta-linknél nem kell)" aria-label="Játék neve" />
+        <input type="text" value={dev} onChange={(e) => setDev(e.target.value)} placeholder="Fejlesztő (nem kötelező)" aria-label="Fejlesztő" data-testid="add-dev" />
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <button className="btn" disabled={busy} data-testid="add-game">Felvétel</button>
           <label className="btn ghost" style={{ cursor: 'pointer' }}>CSV-import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && csv(e.target.files[0])} data-testid="csv-file" /></label>

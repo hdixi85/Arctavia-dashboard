@@ -3,6 +3,7 @@
  *  - Steam store-API (appdetails, storesearch) és értékelés-API (IUserReviewsService/GetAppReviews, minden nyelv, minden vásárlástípus) – megbízhatóság: magas
  *  - SteamCharts (havi átlagos és csúcs játékosszám, csak Steamen játszók) – magas, de csak PC/Steam
  *  - vrdb.app (a Meta Quest store másolata: csillag, értékelésszám, megjelenés) – közepes, másodlagos forrás
+ *    Engedély: a vrdb.app szóban engedélyezte az oldalai olvasását (Dani, 2026-12-29). A robots.txt-ben tiltott részeit (/api/ stb.) nem kérjük le.
  * Ha valamit nem sikerül egyértelműen azonosítani vagy kiolvasni: null, és a felület „Adat hiányzik”-ot mutat.
  */
 
@@ -17,8 +18,8 @@ export function setMarketGapForTests(ms: number) { gapMs = ms; }
 
 const UA = 'ArctaviaDesk/1.0 (belso piacelemzo)';
 let last = 0;
-async function get(url: string, accept = 'application/json'): Promise<{ ok: boolean; status: number; text: string }> {
-  const wait = last + gapMs - Date.now();
+async function get(url: string, accept = 'application/json', minGap = 0): Promise<{ ok: boolean; status: number; text: string }> {
+  const wait = last + (gapMs ? Math.max(gapMs, minGap) : 0) - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   last = Date.now();
   const ac = new AbortController();
@@ -303,6 +304,8 @@ export type QuestData = {
   rating: number | null; ratingCount: number | null; releaseDate: string | null; price: string | null;
   /** a Quest-oldal első trailere a vrdb.app tárhelyéről (MP4; a Meta store trailerének másolata) – a Ma oldal kiemelt kártyáján hang nélkül indul */
   trailer?: { mp4: string; poster: string | null } | null;
+  /** a bolti leírás eleje (a vrdb.app listájából felvett és a kézzel, Meta-linkkel felvett játéknál) */
+  description?: string | null;
 };
 
 /** A vrdb.app játékoldal első videója (<video poster><source src=…mp4>) – csak https, csak a vrdb saját tárhelyéről. */
@@ -346,9 +349,9 @@ export async function questTrailerFor(vrdbUrl: string): Promise<{ trailer: { mp4
 }
 
 /** A vrdb játékoldala a Meta-azonosítóból (a vrdb a név helyén bármit elfogad, és a helyes oldalra irányít) – a játék nevét nem kell tudni. null = nincs meg / nem az. */
-async function vrdbById(metaId: string): Promise<{ path: string; text: string } | null> {
+async function vrdbById(metaId: string, minGap = 0): Promise<{ path: string; text: string } | null> {
   if (!/^\d{6,20}$/.test(metaId)) return null;
-  const p = await get(`https://vrdb.app/game/x/${metaId}`, 'text/html');
+  const p = await get(`https://vrdb.app/game/x/${metaId}`, 'text/html', minGap);
   if (!p.ok) return null;
   const path = new RegExp(`https://vrdb\\.app(/game/[a-z0-9-]+/${metaId})"`, 'i').exec(p.text)?.[1];
   return path ? { path, text: p.text } : null;
@@ -376,15 +379,18 @@ export async function vrdbStudioPage(name: string, metaId: string | null): Promi
   return { status: 200, page: studioKey(d.title) === key ? { url, ...d } : null };
 }
 
-export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string }> {
+/** store: a játékoldal neve, készítője, műfaja, leírása – csak ha a linkben lévő azonosító szerint találtuk meg az oldalt. */
+export async function questData(title: string, metaId: string | null): Promise<{ data: QuestData | null; note?: string; store?: QuestStorePage | null }> {
   // Dani 2026-12-25 (Minta Stúdió): ha a linkben ott az azonosító, az a mérvadó – a levél témája sokszor nem a játék neve, és a névkeresés ilyenkor nem találta meg
   const direct = metaId ? await vrdbById(metaId) : null;
   if (direct && metaId) {
     const v = parseVrdbGame(direct.text);
     // értékelés nélküli (friss) játéknál is kell a kép és a trailer; az azonosító egyezik, ezért ez biztosan a linkelt játék
-    if (v.rating !== null || v.ratingCount !== null || v.trailer || v.image)
-      return { data: { metaId, vrdbUrl: `https://vrdb.app${direct.path}`, metaUrl: `https://www.meta.com/experiences/${metaId}/`, fetchedAt: new Date().toISOString(), ...v } };
+    const store = parseVrdbStore(direct.text, metaId);
+    if (v.rating !== null || v.ratingCount !== null || v.trailer || v.image || store)
+      return { store, data: { metaId, vrdbUrl: `https://vrdb.app${direct.path}`, metaUrl: `https://www.meta.com/experiences/${metaId}/`, fetchedAt: new Date().toISOString(), ...v } };
   }
+  if (!title.trim()) return { data: null, note: 'A vrdb.app most nem adott adatot erről a játékról.' };
   const s = await get(`https://vrdb.app/search?q=${encodeURIComponent(title)}`, 'text/html');
   if (!s.ok) return { data: null, note: 'A vrdb.app nem volt elérhető.' };
   const g = findVrdbGame(s.text, title, metaId);
@@ -407,15 +413,58 @@ export function parseVrdbStore(html: string, metaId: string): QuestStorePage | n
   if (!ld?.name) return null;
   const raw = /internet_connection:"(?:[^"\\]|\\.)*",description:("(?:[^"\\]|\\.)*")/.exec(html)?.[1];
   let description: string | null = null;
-  if (raw) { try { description = (JSON.parse(raw) as string).replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000) || null; } catch { description = null; } }
+  if (raw) { try { description = (JSON.parse(raw) as string).replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/[#*_`>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2000) || null; } catch { description = null; } }
   const text = cellText(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
   const comingSoon = /Release Date\s*:?\s*Coming Soon/i.test(text);
   return { url: `https://www.meta.com/experiences/${metaId}/`, name: ld.name, description, genres: Array.isArray(ld.genre) ? ld.genre.filter((x) => typeof x === 'string') : [], releaseText: comingSoon ? 'Coming Soon' : parseVrdbGame(html).releaseDate, comingSoon,
     developer: ld.author?.name ?? '', publisher: ld.publisher?.name ?? '', trailer: vrdbTrailer(html) };
 }
-export async function questStorePage(metaId: string): Promise<QuestStorePage | null> {
-  const p = await vrdbById(metaId);
+export async function questStorePage(metaId: string, minGap = 0): Promise<QuestStorePage | null> {
+  const p = await vrdbById(metaId, minGap);
   return p ? parseVrdbStore(p.text, metaId) : null;
+}
+
+/** Az „új megjelenések” lista egy játéka (a vrdb.app New Releases oldala; legújabb elöl, oldalanként 50). */
+export type QuestNewItem = { metaId: string; name: string; developer: string; publisher: string; genres: string[]; releaseOn: string; rating: number | null; ratingCount: number;
+  trailer: string | null; image: string | null; category: string; vrdbUrl: string };
+export const VRDB_NEW_GAP = 3000;
+
+/** A lista az oldalba ágyazott adatblokkban van (JavaScript-objektum idézőjel nélküli kulcsokkal). null = nincs ilyen blokk, vagy más alakú lett az oldal. */
+export function parseVrdbNew(html: string): QuestNewItem[] | null {
+  const at = html.indexOf('appListWire:{');
+  if (at < 0) return null;
+  const from = at + 'appListWire:'.length;
+  let depth = 0, inStr = false, end = -1;
+  for (let i = from; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) { if (c === '\\') i++; else if (c === '"') inStr = false; }
+    else if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return null;
+  // csak a szövegeken kívül: kulcs → "kulcs", .5 → 0.5, void 0 → null
+  const json = html.slice(from, end + 1).replace(/"(?:[^"\\]|\\.)*"|([{,])([A-Za-z_$][\w$]*):|([:,[]-?)\.(\d)|void 0/g,
+    (m, a?: string, k?: string, n?: string, d?: string) => (k ? `${a}"${k}":` : n ? `${n}0.${d}` : m === 'void 0' ? 'null' : m));
+  let list: unknown;
+  try { list = (JSON.parse(json) as { a?: unknown }).a; } catch { return null; }
+  if (!Array.isArray(list)) return null;
+  const str = (x: unknown) => (typeof x === 'string' ? x.trim() : ''), num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const cdn = (x: unknown, path: string) => (new RegExp(`^https://[a-z0-9.-]*vrdb\\.app/${path}/[\\w.-]+$`, 'i').test(str(x)) ? str(x) : null);
+  return (list as Record<string, unknown>[]).flatMap((x) => {
+    const metaId = str(x?.i), name = str(x?.n).slice(0, 200), rd = num(x?.rd);
+    if (!/^\d{6,20}$/.test(metaId) || !name || rd === null || Math.abs(rd) > 4e12) return [];
+    const rt = Array.isArray(x.rt) ? x.rt : [], count = num(rt[1]) ?? 0;
+    return [{ metaId, name, developer: str(x.d).slice(0, 200), publisher: str(x.pu).slice(0, 200), genres: (Array.isArray(x.g) ? x.g : []).map(str).filter(Boolean).slice(0, 10),
+      releaseOn: new Date(rd).toISOString().slice(0, 10), rating: count > 0 ? num(rt[0]) : null, ratingCount: count, trailer: cdn(x.tr, 'videos'), image: cdn(x.ih, 'images'),
+      category: str(x.c), vrdbUrl: `https://vrdb.app/game/${slugify(name) || 'x'}/${metaId}` }];
+  });
+}
+export async function vrdbNewPage(page: number): Promise<{ ok: true; items: QuestNewItem[] } | { ok: false; status: number }> {
+  const r = await get(`https://vrdb.app/new-releases${page > 1 ? `?page=${page}` : ''}`, 'text/html', VRDB_NEW_GAP);
+  if (!r.ok) return { ok: false, status: r.status };
+  const items = parseVrdbNew(r.text);
+  return items ? { ok: true, items } : { ok: false, status: 200 };
 }
 
 export type SteamAnnouncement = { gid: string; title: string; url: string; publishedAt: string };
