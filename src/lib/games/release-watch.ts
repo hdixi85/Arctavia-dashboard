@@ -1,3 +1,4 @@
+import { scoutQuestNew } from './scout-quest-new';
 import { q, q1 } from '../db';
 import { getJsonStatus, steamData, steamReleaseOn, type SteamData } from '../market/sources';
 import { daysSince, FRESH_DAYS, pubKey, publisherVerdict, watchKindOf, WATCH_LABEL, type PubCheck, type PubStats, type WatchKind } from '../release-watch-util';
@@ -220,10 +221,12 @@ export async function checkPublishers(limit = 5, today = new Date()): Promise<{ 
  * Minden bekapcsolt felderítési forrás egymás után (a worker naponta egyszer, vagy az „Átnézés most” gomb): Meta Quest / SideQuest (hamarosan + megjelent / Early Access),
  * Steam hamarosan megjelenő VR, Steam megjelent / Early Access VR; utána néhány kiadó-ellenőrzés.
  */
-export async function scoutAll(opts: { details?: number; adds?: number } = {}): Promise<{ sidequest: ScoutRun; steam: ScoutRun | null; released: ScoutRun | null; publishers: { checked: number; likelyNone: number; blocked: boolean } }> {
-  const r = await scoutQuestAll();
+export async function scoutAll(opts: { details?: number; adds?: number; quick?: boolean } = {}): Promise<{ sidequest: ScoutRun; questNew: ScoutRun | null; steam: ScoutRun | null; released: ScoutRun | null; publishers: { checked: number; likelyNone: number; blocked: boolean } }> {
+  const r = await scoutQuestAll({ quick: opts.quick });
+  // a SideQuest után: ami ott már megvan, annak bővebb az adata, és itt csak kiegészítjük
+  const questNew = await scoutQuestNew(opts.quick ? { quick: true, adds: opts.adds } : {});
   const on = (await q1<{ active: boolean }>(`SELECT active FROM scout_sources WHERE key = 'steam_released'`))?.active ?? false;
   const released = on ? await watchSteamReleased(opts) : null;
   const publishers = await checkPublishers(5);
-  return { ...r, released, publishers };
+  return { ...r, questNew, released, publishers };
 }
