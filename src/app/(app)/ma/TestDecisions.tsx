@@ -68,6 +68,7 @@ function Card({ t, admin, onDone }: { t: TestDecision; admin: boolean; onDone: (
         <div className="tiny muted">„Kell” döntés, és felkerül az Asztalra. Utána jön az átfogó elemzés, és csak azután az időpont-egyeztetés.</div></>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className={`btn ${t.critical ? 'primary' : ''}`} disabled={busy} data-testid="ma-test-javitas" onClick={() => go('javitas', `Javítást kérünk: ${t.game}? A Claude megírja a levelet a hibákkal. A levél még nem megy ki.`)}>Javítást kérünk</button>
+        <Link className="btn" href={`/teszteles/${t.assignmentId}#ujra`} data-testid="ma-test-ujra">↻ Teszt újra kiosztása</Link>
         {admin && <button className="btn" disabled={busy} data-testid="ma-test-nem" onClick={reject}>Nem folytatjuk</button>}
       </div>
       {err && <div className="alert bad small" role="alert" data-testid="ma-test-error">{err}</div>}

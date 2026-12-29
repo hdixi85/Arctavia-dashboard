@@ -24,6 +24,8 @@ const LETTER: Record<string, string> = { keszul: 'A Claude most írja a levelet 
 
 export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, canDecide = false }: { decision?: QaDecisionView | null; canDecide?: boolean; v: AssignmentView; dims: Dim[]; today: string; freeKeys: { id: string; label: string }[] }) {
   const router = useRouter();
+  // visszaigazolás az újra kiosztás után (az új feladat oldalán)
+  useEffect(() => { try { const k = `qa-again-${v.id}`, t = sessionStorage.getItem(k); if (t) { sessionStorage.removeItem(k); setTimeout(() => setMsg(t), 0); } } catch { /* privát mód */ } }, [v.id]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [key, setKey] = useState<{ keyId: string; key: string; platform: string; expired: boolean; forGame: string | null } | null>(null);
@@ -178,7 +180,6 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
       setBusy(false);
       if (!x?.ok) { setDecErr(x?.data?.error ?? 'Nem sikerült – próbáld újra.'); return; }
       setDecErr('');
-      if (choice === 'ujrateszt') { router.push(`/teszteles?game=${v.gameId}&retest=${v.id}&tester=${v.testerId}`); return; }
       setMsg([x.data?.text, x.data?.run].filter(Boolean).join(' '));
       router.refresh();
     };
@@ -196,7 +197,6 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
         {opt('nem_folytatjuk', 'Nem folytatjuk', 'Köszönjük, ezeket találtuk, ezért most nem folytatjuk. A játék „Nem kell” lesz.', 'Nem folytatjuk ezt a játékot? A döntés „Nem kell” lesz. A levél még nem megy ki.', { off: v.admin ? undefined : 'Ezt csak Admin döntheti el.' })}
         {v.admin ? opt('tovabb', 'Továbbvisszük', '„Kell” döntés, és felkerül az Asztalra. Utána jön az átfogó elemzés, és csak azután az időpont-egyeztetés.', 'Továbbvisszük ezt a játékot? „Kell” döntés, és felkerül az Asztalra. A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })
           : opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
-        {v.status === 'submitted' && opt('ujrateszt', 'Újrateszt, levél nélkül', 'Csak a tesztelő kap új feladatot.', 'Újratesztet kérsz? A fejlesztőnek nem megy levél.')}
         {decErr && <div className="alert bad small" role="alert" data-testid="qa-decide-error">{decErr}</div>}
         {v.status === 'submitted' && <details data-testid="qa-close-only"><summary className="tiny">Lezárom levél és döntés nélkül</summary>
           <div className="stack" style={{ gap: 6, marginTop: 6 }}>
@@ -336,9 +336,6 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
         </div>
       )}
       {v.manager && canDecide && !decision && (v.status === 'submitted' ? decideBox() : <details data-testid="qa-decide-more"><summary className="small">Írjunk a fejlesztőnek a teszt eredményéről?</summary><div style={{ marginTop: 6 }}>{decideBox()}</div></details>)}
-      {v.manager && (v.status === 'retest_required' || v.status === 'reviewed') && (
-        <Link className="btn" href={`/teszteles?game=${v.gameId}&retest=${v.id}&tester=${v.testerId}`} data-testid="qa-retest-new">Újrateszt kiosztása</Link>
-      )}
 
       {/* Kulcs csatolása: Admin, Csapattag; kiadásának jóváhagyása: csak Admin */}
       {v.manager && open && (

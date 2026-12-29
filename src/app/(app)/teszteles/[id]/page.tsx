@@ -3,10 +3,11 @@ import { TopBar } from '@/components/TopBar';
 import { requirePageUser } from '@/lib/auth';
 import { isQaManager } from '@/lib/permissions';
 import { canDecide, decisionOf } from '@/lib/qa-decision';
-import { assignmentView, DIMENSIONS, listKeys } from '@/lib/qa';
+import { assignmentView, DIMENSIONS, listKeys, listTesters } from '@/lib/qa';
 import { budapestDay } from '@/lib/time';
 import { listFiles } from '@/lib/qa-files';
 import { AssignmentDetail } from './AssignmentDetail';
+import { TestAgain } from './TestAgain';
 import { QaFiles } from './QaFiles';
 import { GameIntro } from '../GameIntro';
 import { testerGames } from '@/lib/qa-game';
@@ -46,6 +47,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       {!brief && forTester && <div className="card small" style={{ marginBottom: 8 }} data-testid="qa-tester-brief"><b>Röviden:</b> {forTester}</div>}
       <AssignmentDetail v={JSON.parse(JSON.stringify(v))} decision={JSON.parse(JSON.stringify(decision))} canDecide={deciding} dims={DIMENSIONS.map((d) => ({ key: d.key, label: d.label }))} today={budapestDay(new Date())}
         freeKeys={freeKeys.map((k) => ({ id: k.id, label: `${k.hint} · ${k.platform}${k.build ? ` · ${k.build}` : ''}${k.expires_on ? ` · lejár: ${k.expires_on}` : ''}` }))} />
+      {isQaManager(u) && !['assigned', 'in_progress'].includes(v.status) && <div style={{ marginTop: 12 }}><TestAgain id={v.id} testers={await listTesters()} testerId={v.testerId} buildUrl={v.buildUrl} today={budapestDay(new Date())} /></div>}
       <div style={{ marginTop: 12 }}>
         <QaFiles assignmentId={v.id} files={JSON.parse(JSON.stringify(files))} canEdit={v.mine && (v.status === 'assigned' || v.status === 'in_progress')} />
       </div>
