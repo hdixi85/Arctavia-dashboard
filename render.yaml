@@ -43,6 +43,15 @@ services:
         sync: false
       - key: TWITCH_CLIENT_SECRET
         sync: false
+      # Videótár (Cloudflare R2, EU): docs/VIDEOTAR-BEALLITAS.md
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
 
   - type: worker
     name: arctavia-desk-worker
@@ -96,6 +105,15 @@ services:
       - key: TWITCH_CLIENT_ID
         sync: false
       - key: TWITCH_CLIENT_SECRET
+        sync: false
+      # Videótár (Cloudflare R2, EU): docs/VIDEOTAR-BEALLITAS.md
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
         sync: false
 
 databases:

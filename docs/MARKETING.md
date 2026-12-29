@@ -1,8 +1,8 @@
 # Heti marketingcsomag
 
-**Az app egyik platformra sem posztol.** A csomagot a Claude írja, ember hagyja jóvá, és a posztot ember teszi ki.
+**A posztokat ember teszi ki – egy kivétellel.** A csomagot a Claude írja, ember hagyja jóvá. Csak YouTube-videó mehet ki magától, és az is csak akkor, ha az admin vagy a felelős marketinges a videót külön jóváhagyta, és annál a játéknál bekapcsolta (Videók → „Kitétel módja”). Részletek: `VIDEOTAR-BEALLITAS.md`.
 (Dani döntése, 2026-12-22: az első játéknál, a COVR-nál minden poszt emberi jóváhagyással és kézi kitétellel megy. Automatikus kitétel csak új, külön döntés után.)
-(Dani új döntése, 2026-12-29: „Igen, csak az általam jóváhagyott videó mehessen ki”. A posztolás terve jóváhagyásra vár; amíg nem épül meg, a fenti kézi kitétel marad.)
+(Dani új döntése, 2026-12-29: „Igen, csak az általam jóváhagyott videó mehessen ki”. Utána: „A marketinges is engedelyezhet videot”. A megvalósítás leírása: `VIDEOTAR-BEALLITAS.md`.)
 
 Hol: alsó menü → Marketing → **Heti csomag**. Csak Admin és Csapattag látja.
 

@@ -4,13 +4,14 @@ import { api } from '@/components/api';
 import { Toggle } from '@/components/Toggle';
 
 type Entry = { on: boolean; by: string | null; byName?: string | null; at: string | null; reason: string | null };
-type View = { email: Entry; spend: Entry; workers: Entry; slack: { on: boolean } };
-type Key = 'email' | 'spend' | 'workers' | 'slack';
+type View = { email: Entry; spend: Entry; workers: Entry; publish: Entry; slack: { on: boolean } };
+type Key = 'email' | 'spend' | 'workers' | 'publish' | 'slack';
 
 const ROWS: { key: Key; label: string; explain: string }[] = [
   { key: 'email', label: 'Levélküldés', explain: 'Semmilyen levél nem megy ki: válasz, creator-megkeresés, csapat-összefoglaló, továbbítás, meghívó. A tervezetek megmaradnak.' },
   { key: 'spend', label: 'Költés', explain: 'Nincs fizetős hívás: az Anthropic API (API módban) és az X posztszám-lekérés szünetel. Az ingyenes adatgyűjtés fut.' },
   { key: 'workers', label: 'Háttérfolyamatok', explain: 'A háttérfeladatok szünetelnek (feldolgozás, emlékeztető, megkeresés-sor, adatletöltés, Slack-sor). A Gmail-levelek beolvasása tovább fut.' },
+  { key: 'publish', label: 'Videók kitétele', explain: 'Egyetlen videó sem megy ki a YouTube-ra; a félbehagyott feltöltés feloldás után folytatódik. A már kint lévő videókat nem veszi le.' },
   { key: 'slack', label: 'Slack-üzenetek', explain: 'Semmilyen Slack-üzenet nem megy ki; a sor megmarad.' },
 ];
 
@@ -43,7 +44,6 @@ export function StopsPanel({ initial, isAdmin }: { initial: View; isAdmin: boole
           </div>
         );
       })}
-      <div className="tiny muted" data-testid="stop-publish"><b>Publikálás:</b> az app nem publikál automatikusan sehová – nincs mit leállítani.</div>
       {!isAdmin && <div className="tiny muted">A leállítást te is bekapcsolhatod; feloldani csak admin tudja.</div>}
       {msg && <div className="tiny muted" role="status">{msg}</div>}
     </div>

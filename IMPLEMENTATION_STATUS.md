@@ -1925,3 +1925,16 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - Új oldalnál / mappánál a `SEGMENTS` listát bővítsd (a teszt szól); ha egy cél gombjának `data-testid`-je változik, a `GOALS`-t is.
 - Bekapcsolt rögzítésnél az aloldalak fejlécében a Beállítások ikon helyén a „Nem ezt akartam” áll (négy ikon levágná a címet); a Beállítások az „A” menüből nyílik.
 - Teszt: `tests/ux-analytics.test.ts`, e2e „használhatóság”. Valódi iPhone-on nem kipróbálva.
+
+## 154. Videótár, jóváhagyás, kitétel YouTube-ra, eredmény (Dani 2026-12-29: „Igen, építsd meg a videós tervet, az R2 jó”) – munkaágon
+
+Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
+- **Feltöltés** a böngészőből közvetlenül a tárhelyre (Cloudflare R2, EU; `src/lib/r2.ts`, `video-store.ts`), telefonról is, egyszerre több, videónként max. 400 MB; a szerver a fájl elejéből ellenőrzi, hogy videó-e. Kitétel után 90 nappal törlődik.
+- **Átnézés:** a Claude a játék versenytársainak Steam-trailereihez is méri (YouTube-ról idegen videót nem töltünk le); hetente legfeljebb 10 saját videó.
+- **Jóváhagyás: admin vagy a játék felelős marketingese** (Dani 2026-12-29: „A marketinges is engedelyezhet videot”; `canApprove`), jogi pipával; ha a döntés más, mint a Claude-é, indokkal. Admin elutasítását a marketinges nem írhatja felül; jóváhagyásáról az admin értesítést kap; gombbal kitenni továbbra is csak admin tud. Ebből számol a bizalmi mérce (20 videó, 90%, 0 súlyos tévedés). Jóváhagyás nélküli mód NINCS.
+- **Kitétel** (`video-publish.ts`, `youtube-upload.ts`): csak YouTube; játékonként „Csak gombra” / „heti csomag szerint” / „Automatikusan” (naponta legfeljebb egy). Privátként tölt fel, és csak a végén állítja nyilvánosra; bizonytalan végállapotnál nem próbálja újra. Máshová ember teszi ki.
+- **Kitétel előtt újra ellenőrzi:** jóváhagyás, változatlan fájl, jog, embargó, lejárt akció, forrás nélküli szám, napi határ, vészleállítás („Videók kitétele”).
+- **Eredmény** (`video-results.ts`): nézés, kedvelés, komment; Steam UTM (CSV) és Meta Short Links (TSV) importja; kívánságlista / vásárlás változása (csak admin; együttjárás). „Miért ment ennyire?” a Claude-tól, kevés adatnál kiírja; a tanulság a következő csomagba kerül. A Claude eladásból csak arányt kap.
+- **Nem kipróbált:** valódi R2-vel, valódi YouTube-csatornával és valódi Steam / Meta exporttal még nem futott (utánzattal igen); a két export oszlopneveit a hivatalos leírás nem adja meg.
+- **Mellette javítva:** a Meta-bővítmény telepítve, de össze nem kapcsolva „telepítsd a bővítményt” üzenetet adott → most „Összekapcsolás” gomb.
+- Teszt: `tests/video-publish.test.ts`, `tests/meta-sales.test.ts`, e2e ál-tárhellyel, `npm run e2e:bovitmeny`.

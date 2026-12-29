@@ -56,7 +56,7 @@ export type Segment = { from: number; to: number; what: string };
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}${s % 1 >= 0.05 ? `,${Math.floor((s % 1) * 10 + 0.001)}` : ''}`;
 
 /** Az időkódok a videón belül vannak-e; pontok és mérések ésszerűek-e. */
-export function reviewProblems(x: { measures: Measures; scores: Scores; fixes: Fix[]; segments: Segment[]; critical: string }, kind: 'regi' | 'uj', channel: Channel): string[] {
+export function reviewProblems(x: { measures: Measures; scores: Scores; fixes: Fix[]; segments: Segment[]; critical: string }, kind: 'regi' | 'uj' | 'versenytars', channel: Channel): string[] {
   const out: string[] = [], d = x.measures.durationS, m = x.measures;
   const inside = (a: { from: number; to: number }) => a.from >= 0 && a.to >= a.from && a.to <= d + 0.5;
   for (const f of x.fixes) if (!inside(f)) out.push(`a javítás időkódja (${f.from}–${f.to}) nincs a ${d} mp-es videóban`);
@@ -139,10 +139,31 @@ export function fileLink(input: string): { url: string; download: string } | { e
   if (h.endsWith('.steamstatic.com')) return { url: u.toString(), download: u.toString() };
   return { error: 'Csak Dropbox- vagy Google Drive-link adható meg.' };
 }
+/** Feltöltés az appba (videótár): legfeljebb 400 MB; a 400 000 000 bájt ugyanaz a határ, amit a Claude letöltésnél használ. */
+export const MAX_VIDEO_BYTES = 400_000_000;
+export const UPLOAD_TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
+/** A fájl típusa: a böngésző szerint, vagy (ha a telefon nem mondja meg) a kiterjesztésből. */
+export function uploadType(name: string, type: string): string | null {
+  const t = type.toLowerCase().split(';')[0].trim();
+  if (UPLOAD_TYPES[t]) return t;
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  return !t || t === 'application/octet-stream' || t === 'video/x-m4v' ? (ext === 'mp4' || ext === 'm4v' ? 'video/mp4' : ext === 'mov' ? 'video/quicktime' : ext === 'webm' ? 'video/webm' : null) : null;
+}
+/** Hetente ennyi videót néz át a Claude (Dani 2026-12-29: a kezdő keret); a többi sorban vár. */
+export const WEEKLY_REVIEWS = 10;
+
+/** Mennyire jó a Claude ítélete Dani döntéseihez képest. Az automatikus mód jóváhagyás nélkül csak ezután kerülhet szóba – és arról is Dani dönt. */
+export const TRUST = { videos: 20, pct: 90 } as const;
+export type Agreement = { n: number; same: number; pct: number | null; serious: number; ready: boolean };
+export function agreement(rows: { verdict: Verdict; human: 'igen' | 'nem'; serious: boolean }[]): Agreement {
+  const n = rows.length, same = rows.filter((r) => (r.verdict === 'mehet') === (r.human === 'igen')).length, serious = rows.filter((r) => r.verdict === 'mehet' && r.serious).length;
+  return { n, same, pct: n ? Math.floor((same / n) * 100) : null, serious, ready: n >= TRUST.videos && same / n >= TRUST.pct / 100 && serious === 0 };
+}
+
 export const canReview = (url: string) => !('error' in fileLink(url));
 
 export type Theme = { label: string; sentiment: Sentiment; count: number; quotes: string[] };
-export type ReviewResult = { diagnosis: string; promise: string; hookType: HookType; tags: Tag[]; segments: Segment[]; fixes: Fix[]; hooks: { what: string; overlay: string }[]; title: string; caption: string; risks: string; critical: string; changes: string; uncertain: string; themes: Theme[] };
+export type ReviewResult = { diagnosis: string; promise: string; hookType: HookType; tags: Tag[]; segments: Segment[]; fixes: Fix[]; hooks: { what: string; overlay: string }[]; title: string; caption: string; risks: string; critical: string; changes: string; uncertain: string; themes: Theme[]; /** a versenytársak Steam-trailereihez képest */ versus?: string };
 export const VIDEO_STATUS_LABEL = { claude_nezi: 'A Claude nézi', kesz: 'Kész', hiba: 'Nem sikerült' } as const;
 export type VideoStatus = keyof typeof VIDEO_STATUS_LABEL;
 export const IDEA_STATUS_LABEL = { claude_irja: 'A Claude írja', uj: 'Új ötlet', felvesszuk: 'Felvesszük', kesz: 'Elkészült', elvetve: 'Elvetve' } as const;

@@ -7,7 +7,7 @@ import { getSteamState, requestSteamAll, steamConfigured, steamCoverageDay } fro
  * Itt csak a kérés indul és az állapot látszik: a Steamet a háttérfolyamat, a Metát Dani gépén a böngésző-bővítmény tölti le.
  */
 export type Part = { state: 'fut' | 'kesz' | 'hiba' | 'ki' | 'nincs'; text: string; last: string | null };
-export type RefreshState = { steam: Part; wishlist: Part; meta: Part & { installed: boolean; seenAt: string | null } };
+export type RefreshState = { steam: Part; wishlist: Part; meta: Part & { /** van összekapcsolt böngésző (nem azt jelenti, hogy a bővítmény fent van) */ installed: boolean; auto: boolean; seenAt: string | null } };
 
 type Run = { started_at: Date; finished_at: Date | null; ok: boolean | null; error: string | null };
 const lastRun = (kind: string) => q1<Run>(`SELECT started_at, finished_at, ok, error FROM steam_fin_runs WHERE kind = $1 ORDER BY started_at DESC LIMIT 1`, [kind]);
@@ -37,10 +37,10 @@ export async function refreshState(): Promise<RefreshState> {
     meta = { state: 'fut', last, text: away ? 'A gépedre vár: kapcsold be, és nyisd meg a böngészőt – utána magától letöltődik.' : 'Kérés elküldve a gépednek…' };
   } else if (mrun?.status === 'fut') meta = { state: 'fut', last, text: 'A géped letölti a Meta-jelentést…' };
   else if (!set.auto) meta = { state: 'ki', last, text: 'Az automatikus Meta-letöltés ki van kapcsolva. Fájlt kézzel is feltölthetsz.' };
-  else if (!installed) meta = { state: 'ki', last, text: 'Előbb telepítsd a bővítményt a gépeden (Beállítások → Saját eladási adatok).' };
+  else if (!installed) meta = { state: 'ki', last, text: 'Még nincs összekapcsolt böngésző. Ha a bővítmény már fent van a gépeden, azon a gépen nyomd meg az „Összekapcsolás” gombot; ha még nincs, a Beállítások → Saját eladási adatok oldalon telepítheted.' };
   else if (mrun?.status === 'hiba') meta = { state: 'hiba', last, text: mrun.message ?? 'A letöltés nem sikerült.' };
   else meta = last ? { state: 'kesz', last, text: mrun?.message ?? 'Letöltve.' } : { state: 'nincs', last, text: 'Még nincs Meta-adat.' };
-  return { steam, wishlist, meta: { ...meta, installed, seenAt } };
+  return { steam, wishlist, meta: { ...meta, installed, auto: set.auto, seenAt } };
 }
 
 export async function requestRefresh(by: string) {

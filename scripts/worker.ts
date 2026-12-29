@@ -12,7 +12,10 @@ import { eveningReportTick } from '../src/lib/evening-report';
 import { uxTick } from '../src/lib/ux';
 import { weeklyReportTick } from '../src/lib/weekly-report';
 import { marketingTick, pilotTick, studioTick } from '../src/lib/marketing-plan';
-import { videoTick } from '../src/lib/marketing-video';
+import { rivalTick, videoTick } from '../src/lib/marketing-video';
+import { publishTick } from '../src/lib/video-publish';
+import { whyTick } from '../src/lib/video-results';
+import { mediaTick } from '../src/lib/video-store';
 import { creatorMonthlyTick } from '../src/lib/creator-monthly';
 import { autoCloseQuiet, cleanSlateV1, retriageV2, retriageV3, retriageV4, retriageV5 } from '../src/lib/maintenance';
 import { importState, importStep, startImport } from '../src/lib/history-import';
@@ -310,7 +313,7 @@ async function reminders() {
     if (cm.sent) console.log(new Date().toISOString(), 'havi creator-összefoglaló:', cm.headline);
   } catch (e) { jobError('havi creator-összefoglaló hiba', e); }
   try {
-    // marketing (V1.8 12.; Dani 2026-12-22): heti csomag kérése, „Ki kell tenni” értesítés – semmit nem publikál
+    // marketing (V1.8 12.; Dani 2026-12-22): heti csomag kérése, „Ki kell tenni” értesítés
     if (await pilotTick()) console.log(new Date().toISOString(), 'marketing: a pilot-játék profilja létrejött');
     const st = await studioTick();
     if (st) console.log(new Date().toISOString(), `marketing: ${st} saját játék a listában (egyik sem indult el)`);
@@ -318,6 +321,9 @@ async function reminders() {
     if (mk.requested || mk.due || mk.missed || mk.reminded) console.log(new Date().toISOString(), 'marketing:', JSON.stringify(mk));
     const mv = await videoTick();
     if (mv.ideas || mv.purged) console.log(new Date().toISOString(), 'videók:', JSON.stringify(mv));
+    // videótár (Dani 2026-12-29): versenytársak bolti videói átnézésre, félbemaradt feltöltések, törlés 90 nappal a kitétel után, „miért ment ennyire?”
+    const rv = await rivalTick(), md = await mediaTick(), why = await whyTick();
+    if (rv || md.finished || md.failed || md.deleted || why) console.log(new Date().toISOString(), 'videótár:', JSON.stringify({ rivals: rv, ...md, why }));
   } catch (e) { jobError('marketing hiba', e); }
   try {
     if (await digestAuto()) console.log(new Date().toISOString(), 'csapat-összefoglaló tervezet kész (jóváhagyásra vár, nem ment ki)');
@@ -513,4 +519,9 @@ setInterval(every('Kiemelt lehetőségek: elutasító levelek', async () => {
   const r = await leadChoiceTick();
   if (r.ready || r.sent || r.failed) console.log(new Date().toISOString(), 'kiemelt lehetőség, elutasítás:', JSON.stringify(r));
 }), 30_000);
+// jóváhagyott videók kitétele a saját YouTube-csatornára (Dani 2026-12-29); minden módban csak admin által jóváhagyott videó
+setInterval(every('Videók kitétele', async () => {
+  const r = await publishTick();
+  if (r.queued || r.linked || (r.upload !== 'nincs' && r.upload !== 'var')) console.log(new Date().toISOString(), 'videó kitétele:', JSON.stringify(r));
+}), 60_000);
 setTimeout(jobHistory, 15_000);

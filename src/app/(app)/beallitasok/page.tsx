@@ -42,6 +42,10 @@ import { SenderRules } from './SenderRules';
 import { GmailConnect } from './GmailConnect';
 import { hasArea, homeOf, ROLE_DESC, ROLE_LABEL } from '@/lib/permissions';
 import { baseUrl } from '@/lib/mail/gmail-oauth';
+import { corsJson, r2Missing } from '@/lib/r2';
+import { dailyMax, MAX_DAILY } from '@/lib/video-publish';
+import { ytClientReady, ytView } from '@/lib/youtube-account';
+import { VideoSettings } from './VideoSettings';
 import { headers } from 'next/headers';
 import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
@@ -83,7 +87,7 @@ const ACTION: Record<string, string> = {
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string; yt?: string }> }) {
   const sp = await searchParams;
   const [owners, people] = await Promise.all([waitingOwners(), assignees()]);
   const tab: Tab = (SET_TABS.map((t) => t[0]) as string[]).includes(sp.f ?? '') ? (sp.f as Tab) : sp.gmail ? 'levelezes' : 'altalanos';
@@ -314,6 +318,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && <>
           <div className="section-title" id="marketing">Marketingbüdzsé – portfólió-plafon</div>
           <div className="card"><MarketingCapForm cap={await portfolioCap()} /></div>
+        </>}
+
+        {user.role === 'admin' && <>
+          <div className="section-title">Videók kitétele</div>
+          <VideoSettings missing={r2Missing()} cors={corsJson(new URL(redirectUri).origin)} yt={await ytView()} ytClient={ytClientReady()} redirect={`${new URL(redirectUri).origin}/api/settings/video/youtube/callback`} result={sp.yt} daily={await dailyMax()} max={MAX_DAILY} />
         </>}
 
         <div className="section-title">Tartalmak és közösség</div>
