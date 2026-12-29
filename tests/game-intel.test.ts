@@ -245,6 +245,9 @@ describe('Előélet és tanács', () => {
     expect((await deskSteps(g2)).mainGame?.name).toBe('Ritmus Major');
     expect((await waitingItems(admin)).find((x) => x.key === 'asztal')).toMatchObject({ n: 1, href: `/jatekok/${game}#lepesek` });
     expect((await waitingItems(mark)).find((x) => x.key === 'asztal')).toBeUndefined();
+    await q(`UPDATE qa_decisions SET letter_kind = 'teszt'`);                          // a lépések előtt továbbvitt játék is ott van
+    expect((await waitingItems(admin)).some((x) => x.key === 'asztal')).toBe(true);
+    await q(`UPDATE qa_decisions SET letter_kind = 'varunk'`);
     await expect(requestMeeting(game, admin)).rejects.toThrow(/elemzésnek/);
     await expect(requestMeeting(game, mark)).rejects.toThrow(/Admin/);
     // rövid levél → kiküldés

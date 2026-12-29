@@ -113,7 +113,9 @@ export async function tellAnalysisReady(gameId: string): Promise<void> {
 /** Ma oldal: az Asztalon lévő, továbbvitt játékok, amelyeknél most emberre vár a következő lépés. */
 export async function deskTodo(): Promise<{ gameId: string; game: string; text: string }[]> {
   const rows = await q<{ id: string; name: string }>(`SELECT DISTINCT g.id, g.name FROM qa_decisions d JOIN mail_threads t ON t.id = d.thread_id AND t.hidden_at IS NULL JOIN games g ON g.id = t.game_id
-     WHERE d.choice = 'folytatjuk' AND d.letter_kind = 'varunk' AND g.merged_into IS NULL AND g.deleted_at IS NULL AND g.stage <> 'elutasitott' ORDER BY g.name LIMIT 20`);
+     WHERE d.choice = 'folytatjuk' AND d.letter_kind <> 'idopont'
+       -- a lépések bevezetése előtt továbbvitt játék is, ha az Asztalon van
+       AND EXISTS (SELECT 1 FROM projects p WHERE p.kind = 'asztalon' AND p.status = 'aktiv' AND p.deleted_at IS NULL AND (p.game_id = g.id OR p.id = t.project_id)) AND g.merged_into IS NULL AND g.deleted_at IS NULL AND g.stage <> 'elutasitott' ORDER BY g.name LIMIT 20`);
   const out = [];
   for (const g of rows) {
     const s = await deskSteps(g.id), next = s.games.find((x) => x.test === 'kioszthato' && !x.main);

@@ -1855,7 +1855,7 @@ Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk
 - **Kézi felvétel Meta-linkkel:** a név, a fejlesztő, a műfaj és a leírás a boltból jön (név sem kell hozzá), a fejlesztő kézzel is megadható; a régebben fejlesztő nélkül felvett játékokat a napi futás pótolja – így a stúdióméret is elkészül.
 - A szűrő, a pontszám és a napi 12 Claude-pontozás nem változott. Levelet nem ír. Teszt: `tests/quest-new.test.ts` (10 eset), e2e; a valódi listával is kipróbálva (3 oldal).
 
-## 146. „Mit válaszolnánk”, koppintható Ma kártyák, téves riasztás – munkaágon (2026-12-29)
+## 146. „Mit válaszolnánk”, koppintható Ma kártyák, téves riasztás – élesben, PR #167 (2026-12-29)
 Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott játékcímre reagál (húzgálni nem tudok)”; „Ahol az van, hogy mit válaszolnánk … ott azt írja le, hogy mit írt a fejlesztő”.
 - **Ok és javítás:** a betöltés a bejövő levél összefoglalóját mentette a tervezet mellé (`briefing.ts` → `applyReply`). Most a Claude külön mezőben írja meg, mit válaszolunk (`replySummary`, a pending szabályai közt); ha nincs, a saját levelünk eleje látszik (`src/lib/reply-gist.ts`). A meglévő, el nem küldött tervezeteket a 140-es migráció javítja.
 - **Ma oldal:** a kész teszt kártyája koppintható (a játék oldala) és húzható (jobbra: továbbvisszük, balra: nem folytatjuk; megerősítéssel, csak admin); a levélkártyák képe a levélre visz; a döntési javaslat egész sora koppintható, és ami lent, a kész tesztnél eldönthető, az fent nem jelenik meg.
