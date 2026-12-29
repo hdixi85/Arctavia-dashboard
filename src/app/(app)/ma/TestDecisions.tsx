@@ -38,7 +38,7 @@ function Card({ t, admin, onDone }: { t: TestDecision; admin: boolean; onDone: (
     router.refresh();
   };
   const advance = admin && !t.blocked, sheet = `/jatekok/${t.gameId}#megtudtuk`;
-  const advanceIt = () => go('tovabb', `Továbbvisszük: ${t.game}?\n\n• „Kell” döntés\n• felkerül az Asztalra\n• a Claude megírja a levelet a fejlesztőnek${t.missing.length ? `\n\nMég hiányzik: ${t.missing.join('; ')}.` : ''}\n\nA levél csak akkor megy ki, ha elküldöd.`);
+  const advanceIt = () => go('tovabb', `Továbbvisszük: ${t.game}?\n\n• „Kell” döntés\n• felkerül az Asztalra\n• a fejlesztőnek most csak egy rövid „megkaptuk, nézzük” levél készül, ha a levelére még nem válaszoltunk\n• időpontot az átfogó elemzés után kérhetsz${t.missing.length ? `\n\nMég hiányzik: ${t.missing.join('; ')}.` : ''}\n\nA levél csak akkor megy ki, ha elküldöd.`);
   const reject = () => go('nem_folytatjuk', `Nem folytatjuk: ${t.game}? A döntés „Nem kell” lesz. A levél még nem megy ki.`);
   return (
     <Swipe right="✓ Továbbvisszük" left="Nem folytatjuk ✕" busy={busy} blocked={advance ? null : 'right'} enabled={admin} onSwipe={(s) => (s === 'right' ? advanceIt() : reject())}>
@@ -65,7 +65,7 @@ function Card({ t, admin, onDone }: { t: TestDecision; admin: boolean; onDone: (
       <details className="small"><summary>Megjegyzés a levélhez (nem kötelező)</summary>
         <textarea style={{ minHeight: 60, width: '100%', marginTop: 6 }} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Megjegyzés a levélhez" data-testid="ma-test-note" /></details>
       {advance && <><button className="btn primary" disabled={busy} data-testid="ma-test-tovabb" onClick={advanceIt}>Továbbvisszük</button>
-        <div className="tiny muted">„Kell” döntés, felkerül az Asztalra, és a Claude megírja a levelet{t.newLetter ? ', ami a mostani levelükre is válaszol' : ''}.</div></>}
+        <div className="tiny muted">„Kell” döntés, és felkerül az Asztalra. Utána jön az átfogó elemzés, és csak azután az időpont-egyeztetés.</div></>}
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className={`btn ${t.critical ? 'primary' : ''}`} disabled={busy} data-testid="ma-test-javitas" onClick={() => go('javitas', `Javítást kérünk: ${t.game}? A Claude megírja a levelet a hibákkal. A levél még nem megy ki.`)}>Javítást kérünk</button>
         {admin && <button className="btn" disabled={busy} data-testid="ma-test-nem" onClick={reject}>Nem folytatjuk</button>}

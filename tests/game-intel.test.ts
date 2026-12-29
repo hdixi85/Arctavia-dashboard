@@ -3,14 +3,18 @@ import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
 import { chatQaAssign, qaAssignOverview } from '@/lib/chat-qa-assign';
 import { createGame, gameDetail, gameWithoutMail, mergeGames } from '@/lib/games';
-import { gameIntelForChat, gameIntelOpen, ingestGameIntel, intelFor, numbersCovered, numbersIn, savedFromThread } from '@/lib/game-intel';
+import { gameIntelForChat, GameIntelIn, gameIntelOpen, ingestGameIntel, intelFor, numbersCovered, numbersIn, savedFromThread } from '@/lib/game-intel';
+import { ingestCoach, openCoachForChat } from '@/lib/coach';
+import { assignSibling, deskSteps, requestMeeting } from '@/lib/desk-steps';
+import { approveAndSend, preview } from '@/lib/send';
+import { waitingItems } from '@/lib/waiting';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
 import { fileKind, openMailFile, sniff } from '@/lib/mail-files';
 import { GET as fileGET } from '@/app/api/ingest/game-intel/file/route';
 import { apiArea } from '@/lib/permissions';
 import type { Role } from '@/lib/permissions';
-import { createAssignment, submitReport } from '@/lib/qa';
-import { openSuggestions, scanQaSuggestions } from '@/lib/qa-auto';
+import { addWorkdays, createAssignment, submitReport } from '@/lib/qa';
+import { openSuggestions, saveProfile, scanQaSuggestions } from '@/lib/qa-auto';
 import { advanceAfterTest, decideAfterTest } from '@/lib/qa-decision';
 import { testDecisions } from '@/lib/test-decisions';
 import { budapestDay } from '@/lib/time';
@@ -51,7 +55,7 @@ beforeEach(async () => {
 afterAll(async () => { setWebVerifyForTests(null); await closePool(); });
 
 const letter = (o: Record<string, unknown> = {}) => ({ threadId: thread, messageId: last, files: [], games: [{ name: 'Ritmus Major', main: true, platforms: [], facts: [] }], ...o });
-const send = (x: { letters?: unknown[]; history?: unknown[]; advice?: unknown[] }) => ingestGameIntel({ letters: [], history: [], advice: [], ...x } as never, keyId);
+const send = (x: { letters?: unknown[]; history?: unknown[]; advice?: unknown[] }) => ingestGameIntel(GameIntelIn.parse(x), keyId);
 const other = { name: 'Neon Lövölde', main: false, offerQuote: 'Neon Lövölde is our next title and we would like you to publish it.', buildUrl: BUILD, platforms: ['Quest'],
   facts: [{ field: 'ar', value: '14,99 $', quote: 'Target price: $14.99' }, { field: 'megjelenes', value: '2027. március–április', quote: 'Target release window: March-April 2027' }] };
 const REPORT = { s_gameplay: 8, s_visual: 8, s_technical: 7, s_vr: 8, s_unique: 8, s_replay: 7, s_commercial: 8, strengths: 'Jó ritmus.', weaknesses: 'Kevés pálya.', bugs: '', suggestions: '', overall: 'Nagyon tetszett.', device: 'Quest 3', playtimeMin: 40, build: '1', testedOn: budapestDay(new Date()), confirmed: true, critical: false };
@@ -160,7 +164,8 @@ describe('Továbbvisszük egy gombbal', () => {
     expect(await q1(`SELECT kind, game_id FROM projects WHERE id = $1`, [r.projectId])).toEqual({ kind: 'asztalon', game_id: game });
     const c = await q<{ text: string }>(`SELECT text FROM coach_requests`);
     expect(c).toHaveLength(1);
-    expect(c[0].text).toContain('még nem válaszoltunk');
+    expect(c[0].text).toContain('RÖVID levelet');                                  // Dani 2026-12-29: időpont csak az átfogó elemzés után
+    expect(c[0].text).not.toMatch(/Kevés pálya|Nagyon tetszett/);                    // a teszt eredménye még nincs a levélben
     expect(await q(`SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts d ON d.id = a.draft_id WHERE d.thread_id = $1`, [thread])).toHaveLength(0);
     expect((await testDecisions(admin)).items).toEqual([]);
     await expect(advanceAfterTest(id, '', admin)).rejects.toThrow();
@@ -200,7 +205,7 @@ describe('Előélet és tanács', () => {
     await advanceAfterTest(id, '', admin);
     const a = (await gameIntelForChat()).advice;
     expect(a.map((x) => x.name)).toEqual(['Ritmus Major']);
-    const adv = (summary: string, k = a[0].key) => ({ gameId: game, key: k, summary, strengths: ['Jó ritmus'], risks: [], steps: [{ text: 'Kérjünk eladási adatot', why: 'ez hiányzik' }], questions: [] });
+    const adv = (summary: string, k = a[0].key) => ({ gameId: game, key: k, summary, strengths: ['Jó ritmus'], risks: [], steps: [{ text: 'Kérjünk eladási adatot', why: 'ez hiányzik' }], questions: [], games: [{ name: 'Ritmus Major', summary: 'Jó ritmusjáték, a teszt szerint kevés pályával.' }] });
     expect((await send({ advice: [adv('Vigyük tovább, 500000 eladás várható.')] })).advice[0].ok).toBe(false);
     expect((await send({ advice: [adv('Vigyük tovább óvatosan, a teszt jó lett.', 'regi')] })).advice[0].ok).toBe(false);
     expect((await send({ advice: [adv('Vigyük tovább óvatosan, a teszt jó lett.')] })).advice[0].ok).toBe(true);
@@ -215,5 +220,76 @@ describe('Előélet és tanács', () => {
     expect(g.buildUrl).toBe(BUILD); expect(g.mailLinks).toContain(BUILD);
     const r = await chatQaAssign({ testerId: tester.id, items: [{ gameId: g.gameId, buildUrl: BUILD, reason: 'kérésre' }] }, keyId);
     expect(r.results[0]).toMatchObject({ ok: true, name: 'Neon Lövölde' });
+  });
+
+  // Dani 2026-12-29: Asztal → a másik játék tesztje → átfogó elemzés → időpont; félautomata, levél csak emberi küldéssel
+  it('az Asztal lépései a tényleges küldésig: rövid levél, második teszt, közös elemzés, időpont-egyeztető levél', async () => {
+    await send({ letters: [letter({ games: [{ name: 'Ritmus Major', main: true, platforms: [], facts: [] }, other] })] });
+    const g2 = (await q1<{ id: string }>(`SELECT id FROM games WHERE name = 'Neon Lövölde'`))!.id;
+    await saveProfile(tester.id, { devices: ['quest3'], vrExperience: 'halado', genres: [], available: true, maxOpen: 1 }, admin);
+    const id = await tested();
+    const r = await advanceAfterTest(id, '', admin);
+    expect(r.text).toContain('Neon Lövölde');
+    expect((await q1<{ text: string }>(`SELECT text FROM coach_requests`))!.text).toContain('Neon Lövölde');
+    const write = async (body: string) => { const [c] = await openCoachForChat(); return ingestCoach({ items: [{ requestId: c.requestId, answer: 'Megírtam.', drafts: [{ threadId: thread, expectVersion: (c as { thread?: { draft: { version: number } | null } }).thread?.draft?.version ?? null, summary: 'Rövid levél.', body, lang: 'en' }] }] }, keyId); };
+    let seq = 0;
+    const sendIt = async () => {
+      const d = (await q1<{ id: string; version: number }>(`SELECT id, version FROM drafts WHERE thread_id = $1 AND status = 'aktiv'`, [thread]))!, p = (await preview(d.id))!;
+      expect(p.individualReasons).not.toContain('frissult_szal'); expect(p.blockers).toEqual([]);
+      return approveAndSend({ userId: admin.id, draftId: d.id, version: d.version, expectedLastMessageId: p.expectedLastMessageId, idempotencyKey: `testkey-desk-${Date.now()}-${++seq}`, mode: 'egyedi' } as never);
+    };
+    let s = await deskSteps(game);
+    expect(s).toMatchObject({ waiting: 1, analysis: 'nincs', meeting: 'kerheto', ack: 'keszul' });
+    expect(s.games.map((x) => [x.name, x.test])).toEqual([['Ritmus Major', 'kesz'], ['Neon Lövölde', 'kioszthato']]);
+    expect(s.games[1].suggestion).toMatchObject({ testerName: 'Teszt Elek' });
+    expect((await deskSteps(g2)).mainGame?.name).toBe('Ritmus Major');
+    expect((await waitingItems(admin)).find((x) => x.key === 'asztal')).toMatchObject({ n: 1, href: `/jatekok/${game}#lepesek` });
+    expect((await waitingItems(mark)).find((x) => x.key === 'asztal')).toBeUndefined();
+    await q(`UPDATE qa_decisions SET letter_kind = 'teszt'`);                          // a lépések előtt továbbvitt játék is ott van
+    expect((await waitingItems(admin)).some((x) => x.key === 'asztal')).toBe(true);
+    await q(`UPDATE qa_decisions SET letter_kind = 'varunk'`);
+    await expect(requestMeeting(game, admin)).rejects.toThrow(/elemzésnek/);
+    await expect(requestMeeting(game, mark)).rejects.toThrow(/Admin/);
+    // rövid levél → kiküldés
+    expect((await write('Hi Márta,\n\nThank you for the details and the new build. We will try Neon Lövölde too, and then get back to you.\n\nBest regards,\nThe Arctavia Team')).results[0].ok).toBe(true);
+    expect((await deskSteps(game)).ack).toBe('kesz');
+    await sendIt();
+    expect(await deskSteps(game)).toMatchObject({ ack: null, meeting: 'kerheto' });
+    // a második játék tesztje
+    const a = await assignSibling(game, g2, mark, true) as { id: string; dueOn: string };
+    expect(a.dueOn).toBe(addWorkdays(budapestDay(new Date()), 4));
+    await expect(assignSibling(game, g2, mark, true)).rejects.toThrow(/kiosztották/);
+    expect((await deskSteps(game)).games[1]).toMatchObject({ test: 'fut', tester: 'Teszt Elek' });
+    // átfogó elemzés: előbb mindkét játék előélete, utána minden játék kell bele; versenytárs csak igazolt forrással
+    expect((await gameIntelForChat()).history.map((h) => h.name).sort()).toEqual(['Neon Lövölde', 'Ritmus Major']);
+    expect((await gameIntelOpen()).advice).toBe(0);
+    await send({ history: [{ gameId: game, items: [] }, { gameId: g2, items: [] }] });
+    const adv = (await gameIntelForChat()).advice[0];
+    expect((adv.material.games as { name: string }[]).map((x) => x.name)).toEqual(['Ritmus Major', 'Neon Lövölde']);
+    page('<p>Szablya Mester costs $29.99 on every store.</p>');
+    const full = (key: string, games = ['Ritmus Major', 'Neon Lövölde']) => ({ gameId: game, key, summary: 'Érdemes velük beszélni.', strengths: [], risks: [], steps: [{ text: 'Kérjünk hívást', why: '' }], questions: ['Mennyi pálya lesz a megjelenéskor?'], comparison: 'A Ritmus Major a biztosabb.',
+      games: games.map((name) => ({ name, summary: 'Ígéretes ritmusjáték.' })), competitors: [{ game: 'Neon Lövölde', name: 'Szablya Mester', compare: 'Drágább, $29.99 az ára.', url: 'https://news.example.com/b', quote: 'Szablya Mester costs $29.99' },
+        { game: 'Neon Lövölde', name: 'Kitalált Rivális', compare: 'Sokkal nagyobb.' }, { game: 'Neon Lövölde', name: 'Szablya Mester 2', compare: 'Drágább, 99 dollár.', url: 'https://news.example.com/b', quote: 'Szablya Mester 2 costs $99' }] });
+    expect((await send({ advice: [full(adv.key, ['Ritmus Major'])] })).advice[0]).toMatchObject({ ok: false });
+    expect((await send({ advice: [full(adv.key)] })).advice[0]).toMatchObject({ ok: true, dropped: [expect.stringContaining('Kitalált Rivális'), expect.stringContaining('Szablya Mester 2')] });
+    expect((await intelFor(game)).advice?.competitors).toHaveLength(1);
+    await expect(requestMeeting(game, admin)).rejects.toThrow(/kipróbálva/);          // a második teszt még fut
+    // megjön a teszt → friss elemzés kell (nem várunk vele egy napot), utána kérhető az időpont
+    await submitReport(a.id, tester, { ...REPORT, critical: false, bugs: '' });
+    expect(await deskSteps(game)).toMatchObject({ waiting: 0, analysis: 'regi' });
+    const again = (await gameIntelForChat()).advice[0];
+    expect((await send({ advice: [full(again.key)] })).advice[0].ok).toBe(true);
+    expect(await deskSteps(game)).toMatchObject({ waiting: 0, analysis: 'kesz', meeting: 'kerheto' });
+    expect(await q(`SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'Kész az átfogó elemzés'`, [admin.id])).toHaveLength(1);
+    await requestMeeting(game, admin);
+    expect((await deskSteps(game)).meeting).toBe('keszul');
+    await expect(requestMeeting(game, admin)).rejects.toThrow(/készül/);
+    const req = (await openCoachForChat())[0].instruction;
+    expect(req).toContain('videóhívást'); expect(req).toContain('Mennyi pálya lesz'); expect(req).toContain('Neon Lövölde');
+    expect((await write('Hi Márta,\n\nThank you for your patience. We have played both games and would like to have a short call. Could you send us a few time slots with your time zone?\n\nBest regards,\nThe Arctavia Team')).results[0].ok).toBe(true);
+    expect((await deskSteps(game)).meeting).toBe('kesz');
+    expect(await q(`SELECT 1 FROM mail_messages WHERE thread_id = $1 AND direction = 'out' AND sent_at > now() - interval '1 hour'`, [thread])).toHaveLength(1);   // magától nem ment ki
+    await sendIt();
+    expect((await deskSteps(game)).meeting).toBe('elkuldve');
   });
 });
