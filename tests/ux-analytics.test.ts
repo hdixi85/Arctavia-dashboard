@@ -105,6 +105,9 @@ describe('célok', () => {
     expect(stucksOf(bad, NOW).map((s) => s.kind)).toEqual(['hiba', 'felbehagyva']);
     expect(goalTries(bad, new Date(clock + 60_000))).toEqual([]);
   });
+  it('„Teszt újra kiosztása” is kiosztás', () => {
+    expect(goalTries([tap('qa-again-go', 'siker'), op('/api/qa/:x', 'siker', actOf(JSON.stringify({ action: 'again' })) ?? null)], NOW)).toMatchObject([{ goal: 'teszt', done: true }]);
+  });
   it('másik művelet nem számít célba érésnek; az elutasítás visszavonása külön cél', () => {
     expect(goalTries([tap('qa-submit', 'siker'), op('/api/qa/:x', 'siker', null)], NOW)[0].done).toBe(false);
     reset(); const s = goalStats([tap('swipe-no', 'siker'), op('/api/games/:x/scout', 'siker', 'nem_erdekel'), tap('swipe-undo', 'siker'), op('/api/games/:x/scout', 'siker', 'vissza')], NOW);

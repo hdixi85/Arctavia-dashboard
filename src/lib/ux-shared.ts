@@ -32,7 +32,7 @@ const VIEWS: Record<string, Set<string>> = {
   nezet: new Set(['uj', 'nekem', 'bejovo', 'elutasitott']),
 };
 /** Műveletfajták, amelyek a célokhoz kellenek; más érték nem kerül a rögzítésbe. „vissza” = a döntés visszavonása (üres érték). */
-export const ACT_WORDS = new Set(['tovabb', 'elutasit', 'vissza', 'erdekel', 'nem_erdekel', 'javitas', 'nem_folytatjuk', 'folytatjuk', 'ujrateszt', 'assign', 'dismiss', 'submit', 'start', 'send', 'meeting', 'nem_igenyel', 'visszaallit', 'back', 'restore', 'cancel']);
+export const ACT_WORDS = new Set(['again', 'tovabb', 'elutasit', 'vissza', 'erdekel', 'nem_erdekel', 'javitas', 'nem_folytatjuk', 'folytatjuk', 'ujrateszt', 'assign', 'dismiss', 'submit', 'start', 'send', 'meeting', 'nem_igenyel', 'visszaallit', 'back', 'restore', 'cancel']);
 
 /** /levelek/<azonosító>?q=keresés → /levelek/:x */
 export function maskPath(pathAndQuery: string): string {
