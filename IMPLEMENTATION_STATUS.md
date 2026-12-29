@@ -1862,3 +1862,11 @@ Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott ját�
 - **Téves „háttérfolyamat nem fut”:** az életjel a szinkronnal együtt, élesben 5 percenként ment, a riasztás határa is 5 perc volt. Most percenként megy; a jelzés a lekérdezés idejéhez mér; a `render.yaml` szinkron-üteme 5-ről a dokumentált 1 percre állt.
 - A levélben kínált második játék (`thread_games`) a chatből is kiosztható tesztre (`chat-qa-assign.ts`).
 - Teszt: `tests/reply-summary.test.ts`, `tests/game-intel.test.ts`, e2e „Ritmus Major” rész.
+
+## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – munkaágon (2026-12-29)
+Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpontot egyeztetni (de csak miután csináltál mind a két játékról egy átfogó elemzést …)”; a rövid levél és a második teszt: „Igen, de ezt jó lenne valami félautomatán”.
+- **„Továbbvisszük”:** „Kell” + Asztal; hívást még nem javasol. Ha a fejlesztő levele megválaszolatlan, a Claude egy rövid „megkaptuk, nézzük” levelet ír (ember küldi), különben levél nem készül.
+- **Az Asztal lépései** (`src/lib/desk-steps.ts`, `DeskStepsCard.tsx`, `POST /api/games/[id]/desk`): az Asztalon és a játék oldalán; a fejlesztő másik játékának tesztje egy gombbal kiosztható (javasolt tesztelő, 4 munkanapos határidő; betelt keretnél figyelmeztet). A Ma oldal „Még rád vár” részében is ott a következő lépés.
+- **Átfogó elemzés** (a korábbi tanács bővítése, `game-intel.ts`): minden játékról külön rész (ismert, hiányzik, teszt, a fejlesztő véleménye), összevetés, versenytársak – számot, új tényt csak a forrásoldalon ellenőrzött idézettel. Új teszt után várakozás nélkül frissül; a tesztek utáni elemzés elkészültéről értesítés megy.
+- **Időpontot kérek** (csak admin): az elemzés után; korábban csak külön megerősítéssel. A levelet a Claude írja, dátumot nem javasol, ember küldi. `qa_decisions.letter_kind` (migráció 141): teszt / varunk / idopont.
+- Teszt: `tests/game-intel.test.ts` (a teljes út a tényleges küldésig), e2e.

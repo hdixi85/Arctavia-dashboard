@@ -6,11 +6,16 @@ const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./,
 
 /** Tanács az Asztalon lévő játékhoz (Dani 2026-12-29: „valami tanacs esetleg melle ha mar az asztalra kerul”). A Claude írja a már összegyűjtött adatokból; a döntés az emberé. */
 export function AdviceCard({ a, at, waiting }: { a: Advice | null; at: string | null; waiting?: boolean }) {
-  if (!a) return waiting ? <div className="card small muted" data-testid="game-advice-wait">💡 A Claude a következő futáskor ír tanácsot ehhez a játékhoz.</div> : null;
+  if (!a) return waiting ? <div className="card small muted" data-testid="game-advice-wait">💡 A Claude a következő futáskor írja meg az elemzést és a tanácsot ehhez a játékhoz.</div> : null;
   const list = (t: string, xs: string[]) => xs.length > 0 && <div><b>{t}</b><ul style={{ margin: '2px 0 0 18px' }}>{xs.map((x) => <li key={x}>{x}</li>)}</ul></div>;
   return (
     <div className="card small stack" style={{ gap: 8 }} data-testid="game-advice">
-      <div><b>💡 Tanács:</b> {a.summary}</div>
+      <div><b>💡 {a.games?.length ? 'Átfogó elemzés' : 'Tanács'}:</b> {a.summary}</div>
+      {a.comparison && <div data-testid="advice-comparison"><b>Melyik játék?</b> {a.comparison}</div>}
+      {(a.games ?? []).map((g) => <details key={g.name} data-testid="advice-game"><summary><b>{g.name}</b> – {g.summary}</summary><div className="stack" style={{ gap: 6, marginTop: 6 }}>
+        {list('Amit tudunk', g.known)}{list('Ami hiányzik', g.missing)}{g.test && <div><b>A teszt szerint:</b> {g.test}</div>}{g.developer && <div><b>A fejlesztő szerint:</b> {g.developer}</div>}
+        {(a.competitors ?? []).some((c) => c.game === g.name) && <div><b>Versenytársak</b><ul style={{ margin: '2px 0 0 18px' }}>{(a.competitors ?? []).filter((c) => c.game === g.name).map((c) => <li key={c.name} style={{ overflowWrap: 'anywhere' }}><b>{c.name}:</b> {c.compare}{c.url && <> <a href={c.url} target="_blank" rel="noreferrer">{host(c.url)} ›</a></>}</li>)}</ul></div>}
+      </div></details>)}
       <div><b>Következő lépések</b><ol style={{ margin: '2px 0 0 18px' }}>{a.steps.map((s) => <li key={s.text}>{s.text}{s.why && <span className="muted"> – {s.why}</span>}</li>)}</ol></div>
       <details><summary>Erősségek, kockázatok, kérdések</summary><div className="stack" style={{ gap: 8, marginTop: 6 }}>{list('Erősségek', a.strengths)}{list('Kockázatok', a.risks)}{list('Kérdések a fejlesztőnek', a.questions)}</div></details>
       <div className="tiny muted">A Claude írta{at ? `, ${day(at)}` : ''}, az eddig összegyűjtött adatokból. Új levél vagy teszt után frissül. Te döntesz.</div>

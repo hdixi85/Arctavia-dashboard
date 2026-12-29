@@ -341,8 +341,8 @@ export async function deviceFor(gameId: string, testerId: string, buildUrl = '')
 
 export { AUTO_BRIEF };
 
-async function assignFromSuggestion(s: { id: string; game_id: string; build_url: string }, testerId: string, device: string, byId: string | null, reasons: string[]) {
-  const r = await insertAssignment({ gameId: s.game_id, testerId, platform: device ? DEVICE_LABEL[device] ?? device : '', buildUrl: s.build_url, brief: AUTO_BRIEF, dueOn: await nextDue(testerId) }, byId,
+async function assignFromSuggestion(s: { id: string; game_id: string; build_url: string }, testerId: string, device: string, byId: string | null, reasons: string[], dueOn?: string) {
+  const r = await insertAssignment({ gameId: s.game_id, testerId, platform: device ? DEVICE_LABEL[device] ?? device : '', buildUrl: s.build_url, brief: AUTO_BRIEF, dueOn: dueOn ?? await nextDue(testerId) }, byId,
     { auto: byId === null, reasons });
   const upd = await q(`UPDATE qa_suggestions SET status = 'kiosztva', assignment_id = $2, decided_by = $3, decided_at = now() WHERE id = $1 AND status = 'nyitott' RETURNING id`, [s.id, r.id, byId]);
   // a Slack-főüzenet mindig rögtön a sorba kerül (próbaüzem / STOP / éles a Slack-beállítás szerint); ha a kulcs később jön, a kiadáskor az üzenet frissül
@@ -351,7 +351,7 @@ async function assignFromSuggestion(s: { id: string; game_id: string; build_url:
 }
 
 /** Egy kattintásos kiosztás (Admin / Csapattag) – a javasolt vagy a kiválasztott tesztelőnek. */
-export async function assignSuggestion(id: string, testerId: string | null, u: Who & { id: string }) {
+export async function assignSuggestion(id: string, testerId: string | null, u: Who & { id: string }, dueOn?: string) {
   if (!isQaManager(u)) throw new ConflictError('FORBIDDEN', 'Tesztfeladatot Admin vagy Csapattag oszthat ki.');
   const st = await q1<{ status: string; game_id: string }>(`SELECT status, game_id FROM qa_suggestions WHERE id = $1`, [id]);
   if (!st) throw new ConflictError('NOT_FOUND', 'Nincs ilyen javaslat.');
@@ -367,7 +367,7 @@ export async function assignSuggestion(id: string, testerId: string | null, u: W
     const prof = await q1<{ devices: string[] }>(`SELECT devices FROM qa_tester_profiles WHERE user_id = $1`, [testerId]);
     device = (s.devices.length ? s.devices.find((d) => prof?.devices.includes(d)) : prof?.devices[0]) ?? '';
   }
-  return assignFromSuggestion(s, testerId, device, u.id, reasons);
+  return assignFromSuggestion(s, testerId, device, u.id, reasons, dueOn);
 }
 
 export async function dismissSuggestion(id: string, u: Who & { id: string }) {
