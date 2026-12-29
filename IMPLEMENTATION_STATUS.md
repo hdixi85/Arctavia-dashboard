@@ -1764,7 +1764,7 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - A kártyán (Admin / Csapattag) „Hivatalos cégadatok”: cég, ország, alapítás, létszám, bevétel forráslinkkel; ami nincs, „nem található”.
 - Migráció 134 (`studio_checks`). Teszt: `tests/studio-check.test.ts`, e2e.
 
-## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – kész a munkaágon (2026-12-28)
+## 141. Sima feladat a Tesztelőnek (fejlesztő szál) – élesben, PR #163 (2026-12-28)
 - Dani: „A feladatoknal miert nincs ott tamas vagy mark neve mint ember …”; a tervre (a Tesztelés oldalán, a levelek tartalma nélkül): „Igen.”
 - **Kiosztás:** a Feladatok oldalon a Tesztelő is választható („név (Tesztelő)”, `taskPeople()`), üzenettel; kiírja, mit fog látni. Levél-témák gazdája, közösségi fiók és elakadt divízió felelőse továbbra is csak Admin / Csapattag (`assignees()`).
 - **A Tesztelő oldala:** Tesztelés → „Feladataim” (`TesterTasks.tsx`, `src/lib/tester-tasks.ts`): Kész · Elakadtam (okkal) · Megjegyzés. Látja: cím, határidő, a kézzel írt feladat részletei, és ami azóta került hozzá megjegyzésként, hogy az övé.
@@ -1820,7 +1820,7 @@ Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorr
   visszavont kulcs helyett adható másik (a régieket a migráció pótolja); visszavont teszt üzenete nem megy ki; a határidő módosítható; a lejártról 3 munkanaponként szól, és a Ma oldal „Még rád vár” részében is ott van (`/teszteles?lejart=1`).
 - Tesztek: `tests/qa-queue.test.ts`, e2e.
 
-## 140. Heti csomag: a stúdió minden saját játéka a listában (munkaágon, 2026-12-28)
+## 140. Heti csomag: a stúdió minden saját játéka a listában – élesben, PR #163 (2026-12-28)
 - Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
 - Tíz játék, a bolti azonosítók ellenőrizve (Steam hivatalos adat, Quest: vrdb.app; fejlesztő vagy kiadó XREAL Games / Arctavia Interactive): Zero Caliber 2 Remastered (PC VR, PS VR), Zero Caliber 2 (Quest), Zero Caliber VR (PC VR), Zero Caliber: Reloaded (Quest, PS VR), Gambit! (Quest, PC VR), A-Tech Cybernetic VR (PC VR, PS VR), Zero Caliber: Shooting Range (Quest, ingyenes); készül: COVR, Zero Caliber: Frostbite, Battle Chicks.
 - **Eltérés Dani listájától, rákérdezve:** „zero caliber 2 (pc vr)” – a boltokban a Zero Caliber 2 csak Questen, PC-n és PS VR2-n a Remastered van fent → a listában Quest. A PS VR-jelölés Dani közlése; a vrdb.app a Zero Caliber VR-t is mutatja PS VR-on.
@@ -1830,7 +1830,7 @@ Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorr
 - Meglévő adatlapot nem dupláz (bolti azonosító, vagy pontosan azonos nevű saját adatlap; két adatlapnál összevonási javaslat); nem egyértelmű esetben nem veszi fel, hanem értesíti az admint. A listán lévő saját játék nem „talált” játék (nem pontozzuk, nem keressük meg).
 - Teszt: `tests/marketing-plan.test.ts` (2 eset), e2e.
 
-## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – kész a munkaágon (2026-12-28)
+## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – élesben, PR #163 (2026-12-28)
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
 
@@ -1881,7 +1881,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
 
-## 149. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
+## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
 
 - **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
 - **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
@@ -1894,3 +1894,8 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Tesztelő:** „Erre készült” (Quest, PC…, vagy „nem ismert”) a listában, a feladatnál és a Slack-üzenetben, külön az „Ezen teszteld” mellett. Levélből lett döntést nem kaphat (`src/lib/decision-task.ts`); a nála lévők visszakerülnek a csapathoz (migráció 142).
 - Gyorsítás (migráció 143): index a `mail_threads.game_id` és a `projects.game_id` oszlopon – nélküle 1000 játéknál 6 mp volt a számlálók ideje, vele 23 ms.
 - Tesztek: `tests/desk-tidy.test.ts`, `tests/lead-choice.test.ts`, `tests/task-test.test.ts`, `tests/tracking.test.ts`, e2e „Projektek rendbetétele”.
+
+## 149. Kívánságlista eladási sor nélkül is – munkaágon (2026-12-29)
+- **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
+- **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
+- Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
