@@ -1531,7 +1531,7 @@ try {
     await V2.locator('[data-testid=vp-open]').click();
     await V2.locator('[data-testid=vp-channel]').selectOption('youtube');
     check('Kitétel: YouTube-kapcsolat nélkül kiírja, és nem enged tovább', (await V2.locator('[data-testid=vp-no-yt]').isVisible()) && (await V2.locator('[data-testid=vp-save]').isDisabled()));
-    await shot('153-video-kitetel');
+    await page.locator('[data-testid=vp-form]').screenshot({ path: `${SHOTS}/153-video-kitetel.png`, style: 'header, nav { visibility: hidden !important }' });
     await V2.locator('[data-testid=vp-channel]').selectOption('reddit');
     await V2.locator('[data-testid=vp-title]').fill('We are the developers');
     await V2.locator('[data-testid=vp-body]').fill('Over 90 weapons.');
@@ -1560,11 +1560,12 @@ try {
     await page.click('[data-testid=vm-terv]'); await wait('[data-testid=vm-msg]:has-text("Mentve")').catch(() => null); await page.waitForTimeout(400);
     check('Kitétel módja játékonként mentve', (await one(`SELECT video_mode FROM marketing_profiles WHERE game_id = $1`, [grId])).video_mode === 'terv');
     check('Videók: mobilon nincs vízszintes túlcsordulás (kitétel, eredmény)', await noOverflow());
-    await shot('153-video-eredmeny');
+    await V2.screenshot({ path: `${SHOTS}/153-video-eredmeny.png`, style: 'header, nav { visibility: hidden !important }' });
+    await page.locator('[data-testid=vm]').screenshot({ path: `${SHOTS}/153-video-mod.png`, style: 'header, nav { visibility: hidden !important }' });
     await page.goto(BASE + '/beallitasok?f=marketing#videotar'); await page.waitForSelector('[data-testid=vs-check]');
     await page.click('[data-testid=vs-check]'); await wait('[data-testid=vs-msg]:has-text("Működik")');
     check('Beállítások: videótár-kapcsolat ellenőrzése, CORS-szöveg a saját címmel, YouTube nincs bekötve', (await page.inputValue('[data-testid=vs-cors]')).includes(BASE) && (await tx('[data-testid=vs-yt]')).includes('Még nincs összekapcsolva') && await noOverflow());
-    await page.locator('[data-testid=vs]').screenshot({ path: `${SHOTS}/153-videotar-beallitas.png` });
+    await page.locator('[data-testid=vs]').screenshot({ path: `${SHOTS}/153-videotar-beallitas.png`, style: 'header, nav { visibility: hidden !important }' });
     const vAnon = await (await browser.newContext()).newPage();
     check('Videótár: belépés nélkül zárt', (await vAnon.request.get(BASE + '/api/media/' + (await one(`SELECT id FROM media_files`)).id, { maxRedirects: 0 })).status() === 401 && (await vAnon.request.post(BASE + '/api/marketing/links', { data: { source: 'steam', data: 'eA==' } })).status() === 401);
     await vAnon.context().close();
