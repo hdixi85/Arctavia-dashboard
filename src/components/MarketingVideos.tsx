@@ -43,7 +43,7 @@ function Idea({ i }: { i: IdeaRow }) {
   );
 }
 
-type Ctx = { admin: boolean; approver: boolean; channels: Channel[]; youtube: string | null; pubs: PubView[] };
+type Ctx = { mode: 'gomb' | 'terv' | 'auto'; admin: boolean; approver: boolean; channels: Channel[]; youtube: string | null; pubs: PubView[] };
 function Video({ v, onFixed, ctx }: { v: VideoView; onFixed?: () => void; ctx?: Ctx }) {
   const { busy, msg, act } = useAct();
   const [link, setLink] = useState('');
@@ -85,7 +85,7 @@ function Video({ v, onFixed, ctx }: { v: VideoView; onFixed?: () => void; ctx?: 
       {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx?.approver && <Decide v={v} admin={ctx.admin} />}
       {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx && !ctx.approver && <div className="tiny muted">{v.human ? decided(v) : 'Az admin vagy a felelős marketinges jóváhagyására vár.'}</div>}
       {ctx?.approver && !ctx.admin && v.human === 'nem' && v.human_admin && <div className="tiny muted">Az admin utasította el, ezért csak ő engedheti ki.</div>}
-      {ctx?.approver && !ctx.admin && v.human === 'igen' && playable && pubs.length === 0 && <div className="tiny muted">Kitenni az admin tudja.</div>}
+      {ctx?.approver && !ctx.admin && v.human === 'igen' && playable && pubs.length === 0 && <div className="tiny muted">{ctx.mode === 'gomb' ? 'Kitenni az admin tudja.' : ctx.mode === 'terv' ? 'A YouTube-ra a jóváhagyott heti csomag szerint magától kimegy; gombbal kitenni az admin tudja.' : 'A YouTube-ra magától kimegy; máshová az admin teszi ki.'}</div>}
       {pubs.map((p) => <Pub key={`${p.id}${p.status}`} p={p} admin={ctx!.admin} fileId={playable ? v.file_id : null} />)}
       {ctx?.admin && v.human === 'igen' && playable && <PublishBox v={v} channels={ctx.channels} pubs={pubs} youtube={ctx.youtube} />}
       {v.status === 'hiba' && <div className="stack" style={{ gap: 6 }}>
@@ -125,7 +125,7 @@ export function MarketingVideos({ gameId, d, channels, assets, admin, approver, 
   const { busy, msg, setMsg, act } = useAct();
   const [f, setF] = useState({ ...NEW, channel: channels[0] ?? '' }), [o, setO] = useState(OLD);
   const [fix, setFix] = useState<{ id: string; title: string; channel: Channel; caption: string } | null>(null), [openUp, setOpenUp] = useState(false);
-  const ctx: Ctx = { admin, approver, channels, youtube, pubs };
+  const ctx: Ctx = { mode, admin, approver, channels, youtube, pubs };
   const [openNew, setOpenNew] = useState(false), [openOld, setOpenOld] = useState(false);
   const url = `/api/marketing/games/${gameId}/videos`;
   const news = d.videos.filter((v) => v.kind === 'uj'), olds = d.videos.filter((v) => v.kind === 'regi');

@@ -21,7 +21,7 @@ export const decided = (v: VideoView) => `${v.human === 'igen' ? '✓ Jóváhagy
 export function Decide({ v, admin }: { v: VideoView; admin: boolean }) {
   const { busy, msg, act } = useAct();
   const [mode, setMode] = useState<'' | 'igen' | 'nem'>(''), [rights, setRights] = useState(false), [note, setNote] = useState(''), [serious, setSerious] = useState(false);
-  const go = async () => { if (await act(`/api/marketing/videos/${v.id}/decide`, 'POST', { decision: mode, note, serious: mode === 'nem' && serious, rightsOk: rights }, mode === 'igen' ? admin ? 'Jóváhagyva. Most már kiteheted.' : 'Jóváhagyva. Szóltam az adminnak, ő teszi ki.' : 'Rendben, ez nem megy ki.')) setMode(''); };
+  const go = async () => { if (await act(`/api/marketing/videos/${v.id}/decide`, 'POST', { decision: mode, note, serious: mode === 'nem' && serious, rightsOk: rights }, mode === 'igen' ? admin ? 'Jóváhagyva. Most már kiteheted.' : 'Jóváhagyva. Az admin értesítést kapott róla.' : 'Rendben, ez nem megy ki.')) setMode(''); };
   const needNote = (mode === 'igen') === (v.verdict !== 'mehet');   // ahol eltérsz a Claude ítéletétől, ott az indokból tanul
   return (
     <div className="stack" style={{ gap: 6 }} data-testid="vd">
