@@ -531,7 +531,8 @@ export const REJECTED_LIST_SQL = `(${REJECTED_SQL} OR (${scoutWhere('nem_erdekel
  *  - Projektek (IN_PROJECT_SQL): élő projektje van (Asztalon vagy futó).
  * Az első szűrésen átment játékhoz nem kell húzni: magától a Játékok közé kerül (Dani: „ezt a lépést automatizációval és jó szűrővel ki lehetne hagyni”).
  */
-export const IN_PROJECT_SQL = `(EXISTS (SELECT 1 FROM projects lp WHERE lp.deleted_at IS NULL AND lp.status = 'aktiv' AND (lp.game_id = g.id OR lp.id IN (SELECT pt.project_id FROM mail_threads pt WHERE pt.game_id = g.id AND pt.hidden_at IS NULL))))`;
+export const IN_PROJECT_SQL = `(EXISTS (SELECT 1 FROM projects lp WHERE lp.game_id = g.id AND lp.deleted_at IS NULL AND lp.status = 'aktiv')
+  OR EXISTS (SELECT 1 FROM mail_threads pt JOIN projects lq ON lq.id = pt.project_id AND lq.deleted_at IS NULL AND lq.status = 'aktiv' WHERE pt.game_id = g.id AND pt.hidden_at IS NULL))`;
 /** Mi kerestük meg (akkor is, ha azóta válaszolt, és ezért már levelezésünk van). */
 export const FOUND_SQL = `(g.origin = 'scout' OR g.scout_decision IS NOT NULL OR EXISTS (SELECT 1 FROM dev_outreach fo WHERE fo.game_id = g.id))`;
 export const RUNNING_STAGE = `g.stage NOT IN ('elutasitott','felfuggesztett','lezart','felderitve')`;

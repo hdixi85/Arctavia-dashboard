@@ -1892,4 +1892,5 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
   „Rendezzük az Asztalt?” (csak admin; `src/lib/desk-tidy.ts`, `POST /api/desk/tidy`): az app által régebben odatett, el nem döntött játékok listája; csak gombnyomásra kerülnek le, visszatehetők. A kártyákon a következő lépés (`deskNext`).
 - Az „Új témák” fül megszűnt; ami nem játék: „Javaslat levélből” a Futó oldal alján.
 - **Tesztelő:** „Erre készült” (Quest, PC…, vagy „nem ismert”) a listában, a feladatnál és a Slack-üzenetben, külön az „Ezen teszteld” mellett. Levélből lett döntést nem kaphat (`src/lib/decision-task.ts`); a nála lévők visszakerülnek a csapathoz (migráció 142).
+- Gyorsítás (migráció 143): index a `mail_threads.game_id` és a `projects.game_id` oszlopon – nélküle 1000 játéknál 6 mp volt a számlálók ideje, vele 23 ms.
 - Tesztek: `tests/desk-tidy.test.ts`, `tests/lead-choice.test.ts`, `tests/task-test.test.ts`, `tests/tracking.test.ts`, e2e „Projektek rendbetétele”.
