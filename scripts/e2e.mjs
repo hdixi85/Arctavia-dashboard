@@ -4352,7 +4352,7 @@ try {
       await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
         VALUES ($1, $2, $3, 8,7,8,9,8,8,8, 'Pontos a ritmus.', 'A menü zsúfolt.', '', '', 'Nagyon jó a ritmusérzet, a dalválaszték bőséges. A menü kissé zsúfolt.', 'Quest 3', 50, '1.0', current_date, true, false) RETURNING 1`, [a.id, g.id, a.tester_id]);
       // a fejlesztő másik játéka ugyanabban a levélben, saját builddel
-      const g2 = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ('Neon Lövölde', 'neon lovolde', 'pitch', 'beerkezett', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`);
+      const g2 = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ('Neon Lövölde', 'neon lovolde', 'pitch', 'ertekeles_alatt', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`);
       await one(`INSERT INTO thread_games (thread_id, game_id) VALUES ($1, $2) RETURNING 1`, [th.id, g2.id]);
       await one(`INSERT INTO qa_suggestions (game_id, thread_id, access, build_url) VALUES ($1, $2, 'link', 'https://drive.google.com/file/d/e2e-neon/view') RETURNING 1`, [g2.id, th.id]);
       await one(`INSERT INTO qa_tester_profiles (user_id, devices, available, max_open) SELECT id, '{quest3}', true, 9 FROM users WHERE email = 'dani@arctavia.games' ON CONFLICT (user_id) DO UPDATE SET devices = '{quest3}', available = true, max_open = 9 RETURNING 1`);
