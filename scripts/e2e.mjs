@@ -5017,6 +5017,16 @@ try {
     await page.goto(BASE + '/teszteles/' + asgR);
     check('Tesztfeladat: kiemelve, mire készült a játék, és min kell tesztelni', /Quest/.test((await page.textContent('[data-testid=qa-made-for]').catch(() => '')) ?? '') && /Ezen teszteld: Quest 3/.test((await page.textContent('body')) ?? '') && await noOverflow());
     await shot('rend-teszt-platform');
+    // „Teszt újra kiosztása” (Dani 2026-12-29): a lezárt teszt oldalán egy gomb, minden előre kitöltve
+    await db.query(`UPDATE qa_assignments SET status = 'reviewed' WHERE id = $1`, [asgR]);
+    await page.goto(BASE + '/teszteles/' + asgR + '#ujra'); await page.waitForSelector('[data-testid=qa-again-go]', { timeout: 10000 }).catch(() => null);
+    check('Lezárt teszt: a „Teszt újra kiosztása” a linkről nyitva, a tesztelő előre kitöltve', await page.isVisible('[data-testid=qa-again-go]') && !!(await page.inputValue('[data-testid=qa-again-tester]')) && await noOverflow());
+    await page.fill('[data-testid=qa-again-note]', 'Most a legújabb builddel próbáld.'); await page.locator('[data-testid=qa-again]').screenshot({ path: `${SHOTS}/rend-ujra-kiosztas.png` });
+    const yes = (d) => d.accept().catch(() => null); page.on('dialog', yes);
+    await page.click('[data-testid=qa-again-go]'); await page.waitForURL((u) => /\/teszteles\/[0-9a-f-]{36}$/.test(u.pathname) && !u.pathname.endsWith(asgR), { timeout: 20000 }).catch(() => null); page.off('dialog', yes);
+    const asgN = await one(`SELECT id, brief, status FROM qa_assignments WHERE retest_of = $1`, [asgR]);
+    check('Újra kiosztva: új feladat az üzenettel, a visszaigazolás látszik', asgN?.status === 'assigned' && asgN.brief === 'Most a legújabb builddel próbáld.' && page.url().endsWith(asgN.id) && await page.waitForSelector('[data-testid=qa-msg]:has-text("Újra kiosztva")', { timeout: 10000 }).then(() => true, () => false));
+    if (asgN) { await db.query(`DELETE FROM slack_outbox WHERE assignment_id = $1`, [asgN.id]); await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgN.id]); }
     await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgR]); await db.query(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [p]);
     await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a.g, b.g]]); await db.query(`DELETE FROM mail_threads WHERE id = ANY($1::uuid[])`, [[a.t, b.t]]);
   }
