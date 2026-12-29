@@ -323,7 +323,7 @@ export async function processThread(threadId: string, opts: { ignoreHistory?: bo
   if (last.direction === 'in' && lastIn) {
     rule = await senderRule(lastIn.from_addr);
     const projects = await q<{ id: string; name: string; partner: string | null; keywords: string[]; partner_domains: string[] }>(
-      'SELECT id, name, partner, keywords, partner_domains FROM projects WHERE deleted_at IS NULL');
+      'SELECT id, name, partner, keywords, partner_domains FROM projects WHERE deleted_at IS NULL AND status <> \'archivalt\'');
     const lp = thread.project_id ? await q1<{ id: string; name: string; ball: 'nalunk' | 'naluk' | 'kulso'; next_step: string; next_step_owner: string; next_step_due: string | null; external_decider: string }>(
       `SELECT id, name, ball, next_step, next_step_owner, next_step_due, external_decider FROM projects WHERE id = $1 AND deleted_at IS NULL AND status = 'aktiv'`, [thread.project_id]) : null;
     const r = await runTriage({

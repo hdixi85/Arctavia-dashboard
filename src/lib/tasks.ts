@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { ConflictError } from './errors';
 import { maskKeys } from './keys';
 import type { Division } from './division-util';
+import { isDecisionTask, TESTER_NO_DECISION } from './decision-task';
 
 /**
  * 16.1 Központi feladatkezelő – egy közös feladat-adatmodell (a `todos` tábla bővítve, migráció 043).
@@ -144,9 +145,6 @@ export async function assignees(): Promise<Assignee[]> {
 export async function taskPeople(): Promise<Assignee[]> {
   return q<Assignee>(`SELECT id, name, role FROM users WHERE active AND role IN ('admin', 'csapattag', 'tesztelo') ORDER BY role = 'admin' DESC, role = 'tesztelo', name`);
 }
-/** Levélből / projektből lett döntés a Tesztelőnél zsákutca: a levelet nem látja, kulcsot sem kap hozzá (Dani 2026-12-29). Kézzel írt feladat továbbra is adható neki. */
-export const isDecisionTask = (t: { kind?: string; title: string; source?: string }) => !['kezi', 'hang'].includes(t.source ?? 'kezi') && (t.kind === 'dontes_elokeszites' || /(^|[^\p{L}])(dönt|döntsd|dönts|döntés|te döntesz)/iu.test(t.title));
-export const TESTER_NO_DECISION = 'Ez a levélből lett döntés nem a Tesztelőé: a levelet nem látja. Ha a játékot kell kipróbálni, a Tesztelés oldalon oszd ki, builddel vagy kulccsal.';
 async function checkOwner(ownerId: string | null, task?: { kind?: string; title: string; source?: string }) {
   if (!ownerId) return;
   if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role IN ('admin', 'csapattag', 'tesztelo')`, [ownerId])))

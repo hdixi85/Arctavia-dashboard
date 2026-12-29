@@ -1880,3 +1880,15 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - A szűrőn átment kártya fő száma a várható Publisher Score („az adatok X%-a ismert”), a Projekt-pont a részletek között; amíg nem ment át, marad a Projekt-pont. A „Projekt-pont szerint” választható rendezés.
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
+
+## 149. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
+
+- **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
+- **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
+  Az első szűrésen átment, levélben jött játék húzás nélkül a Játékok közé kerül. Az önálló válaszok nem várnak a húzásra.
+- **Játékok:** „Minket kerestek” / „Mi kerestük” szűrő (`honnan`); az „Érdekel” jelölésű talált játék is itt van.
+- **Asztal:** magától semmi nem kerül rá (`linkToSameName` a `tracking.ts`-ben; korábban minden érdeklődőnek tűnő levelünkből projekt lett). Csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb és a kézi felvétel teszi (`chooseLead(…, { desk: true })`).
+  „Rendezzük az Asztalt?” (csak admin; `src/lib/desk-tidy.ts`, `POST /api/desk/tidy`): az app által régebben odatett, el nem döntött játékok listája; csak gombnyomásra kerülnek le, visszatehetők. A kártyákon a következő lépés (`deskNext`).
+- Az „Új témák” fül megszűnt; ami nem játék: „Javaslat levélből” a Futó oldal alján.
+- **Tesztelő:** „Erre készült” (Quest, PC…, vagy „nem ismert”) a listában, a feladatnál és a Slack-üzenetben, külön az „Ezen teszteld” mellett. Levélből lett döntést nem kaphat (`src/lib/decision-task.ts`); a nála lévők visszakerülnek a csapathoz (migráció 142).
+- Tesztek: `tests/desk-tidy.test.ts`, `tests/lead-choice.test.ts`, `tests/task-test.test.ts`, `tests/tracking.test.ts`, e2e „Projektek rendbetétele”.

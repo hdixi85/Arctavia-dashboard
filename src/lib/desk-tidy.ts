@@ -1,18 +1,20 @@
 import { audit } from './audit';
 import { q, tx } from './db';
 import { ConflictError } from './errors';
+import { ACCEPTED_SQL, RUNNING_STAGE } from './games';
 import { isAdmin, type Who } from './permissions';
 import { addEvent } from './projects';
 import { fmtDate } from './time';
 
 /**
- * Az Asztal rendezése (Dani 2026-12-29: „miért van ott 40 db”): amit régebben az app magától tett ide, és azóta senki nem döntött róla, visszakerül a Játékok közé.
- * Magától semmi nem mozdul: az admin látja a listát, és egy gombbal hagyja jóvá. Semmi nem törlődik (archivált projekt, a levelezés kapcsolata megmarad), és visszatehető.
+ * Az Asztal rendezése (Dani 2026-12-29: „miért van ott 40 db”): amit régebben az app magától tett ide, és azóta senki nem döntött róla, lekerül az Asztalról.
+ * Magától semmi nem mozdul: az admin látja a listát, és egy gombbal hagyja jóvá. Semmi nem törlődik: a projekt archivált lesz, a levelezések leválnak róla (így a játék újra
+ * a Keresőben / Játékok között él), és visszatételkor visszakapcsolódnak.
  */
 type U = Who & { id: string };
-export type TidyRow = { id: string; name: string; partner: string; /** miért marad; null = visszakerülhet */ keep: string | null; /** van-e játék-adatlapja – ha nincs, a Játékok fülön nem látszik */ hasGame: boolean };
+export type TidyRow = { id: string; name: string; partner: string; /** miért marad; null = visszakerülhet */ keep: string | null; /** hova kerül: a szűrőn átment (vagy tesztelt) a Játékok közé, a többi a Kereső „Minket kerestek” részébe; null = nincs játék-adatlapja, vagy már lezárt */ to: 'jatekok' | 'kereso' | null };
 export type TidyView = { go: TidyRow[]; keep: TidyRow[]; back: { id: string; name: string }[] };
-const MARK = 'Visszakerült a Játékok közé';
+const MARK = 'Lekerült az Asztalról';
 const DESK = `p.kind = 'asztalon' AND p.status = 'aktiv' AND p.deleted_at IS NULL`;
 const THREADS = `(SELECT t.id FROM mail_threads t WHERE t.project_id = p.id)`;
 /** Miért marad: emberi döntés vagy munka nyoma. Sorrend = erősség. */
@@ -22,10 +24,12 @@ const KEEP = `CASE
     WHEN EXISTS (SELECT 1 FROM lead_choices l WHERE l.choice = 'tovabb' AND l.status NOT IN ('visszavonva', 'sikertelen') AND l.thread_id IN ${THREADS}) THEN 'jobbra húztad'
     WHEN NOT p.auto_created THEN 'ti vettétek fel'
     WHEN EXISTS (SELECT 1 FROM finance_versions f WHERE f.project_id = p.id) THEN 'pénzügyi elemzés készült hozzá'
-    WHEN p.manual_rank IS NOT NULL OR EXISTS (SELECT 1 FROM project_events e WHERE e.project_id = p.id AND e.user_id IS NOT NULL AND e.substantive) THEN 'dolgoztatok rajta'
+    WHEN EXISTS (SELECT 1 FROM todos d WHERE d.project_id = p.id AND d.done_at IS NULL AND d.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM reminders r WHERE r.target_type = 'project' AND r.target_id = p.id AND r.status = 'aktiv') THEN 'nyitott feladat vagy emlékeztető van rajta'
+    WHEN EXISTS (SELECT 1 FROM project_events e WHERE e.project_id = p.id AND e.user_id IS NOT NULL AND e.substantive) THEN 'dolgoztatok rajta'
   END`;
 const ROWS = `SELECT p.id, p.name, coalesce(p.partner, '') AS partner, ${KEEP} AS keep,
-    (EXISTS (SELECT 1 FROM games g WHERE g.id = p.game_id AND g.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM mail_threads t JOIN games g ON g.id = t.game_id AND g.deleted_at IS NULL WHERE t.project_id = p.id AND t.hidden_at IS NULL)) AS "hasGame"
+    (SELECT CASE WHEN ${RUNNING_STAGE} AND ${ACCEPTED_SQL} THEN 'jatekok' WHEN ${RUNNING_STAGE} THEN 'kereso' END FROM games g WHERE g.merged_into IS NULL AND g.deleted_at IS NULL
+        AND (g.id = p.game_id OR g.id IN (SELECT t.game_id FROM mail_threads t WHERE t.project_id = p.id AND t.hidden_at IS NULL)) ORDER BY (g.id = p.game_id) DESC NULLS LAST LIMIT 1) AS "to"
   FROM projects p WHERE ${DESK}`;
 
 export async function deskTidyView(): Promise<TidyView> {
@@ -43,8 +47,9 @@ export async function tidyDesk(ids: string[], u: U): Promise<{ moved: number; sk
     const ok = (await c.query<TidyRow>(`${ROWS} AND p.id = ANY($1::uuid[])`, [ids])).rows.filter((r) => !r.keep);
     for (const p of ok) {
       await c.query(`UPDATE projects SET status = 'archivalt', updated_at = now() WHERE id = $1`, [p.id]);
+      const threads = (await c.query<{ id: string }>(`UPDATE mail_threads SET project_id = NULL WHERE project_id = $1 RETURNING id`, [p.id])).rows.map((x) => x.id);
       // user_id nélkül: a rendezés nem „munka a projekten”, különben visszatéve örökre megmaradna
-      await addEvent(c, { projectId: p.id, kind: 'allapot', substantive: false, data: { tidy: 'vissza', by: u.id }, text: `${MARK}: az app tette az Asztalra, és nem volt rá döntés.` });
+      await addEvent(c, { projectId: p.id, kind: 'allapot', substantive: false, data: { tidy: 'vissza', by: u.id, threads }, text: `${MARK}: az app tette az Asztalra, és nem volt rá döntés.` });
     }
     await audit({ userId: u.id, action: 'desk_tidied', entityType: 'project', details: { moved: ok.length, asked: ids.length } }, c);
     return { moved: ok.length, skipped: new Set(ids).size - ok.length };
@@ -57,6 +62,8 @@ export async function untidy(id: string, u: U): Promise<void> {
     const r = await c.query(`UPDATE projects p SET status = 'aktiv', updated_at = now() WHERE p.id = $1 AND p.kind = 'asztalon' AND p.status = 'archivalt' AND p.deleted_at IS NULL
       AND EXISTS (SELECT 1 FROM project_events e WHERE e.project_id = p.id AND e.data->>'tidy' = 'vissza')`, [id]);
     if (!r.rowCount) throw new ConflictError('STATE', 'Ez a játék már nincs a visszatehetők között – frissítsd az oldalt.');
+    await c.query(`UPDATE mail_threads SET project_id = $1 WHERE project_id IS NULL AND id::text IN (SELECT jsonb_array_elements_text(z.data->'threads') FROM
+      (SELECT data FROM project_events WHERE project_id = $1 AND data->>'tidy' = 'vissza' ORDER BY id DESC LIMIT 1) z)`, [id]);
     await addEvent(c, { projectId: id, userId: u.id, kind: 'allapot', text: 'Visszatéve az Asztalra.' });
   });
 }

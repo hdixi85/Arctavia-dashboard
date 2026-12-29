@@ -9,7 +9,7 @@ import type { User } from '@/lib/auth';
 export type FilterPage = 'levelek' | 'jatekok';
 export const FILTER_KEYS: Record<FilterPage, string[]> = {
   levelek: ['f', 'q', 'ki', 'ma', 'rend'],
-  jatekok: ['p', 's', 'demo', 'o', 'q', 'sort', 'nezet', 'dontes', 'allapot'],
+  jatekok: ['p', 's', 'demo', 'o', 'honnan', 'q', 'sort', 'nezet', 'dontes', 'allapot'],
 };
 export const MAX_SAVED = 20;
 export type SavedFilter = { id: string; name: string; query: string };

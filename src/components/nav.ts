@@ -24,10 +24,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/beallitasok?f=levelezes', label: 'Beállítások', settings: true, area: 'levelek', hint: 'önálló válaszolás, szabályok, olvasottság, küldés' },
   ] },
   { id: 'projektek', label: 'Projektek / Játékok', icon: 'folder', match: ['/projektek', '/jatekok', '/asztalon', '/teszteles'], items: [
-    { href: '/jatekok?nezet=uj', label: 'Kereső', area: 'jatekok', hint: 'mi találtuk, még nem levelezünk' },
-    { href: '/jatekok', label: 'Játékok', area: 'jatekok', hint: 'már levelezünk, értékeljük; játékfigyelő' },
+    { href: '/jatekok?nezet=bejovo', label: 'Kereső', area: 'jatekok', hint: 'minket kerestek vagy mi kerestük – húzással döntesz' },
+    { href: '/jatekok', label: 'Játékok', area: 'jatekok', hint: 'ami érdekel: levelezés, teszt; játékfigyelő' },
     { href: '/teszteles', label: 'Tesztelés', area: 'teszteles' },
-    { href: '/projektek', label: 'Projektek', area: 'projektek', hint: 'amin már dolgozunk' },
+    { href: '/projektek', label: 'Projektek', area: 'projektek', hint: 'sikeres teszt után: Asztalon, majd futó' },
     { href: '/beallitasok?f=projektek', label: 'Beállítások', settings: true, area: 'levelek', hint: 'források, pontozás, pénzügy' },
   ] },
   { id: 'marketing', label: 'Marketing', icon: 'people', match: ['/kreatorok', '/kampanyok', '/tartalmak', '/marketing'], items: [

@@ -18,7 +18,7 @@ export const maTabs = (u: Who, a: 'teendok' | 'feladatok' | 'csapat') => row(a, 
 
 export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'teszteles') => row(a, [
   // a játék útja (Dani 2026-12-28): megtaláljuk → levelezünk → teszteljük → dolgozunk rajta
-  hasArea(u, 'jatekok') && ['kereso', '/jatekok?nezet=uj', 'Kereső'],
+  hasArea(u, 'jatekok') && ['kereso', '/jatekok?nezet=bejovo', 'Kereső'],
   hasArea(u, 'jatekok') && ['jatekok', '/jatekok', 'Játékok'],
   hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
   hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
@@ -31,8 +31,9 @@ export const gameSubs = (u: Who, a: 'osszes' | 'megjelenes' | 'figyelo') => row(
   ['osszes', '/jatekok', 'Összes'], ['megjelenes', '/jatekok/megjelenes', 'Megjelenés után'],
   canSendMail(u) && ['figyelo', '/jatekok/figyelo', 'Játékfigyelő'],
 ]);
-export const scoutSubs = (u: Who, a: 'talalatok' | 'fejlesztok', c: { talalatok?: number; varo?: number } = {}) => row(a, [
-  ['talalatok', '/jatekok?nezet=uj', n('Találatok', c.talalatok)],
+export const scoutSubs = (u: Who, a: 'bejovo' | 'talalatok' | 'fejlesztok', c: { bejovo?: number; talalatok?: number; varo?: number } = {}) => row(a, [
+  // Dani 2026-12-29: „jól elkülönítve, hogy bejövő keresés vagy mi kerestük”
+  ['bejovo', '/jatekok?nezet=bejovo', n('Minket kerestek', c.bejovo)], ['talalatok', '/jatekok?nezet=uj', n('Mi kerestük', c.talalatok)],
   isAdmin(u) && ['fejlesztok', '/jatekok/megkeresesek', n('Fejlesztő-megkeresések', c.varo)],
 ]);
 

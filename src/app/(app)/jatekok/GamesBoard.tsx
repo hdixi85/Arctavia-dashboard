@@ -19,7 +19,7 @@ export const TOP_N = 10;
 const PLATFORM = [['', 'Mind'], ['pc', 'PC'], ['vr', 'VR / Quest'], ['mobil', 'Mobil'], ['egyeb', 'Egyéb']] as const;
 type Counts = { atment: number; elemzes: number; erdekel: number; nem_erdekel: number; nagy: number; kizart: number };
 type Excl = { source: string; ext_id: string; name: string; url: string; reason: string; detail: string; seen_at: string };
-const SCOUT_F: [string, string][] = [['atment', 'Átment a szűrőn'], ['elemzes', 'Még elemzés alatt'], ['erdekel', 'Érdekel'], ['nem_erdekel', 'Nem érdekel'], ['nagy', 'Túl nagy stúdió'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
+const SCOUT_F: [string, string][] = [['atment', 'Átment a szűrőn'], ['elemzes', 'Még elemzés alatt'], ['erdekel', 'Érdekel → Játékok'], ['nem_erdekel', 'Nem érdekel'], ['nagy', 'Túl nagy stúdió'], ['osszes', 'Összes'], ['kizart', 'Kizárva']];
 /** állapot-szűrő (Dani 2026-12-20): hamarosan / megjelent 90 napon belül / Early Access / valószínűleg kiadó nélkül */
 const WATCH_F: [string, string][] = [['', 'Mind'], ['hamarosan', 'Hamarosan'], ['megjelent', 'Megjelent (90 nap)'], ['early_access', 'Early Access'], ['nincs_kiado', 'Valószínűleg nincs kiadója']];
 const REASON: Record<string, string> = { csak_pc: 'csak PC-s VR', nem_jatek: '2D app / eszköz', mod: 'mod / port', nincs_quest: 'nincs Quest-változat' };
@@ -56,7 +56,7 @@ function MergeSection({ merges, busy, run }: { merges: Merge[]; busy: boolean; r
   );
 }
 
-export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, leadCounts }: { sp: SP; leadCounts: { tovabbvitt: number; elutasitott: number }; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
+export function GamesBoard({ sp, incoming, scoutView, scoutFilter, scoutCounts, excluded, isAdmin, canDecide, games, cards, merges, sources, leadCounts }: { sp: SP; /** Kereső → Minket kerestek */ incoming: boolean; leadCounts: { aktiv: number; bejovo: number; tovabbvitt: number; elutasitott: number }; scoutView: boolean; scoutFilter: string; scoutCounts: Counts;
   excluded: Excl[]; isAdmin: boolean; canDecide: boolean; games: GameListItem[]; cards: GameCard[]; merges: Merge[];
   sources: Source[]; projSettings?: ProjSettings | null }) {
   const router = useRouter();
@@ -91,7 +91,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           <b>Túl nagy stúdió:</b> becslés alapján túl nagy nekünk (a határ a Beállításokban állítható); levél magától nem megy nekik, de megkeresheted őket.
         </div></details>
         <div className="chips2" role="group" aria-label="Döntés" data-testid="scout-filter">
-          {SCOUT_F.map(([k, l]) => <Link key={k} href={href({ dontes: k === 'atment' && !sp.q ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
+          {SCOUT_F.map(([k, l]) => <Link key={k} href={k === 'erdekel' ? '/jatekok?honnan=mi' : href({ dontes: k === 'atment' && !sp.q ? undefined : k })} className={`chip2 ${scoutFilter === k ? 'on' : ''}`} data-testid={`scout-f-${k}`}>
             {l}{k !== 'osszes' ? ` (${scoutCounts[k as keyof Counts]})` : ''}</Link>)}
         </div>
       </>}
@@ -100,9 +100,15 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           {WATCH_F.map(([k, l]) => <Link key={k || 'mind'} href={href({ allapot: k || undefined })} className={`chip2 ${(sp.allapot ?? '') === k ? 'on' : ''}`} data-testid={`scout-w-${k || 'mind'}`}>{l}</Link>)}
         </div>
       )}
-      {!scoutView && canDecide && (
+      {!scoutView && !incoming && (
+        <div className="chips2" role="group" aria-label="Honnan jött" data-testid="who-filter">
+          {([[undefined, 'Mind'], ['ok', 'Minket kerestek'], ['mi', 'Mi kerestük']] as const).map(([k, l]) => (
+            <Link key={l} href={href({ honnan: k })} className={`chip2 ${(sp.honnan ?? '') === (k ?? '') ? 'on' : ''}`} data-testid={`who-${k ?? 'mind'}`}>{l}</Link>))}
+        </div>
+      )}
+      {!scoutView && !incoming && canDecide && (
         <div className="chips2" role="group" aria-label="Döntés" data-testid="lead-filter">
-          {([[undefined, 'Folyamatban'], ['tovabbvitt', `Továbbvitt (${leadCounts.tovabbvitt})`], ['elutasitott', `Elutasított (${leadCounts.elutasitott})`]] as const).map(([k, l]) => (
+          {([[undefined, `Folyamatban (${leadCounts.aktiv})`], ['tovabbvitt', `Projektek között (${leadCounts.tovabbvitt})`], ['elutasitott', `Elutasított (${leadCounts.elutasitott})`]] as const).map(([k, l]) => (
             <Link key={l} href={href({ s: k })} className={`chip2 ${(sp.s ?? 'aktiv') === (k ?? 'aktiv') ? 'on' : ''}`} data-testid={`lead-f-${k ?? 'aktiv'}`}>{l}</Link>))}
         </div>
       )}
@@ -115,10 +121,10 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         {PLATFORM.map(([k, l]) => <Link key={k} href={href({ p: k || undefined })} className={`chip2 ${((sp.p ?? '') === k) ? 'on' : ''}`} data-testid={`gp-${k || 'mind'}`}>{l}</Link>)}
       </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-        <select aria-label="Állapot" value={sp.s ?? 'aktiv'} onChange={(e) => router.push(href({ s: e.target.value }))} style={{ width: 'auto', minHeight: 36 }} data-testid="g-stage">
-          <option value="aktiv">Aktív folyamatok</option><option value="tovabbvitt">Továbbvitt (Asztalon)</option><option value="minden">Minden állapot</option>
+        {!incoming && <select aria-label="Állapot" value={sp.s ?? 'aktiv'} onChange={(e) => router.push(href({ s: e.target.value }))} style={{ width: 'auto', minHeight: 36 }} data-testid="g-stage">
+          <option value="aktiv">Folyamatban</option><option value="tovabbvitt">Projektek között</option><option value="minden">Minden állapot</option>
           {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
-        </select>
+        </select>}
         <select aria-label="Rendezés" value={sp.sort ?? ''} onChange={(e) => router.push(href({ sort: e.target.value || undefined }))} style={{ width: 'auto', minHeight: 36 }}>
           <option value="">Publisher Score szerint</option><option value="utolso">Utolsó kapcsolat</option><option value="ertekeles">Steam-értékelések száma</option><option value="uj">Legújabb</option>
         </select>
@@ -131,7 +137,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
         </select>
       )}
       <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); router.push(href({ q: (new FormData(e.currentTarget).get('q') as string) || undefined })); }}>
-        {scoutView && <input type="hidden" name="nezet" value="uj" />}
+        {(scoutView || incoming) && <input type="hidden" name="nezet" value={incoming ? 'bejovo' : 'uj'} />}
         {scoutView && sp.dontes && <input type="hidden" name="dontes" value={sp.dontes} />}
         {scoutView && sp.allapot && <input type="hidden" name="allapot" value={sp.allapot} />}
         <input type="text" name="q" defaultValue={sp.q ?? ''} placeholder="Keresés: játék vagy fejlesztő" aria-label="Keresés" style={{ flex: 1 }} />
@@ -140,7 +146,7 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
 
         </div>
       </details>
-      {!scoutView && merges.length > 0 && <MergeSection merges={merges} busy={busy} run={run} />}
+      {!scoutView && !incoming && merges.length > 0 && <MergeSection merges={merges} busy={busy} run={run} />}
 
       {scoutView && scoutFilter === 'kizart' ? (
         <section className="stack" style={{ gap: 6 }} data-testid="scout-excluded">
@@ -153,8 +159,8 @@ export function GamesBoard({ sp, scoutView, scoutFilter, scoutCounts, excluded, 
           ))}
         </section>
       ) : <>
-        <div className="section-title">{scoutView ? 'Kereső' : 'Játékok'} ({games.length}{games.length >= (scoutView ? 300 : 60) ? '+' : ''})</div>
-        {games.length === 0 && <p className="empty">{scoutView ? (scoutFilter === 'atment' && scoutCounts.elemzes > 0 ? <>Most nincs olyan játék, amely átment a szűrőn. <Link className="lnk" href={href({ dontes: 'elemzes' })} data-testid="scout-to-elemzes">Még elemzés alatt: {scoutCounts.elemzes} ›</Link></> : 'Ebben a szűrésben most nincs játék.') : 'Nincs a szűrésnek megfelelő játék.'}</p>}
+        <div className="section-title">{incoming ? 'Minket kerestek' : scoutView ? 'Mi kerestük' : 'Játékok'} ({games.length}{games.length >= 300 ? '+' : ''})</div>
+        {games.length === 0 && <p className="empty">{scoutView ? (scoutFilter === 'atment' && scoutCounts.elemzes > 0 ? <>Most nincs olyan játék, amely átment a szűrőn. <Link className="lnk" href={href({ dontes: 'elemzes' })} data-testid="scout-to-elemzes">Még elemzés alatt: {scoutCounts.elemzes} ›</Link></> : 'Ebben a szűrésben most nincs játék.') : incoming ? 'Most nincs eldöntendő játék: mindegyik átment a szűrőn, vagy már döntöttél róla.' : 'Nincs a szűrésnek megfelelő játék.'}</p>}
         {top && <div className="sec" data-testid="scout-top">Top {TOP_N} – a legígéretesebbek</div>}
         <GameCards cards={cards.slice(0, TOP_N)} canDecide={canDecide} canOutreach={isAdmin} />
         {cards.length > TOP_N && (

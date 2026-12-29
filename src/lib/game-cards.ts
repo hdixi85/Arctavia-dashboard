@@ -36,7 +36,7 @@ export type Verdict = { tone: 'ok' | 'warn' | 'bad' | 'muted'; text: string };
 export type Decision = 'kell' | 'nem_kell' | 'tovabbi_adat';
 export type GameTrailer = { store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string };
 export type GameCard = {
-  id: string; name: string; meta: string; origin: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
+  id: string; name: string; meta: string; origin: string; /** minket kerestek / mi kerestük (és hol találtuk) / kézi, CSV (Dani 2026-12-29) */ came: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
   steam: string | null;
   score: number | null; scoreOf: number; noImage?: string; scoreTitle?: string; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
   image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null;
@@ -170,7 +170,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     return {
       id: g.id, name: g.name,
       meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
-      origin: g.origin, stageLabel: STAGE_LABEL[g.stage] ?? g.stage,
+      origin: g.origin, came: g.found ? `Mi kerestük${(scout?.sources ?? foundAt(e?.store_links ?? [])).length ? `: ${(scout?.sources ?? foundAt(e?.store_links ?? [])).map((x) => x.label).join(', ')}` : ''}` : CAME[g.origin] ?? g.origin, stageLabel: STAGE_LABEL[g.stage] ?? g.stage,
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,
       nextStep: g.next_step, hasDemo: g.has_demo,
       steam: g.steam_reviews !== null ? `${g.steam_reviews} értékelés${g.steam_pct ? `, ${Number(g.steam_pct)}%` : ''}` : null,
@@ -192,6 +192,8 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   }));
 }
 
+const CAME: Record<string, string> = { pitch: 'Minket kerestek', kezi: 'Kézzel vettétek fel', csv: 'CSV-ből', versenytars: 'Versenytárs' };
+const foundAt = (l: { kind: string; url: string }[]) => [...new Set(l.map((x) => (x.kind === 'quest' ? 'Meta Quest' : x.kind === 'steam' ? 'Steam' : SQ_URL.test(x.url) ? 'SideQuest' : '')).filter(Boolean))].map((label) => ({ label }));
 const SQ_URL = /sidequestvr\.com\/app\//i;
 /** Felderített Quest-játék része a kártyán: csak levelezés nélküli Quest VR-játéknál (felderítés / kézi / CSV), vagy ha már döntöttünk róla. */
 function scoutCard(g: GameListItem, threads: number, ps: GamePsBrief | null, links: { kind: string; url: string }[], noVideo: boolean, history: DecisionHistory[],

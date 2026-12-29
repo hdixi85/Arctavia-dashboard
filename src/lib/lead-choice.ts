@@ -12,7 +12,8 @@ import { emailStopped } from './stops';
 
 /**
  * Kiemelt lehetőségek húzása (Dani 2026-12-25, az állapotlista-szálon át: „huzassal valszthatnam ki h elutasitjuk vagy nem es felvesszuk a projectekbe”, „1 oke 2. Igen”):
- *  - jobbra: továbbvisszük – a levelezésből Asztalon-projekt lesz. NEM „Kell”: a végleges döntés a teszt után marad.
+ *  - jobbra: érdekel – a játék a Játékok közé kerül (Dani 2026-12-29; előtte rögtön Asztalon-projekt lett, ezért telt meg az Asztal). NEM „Kell”.
+ *    Az Asztalra csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb vagy a kézi felvétel teszi (desk: true).
  *  - balra: elutasítás – valódi levél megy a fejlesztőnek, 10 perc visszavonható várakozás után. Ha nincs kész, teljes elutasító tervezet, most semmi nem megy ki:
  *    a Claude megírja, és a 10 perc az elkészültétől indul (értesítéssel). A „Nem kell” döntés csak a levél kimenetelekor rögzül, így a visszavonás nyom nélküli.
  * A küldés a szokásos jóváhagyás + küldés útvonalon megy (vészleállítás, kitöltetlen rész, leiratkozott címzett, friss levél ellenőrzése). Csak admin.
@@ -30,8 +31,8 @@ const REJECT_TEXT = 'Írj udvarias elutasító választ erre a játékbeküldés
 export const LIVE_SQL = `status NOT IN ('visszavonva', 'sikertelen')`;
 
 const hm = (d: string | Date) => new Date(d).toLocaleTimeString('hu-HU', { timeZone: 'Europe/Budapest', hour: '2-digit', minute: '2-digit' });
-export function leadText(r: Pick<Row, 'choice' | 'status' | 'execute_at' | 'draft_id' | 'result'>): string {
-  if (r.choice === 'tovabb') return 'Továbbvisszük – az Asztalon van';
+export function leadText(r: Pick<Row, 'choice' | 'status' | 'project_id' | 'execute_at' | 'draft_id' | 'result'>): string {
+  if (r.choice === 'tovabb') return r.project_id ? 'Továbbvisszük – a Projektek között van' : 'Érdekel – a Játékok között van';
   if (r.status === 'level_keszul') return 'Elutasítjuk – a levél még készül, addig semmi nem megy ki';
   if (r.status === 'varakozik') return r.draft_id ? `Elutasítjuk – a levél ${r.execute_at ? hm(r.execute_at) : ''} után megy ki` : 'Elutasítjuk – levél nem megy, mert most nem várnak tőlünk választ';
   if (r.status === 'kuldes') return 'Elutasítjuk – a levél épp megy ki';
@@ -45,7 +46,7 @@ export async function leadChoicesFor(threadIds: string[]): Promise<Map<string, L
   return new Map((await q<Row>(`SELECT * FROM lead_choices WHERE thread_id = ANY($1::uuid[]) AND ${LIVE_SQL}`, [threadIds])).map((r) => [r.thread_id, toState(r)]));
 }
 
-export async function chooseLead(threadId: string, choice: LeadChoice, u: Who): Promise<LeadState> {
+export async function chooseLead(threadId: string, choice: LeadChoice, u: Who, o: { /** az Asztalra is kerüljön (teszt vagy „Kell” után) */ desk?: boolean } = {}): Promise<LeadState> {
   if (u.role !== 'admin') throw new ConflictError('ADMIN_ONLY', 'Erről egyelőre csak admin dönthet.');
   const t = await q1<{ id: string; project_id: string | null; open: boolean; last_message_id: string | null; hidden: boolean; internal: boolean; from_addr: string | null; from_name: string | null; topic: string | null; subject: string }>(
     `SELECT t.id, t.project_id, (t.category = 'normal' AND t.state = 'valaszra_var') AS open, t.last_message_id, t.hidden_at IS NOT NULL AS hidden, t.internal, m.from_addr, m.from_name, t.topic, t.subject
@@ -55,7 +56,9 @@ export async function chooseLead(threadId: string, choice: LeadChoice, u: Who): 
   if (!s) throw new ConflictError('NO_SCORE', 'Ehhez a levelezéshez még nincs Publisher Score.');
   // 2026-12-28: a már kiment elutasítás után is meg lehet gondolni magunkat (továbbvisszük) – a régi döntés a naplóban marad
   if (choice === 'tovabb') await q(`UPDATE lead_choices SET status = 'visszavonva', result = result || ' (felülbírálva: továbbvisszük)', updated_at = now() WHERE thread_id = $1 AND choice = 'elutasit' AND status = 'elkuldve'`, [threadId]);
-  if (await q1(`SELECT 1 FROM lead_choices WHERE thread_id = $1 AND ${LIVE_SQL}`, [threadId])) throw new ConflictError('ALREADY', 'Erről a játékról már döntöttél – előbb vond vissza.');
+  const live = await q1<Row>(`SELECT * FROM lead_choices WHERE thread_id = $1 AND ${LIVE_SQL}`, [threadId]);
+  const upgrade = live?.choice === 'tovabb' && choice === 'tovabb' && !!o.desk && !t.project_id;   // már jobbra húztuk, most kerül az Asztalra
+  if (live && !upgrade) throw new ConflictError('ALREADY', 'Erről a játékról már döntöttél – előbb vond vissza.');
   const ins = async (f: Partial<Row>) => {
     try {
       const r = (await q1<Row>(`INSERT INTO lead_choices (thread_id, user_id, choice, status, project_id, project_created, coach_request_id, draft_id, draft_version, last_message_id, prev_category, execute_at)
@@ -71,15 +74,15 @@ export async function chooseLead(threadId: string, choice: LeadChoice, u: Who): 
 
   if (choice === 'tovabb') {
     // előbb a jelölés (dupla húzásnál csak az egyik jut tovább), utána a projekt
-    const row = await ins({ status: 'kesz', project_id: t.project_id, project_created: false });
-    if (t.project_id) return toState(row);
+    const row = upgrade ? live! : await ins({ status: 'kesz', project_id: t.project_id, project_created: false });
+    if (t.project_id || !o.desk) return toState(row);
     try {
       const name = ((s as { gameName?: string }).gameName || t.topic || t.subject).trim().slice(0, 200);
       const domain = (t.from_addr ?? '').split('@')[1]?.toLowerCase() ?? '';
       const id = await createProject('asztalon', { name, partner: (t.from_name ?? '').slice(0, 200), keywords: [name], partner_domains: domain && !isFreeMailDomain(domain) ? [domain] : [], ball: t.open ? 'nalunk' : 'naluk' }, u.id, { fromThreadId: threadId });
       return toState((await q1<Row>(`UPDATE lead_choices SET project_id = $2, project_created = true, updated_at = now() WHERE id = $1 RETURNING *`, [row.id, id]))!);
     } catch (e) {
-      await q(`DELETE FROM lead_choices WHERE id = $1`, [row.id]);
+      if (!upgrade) await q(`DELETE FROM lead_choices WHERE id = $1`, [row.id]);
       throw e;
     }
   }

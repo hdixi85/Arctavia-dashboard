@@ -120,28 +120,20 @@ describe('AI-projektkövetés', () => {
     expect(p.description).toBe('Kézi leírás');
   });
 
-  it('érdeklődő válaszunk egy kapcsolatlan pitchre: új Asztalon-projekt, a szál kapcsolva, piacelemzés sorban', async () => {
+  it('érdeklődő válaszunk egy kapcsolatlan pitchre: projekt nem lesz belőle magától; meglévő azonos nevűhöz kapcsolódik', async () => {
     await mail('t-new-pitch', 'in', 'ana@frostbyte.example', 'Ana', 'Pitch: Glacier Run (Quest)', 'Hi! We are developing Glacier Run, a VR endless runner for Meta Quest. Interested in publishing support?');
     mockTrack(base({ ourStance: 'erdeklodunk', ourStanceQuote: 'Could you send us the build and your deck?', update: { ball: 'naluk', nextStep: 'A partner küldi a buildet és a decket.', nextStepOwner: 'Ana', nextStepDue: null, externalDecider: null },
       info: { gameName: 'Glacier Run', partner: 'Frostbyte', genre: 'endless runner', platforms: ['Meta Quest'], businessModel: 'premium', description: 'VR endless runner Questre.' } }));
     await mail('t-new-pitch', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Glacier Run (Quest)', 'Hi Ana,\n\nThanks, this looks interesting. Could you send us the build and your deck?\n\nBest regards,\nThe Arctavia Team');
     const th = await threadId('Pitch: Glacier Run%');
-    const p = await project('Glacier Run');
-    expect(p).toMatchObject({ kind: 'asztalon', auto_created: true, genre: 'endless runner', partner: 'Frostbyte', ball: 'naluk' });
-    expect(p.partner_domains).toEqual(['frostbyte.example']);
-    expect((await q1<{ project_id: string }>(`SELECT project_id FROM mail_threads WHERE id = $1`, [th]))!.project_id).toBe(p.id);
-    expect(await q1(`SELECT 1 FROM market_analyses WHERE project_id = $1 AND status = 'varakozik'`, [p.id])).toBeTruthy();
-    expect(await q1(`SELECT 1 FROM notifications WHERE title = 'Új lehetőség az Asztalon: Glacier Run'`)).toBeTruthy();
-  });
-
-  it('gmailes feladónál az új projekt partner domain nélkül jön létre (különben minden gmailes levél ide kerülne)', async () => {
-    await mail('t-gm', 'in', 'solo.dev@gmail.com', 'Solo', 'Pitch: Ice Drift (Quest)', 'Hi! My VR game Ice Drift is out on Quest. Interested in publishing support?');
-    mockTrack(base({ ourStance: 'erdeklodunk', ourStanceQuote: 'Could you send us the build?', update: { ball: 'naluk', nextStep: 'Build.', nextStepOwner: null, nextStepDue: null, externalDecider: null },
-      info: { gameName: 'Ice Drift', partner: '', genre: 'arcade', platforms: ['Meta Quest'], businessModel: 'premium', description: 'VR' } }));
-    await mail('t-gm', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Ice Drift (Quest)', 'Hi,\n\nThanks! Could you send us the build?\n\nBest regards,\nThe Arctavia Team');
-    const p = await project('Ice Drift');
-    expect(p.auto_created).toBe(true);
-    expect(p.partner_domains).toEqual([]);
+    // Dani 2026-12-29 („miért van ott 40 db”): az Asztalra magától semmi nem kerül
+    expect(await project('Glacier Run')).toBeNull();
+    expect((await q1<{ project_id: string | null }>(`SELECT project_id FROM mail_threads WHERE id = $1`, [th]))!.project_id).toBeNull();
+    expect(await q1(`SELECT 1 FROM notifications WHERE title LIKE 'Új lehetőség az Asztalon%'`)).toBeNull();
+    // ha a játéknak már van élő projektje, a levelezés ahhoz kapcsolódik
+    const id = (await q1<{ id: string }>(`INSERT INTO projects (name, kind, status) VALUES ('Glacier Run', 'asztalon', 'aktiv') RETURNING id`))!.id;
+    await trackThread(th, { force: true });
+    expect((await q1<{ project_id: string }>(`SELECT project_id FROM mail_threads WHERE id = $1`, [th]))!.project_id).toBe(id);
   });
 
   it('elrejtett téma: a későbbi érdeklődő válaszunkból sem lesz magától projekt', async () => {
@@ -175,16 +167,14 @@ describe('AI-projektkövetés', () => {
 });
 
 describe('régi levelek', () => {
-  it('egyszeri pótlás: régi, érdeklődő válaszunkból Asztalon-projekt lesz; csak egyszer fut', async () => {
+  it('egyszeri pótlás: régi, érdeklődő válaszunkból sem lesz magától projekt; csak egyszer fut', async () => {
     await mail('t-old', 'in', 'kai@oldstudio.example', 'Kai', 'Pitch: Moss Harbor', 'Hi, our cozy VR fishing game Moss Harbor is on Steam. Interested?');
     await mail('t-old', 'out', 'info@arctavia.games', 'Arctavia', 'Re: Pitch: Moss Harbor', 'Hi Kai, thanks! Could you send us the build and a short deck?');
     // a telepítés előtti állapot szimulálása: a demó-követés már lefutott a szinkronnál → visszaállítjuk „régi” levélre
     await q(`DELETE FROM market_analyses`); await q(`UPDATE mail_threads SET project_id = NULL`); await q(`DELETE FROM projects WHERE auto_created`);
     const r = await (await import('@/lib/tracking')).trackingBackfillV1();
-    expect(r!.created).toBe(1);
-    const p = await project('Moss Harbor');
-    expect(p.auto_created).toBe(true);
-    expect(await q1(`SELECT 1 FROM market_analyses WHERE project_id = $1`, [p.id])).toBeTruthy();
+    expect(r!.created).toBe(0);
+    expect(await project('Moss Harbor')).toBeNull();
     expect(await (await import('@/lib/tracking')).trackingBackfillV1()).toBeNull();
   });
 
