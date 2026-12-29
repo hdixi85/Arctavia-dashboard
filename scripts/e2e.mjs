@@ -2723,7 +2723,7 @@ try {
     await page.goto(BASE + '/teszteles/' + asg);
     await page.locator('[data-testid=qa-review-ok]').dispatchEvent('click');
     await page.waitForSelector('[data-testid=qa-status]:has-text("Átnézve")', { timeout: 10000 }).catch(() => null);
-    check('Admin/Csapattag átnézi: állapot „Átnézve”, újrateszt kiosztható', await page.isVisible('[data-testid=qa-status]:has-text("Átnézve")') && await page.isVisible('[data-testid=qa-retest-new]'));
+    check('Admin/Csapattag átnézi: állapot „Átnézve”, újrateszt kiosztható', await page.isVisible('[data-testid=qa-status]:has-text("Átnézve")') && await page.isVisible('[data-testid=qa-again]'));
     // teszt nélküli döntési szakasz: csak figyelmeztetés
     const other = (await one(`SELECT id FROM games WHERE id <> $1 AND merged_into IS NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM qa_reports r WHERE r.game_id = games.id) LIMIT 1`, [ownGame])).id;
     const st = await page.evaluate(async (id) => (await (await fetch(`/api/games/${id}/stage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage: 'szerzodeses_targyalas', ball: '', nextStep: '' }) })).json()), other);
@@ -4356,7 +4356,7 @@ try {
         VALUES ($1, $2, $3, 0,0,0,0,0,0,0, '', 'A menü lassú.', 'Az első pályán a labda beleragad a falba, és a játék lefagy.', '', 'Így nem lehetett játszani vele.', 'Quest 3', 10, '1.0', current_date, true, true) RETURNING 1`, [da.id, dg.id, da.tester_id]);
       const outQ = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
       await page.goto(BASE + '/teszteles/' + da.id); await page.waitForSelector('[data-testid=qa-review]');
-      check('kész teszt: négy gomb, kritikus hibánál a „Továbbvisszük” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 4 && await page.isDisabled('[data-testid=qa-decide-tovabb]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
+      check('kész teszt: három döntés és a „Teszt újra kiosztása” gomb, kritikus hibánál a „Továbbvisszük” nem választható', await page.locator('[data-testid^=qa-decide-]').count() === 3 && await page.isVisible('[data-testid=qa-again]') && await page.isDisabled('[data-testid=qa-decide-tovabb]') && !(await page.isDisabled('[data-testid=qa-decide-javitas]')) && await noOverflow());
       await mid('[data-testid=qa-review]'); await page.locator('[data-testid=qa-review]').screenshot({ path: `${SHOTS}/130-negy-gomb.png` });
       await page.fill('[data-testid=qa-review-text]', 'A menüt ne említsd.');
       await page.locator('[data-testid=qa-decide-javitas]').click(); await page.waitForSelector('[data-testid=qa-decision][data-letter=keszul]', { timeout: 10000 }).catch(() => null);
@@ -5045,6 +5045,16 @@ try {
     await page.goto(BASE + '/teszteles/' + asgR);
     check('Tesztfeladat: kiemelve, mire készült a játék, és min kell tesztelni', /Quest/.test((await page.textContent('[data-testid=qa-made-for]').catch(() => '')) ?? '') && /Ezen teszteld: Quest 3/.test((await page.textContent('body')) ?? '') && await noOverflow());
     await shot('rend-teszt-platform');
+    // „Teszt újra kiosztása” (Dani 2026-12-29): a lezárt teszt oldalán egy gomb, minden előre kitöltve
+    await db.query(`UPDATE qa_assignments SET status = 'reviewed' WHERE id = $1`, [asgR]);
+    await page.goto(BASE + '/teszteles'); await page.goto(BASE + '/teszteles/' + asgR + '#ujra'); await page.waitForSelector('[data-testid=qa-again-go]', { timeout: 10000 }).catch(() => null);
+    check('Lezárt teszt: a „Teszt újra kiosztása” a linkről nyitva, a tesztelő előre kitöltve', await page.isVisible('[data-testid=qa-again-go]') && !!(await page.inputValue('[data-testid=qa-again-tester]')) && await noOverflow());
+    await page.fill('[data-testid=qa-again-note]', 'Most a legújabb builddel próbáld.'); await page.locator('[data-testid=qa-again]').screenshot({ path: `${SHOTS}/rend-ujra-kiosztas.png` });
+    const yes = (d) => d.accept().catch(() => null); page.on('dialog', yes);
+    await page.click('[data-testid=qa-again-go]'); await page.waitForURL((u) => /\/teszteles\/[0-9a-f-]{36}$/.test(u.pathname) && !u.pathname.endsWith(asgR), { timeout: 20000 }).catch(() => null); page.off('dialog', yes);
+    const asgN = await one(`SELECT id, brief, status FROM qa_assignments WHERE retest_of = $1`, [asgR]);
+    check('Újra kiosztva: új feladat az üzenettel, a visszaigazolás látszik', asgN?.status === 'assigned' && asgN.brief === 'Most a legújabb builddel próbáld.' && page.url().endsWith(asgN.id) && await page.waitForSelector('[data-testid=qa-msg]:has-text("Újra kiosztva")', { timeout: 10000 }).then(() => true, () => false));
+    if (asgN) { await db.query(`DELETE FROM slack_outbox WHERE assignment_id = $1`, [asgN.id]); await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgN.id]); }
     await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgR]); await db.query(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [p]);
     await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a.g, b.g]]); await db.query(`DELETE FROM mail_threads WHERE id = ANY($1::uuid[])`, [[a.t, b.t]]);
   }

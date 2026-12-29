@@ -1881,7 +1881,7 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
 
-## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek (Dani 2026-12-29)
+## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek – élesben, PR #171 (2026-12-29)
 
 - **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
 - **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
@@ -1909,3 +1909,8 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - **Ma → Saját eladások:** Meta 7 / 30 nap, játékonként, havi sor a Steammel összeadva (csak ha nincs hiányzó nap). Nettó = adó nélkül, a jutalék előtt; mellette, mennyi jut nekünk.
 - **Nem ismert:** a jelentésből a játékon belüli vásárlás nem választható szét; a valódi Meta-oldalon még nincs kipróbálva.
 - Teszt: `tests/meta-sales.test.ts`, `npm run e2e:bovitmeny` (valódi Chromium, kitalált Meta-oldal), e2e.
+
+## 152. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
+
+- Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
+- Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
