@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { closePool, pool, q, q1 } from '@/lib/db';
+import { chatQaAssign, qaAssignOverview } from '@/lib/chat-qa-assign';
 import { createGame, gameDetail, gameWithoutMail, mergeGames } from '@/lib/games';
 import { gameIntelForChat, gameIntelOpen, ingestGameIntel, intelFor, numbersCovered, numbersIn, savedFromThread } from '@/lib/game-intel';
 import { createIngestKey, pendingForChat } from '@/lib/ingest';
@@ -205,5 +206,14 @@ describe('Előélet és tanács', () => {
     expect((await send({ advice: [adv('Vigyük tovább óvatosan, a teszt jó lett.')] })).advice[0].ok).toBe(true);
     expect((await intelFor(game)).advice?.summary).toContain('óvatosan');
     expect((await gameIntelOpen()).advice).toBe(0);
+  });
+
+  // Dani 2026-12-29: „a másik játékának a linkjét is külön kéne szedni, kipróbálnunk” – a chatből is kiosztható legyen
+  it('a levélben kínált második játék a kiosztható tesztek között van, a saját build-linkjével', async () => {
+    await send({ letters: [letter({ games: [{ name: 'Ritmus Major', main: true, platforms: [], facts: [] }, other] })] });
+    const g = (await qaAssignOverview(keyId)).games.find((x) => x.name === 'Neon Lövölde')!;
+    expect(g.buildUrl).toBe(BUILD); expect(g.mailLinks).toContain(BUILD);
+    const r = await chatQaAssign({ testerId: tester.id, items: [{ gameId: g.gameId, buildUrl: BUILD, reason: 'kérésre' }] }, keyId);
+    expect(r.results[0]).toMatchObject({ ok: true, name: 'Neon Lövölde' });
   });
 });

@@ -1834,7 +1834,7 @@ Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorr
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
 
-## 144. Kész teszt egy kártyán, „Továbbvisszük”, „Amit eddig megtudtunk” (képekkel), előélet, tanács – munkaágon (2026-12-29)
+## 144. Kész teszt egy kártyán, „Továbbvisszük”, „Amit eddig megtudtunk” (képekkel), előélet, tanács – élesben, PR #165 (2026-12-29)
 
 Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk oket valamint az uj levelenek a tartalma is sok informaciot hordoz de nem tudom hova tesszuk/mentodik”; a tervre: „Epitsd meg de pl vannak benne kepek a jatekrol abban eladasok hasznalok stb... a jatek historya utan is utana kene nezni foleg ha megjelent mar es valami tanacs esetleg melle ha mar az asztalra kerul”.
 - **Ma-kártya** (`src/lib/test-decisions.ts`, `ma/TestDecisions.tsx`): játékonként videó, pontok, a tesztelő véleménye, az új levél lényege, és a döntés gombjai. Ugyanaz a levelezés a „Rád vár” listában nem jelenik meg még egyszer.
@@ -1854,3 +1854,11 @@ Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk
 - **SideQuest:** a „hamarosan” lista a végéig, a megjelentek a teljes 90 napig (eddig mindkettő 10 oldalnál megállt). Az „Átnézés most” gomb rövid futást indít.
 - **Kézi felvétel Meta-linkkel:** a név, a fejlesztő, a műfaj és a leírás a boltból jön (név sem kell hozzá), a fejlesztő kézzel is megadható; a régebben fejlesztő nélkül felvett játékokat a napi futás pótolja – így a stúdióméret is elkészül.
 - A szűrő, a pontszám és a napi 12 Claude-pontozás nem változott. Levelet nem ír. Teszt: `tests/quest-new.test.ts` (10 eset), e2e; a valódi listával is kipróbálva (3 oldal).
+
+## 146. „Mit válaszolnánk”, koppintható Ma kártyák, téves riasztás – munkaágon (2026-12-29)
+Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott játékcímre reagál (húzgálni nem tudok)”; „Ahol az van, hogy mit válaszolnánk … ott azt írja le, hogy mit írt a fejlesztő”.
+- **Ok és javítás:** a betöltés a bejövő levél összefoglalóját mentette a tervezet mellé (`briefing.ts` → `applyReply`). Most a Claude külön mezőben írja meg, mit válaszolunk (`replySummary`, a pending szabályai közt); ha nincs, a saját levelünk eleje látszik (`src/lib/reply-gist.ts`). A meglévő, el nem küldött tervezeteket a 140-es migráció javítja.
+- **Ma oldal:** a kész teszt kártyája koppintható (a játék oldala) és húzható (jobbra: továbbvisszük, balra: nem folytatjuk; megerősítéssel, csak admin); a levélkártyák képe a levélre visz; a döntési javaslat egész sora koppintható, és ami lent, a kész tesztnél eldönthető, az fent nem jelenik meg.
+- **Téves „háttérfolyamat nem fut”:** az életjel a szinkronnal együtt, élesben 5 percenként ment, a riasztás határa is 5 perc volt. Most percenként megy; a jelzés a lekérdezés idejéhez mér; a `render.yaml` szinkron-üteme 5-ről a dokumentált 1 percre állt.
+- A levélben kínált második játék (`thread_games`) a chatből is kiosztható tesztre (`chat-qa-assign.ts`).
+- Teszt: `tests/reply-summary.test.ts`, `tests/game-intel.test.ts`, e2e „Ritmus Major” rész.

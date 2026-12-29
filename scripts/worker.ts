@@ -472,6 +472,8 @@ const jobHistory = every('Előzmény-import', historyImport);
 void resetRunningJobs().then(() => runJob('Egyszeri karbantartás', oneTime)).then(syncTick).then(jobTick);
 jobReminders();
 setInterval(syncTick, minutes * 60_000);
+// életjel percenként, a szinkron ütemétől függetlenül: 5 perces szinkronnál az 5 perces határ rendszeresen téves riasztást adott (Dani 2026-12-29)
+setInterval(() => { void workerHeartbeat().catch(() => {}); }, 60_000);
 setInterval(jobTick, 5 * 60_000);
 // elakadt / ismétlődően hibázó háttérfeladat → értesítés az adminoknak, egyszer gondonként (4. csomag, Dani 2026-12-20)
 setInterval(every('Háttérfeladat-figyelés', async () => {

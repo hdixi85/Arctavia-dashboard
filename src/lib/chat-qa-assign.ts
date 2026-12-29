@@ -34,7 +34,7 @@ export const linksIn = (text: string) => [...new Set([...text.matchAll(/https:\/
 
 async function mailLinks(gameId: string): Promise<string[]> {
   const rows = await q<{ body_text: string }>(`SELECT m.body_text FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id
-    WHERE t.game_id = $1 AND m.direction = 'in' AND NOT t.internal AND t.hidden_at IS NULL ORDER BY m.sent_at DESC LIMIT 30`, [gameId]);
+    WHERE (t.game_id = $1 OR t.id IN (SELECT thread_id FROM thread_games WHERE game_id = $1)) AND m.direction = 'in' AND NOT t.internal AND t.hidden_at IS NULL ORDER BY m.sent_at DESC LIMIT 30`, [gameId]);
   return [...new Set(rows.flatMap((r) => linksIn(r.body_text)))];
 }
 
@@ -48,7 +48,8 @@ export async function qaAssignOverview(keyId: string) {
         (SELECT x.status FROM qa_assignments x WHERE x.game_id = g.id AND x.status <> 'cancelled' ORDER BY x.created_at DESC LIMIT 1) AS test,
         m.at AS last_mail, p.score_min, p.score_max, p.prescreen, d.decision
        FROM games g
-       JOIN (SELECT game_id, max(last_message_at) AS at FROM mail_threads WHERE hidden_at IS NULL AND NOT internal AND category = 'normal' GROUP BY game_id) m ON m.game_id = g.id
+       JOIN (SELECT l.game_id, max(x.last_message_at) AS at FROM mail_threads x JOIN (SELECT id AS thread_id, game_id FROM mail_threads UNION SELECT thread_id, game_id FROM thread_games) l ON l.thread_id = x.id
+              WHERE x.hidden_at IS NULL AND NOT x.internal AND x.category = 'normal' GROUP BY l.game_id) m ON m.game_id = g.id
        LEFT JOIN LATERAL (SELECT access, build_url FROM qa_suggestions WHERE game_id = g.id AND status = 'nyitott' ORDER BY created_at DESC LIMIT 1) s ON true
        LEFT JOIN LATERAL (SELECT u.name, x.due_on FROM qa_assignments x JOIN users u ON u.id = x.tester_id WHERE x.game_id = g.id AND x.status IN ${OPEN} ORDER BY x.created_at DESC LIMIT 1) a ON true
        LEFT JOIN LATERAL (SELECT ps.score_min, ps.score_max, ps.prescreen FROM publisher_scores ps JOIN mail_threads t ON t.id = ps.thread_id WHERE t.game_id = g.id ORDER BY ps.created_at DESC LIMIT 1) p ON true
