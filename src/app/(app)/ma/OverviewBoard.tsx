@@ -15,6 +15,8 @@ import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import { FeaturedGames } from '@/components/FeaturedGames';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
+import { TestDecisions } from './TestDecisions';
+import type { TestDecision } from '@/lib/test-decisions';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import { RecapLine } from '@/components/RecapLine';
 import type { SyncStatus } from '@/lib/inbox';
@@ -29,7 +31,7 @@ type WaitingItem = import('@/lib/waiting').WaitingItem;
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+export function OverviewBoard({ testCards = { items: [], total: 0 }, waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { testCards?: { items: TestDecision[]; total: number }; waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -69,7 +71,9 @@ export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefin
   const letters = k.decisions - k.projectDecisions;
   const waiting = [letters ? `${letters} levél` : '', k.projectDecisions ? `${k.projectDecisions} döntés` : ''].filter(Boolean);
 
-  const mine = data.items.filter((c) => c.decision), claudes = data.items.filter((c) => !c.decision);
+  // amelyik levelezés játékáról fent, a kész tesztnél lehet dönteni, az itt nem jelenik meg még egyszer
+  const atTop = new Set(testCards.items.map((t) => t.threadId)), atTests = data.items.filter((c) => c.decision && atTop.has(c.id)).length;
+  const mine = data.items.filter((c) => c.decision && !atTop.has(c.id)), claudes = data.items.filter((c) => !c.decision);
   const nr = data.notReady ?? [];
   const nrTotal = nr.reduce((x, r) => x + r.n, 0);
   const more = [data.negatives.length ? `${data.negatives.length} negatív fejlemény` : '', (data.competitorAlerts?.length ?? 0) ? `${data.competitorAlerts!.length} versenytárs-változás` : ''].filter(Boolean);
@@ -99,10 +103,9 @@ export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefin
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
       {doneTests.length > 0 && <div className="card small waitline" data-testid="ma-tests">
-        <Link href="/teszteles#atnezes" data-testid="waiting-teszt_atnezes"><b>{doneTests.length}</b><b>kész teszt – nézd át</b><span className="spacer" /><span aria-hidden>›</span></Link>
-        {doneTests.slice(0, 3).map((t) => <Link key={t.id} href={`/teszteles/${t.id}`} data-testid="ma-test"><span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{t.game} <span className="muted">– {t.tester}</span></span>
-          {t.critical && <span className="badge b-bad">Kritikus hiba</span>}<span className="badge b-info">{t.score}/100</span></Link>)}
+        <Link href="/teszteles#atnezes" data-testid="waiting-teszt_atnezes"><b>{doneTests.length}</b><b>kész teszt – döntsd el</b><span className="spacer" /><span aria-hidden>›</span></Link>
       </div>}
+      <TestDecisions items={testCards.items} total={testCards.total} admin={canChoose} />
 
       <div className="sec" data-testid="ov-decisions-title">Rád vár ({k.decisions})</div>
       {k.projectDecisions > 0 && <Link href="/ma/lista/dontes" className="card small row dlink" data-testid="ov-project-decisions"><span><b>{k.projectDecisions} projekt-döntés</b> <span className="muted">– a többi {k.decisions - k.projectDecisions} levél itt lent</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
@@ -115,10 +118,11 @@ export function OverviewBoard({ waitingItems = [], doneTests = [], data, briefin
           {nrTotal > 0 && <div className="tiny muted" data-testid="ov-not-ready">Nem megy vele ({nrTotal}): {nr.map((r) => `${r.n} – ${NOT_READY_LABEL[r.reason]}`).join('; ')}.</div>}
         </div>
       )}
-      {mine.length === 0 && <p className="empty">{k.decisions > k.projectDecisions ? 'A levelek a Levelekben vannak.' : 'Most egy levél sem vár rád.'}</p>}
+      {atTests > 0 && <div className="tiny muted" data-testid="ov-at-tests">Ebből {atTests} levelet fent, a kész tesztnél intézhetsz el.</div>}
+      {mine.length === 0 && atTests === 0 && <p className="empty">{k.decisions > k.projectDecisions ? 'A levelek a Levelekben vannak.' : 'Most egy levél sem vár rád.'}</p>}
       {mine.slice(0, TOP).map((c) => <ItemCard key={c.id} c={c} onSend={() => setSendFor(c.draft_id!)} />)}
       {mine.length > TOP && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">További {mine.length - TOP} levél, ami rád vár ›</Link>}
-      {mine.length <= TOP && letters > mine.length && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">Mind a {letters} levél, ami rád vár ›</Link>}
+      {mine.length <= TOP && letters - atTests > mine.length && <Link href="/ma/lista/dontes" className="lnk small" data-testid="ov-more-items">Mind a {letters} levél, ami rád vár ›</Link>}
 
       {k.others > 0 && <Link href="/ma/lista/dontes?masnal=1" className="card small row dlink" data-testid="ov-others"><span><b>Másnál vár: {k.others}</b> <span className="muted">– nem a te teendőd</span></span><span className="spacer" /><span aria-hidden>›</span></Link>}
 
@@ -253,7 +257,7 @@ function ItemCard({ c, onSend }: { c: OverviewItem; onSend: () => void }) {
         <span aria-hidden className="muted ov-chev"><Icon name="down" size={16} stroke={2} className={open ? 'flip' : undefined} /></span>
       </div>
       <div className="tiny muted ellipsis">{c.from_name || c.from_addr} · {c.subject}</div>
-      {c.media ? <ThreadVideo m={c.media} /> : c.noVideo && <NoVideo />}
+      {c.media ? <ThreadVideo m={c.media} href={`/levelek/${c.id}`} label={c.topic || c.subject} /> : c.noVideo && <NoVideo />}
       <RecapLine c={c} />
       {/* Dani 2026-12-20: minden kártya egyforma – „Miért te?” (magától kimenőnél „Miért látod?”) + „AI javaslat” röviden; a részletek lenyitva */}
       <DecisionLines d={c.decision} summary={c.draft_summary} auto={c.auto ?? (c.ai_pending ? { why: 'Még nem kell döntened – a Claude még dolgozik rajta.' } : !c.draft_id ? { why: 'Még nincs kész válasz – írd meg, vagy jelöld: nincs válasz.' } : null)} />

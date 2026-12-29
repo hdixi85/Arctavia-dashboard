@@ -80,8 +80,8 @@ async function liveId(id: string): Promise<string> {
  * Adat felvétele forrással. Ha ugyanarra a mezőre más érték jön, a korábbi (régebbi forrásdátumú) érték „lecserélt” lesz,
  * de visszakereshető marad (pl. 50 000 USD → 20 000 USD). Ugyanaz az érték ugyanabból a forrásból nem kerül be kétszer.
  */
-export async function addFact(gameId: string, f: { field: string; value: string; kind: 'teny' | 'allitas' | 'becsles' | 'belso'; sourceType: 'store' | 'email' | 'deck' | 'kezi' | 'csv' | 'ai' | 'belso';
-  sourceRef?: string | null; sourceAt?: Date | string | null; quote?: string }): Promise<boolean> {
+export async function addFact(gameId: string, f: { field: string; value: string; kind: 'teny' | 'allitas' | 'becsles' | 'belso'; sourceType: 'store' | 'email' | 'deck' | 'kezi' | 'csv' | 'ai' | 'belso' | 'kep';
+  /** képnél: a melléklet sorszáma a levélben */ sourceIdx?: number | null; sourceRef?: string | null; sourceAt?: Date | string | null; quote?: string }): Promise<boolean> {
   const value = f.value.trim().slice(0, 200);
   if (!value) return false;
   const at = f.sourceAt ? new Date(f.sourceAt) : new Date();
@@ -91,8 +91,8 @@ export async function addFact(gameId: string, f: { field: string; value: string;
     if (await c.query(`SELECT 1 FROM game_facts WHERE game_id = $1 AND field = $2 AND lower(value) = lower($3) AND coalesce(source_ref, '') = coalesce($4, '')`, [gameId, f.field, value, f.sourceRef ?? null]).then((r) => r.rowCount)) return false;
     const newer = cur.filter((x) => (x.source_at ? x.source_at.getTime() : 0) > at.getTime());
     const supersededAt = newer.length ? new Date(Math.min(...newer.map((x) => x.source_at!.getTime()))) : null;
-    await c.query(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [gameId, f.field, value, f.kind, f.sourceType, f.sourceRef ?? null, at, (f.quote ?? '').slice(0, 400), supersededAt]);
+    await c.query(`INSERT INTO game_facts (game_id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at, source_idx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [gameId, f.field, value, f.kind, f.sourceType, f.sourceRef ?? null, at, (f.quote ?? '').slice(0, 400), supersededAt, f.sourceIdx ?? null]);
     if (!supersededAt && cur.length) {
       await c.query(`UPDATE game_facts SET superseded_at = $3 WHERE game_id = $1 AND field = $2 AND superseded_at IS NULL AND id = ANY($4)`, [gameId, f.field, at, cur.map((x) => x.id)]);
       await c.query(`INSERT INTO game_events (game_id, at, kind, text, source_type, source_ref, dedupe_key) VALUES ($1,$2,'valtozas',$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
@@ -565,8 +565,8 @@ export async function gameDetail(id: string) {
   if (!g) return null;
   const [links, facts, events, contacts, metrics, score, threads, merges, projects] = await Promise.all([
     q<{ id: string; kind: string; url: string; source_type: string; source_at: string | null; checked_at: string | null }>(`SELECT id, kind, url, source_type, source_at, checked_at FROM game_links WHERE game_id = $1 ORDER BY kind, created_at`, [id]),
-    q<{ id: string; field: string; value: string; kind: string; source_type: string; source_ref: string | null; source_at: string | null; quote: string; superseded_at: string | null }>(
-      `SELECT id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at FROM game_facts WHERE game_id = $1 ORDER BY field, source_at DESC NULLS LAST`, [id]),
+    q<{ id: string; field: string; value: string; kind: string; source_type: string; source_ref: string | null; source_at: string | null; quote: string; superseded_at: string | null; source_idx: number | null; created_at: string }>(
+      `SELECT id, field, value, kind, source_type, source_ref, source_at, quote, superseded_at, source_idx, created_at FROM game_facts WHERE game_id = $1 ORDER BY field, source_at DESC NULLS LAST`, [id]),
     q<{ id: number; at: string; kind: string; text: string; source_type: string; source_ref: string | null }>(`SELECT id, at, kind, text, source_type, source_ref FROM game_events WHERE game_id = $1 ORDER BY at DESC, id DESC LIMIT 200`, [id]),
     q<{ email: string; name: string; role: string; first_at: string | null; last_at: string | null }>(`SELECT email, name, role, first_at, last_at FROM game_contacts WHERE game_id = $1 ORDER BY last_at DESC NULLS LAST`, [id]),
     q<{ store: string; day: string; reviews_total: number | null; positive_pct: string | null; ccu_avg: string | null; rating: string | null; rating_count: number | null }>(`SELECT store, day::text, reviews_total, positive_pct, ccu_avg, rating, rating_count FROM game_metrics WHERE game_id = $1 ORDER BY day`, [id]),

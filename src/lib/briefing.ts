@@ -9,6 +9,7 @@ import { deckTextsFor } from './decks';
 import { draftTags } from './draft-tags';
 import { CLEAR_PENDING, defaultRecipients, type MessageRow, syncInbox } from './inbox';
 import { incompleteParts } from './placeholders';
+import { draftAbout } from './reply-gist';
 import { getSendConfig } from './settings';
 import { aiGate } from './ai/budget';
 import { quoteFound } from './tracking';
@@ -147,7 +148,7 @@ async function storeBriefItem(threadId: string, ctx: NonNullable<Awaited<ReturnT
       WHERE id = $1 AND state = 'valaszra_var' AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = $1 AND d.status = 'aktiv')`, [threadId]);
     await audit({ action: 'ai_pending', entityType: 'thread', entityId: threadId, details: { reason: 'nem_teljes', source, parts: incomplete.slice(0, 5) } });
   }
-  const applied: { draftId: string | null; edited: boolean; stale?: boolean } = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', ai.summary, expectInbound) : { draftId: null, edited: false };
+  const applied: { draftId: string | null; edited: boolean; stale?: boolean } = reply ? await applyReply(threadId, reply, ai.replyLang || 'en', draftAbout(reply, ai.replySummary, ai.summary), expectInbound) : { draftId: null, edited: false };
   // közben új levél jött: semmit nem tárolunk – a szál a következő körben az új levéllel együtt kerül a chathez
   if (applied.stale) return { ...ai, reply: '', metrics, warnings, threadId, lastMessageId: ctx.t.last_message_id, subject: ctx.t.subject, gameId: ctx.t.game_id, gameName: ctx.game?.name ?? null,
     draftId: null, draftEdited: false, links: [], stale: true };

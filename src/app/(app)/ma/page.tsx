@@ -8,6 +8,7 @@ import { OverviewBoard } from './OverviewBoard';
 import { flowCounts, taskCounts } from '@/lib/tasks';
 import { suggestionCount } from '@/lib/task-suggestions';
 import { hasArea } from '@/lib/permissions';
+import { testDecisions } from '@/lib/test-decisions';
 import { doneTests, waitingItems } from '@/lib/waiting';
 import { recentEveningReports } from '@/lib/evening-report';
 import { EveningReportCard } from '@/components/EveningReportCard';
@@ -54,7 +55,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   // tesztkulcs 12 óra után magától (migráció 106) – Admin / Csapattag (a kulcstárat ők kezelik; a kulcsból semmi nem látszik)
   const keyProps = staff ? await openKeyProposals().catch(() => []) : [];
   // ami eddig csak a harangból derült ki: megírt megkeresések, beküldött tesztek, tesztre javasolt játékok (Dani 2026-12-27)
-  const [waiting, tests] = await Promise.all([waitingItems(u).catch(() => []), doneTests(u).catch(() => [])]);
+  const [waiting, tests, cards] = await Promise.all([waitingItems(u).catch(() => []), doneTests(u).catch(() => []), testDecisions(u).catch((e) => { console.error(e); return { items: [], total: 0 }; })]);
+  // amelyik játékról lent, a kész teszt kártyáján lehet dönteni, az itt nem jelenik meg még egyszer (Dani 2026-12-29)
+  const atTest = new Set(cards.items.map((t) => t.threadId)), shown = proposals.filter((p) => !atTest.has(p.thread_id));
   const day = new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric' }).format(new Date());
   return (
     <>
@@ -69,16 +72,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         {health.issues.slice(0, 3).map((i) => <div key={i.name} data-testid="ma-job-issue">{issueText(i)}</div>)}
         {health.issues.length > 3 && <div>+ {health.issues.length - 3} további</div>}
         <div className="tiny">Részletek: Beállítások → Háttérfolyamatok állapota ›</div></a>}
-      {proposals.length > 0 && <div className="card" data-testid="ma-proposals">
-        <div className="small"><b>⚖️ Döntési javaslatok ({proposals.length})</b> <span className="tiny muted">– a végső kapunál: az app javasol; 24 óra után magától csak „Nem kell” / „További adat” megy, a többit te döntöd el</span></div>
-        <ul className="tiny" style={{ margin: '4px 0 0 18px' }}>
-          {proposals.map((p) => <li key={p.id} data-testid="ma-proposal"><a href={`/levelek/${p.thread_id}`}>{p.title}</a>: <b>{PROPOSAL_LABEL[p.proposal]}</b>
-            {p.due_at ? <span suppressHydrationWarning> – magától: {new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> : <span className="muted"> – te döntesz</span>}</li>)}
-        </ul></div>}
+      {shown.length > 0 && <div className="card stack" style={{ gap: 6 }} data-testid="ma-proposals">
+        <div className="small"><b>⚖️ Döntési javaslatok ({shown.length})</b> <span className="tiny muted">– a végső kapunál: az app javasol; 24 óra után magától csak „Nem kell” / „További adat” megy, a többit te döntöd el</span></div>
+        {shown.map((p) => <a key={p.id} href={`/levelek/${p.thread_id}`} className="dlink row small" style={{ gap: 6, minHeight: 44, borderTop: '1px solid var(--line)' }} data-testid="ma-proposal"><span style={{ minWidth: 0 }}><b>{p.title}</b>: <b>{PROPOSAL_LABEL[p.proposal]}</b>
+            {p.due_at ? <span suppressHydrationWarning> – magától: {new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> : <span className="muted"> – te döntesz</span>}</span><span className="spacer" /><span aria-hidden>›</span></a>)}
+        </div>}
       {keyProps.length > 0 && <a href="/teszteles#kulcskiadas" className="card dlink small" data-testid="ma-key-proposals" style={{ display: 'block' }}>
         <b>🔑 Tesztkulcs magától ({keyProps.length})</b> <span className="tiny muted">– 12 óra után kiadom a tesztelőnek, ha nem állítod le</span>
         <div className="tiny" suppressHydrationWarning>{keyProps.slice(0, 3).map((p) => `${p.game_name} → ${p.tester_name} (${new Date(p.due_at).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })})`).join(' · ')}{keyProps.length > 3 ? ` · +${keyProps.length - 3}` : ''}</div></a>}
-      <OverviewBoard waitingItems={waiting} doneTests={tests} openRest={eveningOpen || sp.heti === '1'} canChoose={u.role === 'admin'} data={JSON.parse(JSON.stringify(o))} tasks={tc && { mine: tc.nekem, overdue: tc.nekem_lejart, suggestions: sc, assign: fc?.kiosztas ?? 0 }} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
+      <OverviewBoard testCards={JSON.parse(JSON.stringify(cards))} waitingItems={waiting} doneTests={tests} openRest={eveningOpen || sp.heti === '1'} canChoose={u.role === 'admin'} data={JSON.parse(JSON.stringify(o))} tasks={tc && { mine: tc.nekem, overdue: tc.nekem_lejart, suggestions: sc, assign: fc?.kiosztas ?? 0 }} briefing={JSON.parse(JSON.stringify(await latestBriefing()))} syncState={u.role === 'olvaso' ? undefined : await syncStatus()}
         evening={staff ? <><EveningReportCard reports={JSON.parse(JSON.stringify(evening))} open={eveningOpen} /><WeeklyReportCard reports={JSON.parse(JSON.stringify(weekly))} open={sp.heti === '1'} /></> : undefined}
         finance={finance ? <OwnFinanceCard f={JSON.parse(JSON.stringify(finance))} /> : undefined} />
     </>

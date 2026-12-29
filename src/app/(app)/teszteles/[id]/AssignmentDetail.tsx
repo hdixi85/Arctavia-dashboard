@@ -33,6 +33,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent && v.status === 'submitted') top.current?.scrollIntoView({ block: 'start' }); }, [sent, v.status]);
   const [pick, setPick] = useState('');
+  const [due, setDueVal] = useState(v.dueOn);
   const [note, setNote] = useState('');
   const [decErr, setDecErr] = useState('');
   const dr = (v.draft ?? {}) as Record<string, unknown>;
@@ -173,7 +174,7 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
     const go = async (choice: string, q: string) => {
       if (!confirm(q)) return;
       setBusy(true);
-      const x = await api<{ error?: string; text?: string; run?: string | null }>(`/api/qa/${v.id}`, 'POST', { action: 'decide', choice, note }).catch(() => null);
+      const x = await api<{ error?: string; text?: string; run?: string | null }>(`/api/qa/${v.id}`, 'POST', choice === 'tovabb' ? { action: 'tovabb', note } : { action: 'decide', choice, note }).catch(() => null);
       setBusy(false);
       if (!x?.ok) { setDecErr(x?.data?.error ?? 'Nem sikerült – próbáld újra.'); return; }
       setDecErr('');
@@ -193,7 +194,8 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
         <label className="field"><span className="lbl">Megjegyzés a levélhez (nem kötelező)</span><textarea style={{ minHeight: 60 }} maxLength={1000} value={note} placeholder="pl. a hangokat ne említsd" onChange={(e) => setNote(e.target.value)} data-testid="qa-review-text" /></label>
         {opt('javitas', 'Javítást kérünk', 'Köszönjük, ezeket a hibákat találtuk, kérünk javított buildet. Utána újrateszt.', 'Levelet kérsz a fejlesztőnek a hibákról, és javított buildet kérünk? A levél még nem megy ki.', { primary: crit })}
         {opt('nem_folytatjuk', 'Nem folytatjuk', 'Köszönjük, ezeket találtuk, ezért most nem folytatjuk. A játék „Nem kell” lesz.', 'Nem folytatjuk ezt a játékot? A döntés „Nem kell” lesz. A levél még nem megy ki.', { off: v.admin ? undefined : 'Ezt csak Admin döntheti el.' })}
-        {opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
+        {v.admin ? opt('tovabb', 'Továbbvisszük', '„Kell” döntés, és felkerül az Asztalra. Utána jön az átfogó elemzés, és csak azután az időpont-egyeztetés.', 'Továbbvisszük ezt a játékot? „Kell” döntés, és felkerül az Asztalra. A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })
+          : opt('folytatjuk', 'Folytatjuk', 'Köszönjük, tetszett, és javaslunk egy következő lépést.', 'Folytatjuk ezt a játékot? A levél még nem megy ki.', { primary: !crit, off: crit ? 'Kritikus hibánál nem választható.' : undefined })}
         {v.status === 'submitted' && opt('ujrateszt', 'Újrateszt, levél nélkül', 'Csak a tesztelő kap új feladatot.', 'Újratesztet kérsz? A fejlesztőnek nem megy levél.')}
         {decErr && <div className="alert bad small" role="alert" data-testid="qa-decide-error">{decErr}</div>}
         {v.status === 'submitted' && <details data-testid="qa-close-only"><summary className="tiny">Lezárom levél és döntés nélkül</summary>
@@ -380,6 +382,10 @@ export function AssignmentDetail({ v, dims, today, freeKeys, decision = null, ca
           </div>
         </>
       )}
+      {v.manager && open && <div className="card small stack" style={{ gap: 6 }} data-testid="qa-due">
+        <label className="field"><span className="lbl">Határidő{v.overdue ? ' (lejárt)' : ''}</span><input type="date" min={today} value={due} onChange={(e) => setDueVal(e.target.value)} data-testid="qa-due-input" /></label>
+        {due !== v.dueOn && <button className="btn small" disabled={busy || !due || due < today} onClick={() => post({ action: 'due', dueOn: due }, 'Új határidő mentve. A tesztelő értesítést kapott.')} data-testid="qa-due-save">Új határidő mentése</button>}
+      </div>}
       {v.manager && open && <div className="card"><Toggle on={v.hasStory} busy={busy} onChange={(on) => post({ action: 'story', on }, on ? 'A tesztelő a történetet is pontozza.' : 'A történetet nem kérjük.')} label="Van története a játéknak" note="Bekapcsolva a tesztelő a történetet is pontozza (0–10). Ez külön pont, a tesztpontba nem számít." testid="qa-story-toggle" /></div>}
       {v.manager && open && <button className="btn ghost small" disabled={busy} onClick={() => confirm('Visszavonod ezt a tesztfeladatot?') && post({ action: 'cancel' }, 'Feladat visszavonva.')} data-testid="qa-cancel">Feladat visszavonása</button>}
     </div>

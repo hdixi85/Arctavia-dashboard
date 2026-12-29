@@ -1787,7 +1787,7 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - Mérés élesítés előtt (2026-12-28, valódi boltokkal): a betöltési végponton elérhető 8 várakozó játékból egynél lett becslés (a határ alatt), hétnél „nem ismert”; a többi 511 játék innen nem látszik.
 - Teszt: `tests/studio-size.test.ts`, `tests/menu.test.ts`, e2e.
 
-## 138. Elakadt tesztfeladat továbblépése, húzás a Játékoknál, egy összefoglaló mindenhol – munkaágon (2026-12-28)
+## 138. Elakadt tesztfeladat továbblépése, húzás a Játékoknál, egy összefoglaló mindenhol – élesben, PR #162 (2026-12-28)
 
 Dani 2026-12-28 (képernyőkép: elakadt „Próbáld ki…” feladat): „nem latok videot es elakadt nem tudok vele innen tovabb menni … jo lenne ha mindehova ugyan az az osszefoglalo menne roviden majd ki lehetne bontogatni”; és „Igen!” a Játékok húzására („Ha valmit jobbra huztunk akkor az miert marad a jatekokba?”).
 - **Feladatok:** játékról szóló feladatnál videó (vagy „Nincs videó”), rövid összefoglaló, a teszt állása, „🧪 Kiadom tesztelésre”, „Levél megnyitása”, „Másnak adom”, „Kész” (`src/lib/task-test.ts`, `GameStep` a `TasksBoard.tsx`-ben).
@@ -1796,7 +1796,7 @@ Dani 2026-12-28 (képernyőkép: elakadt „Próbáld ki…” feladat): „nem 
 - **Egy összefoglaló:** a levélkártyák „Állás” sora, a játékkártya, a feladat és a teszt oldala ugyanabból a függvényből (`statusForThreads` / `briefForGame`) mutatja az első mondatot, „Bővebben” alatt a teljeset és amit a Claude előkészített (`BriefMore`). Csak Admin / Csapattag; a tesztelő nem kapja meg.
 - Migráció nincs. Tesztek: `tests/task-test.test.ts`, e2e.
 
-## 139. Működési átnézés, 1. csomag + félretett feladat – munkaágon (2026-12-28)
+## 139. Működési átnézés, 1. csomag + félretett feladat – élesben, PR #162 (2026-12-28)
 
 Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt alatt van ami megbukott es kerunk uj buildet tole de nem akarom h addig ott legyen ez a dolog”.
 - **Félretett feladat** (Feladatok → „Várakozik”; migráció 135, `PARK_WHY` a `tasks.ts`-ben): a levélből lett döntés, amíg a játék teszt alatt van, vagy új buildre várunk, nem számít a teendők közé. Beküldött tesztre, ill. a fejlesztő levelére magától visszajön. Szerződésről / aláírásról szóló feladat nem kerül félre magától. Kézzel bármelyik levélből jött feladat félretehető („Félreteszem, amíg új levél jön”) és visszavehető.
@@ -1808,6 +1808,17 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 - **Szerepek:** Olvasó / Közreműködő nem lát levélből származó témát, döntést, linket, stúdióméretet, feladattörténetet; játékot összevonni és creatort tiltani csak Admin / Csapattag tud.
 - **Hangasszisztens:** csak egyértelmű „igen” hajt végre; hiányos kapunál a „Kell” előtt elhangzik, mi hiányzik, és indok kell.
 - Tesztek: `tests/mukodesi-atnezes.test.ts`, `task-test`, `dev-outreach`, `no-mail-view`, `lead-choice`, e2e.
+
+## 143. Tesztek sora, automatikus kiosztás, a tesztelő összefoglalója, tesztelés- és Slack-javítások – élesben, PR #164 (2026-12-29)
+
+Dani 2026-12-28: „szeretnem ha a bejovo Vr jatekok teszteleset fontossagi sorrendben kiosztanad Tamasnak … en ezt a kiosztast automatizalnam valamilyen szinten” → terv → „Igen”; a tesztelő összefoglalója: „2. Igen”.
+- **Sor** (`qaQueue` a `qa-auto.ts`-ben, migráció 137: `qa_suggestions.position`): VR → Publisher Score → aki régebben vár. Átrendezhető („Legyen az első”, „Előrébb”, „Hátrébb”), kivehető, visszaállítható az alapsorrend. Az új játék a kézzel előre tettek mögé kerül.
+- **Automatikus kiosztás** (a meglévő kapcsoló, alapból KI, csak admin): ugyanebben a sorrendben, a tesztelő profiljának határáig; a következő a beküldés után megy. Csak build-linkkel vagy a tesztelő eszközéhez való szabad kulccsal; csak bolti link nem elég. Elutasított játékot nem oszt ki.
+  Határidő: 2 munkanappal a tesztelő utolsó nyitott feladata után. Ha emberi segítség kell, játékonként egyszer, közös értesítésben szól; a betelt keretről nem.
+- **A tesztelő összefoglalója** (`src/lib/tester-brief.ts`): a mi összefoglalónkból pénzügyi, jogi, üzleti, eladási és személyes adat nélkül, legfeljebb 320 karakter; a gyanús mondat egészben kimarad. Csak az appban, Slackben nem. A teszt oldalán Admin / Csapattag látja, mennyit lát a tesztelő.
+- **Javítva (átnézés 31–41.):** a Slack-üzenet a kulcs előtt is kimegy; megszakadt küldésnél a többi üzenet nem vész el (egyesével foglal); a listán látszik, ha a Slack-üzenet nem ment ki, vagy nincs hozzáférés; kézi kiosztás előtt figyelmeztet (betelt keret, nem ér rá, eszköz, hozzáférés, kulcs platformja), a chatből kiosztva a válaszban;
+  visszavont kulcs helyett adható másik (a régieket a migráció pótolja); visszavont teszt üzenete nem megy ki; a határidő módosítható; a lejártról 3 munkanaponként szól, és a Ma oldal „Még rád vár” részében is ott van (`/teszteles?lejart=1`).
+- Tesztek: `tests/qa-queue.test.ts`, e2e.
 
 ## 140. Heti csomag: a stúdió minden saját játéka a listában – élesben, PR #163 (2026-12-28)
 - Dani (az állapotlista-szálon át, szó szerint): „Tedd ki az osszes jatekunkat oda ami a studionknak van es en indithatom el a marketingjuket”; előtte: „Ne a covrral kezdjuk hanem a ZC2-vel inkabb es akkor azt beallitom”. A címek és platformok listáját a fejlesztő szálban adta meg (2026-12-28).
@@ -1822,3 +1833,40 @@ Dani: „Igen javitsd ki az elso csomagot. Itt pl nem tudok donteni mert teszt a
 ## 142. Pénzügyi elemzés: a mentés visszaigazolása eltűnt – élesben, PR #163 (2026-12-28)
 - A GitHub-tesztek jelezték: mentés után az oldal újraépül, a „Bemenetek szerkesztése” becsukódott, és vele az „Elemzés mentve” üzenet is. A mentés maga jó volt.
 - Most a szakasz mentés után nyitva marad (`FinanceEditor.tsx`). Az e2e a frissülés utáni állapotot is ellenőrzi. Migráció nincs.
+
+## 144. Kész teszt egy kártyán, „Továbbvisszük”, „Amit eddig megtudtunk” (képekkel), előélet, tanács – élesben, PR #165 (2026-12-29)
+
+Dani 2026-12-29: „nem intuitiv hogyan haladjunk tovabb a ma bol hogy felvegyuk oket valamint az uj levelenek a tartalma is sok informaciot hordoz de nem tudom hova tesszuk/mentodik”; a tervre: „Epitsd meg de pl vannak benne kepek a jatekrol abban eladasok hasznalok stb... a jatek historya utan is utana kene nezni foleg ha megjelent mar es valami tanacs esetleg melle ha mar az asztalra kerul”.
+- **Ma-kártya** (`src/lib/test-decisions.ts`, `ma/TestDecisions.tsx`): játékonként videó, pontok, a tesztelő véleménye, az új levél lényege, és a döntés gombjai. Ugyanaz a levelezés a „Rád vár” listában nem jelenik meg még egyszer.
+- **„Továbbvisszük”** (`advanceAfterTest`, csak admin; a teszt oldalán is): teszt lezárva, „Kell” rögzítve (a hiányzó elemek az indokban), Asztalon-projekt, és egy levélkérés a Claude-nak, amely a megválaszolatlan levélre is válaszol. Levél magától nem megy ki. Kritikus hibánál nem lehet.
+- **Levelek kiolvasása** (`src/lib/game-intel.ts`, `/api/ingest/game-intel`, migráció 138): adatok az adatlapra szó szerinti idézettel, egyező számmal. Képek és PDF-ek (`src/lib/mail-files.ts`): a postafiókból kérésre, nem tároljuk; a képről leolvasott adat külön jelölést kap, és a kép megnyitható mellette, mert az app nem tudja ellenőrizni. Friss levél mindig sorra kerül, régiekből naponta legfeljebb 15.
+- **Több játék egy levélben** (`thread_games`): a kínált további játék külön adatlapot kap, a buildje a saját nevén kerül a tesztek sorába. Az elutasítása a levelezés fő játékát nem érinti.
+- **Előélet:** átment, letesztelt vagy Asztalon lévő játéknál a Claude keres a neten; csak a forrásoldalon ellenőrzött idézet kerül be; 60 naponta újra, naponta legfeljebb 6.
+- **Tanács:** csak Asztalon lévő játéknál, az összegyűjtött adatokból; ismeretlen számot az app visszadob; új levél vagy teszt után frissül. Saját eladási és pénzügyi adatot nem kap meg.
+- Csak Admin / Csapattag látja. Tesztek: `tests/game-intel.test.ts`, e2e.
+
+## 145. Második forrás az új Quest-játékokhoz (vrdb.app) + a keresés a teljes 90 napra (UI szál, Dani 2026-12-29) – élesben
+- Dani (az állapotlista-szálon át): egy friss, videós Quest-játék „hogy hogy nem kerult fel a listanra?” → terv → „1 epitheted 2. Nem mert szoban engedelyeztek”.
+- **Ok, mérve (2026-12-29):** a felderítés a SideQuest listájából dolgozik, és abból a játék hiányzott. A vrdb.app szerint az elmúlt 90 napban 2079 Quest-játék jelent meg; ebből 976 volt meg a SideQuest listájában (948 azonosítóval, 28 csak név szerint), **1103 hiányzott** (közülük 500-nak van videója).
+- **Engedély:** a vrdb.app szóban engedélyezte az oldalai olvasását (Dani, 2026-12-29) – a forrás mellett is látszik. A nyilvános feltételeik enélkül tiltanák. A robots.txt-ben tiltott részeket nem kérjük le.
+- **Új forrás** (`quest_new`, migráció 139, `src/lib/games/scout-quest-new.ts`, `parseVrdbNew` a `market/sources.ts`-ben): naponta egyszer, 3 mp szünettel; a legújabb 6 oldal minden nap, a régebbiek naponta 10 oldalanként. Alapból BE, admin kikapcsolhatja (Beállítások → Projektek → Források); elutasításnál magától leáll.
+  Naponta legfeljebb 40 új adatlap, elöl a videós és sok értékelésű; alkalmazás és mod nem. Ami már megvan, annak csak a hiányzó adata pótlódik; levelezésben lévő játékhoz és a döntésekhez nem nyúl.
+- **SideQuest:** a „hamarosan” lista a végéig, a megjelentek a teljes 90 napig (eddig mindkettő 10 oldalnál megállt). Az „Átnézés most” gomb rövid futást indít.
+- **Kézi felvétel Meta-linkkel:** a név, a fejlesztő, a műfaj és a leírás a boltból jön (név sem kell hozzá), a fejlesztő kézzel is megadható; a régebben fejlesztő nélkül felvett játékokat a napi futás pótolja – így a stúdióméret is elkészül.
+- A szűrő, a pontszám és a napi 12 Claude-pontozás nem változott. Levelet nem ír. Teszt: `tests/quest-new.test.ts` (10 eset), e2e; a valódi listával is kipróbálva (3 oldal).
+
+## 146. „Mit válaszolnánk”, koppintható Ma kártyák, téves riasztás – élesben, PR #167 (2026-12-29)
+Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott játékcímre reagál (húzgálni nem tudok)”; „Ahol az van, hogy mit válaszolnánk … ott azt írja le, hogy mit írt a fejlesztő”.
+- **Ok és javítás:** a betöltés a bejövő levél összefoglalóját mentette a tervezet mellé (`briefing.ts` → `applyReply`). Most a Claude külön mezőben írja meg, mit válaszolunk (`replySummary`, a pending szabályai közt); ha nincs, a saját levelünk eleje látszik (`src/lib/reply-gist.ts`). A meglévő, el nem küldött tervezeteket a 140-es migráció javítja.
+- **Ma oldal:** a kész teszt kártyája koppintható (a játék oldala) és húzható (jobbra: továbbvisszük, balra: nem folytatjuk; megerősítéssel, csak admin); a levélkártyák képe a levélre visz; a döntési javaslat egész sora koppintható, és ami lent, a kész tesztnél eldönthető, az fent nem jelenik meg.
+- **Téves „háttérfolyamat nem fut”:** az életjel a szinkronnal együtt, élesben 5 percenként ment, a riasztás határa is 5 perc volt. Most percenként megy; a jelzés a lekérdezés idejéhez mér; a `render.yaml` szinkron-üteme 5-ről a dokumentált 1 percre állt.
+- A levélben kínált második játék (`thread_games`) a chatből is kiosztható tesztre (`chat-qa-assign.ts`).
+- Teszt: `tests/reply-summary.test.ts`, `tests/game-intel.test.ts`, e2e „Ritmus Major” rész.
+
+## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – munkaágon (2026-12-29)
+Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpontot egyeztetni (de csak miután csináltál mind a két játékról egy átfogó elemzést …)”; a rövid levél és a második teszt: „Igen, de ezt jó lenne valami félautomatán”.
+- **„Továbbvisszük”:** „Kell” + Asztal; hívást még nem javasol. Ha a fejlesztő levele megválaszolatlan, a Claude egy rövid „megkaptuk, nézzük” levelet ír (ember küldi), különben levél nem készül.
+- **Az Asztal lépései** (`src/lib/desk-steps.ts`, `DeskStepsCard.tsx`, `POST /api/games/[id]/desk`): az Asztalon és a játék oldalán; a fejlesztő másik játékának tesztje egy gombbal kiosztható (javasolt tesztelő, 4 munkanapos határidő; betelt keretnél figyelmeztet). A Ma oldal „Még rád vár” részében is ott a következő lépés.
+- **Átfogó elemzés** (a korábbi tanács bővítése, `game-intel.ts`): minden játékról külön rész (ismert, hiányzik, teszt, a fejlesztő véleménye), összevetés, versenytársak – számot, új tényt csak a forrásoldalon ellenőrzött idézettel. Új teszt után várakozás nélkül frissül; a tesztek utáni elemzés elkészültéről értesítés megy.
+- **Időpontot kérek** (csak admin): az elemzés után; korábban csak külön megerősítéssel. A levelet a Claude írja, dátumot nem javasol, ember küldi. `qa_decisions.letter_kind` (migráció 141): teszt / varunk / idopont.
+- Teszt: `tests/game-intel.test.ts` (a teljes út a tényleges küldésig), e2e.

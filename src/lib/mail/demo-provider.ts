@@ -112,9 +112,9 @@ export class DemoMailProvider implements MailProvider {
     return true;
   }
   /** Demó: a melléklet tartalma a demo_mailbox attachments mezőjében (base64), ha van. */
-  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number) {
+  async fetchAttachment(providerMessageId: string, name: string, maxBytes: number, nth = 0) {
     const r = await q<{ attachments: { name: string; data?: string }[] }>(`SELECT attachments FROM demo_mailbox WHERE provider_message_id = $1`, [providerMessageId]);
-    const a = r[0]?.attachments?.find((x) => x.name === name);
+    const a = r[0]?.attachments?.filter((x) => x.name === name)[nth];
     if (!a?.data) return null;
     const buf = Buffer.from(a.data, 'base64');
     return buf.length > maxBytes ? null : new Uint8Array(buf);

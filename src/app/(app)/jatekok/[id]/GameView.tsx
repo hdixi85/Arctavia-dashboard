@@ -25,13 +25,18 @@ import { PsBadge, prescreenLabel } from '@/components/PsBadge';
 import { ReleaseTracking } from '@/components/ReleaseTracking';
 import type { ReleaseRow } from '@/lib/release-tracking';
 
+import { DeskStepsCard } from '@/components/DeskStepsCard';
+import { AdviceCard, IntelHistory, IntelImages, mailFile } from '@/components/GameIntel';
+import type { DeskSteps } from '@/lib/desk-steps';
+import type { GameIntelView } from '@/lib/game-intel';
+
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
 const KIND: Record<string, string> = { teny: 'TÉNY', allitas: 'ÁLLÍTÁS', becsles: 'BECSLÉS', belso: 'BELSŐ' };
-const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pitch deck', kezi: 'kézi', csv: 'CSV', ai: 'AI', belso: 'belső', scout: 'felderítés' };
+const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pitch deck', kezi: 'kézi', csv: 'CSV', ai: 'AI', belso: 'belső', scout: 'felderítés', kep: 'képről leolvasva' };
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -49,6 +54,9 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
   const [next, setNext] = useState(g.next_step);
   const act = async (url: string, b: unknown, ok: string) => { setBusy(true); const r = await api<{ error?: string; warning?: string | null }>(url, 'POST', b); setBusy(false); setMsg(r.ok ? [ok, r.data?.warning].filter(Boolean).join(' ') : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
   const fields = [...new Set(d.facts.map((f) => f.field))];
+  // „Új”: a fejlesztő legutóbbi leveléből való, és van korábbi levélből származó adat is
+  const mailed = d.facts.filter((f) => ['email', 'kep'].includes(f.source_type) && f.source_at && f.source_ref).sort((a, b) => new Date(b.source_at!).getTime() - new Date(a.source_at!).getTime());
+  const newest = mailed.some((f) => f.source_ref !== mailed[0].source_ref) ? mailed[0].source_ref : null;
   const internal = d.events.filter((e) => e.kind === 'belso');
   return (
     <div className="stack" data-testid="game">
@@ -100,7 +108,11 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
       {release && <ReleaseTracking r={release} admin={admin} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
-      <div className="sec">Adatok forrással</div>
+      {steps && intel?.onDesk && <DeskStepsCard s={steps} admin={admin} />}
+      {intel && (intel.advice || intel.onDesk) && <AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />}
+      <div className="sec" id="megtudtuk">Amit eddig megtudtunk</div>
+      {intel && intel.siblings.length > 0 && <div className="tiny" data-testid="game-siblings">Ugyanabban a levelezésben: {intel.siblings.map((s, i) => <span key={s.id}>{i > 0 && ', '}<Link href={`/jatekok/${s.id}`}>{s.name}</Link></span>)}</div>}
+      {intel?.pending && <div className="tiny muted" data-testid="game-intel-pending">Van olyan levél, amit a Claude még nem olvasott ki. A következő futáskor kerül ide.</div>}
       <div className="card" data-testid="game-facts">
         {fields.length === 0 && <div className="tiny muted">Még nincs adat.</div>}
         {fields.map((f) => {
@@ -109,12 +121,15 @@ export function GameView({ d, finance, competitors, sales, voice, qa, posts, rel
           return (
             <div key={f} className="fact">
               <div className="tiny muted">{FIELD_LABEL[f] ?? f}</div>
-              {cur.map((x) => <div key={x.id}><b>{x.value}</b> <span className="ktag">{KIND[x.kind]}</span> <span className="tiny muted">{SRC[x.source_type]} · {day(x.source_at)}</span>{x.quote ? <div className="tiny muted">„{x.quote}”</div> : null}</div>)}
+              {cur.map((x) => <div key={x.id}><b>{x.value}</b> {newest && x.source_ref === newest && ['email', 'kep'].includes(x.source_type) && <span className="badge b-info" data-testid="fact-new">Új</span>} <span className="ktag">{KIND[x.kind]}</span> <span className="tiny muted">{SRC[x.source_type]} · {day(x.source_at)}</span>{x.quote ? <div className="tiny muted">„{x.quote}”{x.source_type === 'kep' && x.source_ref && x.source_idx !== null && <> <a href={mailFile(x.source_ref, x.source_idx)} target="_blank" rel="noreferrer" data-testid="fact-image">Kép megnyitása ›</a></>}</div> : null}</div>)}
               {old.map((x) => <div key={x.id} className="tiny" data-testid="fact-old"><span className="old">{x.value}</span> <span className="muted">korábban ({SRC[x.source_type]}, {day(x.source_at)})</span></div>)}
             </div>
           );
         })}
       </div>
+
+      {intel && <IntelImages v={intel} />}
+      {intel && <IntelHistory v={intel} />}
 
       {sales && <OwnSales rows={sales} />}
 

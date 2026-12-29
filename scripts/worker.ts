@@ -128,7 +128,7 @@ async function tick() {
     // utána a Steam hamarosan megjelenő VR-játékai (csak ha Questen is megvannak)
     // + megjelent / Early Access VR-játékok (Dani 2026-12-20): Steam (Quest-változat nem kell) és Meta Quest (a SideQuest adatszolgáltatásából)
     const vr = await q1<{ due: boolean }>(`SELECT bool_or(active AND (last_run_at IS NULL OR last_run_at < now() - interval '20 hours')) AS due FROM scout_sources
-      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released')`);
+      WHERE key IN ('steam_vr', 'sq_meta', 'sq_native', 'steam_released', 'quest_released', 'quest_new')`);
     if (vr?.due) console.log(new Date().toISOString(), 'VR-felderítés:', JSON.stringify(await scoutAll()));
   } catch (e) { jobError('VR-felderítés hiba', e); }
   try {
@@ -472,6 +472,8 @@ const jobHistory = every('Előzmény-import', historyImport);
 void resetRunningJobs().then(() => runJob('Egyszeri karbantartás', oneTime)).then(syncTick).then(jobTick);
 jobReminders();
 setInterval(syncTick, minutes * 60_000);
+// életjel percenként, a szinkron ütemétől függetlenül: 5 perces szinkronnál az 5 perces határ rendszeresen téves riasztást adott (Dani 2026-12-29)
+setInterval(() => { void workerHeartbeat().catch(() => {}); }, 60_000);
 setInterval(jobTick, 5 * 60_000);
 // elakadt / ismétlődően hibázó háttérfeladat → értesítés az adminoknak, egyszer gondonként (4. csomag, Dani 2026-12-20)
 setInterval(every('Háttérfeladat-figyelés', async () => {

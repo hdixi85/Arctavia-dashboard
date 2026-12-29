@@ -177,14 +177,14 @@ export async function workerHeartbeat() {
   await setSettingValue('worker.version', runningVersion() ?? '');   // melyik változat fut (élesítés ellenőrzése, health.ts)
 }
 
-export type SyncStatus = { lastSync: string | null; lastError: { message: string; at: string } | null; heartbeat: string | null; limitedUntil: string | null; importing: boolean };
+export type SyncStatus = { lastSync: string | null; lastError: { message: string; at: string } | null; heartbeat: string | null; limitedUntil: string | null; importing: boolean; /** mikor kérdeztük le – a riasztás ehhez mér, nem a nyitva hagyott oldal órájához */ at: string };
 /** A Ma oldal szinkron-jelzéséhez: mikor frissült utoljára a postafiókból, és ha nem, miért. */
 export async function syncStatus(): Promise<SyncStatus> {
   const rows = await q<{ key: string; value: unknown }>(`SELECT key, value FROM app_settings WHERE key IN ('mail.last_sync','mail.last_error','worker.heartbeat','mail.rate_limited_until','import.state')`);
   const v = (k: string) => rows.find((r) => r.key === k)?.value ?? null;
   const imp = v('import.state') as { status?: string } | null;
   return { lastSync: v('mail.last_sync') as string | null, lastError: v('mail.last_error') as SyncStatus['lastError'], heartbeat: v('worker.heartbeat') as string | null,
-    limitedUntil: v('mail.rate_limited_until') as string | null, importing: !!imp && imp.status === 'fut' };
+    limitedUntil: v('mail.rate_limited_until') as string | null, importing: !!imp && imp.status === 'fut', at: new Date().toISOString() };
 }
 
 /** A szinkronzár alatt fut (import), hogy a rendszeres szinkronnal ne ütközzön. */

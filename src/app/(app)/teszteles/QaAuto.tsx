@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import type { InstantResult } from '@/lib/qa-instant';
-import { instantText } from './instant-text';
+import { instantText, warnText } from './instant-text';
 import { Toggle } from '@/components/Toggle';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import type { TesterGame } from '@/lib/qa-game';
@@ -14,49 +14,60 @@ import { TagBadges } from './QaFilterBar';
  * QA 2. rész: „Tesztelésre javasolt” (build / kulcs érkezett levélben → egy kattintásos kiosztás) és a tesztelők profilja
  * az automatikus kiosztáshoz (alapból KI, csak admin kapcsolja).
  */
-type Suggestion = { id: string; game_id: string; game_name: string; access: 'link' | 'kulcs' | 'melleklet'; build_url: string; auto_note: string; escalated: boolean;
+type Suggestion = { id: string; game_id: string; game_name: string; access: 'link' | 'kulcs' | 'melleklet'; build_url: string; auto_note: string; escalated: boolean; no: number; pinned: boolean; hold: string | null;
   proposal: { testerId: string; testerName: string; device: string; reasons: string[] } | null; why: string | null; tags: GameTags; /** ugyanaz a videó, mint amit a tesztelő lát */ media: TesterGame | null };
 type Tester = { id: string; name: string; role: string; has_profile: boolean; devices: string[]; vr_experience: 'kezdo' | 'halado' | 'profi'; genres: string[]; available: boolean; max_open: number; open: number; slack_user_id: string | null };
 
 const ACCESS: Record<Suggestion['access'], string> = { link: 'Build-link a levélben', kulcs: 'Kulcs a levélben', melleklet: 'Build-melléklet a levélben' };
 const EXP: Record<Tester['vr_experience'], string> = { kezdo: 'Kezdő', halado: 'Haladó', profi: 'Profi' };
 
-export function QaSuggestions({ items, testers, autoOn }: { autoOn: boolean; items: Suggestion[]; testers: { id: string; name: string; role: string }[] }) {
+export function QaSuggestions({ items, total, testers, autoOn }: { /** a teljes sor hossza (szűrőnél több, mint ami látszik) */ total: number; autoOn: boolean; items: Suggestion[]; testers: { id: string; name: string; role: string }[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pick, setPick] = useState<Record<string, string>>({});
   if (!items.length) return null;
-  const act = async (s: Suggestion, action: 'assign' | 'dismiss') => {
-    if (action === 'dismiss' && !confirm(`Elveted a javaslatot (${s.game_name})? Új build / kulcs érkezésekor újra megjelenhet.`)) return;
+  const move = async (body: { action: 'elso' | 'fel' | 'le'; id: string } | { action: 'reset' }) => {
     setBusy(true);
-    const r = await api<{ error?: string; dueOn?: string; instant?: InstantResult }>('/api/qa/suggestions', 'POST', { action, id: s.id, testerId: pick[s.id] || null });
+    const r = await api<{ error?: string }>('/api/qa/suggestions', 'POST', body);
     setBusy(false);
-    setMsg(r.ok ? (action === 'assign' ? `${s.game_name}: kiosztva, határidő ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}` : `${s.game_name}: javaslat elvetve.`) : r.data?.error ?? 'Nem sikerült.');
+    setMsg(r.ok ? '' : r.data?.error ?? 'Nem sikerült.');
+    router.refresh();
+  };
+  const act = async (s: Suggestion, action: 'assign' | 'dismiss', force = false): Promise<void> => {
+    if (action === 'dismiss' && !confirm(`Kiveszed a sorból (${s.game_name})? Új build vagy kulcs érkezésekor újra megjelenhet.`)) return;
+    setBusy(true);
+    const r = await api<{ error?: string; warnings?: string[]; dueOn?: string; instant?: InstantResult }>('/api/qa/suggestions', 'POST', { action, id: s.id, testerId: pick[s.id] || null, force });
+    setBusy(false);
+    if (r.ok && r.data?.warnings?.length) return confirm(warnText(r.data.warnings)) ? act(s, action, true) : undefined;
+    setMsg(r.ok ? (action === 'assign' ? `${s.game_name}: kiosztva, határidő ${r.data?.dueOn}. A tesztelő értesítést kapott.${instantText(r.data?.instant)}` : `${s.game_name}: kivéve a sorból.`) : r.data?.error ?? 'Nem sikerült.');
     router.refresh();
   };
   return (
     <div className="stack" style={{ gap: 6 }} id="javasolt" data-testid="qa-suggestions">
       <div className="section-title">Tesztelésre javasolt ({items.length})</div>
+      <div className="tiny muted" data-testid="qa-queue-note">Ez a kiosztás sorrendje: VR-játékok elöl, azon belül a magasabb pontszámú, majd aki régebben vár. {autoOn ? 'Az automatikus kiosztás BE van kapcsolva: innen, sorban osztom ki őket.' : 'Az automatikus kiosztás KI van kapcsolva, most te osztod ki őket.'}
+        {items.some((s) => s.pinned) && <> A sorrendet kézzel átrendeztétek. <button className="btn ghost small" disabled={busy} onClick={() => move({ action: 'reset' })} data-testid="qa-queue-reset">Vissza az alapsorrendre</button></>}</div>
       <div className="tiny muted">A fejlesztő levelében build-link, kulcs vagy build-melléklet érkezett, és a játékhoz még nincs nyitott tesztfeladat. A mellékletet az app nem nyitja meg és nem továbbítja.</div>
       {msg && <div className="card small" role="status" data-testid="qa-sugg-msg">{msg}</div>}
       {items.map((s) => (
         <div key={s.id} className="card small stack" style={{ gap: 6 }} data-testid="qa-sugg">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <b style={{ flexBasis: '100%' }}>{s.game_name}</b>
+            <b style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}><span data-testid="qa-sugg-no">{s.no}.</span> {s.game_name}</b>
             <span className="badge b-info" data-testid="qa-sugg-access">{ACCESS[s.access]}</span>
             {!s.proposal && <span className="badge b-warn" data-testid="qa-sugg-waiting">Még senki nem kapta meg</span>}
           </div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><TagBadges t={s.tags} /></div>
           {!!(s.media?.videos.length || s.media?.image) && <ThreadVideo m={s.media} />}
           {!s.media?.videos.length && <NoVideo />}
+          {s.hold && <div className="tiny" data-testid="qa-sugg-hold-why"><b>Magától nem megy ki:</b> {s.hold}</div>}
           {s.build_url && <div className="tiny muted" style={{ wordBreak: 'break-all' }}>Link: {s.build_url}</div>}
           {s.auto_note && <div className="tiny" data-testid="qa-sugg-note">{s.auto_note}</div>}
           {s.proposal
             ? <div className="tiny" data-testid="qa-sugg-proposal">Javasolt tesztelő: <b>{s.proposal.testerName}</b> – {s.proposal.reasons.join(', ')}</div>
             : <div className="tiny" data-testid="qa-sugg-why">
                 <div><b>Miért?</b> {s.why}</div>
-                <div><b>Mit tehetsz?</b> Válassz lent valakit, és nyomd meg a Kiosztást – így az is megkapja, aki most nem szabad.{autoOn && s.access !== 'melleklet' ? ' Ha nem választasz, magától megkapja az első szabad tesztelő, akinek megvan hozzá az eszköze.' : ''}</div>
+                <div><b>Mit tehetsz?</b> Válassz lent valakit, és nyomd meg a Kiosztást – így az is megkapja, aki most nem szabad.{autoOn && !s.hold ? ' Ha nem választasz, magától megkapja az első szabad tesztelő, akinek megvan hozzá az eszköze.' : ''}</div>
               </div>}
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <select value={pick[s.id] ?? ''} onChange={(e) => setPick({ ...pick, [s.id]: e.target.value })} data-testid="qa-sugg-tester" style={{ flex: 1, minWidth: 160 }}>
@@ -64,8 +75,13 @@ export function QaSuggestions({ items, testers, autoOn }: { autoOn: boolean; ite
               {testers.filter((t) => t.id !== s.proposal?.testerId).map((t) => <option key={t.id} value={t.id}>{t.name}{t.role === 'tesztelo' ? '' : ' (csapat)'}</option>)}
             </select>
             <button className="btn primary small" disabled={busy || (!s.proposal && !pick[s.id])} onClick={() => act(s, 'assign')} data-testid="qa-sugg-assign">Kiosztás</button>
-            <button className="btn ghost small" disabled={busy} onClick={() => act(s, 'dismiss')} data-testid="qa-sugg-dismiss">Elvetés</button>
+            <button className="btn ghost small" disabled={busy} onClick={() => act(s, 'dismiss')} data-testid="qa-sugg-dismiss">Kivétel a sorból</button>
           </div>
+          {total > 1 && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} data-testid="qa-sugg-move">
+            {s.no > 2 && <button className="btn ghost small" disabled={busy} onClick={() => move({ action: 'elso', id: s.id })} data-testid="qa-sugg-first">⤒ Legyen az első</button>}
+            {s.no > 1 && <button className="btn ghost small" disabled={busy} onClick={() => move({ action: 'fel', id: s.id })} data-testid="qa-sugg-up">↑ Előrébb</button>}
+            {s.no < total && <button className="btn ghost small" disabled={busy} onClick={() => move({ action: 'le', id: s.id })} data-testid="qa-sugg-down">↓ Hátrébb</button>}
+          </div>}
         </div>
       ))}
     </div>
@@ -96,7 +112,7 @@ export function QaTesters({ testers, devices, admin, autoOn, slackNote, slackUse
     if (r.ok) router.refresh();
   };
   const toggleAuto = async (on: boolean) => {
-    if (on && !confirm('Bekapcsolod az automatikus kiosztást? Ha build-link vagy kulcs érkezik levélben, az app magától kioszt egy tesztelőt (a profilok alapján). A kulcsot – ha az automatikus kulcskiadás be van kapcsolva – 12 óra múlva adja ki, ha addig nem állítod le.')) return;
+    if (on && !confirm('Bekapcsolod az automatikus kiosztást? A „Tesztelésre javasolt” sorból, fent kezdve, magától kiosztom a játékokat a megfelelő tesztelőknek – egyszerre legfeljebb annyit, amennyi a profiljukban szerepel. A kulcsot – ha az automatikus kulcskiadás be van kapcsolva – 12 óra múlva adja ki, ha addig nem állítod le.')) return;
     setBusy(true);
     const r = await api<{ error?: string; enabled?: boolean }>('/api/settings/qa-auto', 'PUT', { enabled: on });
     setBusy(false);
@@ -108,7 +124,7 @@ export function QaTesters({ testers, devices, admin, autoOn, slackNote, slackUse
       <div className="section-title">Tesztelők – automatikus kiosztás</div>
       <div className="card small stack" style={{ gap: 6 }}>
         <Toggle on={auto} disabled={!admin} busy={busy} onChange={toggleAuto} label="Automatikus kiosztás" testid="qa-auto-toggle" />
-        <div className="tiny muted">Bekapcsolva: ha build-link vagy kulcs érkezik levélben, az app kiválaszt egy tesztelőt – eszköz, VR-tapasztalat, kedvelt műfaj, ráér-e, hány nyitott feladata van –, és kiosztja. Felülbírálhatod (visszavonás + új kiosztás). Ha most senkinek nem adható, szól, és a teszt vár az első szabad, megfelelő eszközű tesztelőre. Melléklet esetén nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
+        <div className="tiny muted">Bekapcsolva: az app a „Tesztelésre javasolt” sorból, fent kezdve osztja ki a játékokat. Csak azt, amihez van build-link vagy szabad kulcs, és csak annak, akinek megvan hozzá az eszköze, ráér, és van szabad helye. Ha beküld egy tesztet, megkapja a következőt. Felülbírálhatod (átrendezés, kivétel a sorból, visszavonás). Mellékletet nem oszt ki magától. {admin ? '' : 'Bekapcsolni csak Admin tudja.'}</div>
       </div>
       <div className="tiny muted" data-testid="qa-slack-note">Slack: {slackNote}</div>
       {msg && <div className="card small" role="status" data-testid="qa-testers-msg">{msg}</div>}
