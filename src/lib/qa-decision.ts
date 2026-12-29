@@ -150,7 +150,7 @@ export async function advanceAfterTest(assignmentId: string, note: string, u: U)
   let projectId = await deskProject(a.game_id);
   if (!projectId) {
     try {
-      if (s) await (await import('./lead-choice')).chooseLead(t!.id, 'tovabb', u).catch((e) => { if (!(e instanceof ConflictError && e.code === 'ALREADY')) throw e; });
+      if (s) await (await import('./lead-choice')).chooseLead(t!.id, 'tovabb', u, { desk: true }).catch((e) => { if (!(e instanceof ConflictError && e.code === 'ALREADY')) throw e; });
       projectId = await deskProject(a.game_id);
       if (!projectId) projectId = await (await import('./projects')).createProject('asztalon', { name: a.game, partner: a.developer, keywords: [a.game], ball: 'nalunk' }, u.id, t?.main && !t.project_id ? { fromThreadId: t.id } : {});
       await q(`UPDATE projects SET game_id = $2 WHERE id = $1 AND game_id IS NULL`, [projectId, a.game_id]);

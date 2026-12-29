@@ -1,0 +1,3 @@
+/** Levélből (vagy a Claude levélfeldolgozásából) lett döntés a Tesztelőnél zsákutca: a levelet nem látja, kulcsot sem kap hozzá (Dani 2026-12-29). Kézzel írt feladat továbbra is adható neki. */
+export const isDecisionTask = (t: { kind?: string; title: string; source?: string }) => ['level', 'chat'].includes(t.source ?? 'kezi') && (t.kind === 'dontes_elokeszites' || /(^|[^\p{L}])(dönt|döntsd|dönts|döntés|te döntesz)/iu.test(t.title));
+export const TESTER_NO_DECISION = 'Ez a levélből lett döntés nem a Tesztelőé: a levelet nem látja. Ha a játékot kell kipróbálni, a Tesztelés oldalon oszd ki, builddel vagy kulccsal.';

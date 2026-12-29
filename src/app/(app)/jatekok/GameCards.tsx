@@ -17,7 +17,6 @@ import type { GameCard, ScoutCard } from '@/lib/game-cards';
  */
 const PRE = { atment: { t: 'átment', cls: 'b-ok' }, adat_kell: { t: 'adat kell', cls: 'b-warn' }, nem_ment_at: { t: 'nem ment át', cls: 'b-bad' } } as const;
 const TONE = { ok: 'b-ok', warn: 'b-warn', bad: 'b-bad', muted: 'b-muted' } as const;
-const ORIGIN: Record<string, string> = { pitch: 'pitch', scout: 'felderítés', kezi: 'kézi', csv: 'CSV', versenytars: 'versenytárs' };
 
 /** A már kiment megkeresésnél a döntés nem módosítható (a szerver is ezt nézi). */
 const SENT = ['elkuldve', 'visszapattant'];
@@ -108,7 +107,7 @@ function Scout({ gameId, s, canDecide, canOutreach }: { gameId: string; s: Scout
         {s.pubCheck.url && <> <a className="lnk" href={s.pubCheck.url} target="_blank" rel="noopener noreferrer">(Steam-keresés)</a></>}</div>}
       {s.pubClaude && <div className="tiny" data-testid="scout-pubclaude"><b>Claude (forrással):</b> {s.pubClaude.text} <a className="lnk" href={s.pubClaude.url} target="_blank" rel="noopener noreferrer" title={s.pubClaude.quote}>({host(s.pubClaude.url)})</a></div>}
       <div className="tiny" data-testid="scout-sources">
-        <b>Forrás:</b> {s.sources.length ? s.sources.map((x, i) => <span key={x.label}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer" data-testid="scout-source">{x.label}</a></span>) : <span className="muted">nincs bolti link</span>}
+        <b>Itt találtuk:</b> {s.sources.length ? s.sources.map((x, i) => <span key={x.label}>{i ? ' · ' : ''}<a className="lnk" href={x.url} target="_blank" rel="noopener noreferrer" data-testid="scout-source">{x.label}</a></span>) : <span className="muted">nincs bolti link</span>}
         {s.dataCredit && <span className="muted"> ({<a className="lnk" href={s.dataCredit.url} target="_blank" rel="noopener noreferrer">{s.dataCredit.label}</a>})</span>}
         {s.release && <span className="muted" data-testid="scout-release"> · {s.release}</span>}
       </div>
@@ -206,7 +205,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
               {g.scout && <span className="ptag" data-testid="scout-vr">{g.scout.noQuest ? (g.scout.watch ? 'VR (Steam)' : 'VR (Quest nélkül)') : 'Quest VR'}</span>}
               {g.scout?.watch && <span className="ptag" data-testid="scout-watch">{g.scout.watch.label}{g.scout.watch.earlyAccess && g.scout.watch.label !== 'Early Access' ? ' · Early Access' : ''}</span>}
               {g.scout?.pubCheck?.warn && <span className="ptag warn" data-testid="scout-nopub">valószínűleg nincs kiadója</span>}
-              <span className="ptag">{ORIGIN[g.origin] ?? g.origin}</span>
+              <span className="ptag" data-testid="game-came">{g.came}</span>
             </div>
             <div className="stack ginfo" data-testid="game-card-info">
               {g.mail?.summary && <p className="p-sum" data-testid="game-card-summary">{g.mail.summary}</p>}

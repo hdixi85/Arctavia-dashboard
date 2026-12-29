@@ -65,9 +65,20 @@ describe('jobbra: továbbvisszük', () => {
     await undoLead(tid, dani);
     expect(await autoBlockNow(id)).not.toContain('huzas_tovabb');
   });
-  it('Asztalon-projekt lesz, „Kell” és levél nem; visszavonva a projekt a kukába kerül, a levelezés leválik', async () => {
+  it('jobbra húzva a Játékok közé kerül: projekt, „Kell” és levél nem lesz belőle; az Asztalra később, külön gombbal', async () => {
     const n = await outN();
-    const s = await chooseLead(tid, 'tovabb', dani);
+    expect(await chooseLead(tid, 'tovabb', dani)).toMatchObject({ choice: 'tovabb', undo: true, text: 'Érdekel – a Játékok között van' });
+    expect((await row()).project_id).toBeNull();
+    await expect(chooseLead(tid, 'tovabb', dani)).rejects.toThrow('már döntöttél');
+    expect((await chooseLead(tid, 'tovabb', dani, { desk: true })).text).toContain('a Projektek között van');
+    expect(await q1(`SELECT count(*)::int AS n FROM lead_choices WHERE thread_id = $1`, [tid])).toEqual({ n: 1 });
+    expect((await row()).project_id).not.toBeNull();
+    await expect(chooseLead(tid, 'tovabb', dani, { desk: true })).rejects.toThrow('már döntöttél');
+    expect(await decisions()).toEqual([]); expect(await outN()).toBe(n);
+  });
+  it('az Asztalra téve: Asztalon-projekt lesz, „Kell” és levél nem; visszavonva a projekt a kukába kerül, a levelezés leválik', async () => {
+    const n = await outN();
+    const s = await chooseLead(tid, 'tovabb', dani, { desk: true });
     expect(s).toMatchObject({ choice: 'tovabb', undo: true });
     const p = (await q1<{ kind: string; deleted_at: string | null; id: string }>(`SELECT p.* FROM projects p JOIN mail_threads t ON t.project_id = p.id WHERE t.id = $1`, [tid]))!;
     expect(p.kind).toBe('asztalon');

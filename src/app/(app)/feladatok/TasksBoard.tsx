@@ -6,6 +6,7 @@ import { BriefMore } from '@/components/StatusLine';
 import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import type { TaskGame } from '@/lib/task-test';
 import { DIVISIONS, DIVISION_LABEL, isDivision, suggestDivision, type Division } from '@/lib/division-util';
+import { isDecisionTask } from '@/lib/decision-task';
 import { personLabel, TesterHint, type Person } from './people';
 
 type Task = {
@@ -73,7 +74,7 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
     <select value={target(t)} disabled={busy} onChange={(e) => setTo({ ...to, [t.id]: e.target.value })} aria-label={`Kinek: ${t.title}`} data-testid="task-target">
       {view !== 'kiosztas' && <option value="">– újra kiosztom –</option>}
       <optgroup label="Divízió">{DIVISIONS.map((d) => <option key={d} value={d}>{DIVISION_LABEL[d]}</option>)}</optgroup>
-      <optgroup label="Ember">{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</optgroup>
+      <optgroup label="Ember">{people.filter((p) => p.role !== 'tesztelo' || !isDecisionTask(t)).map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</optgroup>
     </select>
   );
 
@@ -209,7 +210,7 @@ export function TasksBoard({ view, games, items, people, projects, me, canEdit, 
                   <select value={t.status} disabled={busy} onChange={(e) => setStatus(t, e.target.value)} aria-label="Státusz" data-testid="task-status">
                     {STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   <select value={t.owner_id ?? ''} disabled={busy} onChange={(e) => upd(t, { ownerId: e.target.value || null })} aria-label="Felelős" data-testid="task-owner-edit">
-                    <option value="">– nincs felelős –</option>{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
+                    <option value="">– nincs felelős –</option>{people.filter((p) => p.role !== 'tesztelo' || !isDecisionTask(t)).map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
                   <input type="date" defaultValue={day(t.due_at)} disabled={busy} onBlur={(e) => { if (e.target.value !== day(t.due_at)) upd(t, { due: e.target.value || null }); }} aria-label="Határidő" />
                   <select value={t.priority} disabled={busy} onChange={(e) => upd(t, { priority: e.target.value })} aria-label="Prioritás">{PRIO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   <input type="number" min={0} step={0.5} placeholder="Óra" title="Tényleges ráfordított óra" defaultValue={t.actual_hours ?? ''} disabled={busy} style={{ width: 120 }}

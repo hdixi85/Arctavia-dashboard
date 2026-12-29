@@ -11,6 +11,7 @@ import { autoAssignEnabled, DEVICES, openSuggestions, testerCandidates } from '@
 import { QaBoard, QaResults } from './QaBoard';
 import { QaNew } from './QaNew';
 import { ThreadVideo } from '@/components/ThreadVideo';
+import { madeForText } from '@/lib/made-for';
 import { testerGames } from '@/lib/qa-game';
 import { filterOn, parseQaFilter, qaMatch, taskTags } from '@/lib/qa-filter';
 import { gameTags, NO_TAGS } from '@/lib/qa-filter-data';
@@ -50,7 +51,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<SP>
             {!!(info.get(a.game_id)?.videos.length || info.get(a.game_id)?.image) && <ThreadVideo m={info.get(a.game_id)!} />}
             <Link href={`/teszteles/${a.id}`} className="dlink stack" style={{ gap: 4 }} data-testid="qa-mine-item">
               <div className="stack" style={{ gap: 4, justifyItems: 'start' }}><span className={`badge ${a.overdue ? 'b-bad' : a.status === 'submitted' || a.status === 'reviewed' ? 'b-ok' : 'b-info'}`} data-testid="qa-mine-status">{a.overdue ? 'Lejárt' : QA_STATUS[a.status]}</span><b style={{ overflowWrap: 'anywhere' }}>{a.game_name}</b></div>
-              <div className="tiny muted">Határidő: {fmtDate(a.due_on)}{a.platform ? ` · ${a.platform}` : ''}{a.build ? ` · build: ${a.build}` : ''}{a.key_ready ? ' · kulcs elérhető' : ''}</div>
+              <div className="small" data-testid="qa-mine-made-for"><b>Erre készült:</b> {madeForText(info.get(a.game_id)?.madeFor)}</div>
+              <div className="tiny muted">Határidő: {fmtDate(a.due_on)}{a.platform ? ` · ezen teszteld: ${a.platform}` : ''}{a.build ? ` · build: ${a.build}` : ''}{a.key_ready ? ' · kulcs elérhető' : ''}</div>
             </Link>
             </div>
           ))}

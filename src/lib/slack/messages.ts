@@ -1,3 +1,4 @@
+import { madeForText } from '../made-for';
 import { looksLikePromo, PROMO_HINT } from '../qa-code-hint';
 import { AUTO_BRIEF, AUTO_BRIEF_OLD, DIMENSIONS, isPoint, qaScore, SCALE, STORY, type DimKey } from '../qa-dims';
 import { QUESTIONS } from '../qa-thread-parse';
@@ -15,6 +16,8 @@ const mention = (slackUser: string | null, name: string) => (slackUser && /^[UW]
 
 export type MainData = { assignmentId: string; gameName: string; storeUrl: string | null; platform: string; build: string; genre: string; dueOn: string; status: string;
   testerName: string; testerSlack: string | null; appUrl: string; retest: boolean;
+  /** mire készült a játék (Quest, PC VR, PC…); null = nem tudjuk */
+  madeFor?: string | null;
   /** a játék hivatalos bolti leírása (a levelezésből semmi nem kerül ide) */
   description?: string | null;
   /** a kiosztó saját szavai: mit nézzen a tesztelő (1–3 mondat); az általános szöveg kimarad */
@@ -41,7 +44,8 @@ export function mainMessage(d: MainData) {
   const about = shortBlurb(d.description ?? '');
   const video = safeUrl(d.videoUrl);
   const lines = [
-    [d.platform && `Platform: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
+    `*Erre készült: ${esc(madeForText(d.madeFor))}*`,
+    [d.platform && `Ezen teszteld: ${esc(d.platform)}`, d.build && `Build: ${esc(d.build)}`].filter(Boolean).join(' | '),
     d.genre ? `Műfaj: ${esc(d.genre)}` : '',
     about ? `A játékról: ${esc(about)}` : '',
     blurb ? `Mire figyelj: ${esc(blurb)}` : '',

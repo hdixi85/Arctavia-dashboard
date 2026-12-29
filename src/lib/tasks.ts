@@ -3,6 +3,7 @@ import { audit } from './audit';
 import { ConflictError } from './errors';
 import { maskKeys } from './keys';
 import type { Division } from './division-util';
+import { isDecisionTask, TESTER_NO_DECISION } from './decision-task';
 
 /**
  * 16.1 Központi feladatkezelő – egy közös feladat-adatmodell (a `todos` tábla bővítve, migráció 043).
@@ -144,10 +145,11 @@ export async function assignees(): Promise<Assignee[]> {
 export async function taskPeople(): Promise<Assignee[]> {
   return q<Assignee>(`SELECT id, name, role FROM users WHERE active AND role IN ('admin', 'csapattag', 'tesztelo') ORDER BY role = 'admin' DESC, role = 'tesztelo', name`);
 }
-async function checkOwner(ownerId: string | null) {
+async function checkOwner(ownerId: string | null, task?: { kind?: string; title: string; source?: string }) {
   if (!ownerId) return;
   if (!(await q1(`SELECT 1 FROM users WHERE id = $1 AND active AND role IN ('admin', 'csapattag', 'tesztelo')`, [ownerId])))
     throw new ConflictError('BAD_OWNER', 'Feladatot csak aktív Admin, Csapattag vagy Tesztelő kaphat.');
+  if (task && isDecisionTask(task) && await q1(`SELECT 1 FROM users WHERE id = $1 AND role = 'tesztelo'`, [ownerId])) throw new ConflictError('TESTER_DECISION', TESTER_NO_DECISION);
 }
 export const TESTER_TASKS_URL = '/teszteles#feladataim';
 /** A Tesztelő a Feladatok oldalt nem látja, ezért értesítést kap. Az értesítésben csak a cím van; hibája a feladatot nem érinti. */
@@ -171,7 +173,7 @@ export async function createTask(t: NewTask, userId: string): Promise<string> {
   const title = t.title.trim().slice(0, 300);
   if (!title) throw new ConflictError('BAD_INPUT', 'Add meg a feladat címét.');
   if (!dayOk(t.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
-  await checkOwner(t.ownerId ?? null);
+  await checkOwner(t.ownerId ?? null, { kind: t.kind, title, source: t.source });
   if (t.projectId && !(await q1(`SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL`, [t.projectId]))) throw new ConflictError('BAD_INPUT', 'Nincs ilyen projekt.');
   const newId = await tx(async (c) => {
     const r = await c.query<{ id: string }>(`INSERT INTO todos (project_id, title, reason, kind, priority, owner_id, owner, due_at, source, source_ref, est_hours, created_by, division_hint, division_why)
@@ -194,7 +196,7 @@ export type TaskPatch = { /** félretétel / visszavétel */ parked?: boolean; t
  *  `quiet`: a hívó maga értesíti a Tesztelőt (több feladat egyszerre → egy értesítés). Visszaad: kihez és milyen feladat került most. */
 export async function updateTask(id: string, p: TaskPatch, userId: string, quiet = false): Promise<{ given: string | null; title: string } | null> {
   if (!dayOk(p.due)) throw new ConflictError('BAD_INPUT', 'Hibás határidő.');
-  if (p.ownerId !== undefined) await checkOwner(p.ownerId);
+  if (p.ownerId) await checkOwner(p.ownerId, (await q1<{ kind: string; title: string; source: string }>(`SELECT kind, title, source FROM todos WHERE id = $1`, [id])) ?? undefined);
   const r = await tx(async (c) => {
     const t = (await c.query<{ id: string; title: string; reason: string; status: TaskStatus; owner_id: string | null; priority: string; due_at: Date | null; kind: string;
       depends_on: string | null; est_hours: string | null; actual_hours: string | null; deleted_at: Date | null; updated_at: Date; project_id: string | null; blocked_reason: string | null; source: string }>(

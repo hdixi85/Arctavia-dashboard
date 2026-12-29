@@ -55,7 +55,7 @@ async function loadAssignment(id: string): Promise<ARow | null> {
 }
 const mainData = (a: ARow, s: SlackSettings, g: TesterGame | undefined): MainData => ({ assignmentId: a.id, gameName: a.game_name, storeUrl: a.store_url, platform: a.platform, build: a.build, genre: a.genre,
   dueOn: a.due_on, status: a.status, testerName: a.tester_name, testerSlack: a.tester_slack, appUrl: s.appUrl || FALLBACK_URL(), retest: !!a.retest_of,
-  description: g?.description, blurb: a.brief, devStage: devStageText(a.release_state, a.has_demo), videoUrl: g?.videoUrl, videoFrom: g?.videoFrom, hasAccess: a.has_access });
+  madeFor: g?.madeFor, description: g?.description, blurb: a.brief, devStage: devStageText(a.release_state, a.has_demo), videoUrl: g?.videoUrl, videoFrom: g?.videoFrom, hasAccess: a.has_access });
 
 /** Az elküldendő üzenet felépítése a jelenlegi adatokból (a nyers kulcs soha nincs benne). */
 async function build(kind: OutboxKind, a: ARow | null, s: SlackSettings): Promise<{ text: string; blocks: unknown[] } | null> {

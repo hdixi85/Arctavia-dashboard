@@ -22,7 +22,7 @@ type Goal = { key: string; label: string; start: RegExp; done: { path: RegExp; a
 export const GOALS: Goal[] = [
   { key: 'level', label: 'Levél elküldése', start: /^(ov-ok|ov-ok-all|quick-send|detail-send|confirm-send|batch-send)$/, done: [{ path: /^\/api\/drafts\/:x\/send$/ }, { path: /^\/api\/batch\/approve$/ }] },
   { key: 'lezaras', label: 'Levél lezárása válasz nélkül', start: /^(ov-noreply|bar-no-reply)$/, done: [{ path: /^\/api\/threads\/:x\/action$/, act: ['nem_igenyel'] }] },
-  { key: 'teszt', label: 'Teszt kiosztása', start: /^(qa-new-save|qa-sugg-assign|desk-assign)$/, done: [{ path: /^\/api\/qa$/ }, { path: /^\/api\/qa\/suggestions$/, act: ['assign'] }, { path: /^\/api\/games\/:x\/desk$/, act: ['assign'] }] },
+  { key: 'teszt', label: 'Teszt kiosztása', start: /^(qa-new-save|qa-again-go|qa-sugg-assign|desk-assign)$/, done: [{ path: /^\/api\/qa$/ }, { path: /^\/api\/qa\/suggestions$/, act: ['assign'] }, { path: /^\/api\/games\/:x\/desk$/, act: ['assign'] }] },
   { key: 'bekuldes', label: 'Értékelés beküldése', start: /^qa-submit$/, done: [{ path: /^\/api\/qa\/:x$/, act: ['submit'] }] },
   { key: 'tovabb', label: 'Játék továbbvitele', start: /^(ma-test-tovabb|qa-decide-(tovabb|folytatjuk)|lead-yes|lead-again|swipe-yes)$/,
     done: [{ path: /^\/api\/qa\/:x$/, act: ['tovabb', 'folytatjuk'] }, { path: /^\/api\/threads\/:x\/lead-choice$/, act: ['tovabb'] }, { path: /^\/api\/games\/:x\/scout$/, act: ['erdekel'] }] },

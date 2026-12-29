@@ -32,7 +32,7 @@ export function pickStep(i: {
   if (run) return { key: 'fut', at: 1, text: `A teszt ${run.tester_name} kezében van, határidő: ${run.due}. Most nincs vele teendőd.`, button: 'Teszt megnyitása', href: `/teszteles/${run.id}` };
   const re = by('retest_required');
   if (re?.waiting_fix) return { key: 'ujrateszt', at: 1, text: 'Javított buildet kértünk a fejlesztőtől. Ha megjön, oszd ki az újratesztet.', button: 'Teszt megnyitása', href: `/teszteles/${re.id}` };
-  if (re) return { key: 'ujrateszt', at: 1, text: 'Újra kell tesztelni – oszd ki az új tesztet.', button: 'Újrateszt kiosztása', href: `/teszteles?game=${i.gameId}&retest=${re.id}&tester=${re.tester_id}` };
+  if (re) return { key: 'ujrateszt', at: 1, text: 'Újra kell tesztelni – oszd ki az új tesztet.', button: 'Újrateszt kiosztása', href: `/teszteles/${re.id}#ujra` };
   const crit = i.assignments.find((a) => a.status === 'reviewed' && a.critical);
   if (crit) return { key: 'kritikus', at: 1, text: 'A teszt kritikus hibát talált, ezért „Kell” most nem adható.', button: 'Teszt megnyitása', href: `/teszteles/${crit.id}` };
   if (i.prescreen === 'nem_ment_at') return { key: 'valasz', at: 1, text: 'Nem érte el a küszöböt, ezért tesztet nem kell kiosztanod.', ...(i.hasDraft ? { button: 'A válaszlevélhez', href: '#valasz' } : {}) };

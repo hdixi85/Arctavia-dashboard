@@ -1863,7 +1863,7 @@ Dani (képernyőképek): „hiába kattintok a képre, csak az aláhúzott ját�
 - A levélben kínált második játék (`thread_games`) a chatből is kiosztható tesztre (`chat-qa-assign.ts`).
 - Teszt: `tests/reply-summary.test.ts`, `tests/game-intel.test.ts`, e2e „Ritmus Major” rész.
 
-## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – munkaágon (2026-12-29)
+## 147. Az Asztal lépései: kipróbálás → átfogó elemzés → időpont – élesben, PR #168 (2026-12-29)
 Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpontot egyeztetni (de csak miután csináltál mind a két játékról egy átfogó elemzést …)”; a rövid levél és a második teszt: „Igen, de ezt jó lenne valami félautomatán”.
 - **„Továbbvisszük”:** „Kell” + Asztal; hívást még nem javasol. Ha a fejlesztő levele megválaszolatlan, a Claude egy rövid „megkaptuk, nézzük” levelet ír (ember küldi), különben levél nem készül.
 - **Az Asztal lépései** (`src/lib/desk-steps.ts`, `DeskStepsCard.tsx`, `POST /api/games/[id]/desk`): az Asztalon és a játék oldalán; a fejlesztő másik játékának tesztje egy gombbal kiosztható (javasolt tesztelő, 4 munkanapos határidő; betelt keretnél figyelmeztet). A Ma oldal „Még rád vár” részében is ott a következő lépés.
@@ -1881,14 +1881,43 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - „Top 10” felirat csak az alap sorrendben; a túl nagy stúdió és a már eldöntött játék eleve nincs az „Átment a szűrőn” nézetben. A Ma „új talált játék” listája ugyanígy rendez, a már eldöntött a végén.
 - Pont, küszöb, szűrő nem változott; migráció nincs. Teszt: `tests/scout-order.test.ts`, e2e.
 
-## 149. Kívánságlista eladási sor nélkül is – munkaágon (2026-12-29)
+## 150. Projektek rendbetétele, a Kereső kettéválasztva, platform a tesztelőnek – élesben, PR #171 (2026-12-29)
+
+- **Egy játék egyszerre egy helyen van:** Kereső → Játékok → teszt → Projektek (Asztalon → Futó). A szabály egy helyen: `INCOMING_SQL`, `ACTIVE_SQL`, `IN_PROJECT_SQL`, `FOUND_SQL` (`src/lib/games/index.ts`).
+- **Kereső:** „Minket kerestek” (`/jatekok?nezet=bejovo`, levélben jött, el nem döntött) és „Mi kerestük” (`?nezet=uj`, a kártyán, hol találtuk). Jobbra = a Játékok közé (projekt nem lesz belőle), balra = mint eddig (levélnél elutasító levél, 10 percig visszavonható).
+  Az első szűrésen átment, levélben jött játék húzás nélkül a Játékok közé kerül. Az önálló válaszok nem várnak a húzásra.
+- **Játékok:** „Minket kerestek” / „Mi kerestük” szűrő (`honnan`); az „Érdekel” jelölésű talált játék is itt van.
+- **Elutasított** (Dani: „az elutasitott jatekok hol vannak?”): külön fül a Játékok alatt (`/jatekok?s=elutasitott`), a „Nem érdekel” találtakkal együtt; elöl, ahol az elutasító levél még nem ment ki; „Visszavonás” / „Mégis érdekel” (levél nem megy, `letter` a `game-cards.ts`-ben).
+- **Asztal:** magától semmi nem kerül rá (`linkToSameName` a `tracking.ts`-ben; korábban minden érdeklődőnek tűnő levelünkből projekt lett). Csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb és a kézi felvétel teszi (`chooseLead(…, { desk: true })`).
+  „Rendezzük az Asztalt?” (csak admin; `src/lib/desk-tidy.ts`, `POST /api/desk/tidy`): az app által régebben odatett, el nem döntött játékok listája; csak gombnyomásra kerülnek le, visszatehetők. A kártyákon a következő lépés (`deskNext`).
+- Az „Új témák” fül megszűnt; ami nem játék: „Javaslat levélből” a Futó oldal alján.
+- **Tesztelő:** „Erre készült” (Quest, PC…, vagy „nem ismert”) a listában, a feladatnál és a Slack-üzenetben, külön az „Ezen teszteld” mellett. Levélből lett döntést nem kaphat (`src/lib/decision-task.ts`); a nála lévők visszakerülnek a csapathoz (migráció 142).
+- Gyorsítás (migráció 143): index a `mail_threads.game_id` és a `projects.game_id` oszlopon – nélküle 1000 játéknál 6 mp volt a számlálók ideje, vele 23 ms.
+- Tesztek: `tests/desk-tidy.test.ts`, `tests/lead-choice.test.ts`, `tests/task-test.test.ts`, `tests/tracking.test.ts`, e2e „Projektek rendbetétele”.
+
+## 149. Kívánságlista eladási sor nélkül is – élesben, PR #170 (2026-12-29)
 - **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
 - **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
 - Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
 
-## 151. Használhatósági mérés (UX szál, Dani 2026-12-29) – munkaágon
+## 151. Meta-eladások + „Eladások frissítése” gomb – élesben, PR #172 (2026-12-29)
+Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a metasok is engedelyeztek szoban”. Leírás: `docs/META-ELADASOK.md`.
+- **Gomb** (`OwnRefresh.tsx`, `own-refresh.ts`): Steam-eladás, kívánságlista, Meta – mindegyiknél külön állapot és „adat eddig” dátum. Csak admin.
+- **Bővítmény** (`extension/meta-eladasok`, Chrome / Edge): Dani belépett böngészőjében, háttérlapon tölti le a havi jelentést. A gombokat egy kézi letöltésből tanulja meg; csak a valódi napi jelentést küldi el; saját, visszavonható kulcs. Lejárt belépésnél megáll és kiírja.
+- **Kapcsolók:** alapból KI, bekapcsoláshoz engedély-megjegyzés kell; a napi magától futás külön, alapból KI.
+- **Adat** (migráció 144; `meta-daily.ts`, `meta-sales.ts`): egy nap = egy fájl, újratöltéskor cserélődik; csonka vagy hibás fájlból semmi nem kerül be; fizetési azonosítót nem tárolunk. Kézi feltöltés telefonról is megy.
+- **Ma → Saját eladások:** Meta 7 / 30 nap, játékonként, havi sor a Steammel összeadva (csak ha nincs hiányzó nap). Nettó = adó nélkül, a jutalék előtt; mellette, mennyi jut nekünk.
+- **Nem ismert:** a jelentésből a játékon belüli vásárlás nem választható szét; a valódi Meta-oldalon még nincs kipróbálva.
+- Teszt: `tests/meta-sales.test.ts`, `npm run e2e:bovitmeny` (valódi Chromium, kitalált Meta-oldal), e2e.
+
+## 152. „Teszt újra kiosztása” gomb (Dani 2026-12-29) – munkaágon
+
+- Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
+- Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
+
+## 153. Használhatósági mérés (UX szál, Dani 2026-12-29) – munkaágon
 - Dani (a hibajavító szálon át): „kellene az app moge egy analitika (UX) hogy nezze hogy melyik gomb utan mit nyomtunk …”, a tervre: „Igen, add át a UX szálnak”. Élesítés csak Dani külön engedélyével. Leírás: `docs/HASZNALHATOSAG.md`.
-- **Rögzítés** (`src/lib/ux-recorder.ts` → `POST /api/ux`, migráció 144): alapból KI, admin kapcsolja. Kötegelve megy (20 mp / 40 lépés / oldal elhagyása). Csak a program saját szavai mehetnek át (`src/lib/ux-shared.ts`: oldalminta, gombazonosító, művelet-szólista), és a szerver újra szűr. A felhasználó azonosítója nem kerül a táblába, csak a szerepe.
+- **Rögzítés** (`src/lib/ux-recorder.ts` → `POST /api/ux`, migráció 145): alapból KI, admin kapcsolja. Kötegelve megy (20 mp / 40 lépés / oldal elhagyása). Csak a program saját szavai mehetnek át (`src/lib/ux-shared.ts`: oldalminta, gombazonosító, művelet-szólista), és a szerver újra szűr. A felhasználó azonosítója nem kerül a táblába, csak a szerepe.
 - **Elemzés** (`src/lib/ux-analysis.ts`): elakadás-jelek (ismételt gomb, oda-vissza, nem reagáló elem, letiltott gomb, hiba, félbehagyás, „Nem ezt akartam”) és célok (levél, teszt, továbbvitel, elutasítás, visszavonás). A „Mégse” / „Vissza” meggondolás, nem elakadás.
 - **Heti lista** (`uxTick`, worker): hétfő reggel legfeljebb 5 elakadás; a Claude javaslata a `/api/ingest/ux` végponton (pending `uxFindings`); döntés: `/beallitasok/hasznalat`, csak admin. 90 nap után a lépések és a listák is törlődnek.
 - **Gombnevek:** a build végén a `scripts/ux-labels.ts` gyűjti ki a forráskódból (`.next/ux-labels.json`, nincs a repóban).

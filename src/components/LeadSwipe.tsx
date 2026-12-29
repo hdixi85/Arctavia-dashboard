@@ -5,7 +5,7 @@ import { api } from './api';
 import { Swipe } from './Swipe';
 
 /**
- * Kiemelt lehetőség húzása (Dani 2026-12-25): jobbra = továbbvisszük (Asztalon-projekt, nem „Kell”), balra = elutasítjuk – ott valódi levél megy a fejlesztőnek,
+ * Kiemelt lehetőség húzása (Dani 2026-12-25): jobbra = érdekel (a Játékok közé kerül, nem „Kell”), balra = elutasítjuk – ott valódi levél megy a fejlesztőnek,
  * ezért a sávban és a gombon is látszik, és 10 percig visszavonható. Csak admin (enabled).
  */
 export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, onChange, children }: { /** a már korábban eldöntött játék kártyája is látszik a sáv alatt (Játékok lista) */ keepCard?: boolean; threadId: string; name: string; choice?: LeadState | null; enabled: boolean; onChange?: (decided: boolean) => void; children: React.ReactNode }) {
@@ -27,7 +27,7 @@ export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, o
       <div className={`swdone ${st.right ? 'right' : 'left'}`} role="status" data-testid="lead-done">
         <span style={{ flex: 1, minWidth: 0 }}><b>{st.right ? '✓' : '✕'} {name}</b><br /><span className="tiny muted" data-testid="lead-text">{st.text}</span></span>
         {enabled && st.undo && <button type="button" className="pbtn" disabled={busy} onClick={() => send(null)} data-testid="lead-undo">Visszavonás</button>}
-        {enabled && st.again && <button type="button" className="pbtn" disabled={busy} onClick={() => send('tovabb')} data-testid="lead-again">Mégis továbbvisszük</button>}
+        {enabled && st.again && <button type="button" className="pbtn" disabled={busy} onClick={() => send('tovabb')} data-testid="lead-again">Mégis érdekel</button>}
       </div>
       {err && <div className="tiny bad" role="alert">{err}</div>}
       {keepCard && choice && children}
@@ -36,13 +36,13 @@ export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, o
   if (!enabled) return <>{children}</>;
   return (
     <>
-      <Swipe right="✓ Továbbvisszük" left="✕ Elutasítjuk, levél megy" busy={busy} onSwipe={(s) => send(s === 'right' ? 'tovabb' : 'elutasit')}
+      <Swipe right="✓ Érdekel" left="✕ Elutasítjuk, levél megy" busy={busy} onSwipe={(s) => send(s === 'right' ? 'tovabb' : 'elutasit')}
         footer={<div className="swbtns">
           <button type="button" className="pbtn" disabled={busy} onClick={() => send('elutasit')} data-testid="lead-no">✉ Elutasítjuk</button>
-          <button type="button" className="pbtn accent" disabled={busy} onClick={() => send('tovabb')} data-testid="lead-yes">Továbbvisszük</button>
+          <button type="button" className="pbtn accent" disabled={busy} onClick={() => send('tovabb')} data-testid="lead-yes">Érdekel</button>
         </div>}>{children}</Swipe>
       {err && <div className="tiny bad" role="alert" data-testid="lead-err">{err}</div>}
     </>
   );
 }
-export const LEAD_HINT = 'Húzd jobbra: továbbvisszük (az Asztalra kerül) · balra: elutasítjuk, és levél megy a fejlesztőnek – 10 percig visszavonhatod.';
+export const LEAD_HINT = 'Húzd jobbra: érdekel, a Játékok közé kerül · balra: elutasítjuk, és levél megy a fejlesztőnek – 10 percig visszavonhatod.';

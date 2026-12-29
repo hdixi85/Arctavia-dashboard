@@ -48,7 +48,7 @@ describe('Következő lépés', () => {
     await decide(tid, 'kell', 'teszt: mehet tovább', dani.id);
     expect(await next()).toMatchObject({ key: 'asztal', at: 4, button: 'Asztalra' });
     expect((await next(false)).button).toBeUndefined();
-    const c = await chooseLead(tid, 'tovabb', dani);
+    const c = await chooseLead(tid, 'tovabb', dani, { desk: true });
     expect(c.status).toBe('kesz');
     const p = (await q1<{ project_id: string }>(`SELECT project_id FROM mail_threads WHERE id = $1`, [tid]))!.project_id;
     expect(await next()).toMatchObject({ key: 'asztalon', href: `/asztalon/${p}` });
@@ -58,7 +58,7 @@ describe('Következő lépés', () => {
     const a = await createAssignment({ gameId: gid, testerId: dani.id } as never, dani as never);
     await submit(a.id, true);
     await reviewAssignment(a.id, dani as never, 'retest_required', 'új build kell');
-    expect(await next()).toMatchObject({ key: 'ujrateszt', href: `/teszteles?game=${gid}&retest=${a.id}&tester=${dani.id}` });
+    expect(await next()).toMatchObject({ key: 'ujrateszt', href: `/teszteles/${a.id}#ujra` });
     await q(`UPDATE qa_assignments SET status = 'reviewed' WHERE id = $1`, [a.id]);
     expect(await next()).toMatchObject({ key: 'kritikus', href: `/teszteles/${a.id}` });
   });

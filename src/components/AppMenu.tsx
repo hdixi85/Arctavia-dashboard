@@ -43,8 +43,8 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
   useEffect(() => { setOpen(false); }, [path, view]);
   if (!open) return null;
   const groups = groupsFor(areas, role);
-  // a Kereső a Játékok oldal egyik nézete (?nezet=uj) – a kettő közül csak az egyik lehet aktív
-  const isOn = (href: string) => (path === '/jatekok' && view === 'uj' ? href === '/jatekok?nezet=uj' : path === href);
+  // a Kereső a Játékok oldal egyik nézete (?nezet=bejovo / uj) – a kettő közül csak az egyik lehet aktív
+  const isOn = (href: string) => (path === '/jatekok' && (view === 'uj' || view === 'bejovo') ? href === '/jatekok?nezet=bejovo' : path === href);
   return (
     <div className="sheet-bg appmenu-bg" onClick={() => setOpen(false)}>
       <nav className="appmenu" role="dialog" aria-modal="true" aria-label="Menü" data-testid="app-menu" onClick={(e) => e.stopPropagation()}>

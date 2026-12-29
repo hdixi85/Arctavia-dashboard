@@ -24,7 +24,7 @@ const SEGMENTS = new Set((''
   + 'sajat-adatok saved-filters scan scores scout send sender-rules sent-kinds settings setup similar-games slack social sources spam stage steam stops store studio-checks '
   + 'studio-size subscribe suggestions summary sync szabalyok tartalmak tasks tema templates testers teszteles thread-actions threads todos token topics tts undeliverable '
   + 'undo unqueue users versions videos voice waiting waiting-owners watch worker youtube'
-  + ' ux hasznalat findings tidy'
+  + ' ux hasznalat findings tidy meta meta-sales bovitmeny'
 ).split(/\s+/));
 /** Nézetváltó paraméterek ismert értékei; minden más paraméter (pl. keresőszó) elmarad. */
 const VIEWS: Record<string, Set<string>> = {
