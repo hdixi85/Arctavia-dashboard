@@ -1925,7 +1925,7 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - Bekapcsolt rögzítésnél az aloldalak fejlécében a Beállítások ikon helyén a „Nem ezt akartam” áll (négy ikon levágná a címet); a Beállítások az „A” menüből nyílik.
 - Teszt: `tests/ux-analytics.test.ts`, e2e „használhatóság”. Valódi iPhone-on nem kipróbálva.
 
-## 154. Videótár, jóváhagyás, kitétel YouTube-ra, eredmény (Dani 2026-12-29: „Igen, építsd meg a videós tervet, az R2 jó”) – munkaágon
+## 154. Videótár, jóváhagyás, kitétel YouTube-ra, eredmény (Dani 2026-12-29: „Igen, építsd meg a videós tervet, az R2 jó”) – élesben, PR #175
 
 Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 - **Feltöltés** a böngészőből közvetlenül a tárhelyre (Cloudflare R2, EU; `src/lib/r2.ts`, `video-store.ts`), telefonról is, egyszerre több, videónként max. 400 MB; a szerver a fájl elejéből ellenőrzi, hogy videó-e. Kitétel után 90 nappal törlődik.
