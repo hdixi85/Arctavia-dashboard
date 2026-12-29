@@ -4238,7 +4238,7 @@ try {
       VALUES ($1, 'tovabbi_adat', 'ismeretlen', '{"rate":350.5,"date":"2026-12-21","source":"E2E"}', '["E2E: hiányzik a pénzügyi számítás."]', 'E2E: kérjük a pénzügyi adatokat.', 'e2e', now() + interval '24 hours') RETURNING id`, [th.id]);
     await page.goto(BASE + '/ma');
     await page.waitForSelector('[data-testid=ma-proposals]');
-    check('3. rész: Ma oldal – nyitott döntési javaslat (csak admin), link a levelezésre', /További adat/.test(await page.textContent('[data-testid=ma-proposal]')) && !!(await page.$(`[data-testid=ma-proposal] a[href="/levelek/${th.id}"]`)));
+    check('3. rész: Ma oldal – nyitott döntési javaslat (csak admin), link a levelezésre', /További adat/.test(await page.textContent('[data-testid=ma-proposal]')) && !!(await page.$(`a[data-testid=ma-proposal][href="/levelek/${th.id}"]`)));
     await page.goto(BASE + `/levelek/${th.id}`);
     await page.waitForSelector('[data-testid=ps-proposal]');
     check('3. rész: döntési kártya – javaslat indokkal, 24 órás visszaszámlálás, következő lépés', (await page.getAttribute('[data-testid=ps-proposal]', 'data-proposal')) === 'tovabbi_adat'
@@ -4351,22 +4351,52 @@ try {
       const a = await one(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on, submitted_at) SELECT $1, id, id, 'submitted', current_date, now() FROM users WHERE email = 'dani@arctavia.games' RETURNING id, tester_id`, [g.id]);
       await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
         VALUES ($1, $2, $3, 8,7,8,9,8,8,8, 'Pontos a ritmus.', 'A menü zsúfolt.', '', '', 'Nagyon jó a ritmusérzet, a dalválaszték bőséges. A menü kissé zsúfolt.', 'Quest 3', 50, '1.0', current_date, true, false) RETURNING 1`, [a.id, g.id, a.tester_id]);
+      // a fejlesztő másik játéka ugyanabban a levélben, saját builddel
+      const g2 = await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ('Neon Lövölde', 'neon lovolde', 'pitch', 'ertekeles_alatt', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`);
+      await one(`INSERT INTO thread_games (thread_id, game_id) VALUES ($1, $2) RETURNING 1`, [th.id, g2.id]);
+      await one(`INSERT INTO qa_suggestions (game_id, thread_id, access, build_url) VALUES ($1, $2, 'link', 'https://drive.google.com/file/d/e2e-neon/view') RETURNING 1`, [g2.id, th.id]);
+      await one(`INSERT INTO qa_tester_profiles (user_id, devices, available, max_open) SELECT id, '{quest3}', true, 9 FROM users WHERE email = 'dani@arctavia.games' ON CONFLICT (user_id) DO UPDATE SET devices = '{quest3}', available = true, max_open = 9 RETURNING 1`);
       await page.goto(BASE + '/ma'); const card = page.locator('[data-testid=ma-test]', { hasText: 'Ritmus Major' }); await card.waitFor({ timeout: 10000 }).catch(() => null);
       const ct = (await card.textContent().catch(() => '')) ?? '';
       check('Ma: kész teszt kártyája – pont, a teszt véleménye, az új levél lényege', ct.includes('80/100') && ct.includes('ritmusérzet') && ct.includes('Az új levél:') && ct.includes('dalcsomagot') && await card.locator('[data-testid=ma-test-tovabb]').isVisible() && await noOverflow(), ct.slice(0, 200));
       check('Ma: ugyanaz a levelezés nincs még egyszer a „Rád vár” listában', await page.locator(`a[href="/levelek/${th.id}"]`).count() === 1);
       await card.screenshot({ path: `${SHOTS}/141-kesz-teszt-kartya.png` });
       const out0 = (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n;
-      await card.locator('[data-testid=ma-test-tovabb]').click(); await page.waitForSelector('[data-testid=ma-test-done]', { timeout: 15000 }).catch(() => null);
+      // Dani 2026-12-29: „hiába kattintok a képre … húzgálni nem tudok” – a kártya koppintható és húzható
+      await card.locator('[data-testid=ma-test-open]').click(); await page.waitForURL(`**/jatekok/${g.id}**`, { timeout: 10000 }).catch(() => null);
+      check('Ma: a kész teszt kártyájára koppintva a játék oldala nyílik', page.url().includes(`/jatekok/${g.id}`), page.url());
+      await page.goto(BASE + '/ma'); await card.waitFor({ timeout: 10000 }).catch(() => null); await card.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+      { const cdpM = await page.context().newCDPSession(page), bx = await card.locator('[data-testid=ma-test-score]').boundingBox(), x0 = 60, y = bx.y + bx.height / 2;
+        await cdpM.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+        for (let i = 1; i <= 12; i++) { await cdpM.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (200 * i) / 12, y }] }); await page.waitForTimeout(12); }
+        await cdpM.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      await page.waitForSelector('[data-testid=ma-test-done]', { timeout: 15000 }).catch(() => null);
       const pr = await one(`SELECT id, kind FROM projects WHERE game_id = $1`, [g.id]);
-      check('„Továbbvisszük”: az Asztalon van, a levelet a Claude írja, semmi nem ment ki', pr?.kind === 'asztalon' && !!(await one(`SELECT 1 FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id])) && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [a.id])).status === 'reviewed'
+      check('Jobbra húzás = „Továbbvisszük”: az Asztalon van, a levelet a Claude írja, semmi nem ment ki', pr?.kind === 'asztalon' && !!(await one(`SELECT 1 FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id])) && (await one(`SELECT status FROM qa_assignments WHERE id = $1`, [a.id])).status === 'reviewed'
         && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0 && await page.isVisible('[data-testid=ma-test-desk]'), JSON.stringify(pr));
       await one(`INSERT INTO game_intel (game_id, history, history_at, advice, advice_at) VALUES ($1, $2, now(), $3, now()) RETURNING 1`, [g.id,
         JSON.stringify([{ when: '2025. március', kind: 'megjelenes', text: 'Megjelent Meta Questre.', url: 'https://news.example.com/ritmus', quote: 'Ritmus Major launched on Quest in March 2025' }]),
-        JSON.stringify({ summary: 'Érdemes továbbvinni: a teszt jó, és a játéknak már van közönsége. Előbb az eladásokat kell tisztázni.', strengths: ['Jó ritmusérzet a teszt szerint'], risks: ['A letöltésszám a fejlesztő állítása, és nem eladás'], steps: [{ text: 'Kérjünk eladási adatot az elmúlt időszakról', why: 'a letöltés önmagában nem mutat bevételt' }, { text: 'Kérjük, hogy egyszerűsítsék a menüt', why: 'a tesztelő zsúfoltnak találta' }], questions: ['Mennyi a fizető játékosok aránya?'] })]);
+        JSON.stringify({ summary: 'Érdemes továbbvinni: a teszt jó, és a játéknak már van közönsége. Előbb az eladásokat kell tisztázni.', strengths: ['Jó ritmusérzet a teszt szerint'], risks: ['A letöltésszám a fejlesztő állítása, és nem eladás'], steps: [{ text: 'Kérjünk eladási adatot az elmúlt időszakról', why: 'a letöltés önmagában nem mutat bevételt' }, { text: 'Kérjük, hogy egyszerűsítsék a menüt', why: 'a tesztelő zsúfoltnak találta' }], questions: ['Mennyi a fizető játékosok aránya?'],
+          comparison: 'A Ritmus Major a biztosabb kezdés, mert kész, és a teszt jó lett. A Neon Lövölde még korai.', games: [{ name: 'Ritmus Major', summary: 'Kész játék, jó teszttel.', known: ['98 000+ letöltés (a fejlesztő szerint)'], missing: ['Eladott példányok és bevétel'], test: 'Pontos ritmus, zsúfolt menü.', developer: 'A marketingben látja a legnagyobb lehetőséget.' },
+            { name: 'Neon Lövölde', summary: 'Korai prototípus, ígéretes ötlettel.', known: ['Van kipróbálható build'], missing: ['Teszt'], test: '', developer: 'Ezt szánja a következő nagy játéknak.' }], competitors: [{ game: 'Ritmus Major', name: 'Szablya Mester', compare: 'Ismertebb, de kevesebb a közösségi tartalma.', url: null, quote: null }] })]);
       await page.click('[data-testid=ma-test-desk]'); await page.waitForURL(`**/asztalon/${pr?.id}`); await page.waitForSelector('[data-testid=game-advice]', { timeout: 10000 }).catch(() => null);
       check('Asztalon: tanács a játékhoz, link az összegyűjtött adatokra', ((await page.textContent('[data-testid=game-advice]')) ?? '').includes('Következő lépések') && await page.isVisible('[data-testid=project-game-intel]') && await noOverflow());
-      await page.locator('[data-testid=game-advice]').screenshot({ path: `${SHOTS}/142-tanacs.png` });
+      await page.locator('[data-testid=advice-game] summary').first().click(); await page.locator('[data-testid=game-advice]').screenshot({ path: `${SHOTS}/142-tanacs.png` });
+      check('Asztalon: átfogó elemzés mindkét játékról, versenytárssal', await page.locator('[data-testid=advice-game]').count() === 2 && ((await page.textContent('[data-testid=game-advice]')) ?? '').includes('Szablya Mester'));
+      const st = () => page.textContent('[data-testid=desk-steps]').then((x) => x ?? '').catch(() => '');
+      check('Asztal lépései: a másik játék egy gombbal kiosztható, az időpont még csak külön kérésre', (await st()).includes('Neon Lövölde') && await page.isVisible('[data-testid=desk-assign]') && (await page.textContent('[data-testid=desk-meeting]')).includes('Mégis most') && await noOverflow(), (await st()).slice(0, 300));
+      await page.locator('[data-testid=desk-steps]').screenshot({ path: `${SHOTS}/145-asztal-lepesek.png` });
+      await page.click('[data-testid=desk-assign]'); await page.waitForSelector('[data-testid=desk-msg]', { timeout: 10000 }).catch(() => null); await page.waitForSelector('[data-testid=desk-assign]', { state: 'detached', timeout: 10000 }).catch(() => null);
+      const a2 = await one(`SELECT id, tester_id FROM qa_assignments WHERE game_id = $1`, [g2.id]);
+      check('Asztal lépései: a kiosztás megtörtént, a kártya szerint tesztelik', !!a2 && /teszteli/.test(await st()), await st());
+      await one(`INSERT INTO qa_reports (assignment_id, game_id, tester_id, s_gameplay, s_visual, s_technical, s_vr, s_unique, s_replay, s_commercial, strengths, weaknesses, bugs, suggestions, overall, device, playtime_min, build, tested_on, confirmed, critical)
+        VALUES ($1, $2, $3, 7,7,7,7,7,7,7, 'Jó ötlet.', '', '', '', 'Ígéretes.', 'Quest 3', 30, '0.1', current_date, true, false) RETURNING 1`, [a2.id, g2.id, a2.tester_id]);
+      await one(`UPDATE qa_assignments SET status = 'reviewed', submitted_at = now(), reviewed_at = now() WHERE id = $1 RETURNING 1`, [a2.id]); await one(`UPDATE game_intel SET advice_at = now() WHERE game_id = $1 RETURNING 1`, [g.id]);
+      await page.goto(BASE + '/ma'); check('Ma: „kész az elemzés, kérhetsz időpontot”, a játékra visz', ((await page.textContent('[data-testid=waiting-asztal]').catch(() => '')) ?? '').includes('kérhetsz időpontot'), (await page.textContent('[data-testid=ma-waiting]').catch(() => '')) ?? '');
+      await page.goto(BASE + '/asztalon/' + pr?.id); await page.waitForSelector('[data-testid=desk-meeting]'); await page.locator('[data-testid=desk-steps] details summary').click(); await page.fill('[data-testid=desk-note]', 'Januárra kérjünk időpontot.');
+      check('Asztal lépései: a megjegyzés mezője gépeléskor nem csukódik be', await page.isVisible('[data-testid=desk-note]') && await page.inputValue('[data-testid=desk-note]') === 'Januárra kérjünk időpontot.');
+      await page.click('[data-testid=desk-meeting]'); await page.waitForSelector('[data-testid=desk-meeting-wait]', { timeout: 15000 }).catch(() => null);
+      check('Asztal lépései: az időpont-egyeztető levelet a Claude írja, semmi nem ment ki', await page.isVisible('[data-testid=desk-meeting-wait]') && ((await one(`SELECT text FROM coach_requests WHERE thread_id = $1 AND status = 'var'`, [th.id]))?.text ?? '').includes('Januárra kérjünk') && (await one(`SELECT count(*)::int AS n FROM demo_mailbox WHERE direction = 'out'`)).n === out0);
       await page.goto(BASE + '/jatekok/' + g.id); await page.waitForSelector('[data-testid=game-image] img');
       await page.locator('[data-testid=game-image]').scrollIntoViewIfNeeded(); await page.waitForFunction(() => { const i = document.querySelector('[data-testid=game-image] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).catch(() => null);
       check('Játék adatlapja: adatok idézettel, a kép és az előélet', await page.evaluate(() => (document.querySelector('[data-testid=game-image] img')?.naturalWidth ?? 0) > 0) && ((await page.textContent('[data-testid=game-facts]')) ?? '').includes('98 000+') && await page.isVisible('[data-testid=fact-image]') && await page.isVisible('[data-testid=game-history-item]') && await noOverflow());

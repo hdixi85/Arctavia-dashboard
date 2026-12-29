@@ -41,7 +41,7 @@ export function DecisionCard({ owner, d, title, sub, at, unread, href, media, no
         {sub && <div className="tiny muted ellipsis">{sub}</div>}
         {owner && <div className="tiny"><span className="badge b-info" data-testid="row-owner">Nála vár: {owner}</span> <span className="muted">{TOPIC_LABEL[d.topic]}</span></div>}
       </Link>
-      {media ? <ThreadVideo m={media} /> : noVideo && <NoVideo />}
+      {media ? <ThreadVideo m={media} href={href} label={title} /> : noVideo && <NoVideo />}
       {status && <StatusLine s={status} />}
       <DecisionLines d={d} owner={owner} />
       <div className="row"><Link className="tbtn sub" href={href} data-testid="decision-open">Levél és válasz</Link></div>

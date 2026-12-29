@@ -9,7 +9,9 @@ import { listAnalyses } from '@/lib/market';
 import { evaluationForProject } from '@/lib/evaluation';
 import { psBriefForProject } from '@/lib/publisher-score';
 import Link from 'next/link';
+import { DeskStepsCard } from '@/components/DeskStepsCard';
 import { AdviceCard } from '@/components/GameIntel';
+import { deskSteps } from '@/lib/desk-steps';
 import { gameOfProject, intelFor } from '@/lib/game-intel';
 import { ownLaunchCurve } from '@/lib/launch-curve';
 
@@ -40,11 +42,11 @@ export async function ProjectPage({ id, tab }: { id: string; tab: 'futo' | 'aszt
   }
   // tanács + adatok az Asztalon (Dani 2026-12-29) – levelekből készül, ezért csak Admin / Csapattag
   const gameId = tab === 'asztalon' && mail && canSendMail(user) ? await gameOfProject(id) : null;
-  const intel = gameId ? await intelFor(gameId) : null;
+  const [intel, steps] = gameId ? await Promise.all([intelFor(gameId), deskSteps(gameId)]) : [null, null];
   return (
     <>
       <TopBar title={d.project.name} back={back} />
-      {intel && <div style={{ marginBottom: 12 }}><AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />
+      {intel && <div className="stack" style={{ marginBottom: 12 }}>{steps && <DeskStepsCard s={JSON.parse(JSON.stringify(steps))} admin={user.role === 'admin'} />}<AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />
         <Link className="lnk small" href={`/jatekok/${gameId}#megtudtuk`} data-testid="project-game-intel">Amit eddig megtudtunk a játékról ›</Link></div>}
       <ProjectView key={`${d.project.updated_at}-${d.finance?.version ?? 0}`} data={JSON.parse(JSON.stringify({ ...d, suggestions, analyses, evaluation, ps }))} finance={finance && JSON.parse(JSON.stringify(finance))} />
     </>

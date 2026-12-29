@@ -25,7 +25,9 @@ import { PsBadge, prescreenLabel } from '@/components/PsBadge';
 import { ReleaseTracking } from '@/components/ReleaseTracking';
 import type { ReleaseRow } from '@/lib/release-tracking';
 
+import { DeskStepsCard } from '@/components/DeskStepsCard';
 import { AdviceCard, IntelHistory, IntelImages, mailFile } from '@/components/GameIntel';
+import type { DeskSteps } from '@/lib/desk-steps';
 import type { GameIntelView } from '@/lib/game-intel';
 
 type D = NonNullable<Awaited<ReturnType<typeof gameDetail>>>;
@@ -34,7 +36,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ intel = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { /** csak Admin / Csapattag */ intel?: GameIntelView | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -106,6 +108,7 @@ export function GameView({ intel = null, d, finance, competitors, sales, voice, 
       {release && <ReleaseTracking r={release} admin={admin} />}
       {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
 
+      {steps && intel?.onDesk && <DeskStepsCard s={steps} admin={admin} />}
       {intel && (intel.advice || intel.onDesk) && <AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />}
       <div className="sec" id="megtudtuk">Amit eddig megtudtunk</div>
       {intel && intel.siblings.length > 0 && <div className="tiny" data-testid="game-siblings">Ugyanabban a levelezésben: {intel.siblings.map((s, i) => <span key={s.id}>{i > 0 && ', '}<Link href={`/jatekok/${s.id}`}>{s.name}</Link></span>)}</div>}
