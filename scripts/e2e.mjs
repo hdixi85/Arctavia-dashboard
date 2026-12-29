@@ -8,6 +8,8 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright');
 import { mkdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 
 const BASE = process.env.E2E_BASE ?? 'http://localhost:3000';
 const DB = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/arctavia_desk';
@@ -20,6 +22,23 @@ const results = [];
 // a meeting létrehozásánál megjelenő megerősítést is elfogadjuk
 const check = (name, ok, extra = '') => { results.push({ name, ok, extra }); console.log(`${ok ? '✔' : '✘'} ${name}${extra ? ' – ' + extra : ''}`); };
 
+// ál-videótár (R2 helyett): a szerver R2_TEST_ENDPOINT=http://127.0.0.1:3199 beállítással ide aláír, a böngésző ide tölt fel
+const storeFiles = new Map();
+const r2Server = createServer((req, res) => {
+  const u = new URL(req.url, 'http://x'), k = u.pathname, chunks = [], signed = u.searchParams.has('X-Amz-Signature');
+  res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type'); res.setHeader('access-control-allow-methods', 'PUT');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+  if (!signed) return res.writeHead(403).end();
+  req.on('data', (c) => chunks.push(c)).on('end', () => {
+    if (req.method === 'PUT') { storeFiles.set(k, Buffer.concat(chunks)); return res.writeHead(200).end(); }
+    if (req.method === 'DELETE') { storeFiles.delete(k); return res.writeHead(204).end(); }
+    const f = storeFiles.get(k); if (!f) return res.writeHead(404).end();
+    res.setHeader('etag', `"${createHash('md5').update(f).digest('hex')}"`); res.setHeader('content-type', 'video/webm'); res.setHeader('accept-ranges', 'bytes');
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+    if (m) { const a = Number(m[1]), b = Math.min(m[2] ? Number(m[2]) : f.length - 1, f.length - 1); res.writeHead(206, { 'content-range': `bytes ${a}-${b}/${f.length}`, 'content-length': b - a + 1 }); return res.end(f.subarray(a, b + 1)); }
+    res.writeHead(200, { 'content-length': f.length }); res.end(req.method === 'HEAD' ? undefined : f);
+  });
+}).listen(3199, '127.0.0.1');
 const browser = await chromium.launch();
 // Beállítások: az összecsukott szakaszokat a próba betöltés után kinyitja (az alapállapotot külön ellenőrizzük: „menü 2. lépés”)
 const openSecs = (p) => p.evaluate(() => { if (location.pathname === '/beallitasok') document.querySelectorAll('details.set-sec:not([open])').forEach((d) => { d.open = true; }); }).catch(() => null);
@@ -1428,7 +1447,7 @@ try {
     // Videók (V1.8 13., Dani 2026-12-23): ötlet kérése → Claude → „Felvesszük” → új videó pontozása kiposztolás előtt → régi videó + tanulás
     await page.click('[data-testid=mk-view-videok]');
     await page.waitForSelector('[data-testid=mk-videos]');
-    check('Videók: üresen kiírja, mi kell a tanuláshoz, és hogy az app nem vág, nem tesz ki semmit', (await tx('[data-testid=mv-no-old]')).includes('legalább 5 videót') && (await tx('[data-testid=mk-videos]')).includes('nem vág videót és nem tesz ki semmit'));
+    check('Videók: üresen kiírja, mi kell a tanuláshoz, és hogy az app csak jóváhagyott videót tesz ki', (await tx('[data-testid=mv-no-old]')).includes('legalább 5 videót') && (await tx('[data-testid=mk-videos]')).includes('csak azt teszi ki, amit az admin jóváhagyott'));
     await page.click('[data-testid=mv-idea-ask]');
     await wait('[data-testid=mv-idea][data-status=claude_irja]');
     await page.click('[data-testid=mv-new-form] > summary');
@@ -1462,10 +1481,16 @@ try {
     await page.click('[data-testid=mv-idea-record]');
     await wait('[data-testid=mv-idea][data-status=felvesszuk]');
     await page.click('[data-testid=mv-fixed]');
-    await page.waitForSelector('[data-testid=mv-new-form][open]');
-    await page.fill('[data-testid=mv-new-file]', 'https://www.dropbox.com/scl/fi/abc124/ajto2.mp4?rlkey=kulcs&dl=0');
-    await page.click('[data-testid=mv-new-save]');
+    // javított változat feltöltése a videótárba (Dani 2026-12-29): rossz fájl hibája a fájlnál, jó fájl átnézésre kerül
+    await page.waitForSelector('[data-testid=mv-up][open] [data-testid=vu-file]');
+    await page.setInputFiles('[data-testid=vu-file]', { name: 'ajto2.txt', mimeType: 'text/plain', buffer: Buffer.from('nem videó') });
+    check('Videó feltöltése: rossz fájltípus hibája a fájlnál', (await tx('[data-testid=vu-error]')).includes('MP4, MOV vagy WebM'));
+    const clip = process.env.E2E_VIDEO ? readFileSync(process.env.E2E_VIDEO) : Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(4000, 7)]);
+    await page.setInputFiles('[data-testid=vu-file]', { name: 'ajto2.webm', mimeType: 'video/webm', buffer: clip });
+    await page.click('[data-testid=vu-start]');
     await wait('[data-testid=mv-video][data-status=claude_nezi]');
+    check('Videó feltöltése: a fájl a videótárba ment, a szerver ellenőrizte', [...storeFiles.values()].some((f) => f.equals(clip)) && (await one(`SELECT status FROM media_files`))?.status === 'kesz' && (await tx('[data-testid=vu-msg]')).includes('1 videó feltöltve'), await tx('[data-testid=vu-msg]'));
+    check('Videó lejátszása: aláírt címről, belépve', (await page.request.get(BASE + (await page.getAttribute('[data-testid=mv-player]', 'src')))).ok());
     const v2 = await one(`SELECT id, prev_id FROM marketing_videos WHERE status = 'claude_nezi'`);
     check('Videók: „Kész a javított változat” → az előzőhöz kötve, a régi helyén csak az új látszik', v2?.prev_id === vGet.videos[0].id && (await page.locator('[data-testid=mv-video]').count()) === 1, JSON.stringify(v2));
     await vSend({ videos: [review(v2.id, { scores: pts(), fixes: [], changes: 'Kikerült az üres rész.' })] });
@@ -1491,6 +1516,59 @@ try {
     check('Tanulás: 6 videóból középérték, az akció-kezdés összehasonlítva, „együttjárás, nem bizonyíték”', /középső videó 6\s?900 nézést/.test(await tx('[data-testid=mv-learning]')) && (await tx('[data-testid=mv-learning]')).includes('akció az első 2 mp-ben – 12') && (await tx('[data-testid=mv-learning]')).includes('nem bizonyíték'), await tx('[data-testid=mv-learning]'));
     check('Videók: mobilon nincs vízszintes túlcsordulás (tanulás)', await noOverflow());
     await page.locator('[data-testid=mv-learning]').screenshot({ path: `${SHOTS}/p34-videok-tanulas.png` });
+    // jóváhagyás → kitétel → eredmény (Dani 2026-12-29)
+    const V2 = page.locator('[data-testid=mv-video][data-kind=uj]').first();
+    check('Videó: jóváhagyás előtt nincs „Kiteszem” gomb', (await V2.locator('[data-testid=vp-open]').count()) === 0);
+    await page.goto(BASE + '/ma'); await openRest();
+    check('Ma: a jóváhagyásra váró videó a „Még rád vár” részben', ((await page.textContent('body')) ?? '').includes('videó vár a jóváhagyásodra'));
+    await page.goto(BASE + `/marketing/${grId}?n=videok`);
+    await V2.locator('[data-testid=vd-yes]').click();
+    check('Videó: jogi pipa nélkül nem hagyható jóvá', await V2.locator('[data-testid=vd-save]').isDisabled());
+    await V2.locator('[data-testid=vd-rights]').click();
+    await V2.locator('[data-testid=vd-save]').click();
+    await V2.locator('[data-testid=vp-open]').waitFor({ timeout: 10000 });
+    await shot('153-video-jovahagyva');
+    await V2.locator('[data-testid=vp-open]').click();
+    await V2.locator('[data-testid=vp-channel]').selectOption('youtube');
+    check('Kitétel: YouTube-kapcsolat nélkül kiírja, és nem enged tovább', (await V2.locator('[data-testid=vp-no-yt]').isVisible()) && (await V2.locator('[data-testid=vp-save]').isDisabled()));
+    await shot('153-video-kitetel');
+    await V2.locator('[data-testid=vp-channel]').selectOption('reddit');
+    await V2.locator('[data-testid=vp-title]').fill('We are the developers');
+    await V2.locator('[data-testid=vp-body]').fill('Over 90 weapons.');
+    await V2.locator('[data-testid=vp-save]').click();
+    await V2.locator('[data-testid=vp-msg]:has-text("90")').waitFor({ timeout: 10000 }).catch(() => null);
+    check('Kitétel: forrás nélküli szám nem mehet ki, a hiba a gombnál', (await one(`SELECT count(*)::int AS n FROM video_publications`)).n === 0 && (await V2.locator('[data-testid=vp-msg]').textContent().catch(() => '')).includes('90'));
+    await V2.locator('[data-testid=vp-body]').fill('When your squad goes the wrong way.');
+    await V2.locator('[data-testid=vp-save]').click();
+    await V2.locator('[data-testid=vp][data-status=varakozik]').waitFor({ timeout: 10000 });
+    const vCode = (await one(`SELECT code, link FROM video_publications`));
+    check('Kitétel más helyre: másolható szöveg a poszt egyedi linkjével', (await V2.locator('[data-testid=vp-copy]').inputValue()).includes('wrong way') && (!vCode.link || vCode.link.includes(vCode.code)), JSON.stringify(vCode));
+    await V2.locator('[data-testid=vp-url]').fill('https://www.reddit.com/r/oculus/comments/abc123/we_are_the_developers/');
+    await V2.locator('[data-testid=vp-posted]').click();
+    await V2.locator('[data-testid=vp][data-status=kesz]').waitFor({ timeout: 10000 });
+    const vPost = await one(`SELECT p.id, p.platform FROM video_publications v JOIN content_posts p ON p.id = v.post_id`);
+    check('Kitétel: a linkkel rögzítve a Tartalmakba került', vPost?.platform === 'reddit', JSON.stringify(vPost));
+    await db.query(`INSERT INTO content_metrics (post_id, source, views, likes, comments, measured_on) VALUES ($1, 'kezi', 5400, 310, 42, current_date)`, [vPost.id]);
+    await page.click('[data-testid=vl] > summary');
+    await page.setInputFiles('[data-testid=vl-steam]', { name: 'utm.csv', mimeType: 'text/csv', buffer: Buffer.from('alma,korte\n1,2') });
+    await wait('[data-testid=vl-msg]:has-text("alma")');
+    await page.setInputFiles('[data-testid=vl-steam]', { name: 'utm.csv', mimeType: 'text/csv', buffer: Buffer.from(`UTM Source,UTM Content,Total Visits,Wishlists,Purchases\nreddit,${vCode.code},120,14,3`) });
+    await wait('[data-testid=vl-msg]:has-text("1 videó")');
+    await page.reload(); await page.waitForSelector('[data-testid=vp-links]');
+    check('Eredmény: nézés, kívánságlista és vásárlás a videónál', /5\s?400 nézés|5400/.test(await tx('[data-testid=vp-result]')) && (await tx('[data-testid=vp-links]')).includes('14 kívánságlista'), `${await tx('[data-testid=vp-result]')} | ${await tx('[data-testid=vp-links]')}`);
+    await page.click('[data-testid=vm-terv]'); await wait('[data-testid=vm-msg]:has-text("Mentve")').catch(() => null); await page.waitForTimeout(400);
+    check('Kitétel módja játékonként mentve', (await one(`SELECT video_mode FROM marketing_profiles WHERE game_id = $1`, [grId])).video_mode === 'terv');
+    check('Videók: mobilon nincs vízszintes túlcsordulás (kitétel, eredmény)', await noOverflow());
+    await shot('153-video-eredmeny');
+    await page.goto(BASE + '/beallitasok?f=marketing#videotar'); await page.waitForSelector('[data-testid=vs-check]');
+    await page.click('[data-testid=vs-check]'); await wait('[data-testid=vs-msg]:has-text("Működik")');
+    check('Beállítások: videótár-kapcsolat ellenőrzése, CORS-szöveg a saját címmel, YouTube nincs bekötve', (await page.inputValue('[data-testid=vs-cors]')).includes(BASE) && (await tx('[data-testid=vs-yt]')).includes('Még nincs összekapcsolva') && await noOverflow());
+    await page.locator('[data-testid=vs]').screenshot({ path: `${SHOTS}/153-videotar-beallitas.png` });
+    const vAnon = await (await browser.newContext()).newPage();
+    check('Videótár: belépés nélkül zárt', (await vAnon.request.get(BASE + '/api/media/' + (await one(`SELECT id FROM media_files`)).id, { maxRedirects: 0 })).status() === 401 && (await vAnon.request.post(BASE + '/api/marketing/links?source=steam', { data: 'x' })).status() === 401);
+    await vAnon.context().close();
+    await db.query(`DELETE FROM link_results`); await db.query(`DELETE FROM video_publications`); await db.query(`DELETE FROM marketing_assets WHERE video_id IS NOT NULL`); await db.query(`DELETE FROM media_files`); await db.query(`DELETE FROM content_posts WHERE id = $1`, [vPost.id]);
+    await page.goto(BASE + `/marketing/${grId}?n=videok`);
     await db.query(`DELETE FROM marketing_videos WHERE game_id = $1`, [grId]);
     await db.query(`DELETE FROM marketing_video_ideas WHERE game_id = $1`, [grId]);
     await db.query(`DELETE FROM content_posts WHERE title LIKE 'Régi klip %'`);
@@ -3400,8 +3478,8 @@ try {
     await page.goto(BASE + '/beallitasok#veszleallitas');
     await page.waitForSelector('[data-testid=stops]');
     check('vészleállítás: a kapcsolók látszanak, alapból minden fut', (await page.locator('[data-testid=stops] [data-on="1"]').count()) === 0
-      && (await page.locator('[data-testid^=stop-][data-on]').count()) === 4
-      && ((await page.textContent('[data-testid=stop-publish]')) ?? '').includes('nem publikál automatikusan'));
+      && (await page.locator('[data-testid^=stop-][data-on]').count()) === 5
+      && ((await page.textContent('[data-testid=stop-publish]')) ?? '').includes('Videók kitétele'));
     check('háttérfolyamatok állapota látszik', await page.isVisible('[data-testid=worker-health]'));
     await page.click('[data-testid=stop-email-switch]');   // UI 8. szakasz: egységes kapcsoló (FUT → LEÁLLÍTVA)
     await page.waitForSelector('[data-testid=stop-email][data-on="1"]');
@@ -5097,7 +5175,7 @@ try {
   check('a teszt végigfutott', false, e.message);
   await shot('hiba');
 } finally {
-  await browser.close();
+  r2Server.close(); r2Server.closeAllConnections?.(); await browser.close();
   await db.end();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} ellenőrzés sikeres.`);

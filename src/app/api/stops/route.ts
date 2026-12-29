@@ -3,7 +3,7 @@ import { route, body } from '@/lib/http';
 import { setStop, stopsView } from '@/lib/stops';
 import { ConflictError } from '@/lib/errors';
 
-const Body = z.object({ key: z.enum(['email', 'spend', 'workers', 'slack']), on: z.boolean(), reason: z.string().max(300).optional() });
+const Body = z.object({ key: z.enum(['email', 'spend', 'workers', 'publish', 'slack']), on: z.boolean(), reason: z.string().max(300).optional() });
 
 /** 20. Vészleállítás. GET: állapot. POST: be (Admin, Csapattag) / ki (csak admin). */
 export const GET = route(async () => Response.json(await stopsView()));

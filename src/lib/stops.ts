@@ -5,25 +5,25 @@ import { ConflictError } from './errors';
 /**
  * 20. Vészleállítás – globálisan és modulonként (V1.8 20.):
  *   STOP email send / STOP spend / STOP workers / STOP Slack (a Slack-STOP a meglévő Slack-beállítás, `slack.paused`).
- *   STOP publish: az app nem publikál automatikusan – nincs mit leállítani (a felület ezt írja ki).
+ *   STOP publish: a videók kitétele a saját YouTube-csatornára (Dani 2026-12-29); a folyamatban lévő feltöltés is megáll a következő darabnál.
  * Bekapcsolni Admin és Csapattag tudja (vészfék – bárki meghúzhatja, akinek küldési joga van); feloldani CSAK admin.
  * Az olvasás (Gmail-levelek beolvasása) STOP workers alatt is fut: „az olvasási/adatgyűjtési modulok külön tovább működhetnek”.
  * Hiba esetén zárva marad (fail closed): ha a STOP-állapot nem olvasható, a levélküldés tiltott.
  */
-export const STOP_KEYS = ['email', 'spend', 'workers'] as const;
+export const STOP_KEYS = ['email', 'spend', 'workers', 'publish'] as const;
 export type StopKey = (typeof STOP_KEYS)[number];
 export type StopEntry = { on: boolean; by: string | null; byName?: string | null; at: string | null; reason: string | null };
 export type Stops = Record<StopKey, StopEntry>;
 
-export const STOP_LABEL: Record<StopKey | 'slack' | 'publish', string> = {
+export const STOP_LABEL: Record<StopKey | 'slack', string> = {
   email: 'Levélküldés', spend: 'Költés (fizetős AI- és API-hívás)', workers: 'Háttérfolyamatok', slack: 'Slack-üzenetek', publish: 'Publikálás',
 };
-export const STOP_EXPLAIN: Record<StopKey | 'slack' | 'publish', string> = {
+export const STOP_EXPLAIN: Record<StopKey | 'slack', string> = {
   email: 'Semmilyen levél nem megy ki: válasz, creator-megkeresés, csapat-összefoglaló, továbbítás, meghívó. A jóváhagyásra váró tervezetek megmaradnak.',
   spend: 'Nincs fizetős hívás: az Anthropic API (API módban) és az X (Twitter) posztszám-lekérés szünetel. Az ingyenes adatgyűjtés fut.',
   workers: 'A háttérfeladatok szünetelnek (feldolgozás, emlékeztető, megkeresés-sor, adatletöltés, Slack-sor). A Gmail-levelek beolvasása tovább fut.',
   slack: 'Semmilyen Slack-üzenet nem megy ki; a sor megmarad.',
-  publish: 'Az app nem publikál automatikusan sehová – nincs mit leállítani.',
+  publish: 'Egyetlen videó sem megy ki a YouTube-ra; a félbehagyott feltöltés feloldás után folytatódik. A már kint lévő videókat nem veszi le.',
 };
 
 const OFF: StopEntry = { on: false, by: null, at: null, reason: null };
@@ -52,9 +52,10 @@ export async function stopsView(): Promise<Stops & { slack: { on: boolean } }> {
 
 export async function isStopped(k: StopKey): Promise<boolean> {
   try { return (await getStops())[k].on; }
-  catch { return k === 'email'; }            // fail closed a külső írásra
+  catch { return k === 'email' || k === 'publish'; }            // fail closed a külső írásra
 }
 export const emailStopped = () => isStopped('email');
+export const publishStopped = () => isStopped('publish');
 export const spendStopped = () => isStopped('spend');
 export const workersStopped = () => isStopped('workers');
 

@@ -8,6 +8,9 @@ import { badId } from '@/lib/http';
 import { budgetView } from '@/lib/marketing-budget';
 import { canApprove, gameMarketing } from '@/lib/marketing-plan';
 import { gameVideos } from '@/lib/marketing-video';
+import { r2Ready } from '@/lib/r2';
+import { gamePublications } from '@/lib/video-results';
+import { ytView } from '@/lib/youtube-account';
 import { isAdmin } from '@/lib/permissions';
 import { assignees } from '@/lib/tasks';
 
@@ -28,6 +31,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const approver = canApprove(u, m.profile.owner_id);
   const [people, budget] = view === 'profil' ? await Promise.all([assignees(), budgetView(id)]) : [[], null];
   const videos = view === 'videok' ? JSON.parse(JSON.stringify(await gameVideos(id))) as Awaited<ReturnType<typeof gameVideos>> : null;
+  const [pubs, yt] = view === 'videok' ? await Promise.all([gamePublications(id, isAdmin(u)), ytView()]) : [[], null];
   return (
     <>
       <TopBar title={m.profile.game_name} back="/marketing" />
@@ -36,7 +40,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           {(Object.keys(VIEWS) as View[]).map((v) => <Link key={v} href={`/marketing/${id}?n=${v}`} className={`chip2${v === view ? ' on' : ''}`} data-testid={`mk-view-${v}`}>{VIEWS[v]}</Link>)}
         </div>
         {view === 'csomag' && <MarketingPackages m={data} approver={approver} />}
-        {videos && <MarketingVideos gameId={id} d={videos} channels={data.profile.channels} assets={data.assets.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, title: a.title, url: a.url }))} admin={isAdmin(u)} />}
+        {videos && <MarketingVideos gameId={id} d={videos} channels={data.profile.channels} assets={data.assets.filter((a) => a.kind === 'video').map((a) => ({ id: a.id, title: a.title, url: a.url }))} admin={isAdmin(u)}
+          pubs={JSON.parse(JSON.stringify(pubs)) as typeof pubs} youtube={yt && !yt.broken ? yt.title : null} store={r2Ready()} mode={data.profile.video_mode} hour={data.profile.video_hour} />}
         {view === 'naptar' && <MarketingCalendar gameId={id} events={data.events} approver={approver} />}
         {view === 'anyagok' && <MarketingAssets gameId={id} assets={data.assets} />}
         {view === 'profil' && <MarketingProfile key={`${data.profile.ai_pending}`} m={data} admin={isAdmin(u)} approver={approver} people={people.map((p) => ({ id: p.id, name: p.name }))}

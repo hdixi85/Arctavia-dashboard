@@ -62,6 +62,11 @@ try {
   await page.fill('[data-testid=meta-note]', 'Próba: szóbeli engedély'); await page.click('[data-testid=meta-auto-toggle]');
   check('engedély-megjegyzéssel bekapcsolható', !!(await until(() => one(`SELECT 1 FROM app_settings WHERE key = 'meta_fin' AND (value->>'auto')::boolean`))));
   await page.waitForFunction(() => /még nincs összekapcsolva/.test(document.querySelector('[data-testid=meta-ext-state]')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => null);
+  // Dani 2026-12-29: „telepítsd a bővítményt”, pedig már fent volt – a gombnál azt írja, ami hiányzik (összekapcsolás), és ott helyben elintézhető
+  await own(); await page.waitForSelector('[data-testid=refresh-pair]', { timeout: 8000 }).catch(() => null);
+  check('fent lévő bővítménynél nem telepítést kér, hanem összekapcsolást', /fent van/.test(await page.textContent('[data-testid=refresh-meta]')) && !/telepít/.test(await page.textContent('[data-testid=refresh-meta]')));
+  await page.click('[data-testid=refresh-pair]'); await until(async () => (await mem()).key?.startsWith('mu_'));
+  check('összekapcsolás a frissítés gombjánál', !!(await one(`SELECT 1 FROM meta_fin_keys WHERE revoked_at IS NULL AND version IS NOT NULL`)) && (await page.locator('[data-testid=refresh-pair]').count()) === 0);
   await page.click('[data-testid=meta-pair]');
   check('összekapcsolás egy gombbal', !!(await until(async () => (await mem()).key?.startsWith('mu_'))) && !!(await one(`SELECT 1 FROM meta_fin_keys WHERE version IS NOT NULL`)));
 

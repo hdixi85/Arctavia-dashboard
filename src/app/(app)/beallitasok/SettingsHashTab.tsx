@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 const HASH_TAB: Record<string, string> = {
   gmail: 'levelezes', kuldesek: 'levelezes', 'rad-var': 'levelezes',
   forrasok: 'projektek', penzugy: 'projektek', 'publisher-score': 'projektek', arfolyam: 'projektek', 'versenytars-jelzesek': 'projektek', ajanlo: 'projektek',
-  marketing: 'marketing',
+  marketing: 'marketing', videotar: 'marketing',
   veszleallitas: 'altalanos', hatter: 'altalanos', 'ai-keret': 'altalanos', hangasszisztens: 'altalanos', 'claude-csatlakozo': 'altalanos', felhasznalok: 'altalanos',
 };
 

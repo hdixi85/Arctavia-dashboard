@@ -1,6 +1,6 @@
 /**
  * Marketing + publikálás (V1.8 12., 12.1; Dani 2026-12-22) – tiszta szabályok, kliensen és szerveren is használható.
- * Az app SEMMIT nem publikál: a heti csomagot ember hagyja jóvá, és a posztot is ember teszi ki.
+ * A heti csomagot ember hagyja jóvá, és a posztot ember teszi ki. Kivétel: admin által jóváhagyott YouTube-videó, ahol bekapcsolták (`video-publish.ts`).
  */
 import { incompleteParts } from './placeholders';
 

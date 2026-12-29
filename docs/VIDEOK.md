@@ -1,6 +1,6 @@
 # Videók: heti ötlet, pontozás kiposztolás előtt, tanulás
 
-**A videót ti készítitek, ti töltitek fel, és ti teszitek ki.** Az app nem vág videót, és nem posztol.
+**A videót ti készítitek és ti töltitek fel.** Az app nem vág videót, és csak azt teszi ki (YouTube-ra), amit az admin jóváhagyott. A feltöltés, a kitétel és az eredmény leírása: `VIDEOTAR-BEALLITAS.md`.
 (Dani döntése, 2026-12-23: először a csapat készíti a videókat, a Claude a régiekből tanul. Próbavágás csak külön kérésre, éles gépi vágás csak külön engedéllyel.)
 
 Hol: Marketing → **Heti csomag** → a játék → **Videók**. Csak Admin és Csapattag látja.
@@ -18,7 +18,7 @@ Csütörtök 7:00-tól az app kér egyet a következő hétre (gombbal hamarabb 
 Kiírja, hogy a saját számaitokra épül-e, vagy még csak általános elvre. Gombok: Felvesszük · Másikat kérek · Nem kell.
 
 ## 3. Pontozás kiposztolás előtt
-„Új videó pontozása” → fájl linkje + platform. A Claude a következő munkanapi futásában megnézi (futásonként legfeljebb 2 videó).
+„Videók feltöltése” (vagy „Új videó pontozása” → fájl linkje) + platform. A Claude a következő munkanapi futásában megnézi (futásonként legfeljebb 2 videó).
 
 | Szempont | Pont |
 |---|---|
@@ -41,5 +41,5 @@ Ez tanács: a posztot így is, úgy is ember hagyja jóvá, az app nem tiltja le
 
 ## Műszaki
 Migráció 115; `src/lib/marketing-video-shared.ts` (szabályok), `src/lib/marketing-video.ts`, `src/lib/marketing-video-data.ts`, `/api/marketing/games/[id]/videos|ideas`,
-`/api/marketing/videos/[id]`, `/api/marketing/ideas/[id]`, `/api/ingest/videos`, pendingben `marketingVideos`, worker `videoTick`. A fájlt az app nem tárolja és nem tölti le.
+`/api/marketing/videos/[id]`, `/api/marketing/ideas/[id]`, `/api/ingest/videos`, pendingben `marketingVideos`, worker `videoTick`. A linkkel megadott fájlt az app nem tárolja; a feltöltött videó a videótárba (R2) kerül.
 Az app ellenőrzi: időkód a videón belül, mérések egyezése, pontkeret, szám / ígéret / tiltott téma forrása, szó szerinti komment-idézet; három hibás átnézés után ember elé kerül.

@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/components/api';
-import { askExt, type ExtInfo } from '@/components/meta-ext';
+import { askExt, type ExtInfo, pairExt } from '@/components/meta-ext';
 import { Toggle } from '@/components/Toggle';
 import type { MetaView } from '@/lib/meta-sales';
 
@@ -28,11 +28,9 @@ export function MetaAuto({ v }: { v: MetaView }) {
     return r;
   };
   const pair = async () => {
-    const r = await post<{ key: string; id: string }>({ action: 'kulcs', label: /Windows/.test(navigator.userAgent) ? 'Windows-gép böngészője' : 'Böngésző' }, 'Összekapcsolva. Következő lépés: egyszer mutasd meg neki a letöltést (4. lépés).');
-    if (!r.ok) return;
-    const e = await askExt('par', { key: r.data.key }, 4000);
-    setExt(e);
-    if (!e?.paired) { await api('/api/own-data/meta', 'POST', { action: 'kulcs_vissza', id: r.data.id }); router.refresh(); setMsg({ ok: false, text: 'A bővítmény nem vette át a kapcsolatot. Töltsd újra ezt az oldalt, és próbáld újra.' }); }
+    setBusy(true); setMsg(null);
+    const r = await pairExt();
+    setBusy(false); setExt(r.ext); setMsg(r); router.refresh();
   };
   const unknown = v.apps.filter((a) => !a.name);
   return (
