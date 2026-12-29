@@ -9,6 +9,7 @@ import { closeTriedTasks } from '../src/lib/task-test';
 import { reopenMissedOnce } from '../src/lib/missed-inbound';
 import { promoteSuggestions } from '../src/lib/divisions';
 import { eveningReportTick } from '../src/lib/evening-report';
+import { uxTick } from '../src/lib/ux';
 import { weeklyReportTick } from '../src/lib/weekly-report';
 import { marketingTick, pilotTick, studioTick } from '../src/lib/marketing-plan';
 import { rivalTick, videoTick } from '../src/lib/marketing-video';
@@ -293,6 +294,11 @@ async function reminders() {
     const ct = await closeTriedTasks();
     if (ct) console.log(new Date().toISOString(), 'kiadott teszttel lezárt feladat:', ct);
   } catch (e) { jobError('feladat-javaslat hiba', e); }
+  try {
+    // használhatóság (Dani 2026-12-29): 90 napos törlés, hétfőn a múlt hét legrosszabb elakadásai
+    const x = await uxTick();
+    if (x.deleted || x.found !== null) console.log(new Date().toISOString(), 'használhatóság:', JSON.stringify(x));
+  } catch (e) { jobError('használhatósági lista hiba', e); }
   try {
     const e = await eveningReportTick();
     if (e.sent) console.log(new Date().toISOString(), 'esti jelentés:', e.headline);

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import type { Area, Role } from '@/lib/permissions';
 import { ArctaviaLogo, Icon } from './Icon';
 import { groupsFor } from './nav';
+import { UxMiss } from './UxMiss';
 
 const OPEN_EVENT = 'arctavia:app-menu';
 
@@ -66,6 +67,7 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
           <Link href="/beallitasok" aria-current={isOn('/beallitasok') ? 'page' : undefined} onClick={() => setOpen(false)}>
             <span><Icon name="settings" size={18} /> Beállítások</span><Icon name="next" size={15} stroke={2} />
           </Link>
+          <UxMiss row onDone={() => setOpen(false)} />
         </section>
       </nav>
     </div>

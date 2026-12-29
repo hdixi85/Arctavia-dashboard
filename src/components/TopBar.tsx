@@ -4,6 +4,7 @@ import { TabsIntoView } from './TabsIntoView';
 import { Bell } from './Bell';
 import { AutoBack, BackButton } from './BackButton';
 import { Icon } from './Icon';
+import { UxMiss } from './UxMiss';
 import { MenuButton } from './AppMenu';
 
 type Tab = { href: string; label: string; active: boolean; testid?: string };
@@ -26,8 +27,9 @@ function SubTabs({ tabs }: { tabs: Tab[] }) {
 function HeaderIcons() {
   return (
     <>
+      <UxMiss />
       <Bell />
-      <Link className="iconbtn" href="/beallitasok" aria-label="Beállítások"><Icon name="settings" /></Link>
+      <Link className="iconbtn hset" href="/beallitasok" aria-label="Beállítások"><Icon name="settings" /></Link>
     </>
   );
 }

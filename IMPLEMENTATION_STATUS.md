@@ -1744,7 +1744,7 @@ A 131–135. együtt, a main (PR #155) beolvasztása után: vitest 1453/1453, e2
 - **Videó** a „Tesztelésre javasolt” kártyákon: ugyanaz, mint a tesztelőnél (`testerGames`); ha nincs, kiírja.
 - Nem változott: a tesztelő saját listája, kiosztás, kulcsok. Migráció nincs. Teszt: `tests/qa-filter.test.ts`, e2e.
 
-## 137. Használhatósági átnézés – nyolc javítás (UX szál) – munkaágon, még nem élesítve (2026-12-28)
+## 137. Használhatósági átnézés – nyolc javítás (UX szál) – élesben, PR #161 (2026-12-28)
 - Előzmény: átfogó iPhone-nézetes átnézés (14 találat); Dani az 1–7. és a 14. pontra: „Igen, csináld meg a javításokat”. Migráció nincs.
 - **Teszt-űrlap magától ment** (`src/lib/qa-draft-util.ts`, `AssignmentDetail.tsx`): gépelés után kb. 1 mp-cel, és az oldal elhagyásakor is; „Mentve 18:42”. Csak az átírt mezők mennek, saját időponttal (`saveDraftFields`, `_at` a piszkozatban), így a közben Slackben vagy másik eszközön adott válasz nem íródik felül. Kapcsolat nélkül kiírja, a szöveg a telefonon marad, magától újrapróbálja, és bezárás előtt rákérdez. A régi félkész piszkozatok megmaradnak. Beküldeni továbbra is csak a tesztelő tud. A böngésző „vissza” gombja után sem írja felül régi szöveg az újat. A „Piszkozat mentése” gomb megszűnt. A „ténylegesen játszottam” jelölés újratöltés után továbbra sem jön vissza.
 - **Tesztelés lista:** a játék neve külön sorban. **Hibaoldal:** magyar, „Vissza a kezdőoldalra” gombbal (`NotFoundCard.tsx`).
@@ -1915,7 +1915,17 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - Kész vagy lezárt teszt oldalán és a Ma kész-teszt kártyáján: ugyanaz a tesztelő és build előre kitöltve, mindkettő cserélhető, üzenet a tesztelőnek; a régi eredmény megmarad, a fejlesztőnek levél nem megy (`src/lib/qa-again.ts`, `TestAgain.tsx`, `POST /api/qa/[id]` `again`).
 - Ha a tesztelő nem tudná elindítani (nincs build / kulcs, nincs eszköz), a gomb előbb kérdez. Chatből: `POST /api/ingest/qa-assign`, `again: true` (csak Dani kifejezett utasítására). Migráció nincs. Teszt: `tests/qa-again.test.ts`, e2e.
 
-## 153. Videótár, jóváhagyás, kitétel YouTube-ra, eredmény (Dani 2026-12-29: „Igen, építsd meg a videós tervet, az R2 jó”) – munkaágon
+## 153. Használhatósági mérés (UX szál, Dani 2026-12-29) – munkaágon
+- Dani (a hibajavító szálon át): „kellene az app moge egy analitika (UX) hogy nezze hogy melyik gomb utan mit nyomtunk …”, a tervre: „Igen, add át a UX szálnak”. Élesítés csak Dani külön engedélyével. Leírás: `docs/HASZNALHATOSAG.md`.
+- **Rögzítés** (`src/lib/ux-recorder.ts` → `POST /api/ux`, migráció 145): alapból KI, admin kapcsolja. Kötegelve megy (20 mp / 40 lépés / oldal elhagyása). Csak a program saját szavai mehetnek át (`src/lib/ux-shared.ts`: oldalminta, gombazonosító, művelet-szólista), és a szerver újra szűr. A felhasználó azonosítója nem kerül a táblába, csak a szerepe.
+- **Elemzés** (`src/lib/ux-analysis.ts`): elakadás-jelek (ismételt gomb, oda-vissza, nem reagáló elem, letiltott gomb, hiba, félbehagyás, „Nem ezt akartam”) és célok (levél, teszt, továbbvitel, elutasítás, visszavonás). A „Mégse” / „Vissza” meggondolás, nem elakadás.
+- **Heti lista** (`uxTick`, worker): hétfő reggel legfeljebb 5 elakadás; a Claude javaslata a `/api/ingest/ux` végponton (pending `uxFindings`); döntés: `/beallitasok/hasznalat`, csak admin. 90 nap után a lépések és a listák is törlődnek.
+- **Gombnevek:** a build végén a `scripts/ux-labels.ts` gyűjti ki a forráskódból (`.next/ux-labels.json`, nincs a repóban).
+- Új oldalnál / mappánál a `SEGMENTS` listát bővítsd (a teszt szól); ha egy cél gombjának `data-testid`-je változik, a `GOALS`-t is.
+- Bekapcsolt rögzítésnél az aloldalak fejlécében a Beállítások ikon helyén a „Nem ezt akartam” áll (négy ikon levágná a címet); a Beállítások az „A” menüből nyílik.
+- Teszt: `tests/ux-analytics.test.ts`, e2e „használhatóság”. Valódi iPhone-on nem kipróbálva.
+
+## 154. Videótár, jóváhagyás, kitétel YouTube-ra, eredmény (Dani 2026-12-29: „Igen, építsd meg a videós tervet, az R2 jó”) – munkaágon
 
 Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 - **Feltöltés** a böngészőből közvetlenül a tárhelyre (Cloudflare R2, EU; `src/lib/r2.ts`, `video-store.ts`), telefonról is, egyszerre több, videónként max. 400 MB; a szerver a fájl elejéből ellenőrzi, hogy videó-e. Kitétel után 90 nappal törlődik.
