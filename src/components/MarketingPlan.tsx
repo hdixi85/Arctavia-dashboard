@@ -13,7 +13,7 @@ import { METRIC_LABEL } from '@/lib/content/shared';
 import { VERDICTS } from '@/lib/marketing-video-shared';
 import { budapestParts, fromBudapest } from '@/lib/tz';
 
-/** Heti marketingcsomag (V1.8 12., 12.1). Az app SEMMIT nem publikál: jóváhagyás után ember másolja ki és teszi ki a posztot. */
+/** Heti marketingcsomag (V1.8 12., 12.1). Jóváhagyás után ember másolja ki és teszi ki a posztot; kivétel a YouTube-videó, ha az admin a játéknál bekapcsolta (Videók fül). */
 const TZ = 'Europe/Budapest';
 const when = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
 const dayText = (s: string) => new Intl.DateTimeFormat('hu-HU', { timeZone: TZ, year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(`${s}T12:00:00Z`));
@@ -117,17 +117,18 @@ function Item({ i, m, over }: { i: ItemView; m: GameMarketing; over: boolean }) 
     try { await navigator.clipboard.writeText(text); setMsg({ t: 'ok', m: `${what} a vágólapon.` }); }
     catch { setMsg({ t: 'warn', m: 'A másolás nem sikerült – jelöld ki kézzel.' }); }
   };
-  const due = i.status === 'jovahagyva' && new Date(i.scheduled_at).getTime() <= Date.now();
+  const due = !i.auto && i.status === 'jovahagyva' && new Date(i.scheduled_at).getTime() <= Date.now();
   const live = i.status !== 'kiteve' && !over;
-  const postable = i.status === 'jovahagyva' || (i.status === 'elmaradt' && !!i.approval_id);
+  const postable = (i.status === 'jovahagyva' && !i.auto) || (i.status === 'elmaradt' && !!i.approval_id);
   return (
     <div className="card stack" style={{ gap: 8, opacity: i.status === 'kizarva' ? 0.6 : 1 }} data-testid="mk-item" data-status={i.status} data-channel={i.channel}>
       <div className="row"><b>{CHANNEL_LABEL[i.channel]}{i.place ? ` · ${i.place}` : ''}</b><span className="small muted" suppressHydrationWarning>{when(i.scheduled_at)}</span><span className="spacer" />
-        <span className={`badge ${due ? 'b-bad' : BADGE[i.status]}`} data-testid="mk-item-status" suppressHydrationWarning>{due ? 'Ki kell tenni' : ITEM_STATUS_LABEL[i.status]}</span></div>
+        <span className={`badge ${due ? 'b-bad' : BADGE[i.status]}`} data-testid="mk-item-status" suppressHydrationWarning>{due ? 'Ki kell tenni' : i.auto ? 'Magától kimegy' : ITEM_STATUS_LABEL[i.status]}</span></div>
       {i.summary && <div className="small" data-testid="mk-item-summary">{i.summary}</div>}
       {i.problems.length > 0 && <div className="alert bad small" data-testid="mk-item-problems">{i.status === 'jovahagyva' ? 'Ne tedd ki, amíg ezt nem rendezitek: ' : 'Így nem mehet: '}{i.problems.map((p) => p.text).join('; ')}.</div>}
       {i.video && <ThreadVideo m={{ name: i.asset?.title ?? i.title, image: null, videos: [i.video], mainStore: null }} />}
-      {i.asset && !i.video && <a href={i.asset.url} target="_blank" rel="noopener noreferrer" className="small" data-testid="mk-item-asset">{i.asset.kind === 'video' ? '🎬' : '🖼️'} {i.asset.title} ↗</a>}
+      {i.asset?.url.startsWith('/api/media/') && <OwnVideo src={i.asset.url} />}
+      {i.asset && !i.video && !i.asset.url.startsWith('/api/media/') && <a href={i.asset.url} target="_blank" rel="noopener noreferrer" className="small" data-testid="mk-item-asset">{i.asset.kind === 'video' ? '🎬' : '🖼️'} {i.asset.title} ↗</a>}
       {i.review && i.status !== 'kiteve' && <Link href={`/marketing/${m.profile.game_id}?n=videok`} className={`small ${i.review.verdict === 'mehet' ? 'b-ok' : 'b-warn'}`} data-testid="mk-item-review">🎬 {i.review.verdict ? `${VERDICTS[i.review.verdict]} – ${i.review.score} pont` : i.review.status === 'hiba' ? 'A videót nem sikerült megnézni' : 'A Claude még nézi a videót'} ›</Link>}
       {!i.asset && i.asset_brief && <div className="small" data-testid="mk-item-brief"><b>Ilyen anyag kellene:</b> {i.asset_brief}</div>}
       {mode !== 'edit' && (
@@ -179,13 +180,16 @@ function Item({ i, m, over }: { i: ItemView; m: GameMarketing; over: boolean }) 
   );
 }
 
+/** A videótárból: rövid életű, aláírt címről játssza le. */
+const OwnVideo = ({ src }: { src: string }) => <video controls playsInline preload="metadata" src={src} style={{ width: '100%', maxHeight: 420, borderRadius: 12, background: '#000' }} data-testid="mk-own-video" />;
+
 function Package({ p, m, approver }: { p: PackageView; m: GameMarketing; approver: boolean }) {
   const { busy, msg, act } = useAct();
   const [no, setNo] = useState(false), [reason, setReason] = useState(''), [adding, setAdding] = useState(false);
   const open = p.items.filter((i) => i.status === 'tervezet'), bad = open.filter((i) => i.problems.length), good = open.length - bad.length;
   const empty: Form = { channel: m.profile.channels[0] ?? 'youtube', place: '', language: m.profile.languages[0] ?? 'en', at: `${p.week_start}T18:00`, hook: '', title: '', body: '', cta: '', hashtags: '', link: '', assetId: '', assetBrief: '', summary: '' };
   const [f, setF] = useState<Form>(empty);
-  const approve = (skip: boolean) => act(`/api/marketing/packages/${p.id}`, 'POST', { action: 'approve', versions: Object.fromEntries(open.map((i) => [i.id, i.version])), skipProblems: skip }, 'Jóváhagyva. Az időpontban szólunk, hogy ki kell tenni.');
+  const approve = (skip: boolean) => act(`/api/marketing/packages/${p.id}`, 'POST', { action: 'approve', versions: Object.fromEntries(open.map((i) => [i.id, i.version])), skipProblems: skip }, open.some((i) => i.auto) ? 'Jóváhagyva. Ami „Magától kimegy”, azt az app kiteszi az időpontban; a többinél szólunk.' : 'Jóváhagyva. Az időpontban szólunk, hogy ki kell tenni.');
   const reject = async (again: boolean) => { if (await act(`/api/marketing/packages/${p.id}`, 'POST', { action: 'reject', reason, again }, again ? 'Elutasítva – a Claude új csomagot ír.' : 'Elutasítva.')) setNo(false); };
   const delta = p.status === 'jovahagyva';
   return (
@@ -299,7 +303,7 @@ export function MarketingAssets({ gameId, assets }: { gameId: string; assets: Ga
       {assets.map((a) => (
         <div key={a.id} className="card stack" style={{ gap: 6 }} data-testid="mk-asset">
           <div className="row"><b>{a.title}</b><span className="spacer" /><span className="badge">{a.kind === 'video' ? 'Videó' : 'Kép'}</span></div>
-          {a.video ? <ThreadVideo m={{ name: a.title, image: null, videos: [a.video], mainStore: null }} /> : <a className="small" href={a.url} target="_blank" rel="noopener noreferrer">Megnyitás ↗</a>}
+          {a.video ? <ThreadVideo m={{ name: a.title, image: null, videos: [a.video], mainStore: null }} /> : a.open.startsWith('/api/media/') ? <OwnVideo src={a.open} /> : <a className="small" href={a.open} target="_blank" rel="noopener noreferrer">Megnyitás ↗</a>}
           {a.note && <div className="tiny muted">{a.note}</div>}
           <Toggle on={a.rights_ok} busy={busy} onChange={(v) => act(url, 'PUT', { id: a.id, rightsOk: v }, v ? 'Felhasználható.' : 'Nem használható – a vele tervezett posztok megállnak.')} label="Felhasználhatjuk" note="Miénk, vagy van rá engedélyünk (a zenére is)." testid="mk-asset-rights" />
           <div><button className="btn ghost small" disabled={busy} onClick={() => confirm(`Leveszed a listáról: ${a.title}? A vele tervezett posztok megállnak.`) && act(url, 'PUT', { id: a.id, archive: true }, 'Levéve.')}>Levétel a listáról</button></div>

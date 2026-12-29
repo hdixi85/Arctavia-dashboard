@@ -7,7 +7,9 @@ import type { Channel } from './marketing-plan-shared';
 const DAY = 86_400_000;
 export async function learnVideos(gameId: string): Promise<LearnVideo[]> {
   const rows = await q<{ id: string; title: string; channel: Channel; measures: Measures; result: ReviewResult; post_id: string | null }>(
-    `SELECT id, title, channel, measures, result, post_id FROM marketing_videos WHERE game_id = $1 AND kind = 'regi' AND status = 'kesz' AND archived_at IS NULL`, [gameId]);
+    // a felvett régi videók + amit a videótárból tettünk ki (egy videó több helyen is lehet: ott a kitétel helye számít)
+    `SELECT id, title, channel, measures, result, post_id FROM marketing_videos WHERE game_id = $1 AND kind = 'regi' AND status = 'kesz' AND archived_at IS NULL
+     UNION ALL SELECT v.id, v.title, p.channel, v.measures, v.result, p.post_id FROM video_publications p JOIN marketing_videos v ON v.id = p.video_id WHERE p.game_id = $1 AND p.status = 'kesz' AND p.post_id IS NOT NULL AND v.status = 'kesz'`, [gameId]);
   if (!rows.length) return [];
   const posts = await listPosts({ gameId });
   return rows.map((r) => {

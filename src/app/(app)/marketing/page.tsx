@@ -11,7 +11,7 @@ import { fmtDateTime } from '@/lib/time';
 export const dynamic = 'force-dynamic';
 
 const STATE: Record<string, string> = { megjelent: 'Megjelent', hamarosan: 'Készül' };
-/** Heti marketingcsomag (V1.8 12.): játékonként mi a teendő. Az app semmit nem publikál – ember hagyja jóvá és ember teszi ki. Admin és Csapattag. */
+/** Heti marketingcsomag (V1.8 12.): játékonként mi a teendő. Ember hagyja jóvá; magától csak ember által jóváhagyott YouTube-videó mehet ki, ahol bekapcsolták. Admin és Csapattag. */
 export default async function Page() {
   const u = await requireArea('levelek');
   const [rows, old, games] = await Promise.all([marketingOverview(), q<{ n: number }>(`SELECT count(*)::int AS n FROM campaigns`),
