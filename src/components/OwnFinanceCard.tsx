@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import type { Cmp, Money, MonthRow, OwnFinance, PlatformMonth, WlSum } from '@/lib/own-finance';
+import type { Cmp, MetaMoney, Money, MonthRow, OwnFinance, PlatformMonth, WlSum } from '@/lib/own-finance';
+import { OwnRefresh } from './OwnRefresh';
 
 /**
  * 💰 Saját eladások a Ma oldalon (BIZALMAS, csak admin – a szülő oldal csak adminnak kéri le és rendereli).
@@ -33,12 +34,20 @@ function WlRow({ c }: { c: Cmp<WlSum> }) {
   </div>;
 }
 
+function MetaRow({ c }: { c: Cmp<MetaMoney> }) {
+  return <div data-testid={`fin-meta-${c.len}`}>
+    <b>Utolsó {c.len} nap</b> <span className="tiny muted">({range(c.cur.from, c.cur.to)})</span>: {nf.format(c.cur.units)} db<Pct p={c.unitsPct} /> · nettó {usd(c.cur.usd)}<Pct p={c.usdPct} />
+    <div className="tiny muted">Ebből a Meta jutaléka után nekünk: {usd(c.cur.dev)}. Előtte {c.len} nap: {c.prev.missing ? 'nincs teljes adat' : `${nf.format(c.prev.units)} db · nettó ${usd(c.prev.usd)}`}</div>
+    {c.cur.missing > 0 && <div className="tiny b-warn">Ebből {c.cur.missing} nap adata hiányzik – a szám nem teljes.</div>}
+  </div>;
+}
+
 const amount = (x: PlatformMonth) => `${x.units !== null ? `${nf.format(x.units)} db` : 'darab nincs'} · ${x.net !== null ? `nettó ${uf.format(x.net)}${x.currency ? ` ${x.currency}` : ''}` : 'nettó nincs'}`;
 function MonthBlock({ r }: { r: MonthRow }) {
   return <div data-testid="fin-month">
-    <b>{month(r.month)}</b>{r.partialTo && <span className="tiny muted"> (folyamatban, {day(r.partialTo)}-ig)</span>}
+    <b>{month(r.month)}</b>{r.partialTo && <span className="tiny muted"> (folyamatban, Steam {day(r.partialTo)}-ig)</span>}
     <div>Steam: {r.steam ? <>{amount(r.steam)}{r.steam.source === 'csv' && <span className="tiny muted"> (feltöltött fájl)</span>}</> : <span className="muted">nincs adat</span>}</div>
-    <div>Meta Quest: {r.meta.length ? r.meta.map((x, i) => <span key={i}>{i ? ' + ' : ''}{amount(x)}</span>) : <span className="muted">nincs adat (havi fájl kell)</span>}</div>
+    <div>Meta Quest: {r.meta.length ? r.meta.map((x, i) => <span key={i}>{i ? ' + ' : ''}{amount(x)}{x.to && <span className="tiny muted"> ({day(x.to)}-ig)</span>}{x.dev !== undefined && <span className="tiny muted"> · nekünk jut: {usd(x.dev)}</span>}{!!x.missing && <span className="tiny b-warn"> · {x.missing} nap hiányzik</span>}</span>) : <span className="muted">nincs adat</span>}</div>
     {r.total && <div data-testid="fin-month-total"><b>Együtt: {r.total.units !== null ? `${nf.format(r.total.units)} db · ` : ''}nettó {uf.format(r.total.net)} {r.total.currency}</b></div>}
     {r.totalNote && <div className="tiny b-warn">{r.totalNote}</div>}
   </div>;
@@ -47,7 +56,7 @@ function MonthBlock({ r }: { r: MonthRow }) {
 export function OwnFinanceCard({ f }: { f: OwnFinance }) {
   const head = f.steam?.periods.find((p) => p.len === 7);
   const monthly = f.monthly ?? [];
-  const empty = !f.steam && !f.wishlist && !f.csv.length && !monthly.length;
+  const empty = !f.steam && !f.wishlist && !f.csv.length && !monthly.length && !f.meta;
   return (
     <details className="exec" data-testid="fin-card" style={{ marginTop: 8 }}>
       <summary style={{ cursor: 'pointer' }}><b>💰 Saját eladások</b> <span className="tiny muted">· bizalmas, csak admin</span><br />
@@ -55,12 +64,13 @@ export function OwnFinanceCard({ f }: { f: OwnFinance }) {
           ? <>Steam, utolsó 7 nap: {nf.format(head.cur.units)} db · nettó {usd(head.cur.usd)}<Pct p={head.usdPct} /></>
           : empty ? 'Még nincs saját eladási adat.' : 'Steam-eladás még nincs letöltve.'}</span> <span className="tiny lnk">Megnyitom</span></summary>
       <div className="small stack" style={{ gap: 8, marginTop: 6 }} data-testid="fin-body">
-        {empty && <div className="tiny muted" data-testid="fin-empty">Steam-letöltés vagy havi CSV kell hozzá: Beállítások → Saját eladási adatok. Ha a Steam-letöltés fut, de adat nem jön, ott látod az okát.</div>}
+        <OwnRefresh />
+        {empty && <div className="tiny muted" data-testid="fin-empty">Steam-letöltés vagy Meta-jelentés kell hozzá: Beállítások → Saját eladási adatok. Ha a Steam-letöltés fut, de adat nem jön, ott látod az okát.</div>}
 
         {monthly.length > 0 && <section className="stack" style={{ gap: 6 }} data-testid="fin-monthly">
           <div className="sec">Havonta – Steam, Meta és együtt</div>
           {monthly.map((r) => <MonthBlock key={r.month} r={r} />)}
-          <div className="tiny muted">Steam: az automatikus letöltésből (ha abban a hónapban nincs, a feltöltött fájlból); Meta: a feltöltött havi fájlból. Közös összeg csak azonos pénznemnél – átváltás nincs.</div>
+          <div className="tiny muted">Steam: az automatikus letöltésből (ha abban a hónapban nincs, a feltöltött fájlból); Meta: a napi jelentésből (ha nincs vagy hiányos, a feltöltött havi fájlból). Nettó: adó nélkül, a bolt jutaléka előtt. Közös összeg csak azonos pénznemnél – átváltás nincs.</div>
         </section>}
 
         {f.steam && <section className="stack" style={{ gap: 6 }}>
@@ -71,6 +81,16 @@ export function OwnFinanceCard({ f }: { f: OwnFinance }) {
               {f.steam.games.map((g) => <li key={g.appid} data-testid="fin-game">{g.gameId ? <Link className="lnk" href={`/jatekok/${g.gameId}`}>{g.name}</Link> : g.name}: {nf.format(g.units)} db · nettó {usd(g.usd)}<Pct p={g.usdPct} /></li>)}
             </ul></div>}
           <div className="tiny muted">Adat {day(f.steam.coverage)}-ig (csendes-óceáni idő; a Steam a napot utólag zárja). Darab: nettó (visszatérítés levonva), játékon belüli vásárlás nélkül; USD: nettó, mindennel együtt.</div>
+        </section>}
+
+        {f.meta && <section className="stack" style={{ gap: 6 }} data-testid="fin-meta">
+          <div className="sec">Meta Quest-eladás</div>
+          {f.meta.periods.map((c) => <MetaRow key={c.len} c={c} />)}
+          {f.meta.games.length > 0 && <div><b>Játékonként, utolsó 30 nap</b>
+            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+              {f.meta.games.map((g) => <li key={g.appId} data-testid="fin-meta-game">{g.gameId ? <Link className="lnk" href={`/jatekok/${g.gameId}`}>{g.name}</Link> : g.name ?? `Ismeretlen játék (${g.appId})`}: {nf.format(g.units)} db · nettó {usd(g.usd)}</li>)}
+            </ul></div>}
+          <div className="tiny muted">Adat {day(f.meta.coverage)}-ig. A darabban a játékon belüli vásárlás is benne van: a Meta jelentése nem választja szét az alapjátéktól. Nettó: adó nélkül, a Meta jutaléka előtt; a visszatérítés levonva.</div>
         </section>}
 
         {f.wishlist && <section className="stack" style={{ gap: 6 }}>
