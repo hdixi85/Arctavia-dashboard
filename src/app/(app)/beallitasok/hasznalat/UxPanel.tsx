@@ -6,18 +6,22 @@ import { Toggle } from '@/components/Toggle';
 import { fmtDateTime } from '@/lib/time';
 import type { FindingView } from '@/lib/ux';
 
-export function UxToggle({ on }: { on: boolean }) {
+const KIND = {
+  enabled: { label: 'Használat feljegyzése', testid: 'ux-toggle', note: 'Mindenkinél, aki belép. Előtte szólj a csapatnak és a tesztelőnek.' },
+  daily: { label: 'Lista minden reggel', testid: 'ux-daily', note: 'Reggel 7 után az előző napról. Kikapcsolva hetente egyszer, hétfőn készül.' },
+};
+export function UxToggle({ on, kind }: { on: boolean; kind: keyof typeof KIND }) {
   const router = useRouter();
   const [v, setV] = useState(on), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const change = async (next: boolean) => {
     setBusy(true); setErr('');
-    const r = await api<{ error?: string }>('/api/settings/ux', 'PUT', { enabled: next }).catch(() => null);
+    const r = await api<{ error?: string }>('/api/settings/ux', 'PUT', { [kind]: next }).catch(() => null);
     setBusy(false);
     if (!r?.ok) { setErr(r?.data?.error ?? 'Nem sikerült, próbáld újra.'); return; }
     setV(next); router.refresh();
   };
   return <>
-    <Toggle on={v} busy={busy} onChange={change} label="Használat feljegyzése" testid="ux-toggle" note="Mindenkinél, aki belép. Előtte szólj a csapatnak és a tesztelőnek." />
+    <Toggle on={v} busy={busy} onChange={change} {...KIND[kind]} />
     {err && <div className="alert bad small" role="alert">{err}</div>}
   </>;
 }

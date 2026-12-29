@@ -8,8 +8,9 @@ Hol: **Beállítások → Általános → Használhatóság** (csak admin). Alap
 3. A fejlécben megjelenik a „Nem ezt akartam” ikon (szomorú arc), az „A” menüben ugyanez felirattal. Egy koppintás, és az utolsó lépések bekerülnek a listába.
 
 ## Mi történik utána
-- Hétfő reggel elkészül az előző hét legfeljebb 5 legrosszabb elakadása, konkrét esetekkel.
-- A Claude a következő levélfeldolgozáskor mindegyikhez ír egy javaslatot; ezt a Ma oldal „Még rád vár” része jelzi.
+- Minden reggel 7 után elkészül az előző nap legfeljebb 5 legrosszabb elakadása, konkrét esetekkel (ha volt). Ha a „Lista minden reggel” kapcsolót kikapcsolod, hetente egyszer, hétfőn készül az előző hétről.
+- Amiről nem döntesz, 7 napig ott marad „Korábbról még döntésre vár” alatt; ha ugyanaz újra előjön, csak a legfrissebb látszik. Amire „Javítsuk” volt a válasz, azt a napi lista 7 napig nem kérdezi újra.
+- A Claude a következő hétköznapi levélfeldolgozáskor mindegyikhez ír egy javaslatot; ezt a Ma oldal „Még rád vár” része jelzi.
 - Te döntesz: „Javítsuk” vagy „Nem kell”. A „Javítsuk” csak jelzés: magától semmi nem változik az appban. Amire „Nem kell” a válasz, az csak akkor jön elő újra, ha ott valaki megnyomja a „Nem ezt akartam” gombot.
 
 ## Mit ment, és mit soha
