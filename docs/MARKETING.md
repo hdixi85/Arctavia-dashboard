@@ -2,6 +2,7 @@
 
 **Az app egyik platformra sem posztol.** A csomagot a Claude írja, ember hagyja jóvá, és a posztot ember teszi ki.
 (Dani döntése, 2026-12-22: az első játéknál, a COVR-nál minden poszt emberi jóváhagyással és kézi kitétellel megy. Automatikus kitétel csak új, külön döntés után.)
+(Dani új döntése, 2026-12-29: „Igen, csak az általam jóváhagyott videó mehessen ki”. A posztolás terve jóváhagyásra vár; amíg nem épül meg, a fenti kézi kitétel marad.)
 
 Hol: alsó menü → Marketing → **Heti csomag**. Csak Admin és Csapattag látja.
 

@@ -1870,3 +1870,8 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Átfogó elemzés** (a korábbi tanács bővítése, `game-intel.ts`): minden játékról külön rész (ismert, hiányzik, teszt, a fejlesztő véleménye), összevetés, versenytársak – számot, új tényt csak a forrásoldalon ellenőrzött idézettel. Új teszt után várakozás nélkül frissül; a tesztek utáni elemzés elkészültéről értesítés megy.
 - **Időpontot kérek** (csak admin): az elemzés után; korábban csak külön megerősítéssel. A levelet a Claude írja, dátumot nem javasol, ember küldi. `qa_decisions.letter_kind` (migráció 141): teszt / varunk / idopont.
 - Teszt: `tests/game-intel.test.ts` (a teljes út a tényleges küldésig), e2e.
+
+## 148. Kívánságlista eladási sor nélkül is – munkaágon (2026-12-29)
+- **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
+- **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
+- Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
