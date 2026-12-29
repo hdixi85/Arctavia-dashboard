@@ -1081,6 +1081,7 @@ try {
       check('„A többi játék” lenyitva mutatja a többit', await page.locator('[data-testid=games-more] [data-testid=game-card]').first().isVisible());
     }
   }
+  await page.goto(BASE + '/jatekok?s=minden'); await page.waitForSelector('[data-testid=games]');   // 2026-12-29: az el nem döntött pitchek a Keresőben vannak, a szűrőt minden állapoton nézzük
   { const f = page.locator('[data-testid=g-filters]'); if (await f.count() && !(await f.evaluate((d) => d.open))) await f.locator('summary').click(); }
   await page.click('[data-testid=gp-vr]');
   await page.waitForURL('**p=vr**');
@@ -4973,7 +4974,7 @@ try {
   {
     const mk = async (name, pre) => {
       const g = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group) VALUES ($1, lower($1), 'pitch', 'uj_megkereses', '{Quest}', 'vr') RETURNING id`, [name])).id;
-      const t = (await one(`INSERT INTO mail_threads (provider_thread_id, subject, category, state, is_pitch, last_message_at, game_id) VALUES ('e2e-rend-' || $1::text, 'Pitch: ' || $1::text, 'normal', 'megvalaszolva', true, now(), $2) RETURNING id`, [name, g])).id;
+      const t = (await one(`INSERT INTO mail_threads (provider, provider_thread_id, subject, category, state, is_pitch, last_message_at, game_id) VALUES ('demo', 'e2e-rend-' || $1::text, 'Pitch: ' || $1::text, 'normal', 'megvalaszolva', true, now(), $2) RETURNING id`, [name, g])).id;
       await db.query(`INSERT INTO publisher_scores (thread_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) SELECT $1::uuid, 'e2e-rend', $2, dims, facts, 30, 60, $3, 50, rubric_version FROM publisher_scores WHERE thread_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`, [t, name, pre]);
       return { g, t };
     };
