@@ -1,5 +1,6 @@
 import { q } from './db';
 import { changePct, commonLastDay, dayAdd, prevMonth, sumIn, windows, type Window } from './own-finance-util';
+import { META_NAME, metaCoverage, missingDays } from './meta-sales';
 import { steamCoverageDay } from './steam-financial';
 
 /**
@@ -10,6 +11,8 @@ import { steamCoverageDay } from './steam-financial';
  *  - Steam kívánságlista (steam_wl_days): az alkalmazások közös utolsó napjáig, ugyanígy;
  *  - havi CSV-import (sales_monthly, aktív sorok): platformonként és pénznemenként a legutóbbi hónap és az előző hónap
  *    (ha az előző hónap nincs betöltve: „nincs adat”, nem 0).
+ *  - Meta napi jelentés (meta_fin_rows, migráció 144): az utolsó betöltött napig 7 és 30 nap; a hiányzó napot kiírjuk, ilyenkor % nincs.
+ *    Nettó = adó nélkül, a bolt jutaléka ELŐTT (így vethető össze a Steam nettójával); külön: ebből a jutalék után nekünk mennyi.
  * A Steam csak azokat a napokat adja vissza, amelyeken változás volt – a hiányzó nap 0 eladás.
  */
 
@@ -19,7 +22,9 @@ export type WlSum = { adds: number; deletes: number; purchases: number };
 export type GameRow = { appid: string; name: string; gameId: string | null; units: number; usd: number; prevUsd: number; usdPct: number | null };
 export type CsvRow = { platform: string; currency: string | null; month: string; units: number | null; net: number | null;
   prev: { month: string; units: number | null; net: number | null } | null; unitsPct: number | null; netPct: number | null };
-export type PlatformMonth = { units: number | null; net: number | null; currency: string | null; source: 'api' | 'csv' };
+export type PlatformMonth = { units: number | null; net: number | null; currency: string | null; source: 'api' | 'csv'; dev?: number; to?: string | null; missing?: number };
+export type MetaMoney = { units: number; usd: number; dev: number; missing: number };
+export type MetaGame = { appId: string; name: string | null; gameId: string | null; units: number; usd: number; dev: number };
 /** Havi összesítő (Dani 2026-12-18: „Meta és Steam is külön és egyben is”). Közös összeg csak azonos pénznemnél – átváltás (becslés) nincs. */
 export type MonthRow = { month: string; partialTo: string | null; steam: PlatformMonth | null; meta: PlatformMonth[];
   total: { units: number | null; net: number; currency: string } | null; totalNote: string | null };
@@ -28,6 +33,7 @@ export type OwnFinance = {
   steam: { coverage: string; periods: Cmp<Money>[]; games: GameRow[] } | null;
   wishlist: { last: string; periods: Cmp<WlSum>[]; lagging: { appid: string; name: string; last: string }[] } | null;
   csv: CsvRow[];
+  meta?: { coverage: string; periods: Cmp<MetaMoney>[]; games: MetaGame[] } | null;
 };
 
 const n = (x: unknown) => (x === null || x === undefined ? 0 : Number(x));
@@ -93,6 +99,25 @@ export async function ownFinance(): Promise<OwnFinance> {
     }), lagging: lagging.map((a) => ({ appid: a.appid, name: a.name ?? `Steam ${a.appid}`, last: a.last })) };
   }
 
+  // Meta napi jelentés
+  const mcov = await metaCoverage();
+  let meta: OwnFinance['meta'] = null;
+  if (mcov) {
+    const from = windows(mcov.last, 30).prev.from;
+    const [daily, games] = await Promise.all([
+      q<{ day: string; units: number; usd: string; dev: string }>(`SELECT day::text, sum(units)::int AS units, sum(net_usd)::text AS usd, sum(dev_usd)::text AS dev FROM meta_fin_rows WHERE day BETWEEN $1::date AND $2::date GROUP BY day`, [from, mcov.last]),
+      q<{ app_id: string; name: string | null; game_id: string | null; units: number; usd: string; dev: string }>(
+        `SELECT r.app_id, coalesce(mn.name, g.name, st.name) AS name, g.id AS game_id, sum(r.units)::int AS units, sum(r.net_usd)::text AS usd, sum(r.dev_usd)::text AS dev
+           FROM meta_fin_rows r ${META_NAME} WHERE r.day > $1::date - 30 AND r.day <= $1::date GROUP BY 1, 2, 3 ORDER BY sum(r.net_usd) DESC, 1 LIMIT 12`, [mcov.last]),
+    ]);
+    const rows = daily.map((d) => ({ day: d.day, units: n(d.units), usd: n(d.usd), dev: n(d.dev) }));
+    const money = (w: Window): Window & MetaMoney => ({ ...w, units: sumIn(rows, w, (x) => x.units), usd: round2(sumIn(rows, w, (x) => x.usd)), dev: round2(sumIn(rows, w, (x) => x.dev)), missing: missingDays(mcov.days, w.from, w.to).length });
+    meta = { coverage: mcov.last, periods: [7, 30].map((len) => {
+      const w = windows(mcov.last, len), cur = money(w.cur), prev = money(w.prev), ok = !cur.missing && !prev.missing;
+      return { len, cur, prev, unitsPct: ok ? changePct(cur.units, prev.units) : null, usdPct: ok ? changePct(cur.usd, prev.usd) : null };
+    }), games: games.map((g) => ({ appId: g.app_id, name: g.name, gameId: g.game_id, units: n(g.units), usd: round2(n(g.usd)), dev: round2(n(g.dev)) })) };
+  }
+
   // havi CSV: platformonként + pénznemenként a legutóbbi hónap és (ha betöltötték) az előző hónap
   const csv: CsvRow[] = [];
   const seen = new Set<string>();
@@ -108,28 +133,38 @@ export async function ownFinance(): Promise<OwnFinance> {
       unitsPct: p && units !== null && p.units !== null ? changePct(units, p.units) : null,
       netPct: p && net !== null && nn(p.net) !== null ? changePct(net, nn(p.net)!) : null });
   }
-  // havi összesítő: Steam (automatikus letöltés; ha abban a hónapban nincs, a feltöltött Steam-CSV) + Meta (feltöltött CSV) + együtt
+  // havi összesítő: Steam (automatikus letöltés; ha abban a hónapban nincs, a feltöltött Steam-CSV) + Meta (napi jelentés; ha nincs vagy hiányos, a feltöltött havi fájl) + együtt
+  const metaApi = mcov ? await q<{ month: string; units: number; usd: string; dev: string }>(
+    `SELECT to_char(d.day, 'YYYY-MM') AS month, coalesce(sum(r.units), 0)::int AS units, coalesce(sum(r.net_usd), 0)::text AS usd, coalesce(sum(r.dev_usd), 0)::text AS dev
+       FROM meta_fin_days d LEFT JOIN meta_fin_rows r USING (company_id, day) WHERE d.day <= $1::date GROUP BY 1`, [mcov.last]) : [];
   const steamApi = coverage ? await q<{ month: string; units: number; usd: string }>(
     `SELECT to_char(date, 'YYYY-MM') AS month, coalesce(sum(net_units_sold) FILTER (WHERE coalesce(line_item_type, '') !~* 'micro'), 0)::int AS units,
        coalesce(sum(net_sales_usd), 0)::text AS usd FROM steam_fin_rows WHERE date <= $1::date GROUP BY 1`, [coverage]) : [];
   const ym = (m: string) => m.slice(0, 7);
-  const months = [...new Set([...steamApi.map((r) => r.month), ...csvRows.map((r) => ym(r.month))])].sort().reverse().slice(0, 3);
+  const months = [...new Set([...steamApi.map((r) => r.month), ...metaApi.map((r) => r.month), ...csvRows.map((r) => ym(r.month))])].sort().reverse().slice(0, 3);
   const monthly: MonthRow[] = months.map((m) => {
     const api = steamApi.find((r) => r.month === m);
     const steamCsv = csvRows.filter((r) => r.platform === 'steam' && ym(r.month) === m);
     const steamM: PlatformMonth | null = api ? { units: n(api.units), net: round2(n(api.usd)), currency: 'USD', source: 'api' }
       : steamCsv.length === 1 ? { units: steamCsv[0].units, net: nn(steamCsv[0].net), currency: steamCsv[0].currency, source: 'csv' } : null;
-    const meta: PlatformMonth[] = csvRows.filter((r) => r.platform === 'meta' && ym(r.month) === m).map((r) => ({ units: r.units, net: nn(r.net), currency: r.currency, source: 'csv' }));
-    const parts = [...(steamM ? [steamM] : []), ...meta];
+    const metaCsv: PlatformMonth[] = csvRows.filter((r) => r.platform === 'meta' && ym(r.month) === m).map((r) => ({ units: r.units, net: nn(r.net), currency: r.currency, source: 'csv' }));
+    const ma = metaApi.find((r) => r.month === m);
+    const monthEnd = dayAdd(`${dayAdd(`${m}-28`, 4).slice(0, 7)}-01`, -1);
+    const upTo = mcov && mcov.last < monthEnd ? mcov.last : monthEnd;
+    const gap = ma ? missingDays(mcov!.days, `${m}-01`, upTo).length : 0;
+    const metaRows: PlatformMonth[] = ma && !(gap && metaCsv.length)
+      ? [{ units: n(ma.units), net: round2(n(ma.usd)), dev: round2(n(ma.dev)), currency: 'USD', source: 'api', to: upTo < monthEnd ? upTo : null, missing: gap }] : metaCsv;
+    const parts = [...(steamM ? [steamM] : []), ...metaRows];
     const curs = new Set(parts.map((x) => (x.currency ?? '').toUpperCase()));
     let total: MonthRow['total'] = null, totalNote: string | null = null;
     if (steamCsv.length > 1 && !api) totalNote = 'A Steam-CSV-ben ebben a hónapban több pénznem van – nem összegzem.';
     else if (parts.length < 2) totalNote = null;
     else if (curs.size !== 1 || curs.has('')) totalNote = 'Eltérő vagy hiányzó pénznem – közös összeget nem számolok (átváltás becslés volna).';
+    else if (gap && metaRows[0]?.source === 'api') totalNote = `A Meta-adatból ${gap} nap hiányzik ebben a hónapban – közös összeget nem számolok.`;
     else if (parts.some((x) => x.net === null)) totalNote = 'Valamelyik platformnál hiányzik a nettó összeg.';
     else total = { units: parts.every((x) => x.units !== null) ? parts.reduce((a, x) => a + x.units!, 0) : null, net: round2(parts.reduce((a, x) => a + x.net!, 0)), currency: [...curs][0] };
     const partialTo = api && coverage && ym(coverage) === m && dayAdd(coverage, 1).slice(0, 7) === m ? coverage : null;
-    return { month: m, partialTo, steam: steamM, meta, total, totalNote };
+    return { month: m, partialTo, steam: steamM, meta: metaRows, total, totalNote };
   });
-  return { steam, wishlist, csv, monthly };
+  return { steam, wishlist, csv, monthly, ...(meta ? { meta } : {}) };
 }

@@ -1692,6 +1692,30 @@ try {
   check('Steam-kívánságlista a hónap kártyáján (GMT napok összege, a táblából)', stWl.includes('Kívánságlista (2 nap)') && stWl.includes('+15 új') && stWl.includes('−3 törölt') && stWl.includes('1 megvásárolta') && stWl.includes('1 ajándék'), stWl);
   check('Steam-blokk: 360 px-en nincs vízszintes görgetés', await (async () => { await page.setViewportSize({ width: 360, height: 800 }); const ok = await noOverflow(); await page.setViewportSize(devices['iPhone 13'].viewport); return ok; })());
   await page.screenshot({ path: `${SHOTS}/p16e-steam-automatikus.png`, fullPage: true });
+  // Meta-eladások (Dani 2026-12-29: egy gomb): Steam-kulcs és bővítmény nélkül is érthető állapot; kézi fájl telefonról; hibás fájl hibája a gombnál
+  {
+    await page.waitForSelector('[data-testid=refresh-meta]');
+    await page.click('[data-testid=refresh-go]'); await page.waitForTimeout(600);
+    const st = await page.evaluate(() => ['steam', 'wishlist', 'meta'].map((k) => document.querySelector(`[data-testid=refresh-${k}]`)?.dataset.state).join(' '));
+    check('Eladások frissítése: ami nincs bekötve, azt „Ki” jelzi, nem mutat friss állapotot', st === 'ki ki ki', st);
+    const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const rep = (d) => `RH, 88, daily_detail, ${d} 00:00:00 PST, ${d} 23:59:59 PST, 1\nSH, 88, payment_detail\nCH, date, app_id, action_type, geo_country, payment_id, count, recv_currency, recv_amount, recv_usd_amount, dev_usd_amount, fb_usd_amount, tax_usd_amount\nSD, ${d}, 9001000000000009, S, HU, 1, 1, EUR, 11, 12, 7, 3, 2\nSD, ${d}, 9001000000000009, S, DE, 2, 1, EUR, 11, 12, 7, 3, 2\nSF, 1\nRF, 1\n`;
+    await page.setInputFiles('[data-testid=refresh-file-input]', { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from('ez nem jelentés') });
+    await page.waitForSelector('[data-testid=refresh-msg]');
+    check('Meta-fájl: hibás fájlnál érthető hiba a gombnál, semmi nem kerül be', ((await page.textContent('[data-testid=refresh-msg]')) ?? '').includes('nem a Meta napi') && !(await one('SELECT 1 AS x FROM meta_fin_days')));
+    await page.setInputFiles('[data-testid=refresh-file-input]', { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from(rep(day(1))) });
+    await page.waitForSelector('[data-testid=meta-unknown]', { timeout: 10000 }).catch(() => null);
+    check('Meta-fájl: betöltve, a dátum a valóban megjött nap', ((await page.textContent('[data-testid=refresh-msg]')) ?? '').includes('1 nap') && ((await page.textContent('[data-testid=meta-range]')) ?? '').includes(day(1)));
+    await page.selectOption('[data-testid=meta-name]', 'COVR'); await page.click('[data-testid=meta-name-save]');
+    await page.waitForSelector('[data-testid=meta-unknown]', { state: 'detached', timeout: 10000 }).catch(() => null);
+    check('Meta: az ismeretlen azonosító egyszer elnevezhető', !(await page.isVisible('[data-testid=meta-unknown]')) && (await one(`SELECT name FROM meta_fin_apps`))?.name === 'COVR');
+    await page.click('[data-testid=meta-auto-toggle]'); await page.waitForTimeout(500);
+    check('Meta: engedély-megjegyzés nélkül nem kapcsolható be', !(await page.isChecked('[data-testid=meta-auto-toggle]')) && ((await page.textContent('[data-testid=meta-msg]')) ?? '').includes('engedély'));
+    const z = await page.evaluate(async () => { const r = await fetch('/api/own-data/meta/bovitmeny'); return [r.status, (await r.arrayBuffer()).byteLength]; });
+    check('a bővítmény letölthető', z[0] === 200 && z[1] > 3000, z.join(' '));
+    await page.setViewportSize({ width: 360, height: 800 }); check('Meta-blokk: 360 px-en nincs vízszintes görgetés', await noOverflow()); await page.setViewportSize(devices['iPhone 13'].viewport);
+    await shot('144-eladasok-frissitese');
+  }
   // 15. + 14. Havi elemzés (BIZALMAS, csak admin): próba bármikor; a tények az app számolja, a szöveget a chat írja
   await page.click('[data-testid=monthly-link]');
   await page.waitForSelector('[data-testid=monthly]', { timeout: 10000 }).catch(() => null);
@@ -2492,6 +2516,8 @@ try {
   const apiOwn = await p2.evaluate(async () => (await fetch('/api/own-data')).status);
   const apiSteam = await p2.evaluate(async () => [(await fetch('/api/own-data/steam')).status, (await fetch('/api/own-data/steam', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'letoltes' }) })).status]);
   check('Steam-eladások API: Csapattag 403 (olvasás és indítás)', apiSteam[0] === 403 && apiSteam[1] === 403, JSON.stringify(apiSteam));
+  const apiMeta = await p2.evaluate(async () => { const j = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"kulcs"}' }; return [await fetch('/api/own-data/refresh'), await fetch('/api/own-data/refresh', j), await fetch('/api/own-data/meta'), await fetch('/api/own-data/meta', j), await fetch('/api/own-data/meta/bovitmeny'), await fetch('/api/ingest/meta-sales')].map((r) => r.status).join(' '); });
+  check('Meta-eladások és frissítés API: Csapattag 403; bővítmény-kulcs nélkül 401', apiMeta === '403 403 403 403 403 401', apiMeta);
   const apiMonthly = await p2.evaluate(async () => [(await fetch('/api/own-data/monthly')).status, (await fetch('/api/own-data/monthly', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'proba', month: '2025-04' }) })).status]);
   check('havi elemzés API: Csapattag 403 (olvasás és kérés)', apiMonthly[0] === 403 && apiMonthly[1] === 403, JSON.stringify(apiMonthly));
   await p2.goto(BASE + '/beallitasok/sajat-adatok/havi-elemzes');
@@ -4549,6 +4575,8 @@ try {
     check('Ma – Saját eladások: admin látja, a fejléc a Steam utolsó 7 napja (10 db, 100,50 USD, +12% a 90,00-hoz)', head.includes('10 db') && head.includes('100,50 USD') && head.includes('+12%'), head);
     check('Ma – Saját eladások: alapból becsukva', !(await page.isVisible('[data-testid=fin-body]')));
     await page.click('[data-testid=fin-card] summary');
+    const m7 = (await page.textContent('[data-testid=fin-meta-7]')) ?? '';
+    check('Ma – Saját eladások: Meta 7 nap (2 db, nettó 20,00, nekünk 14,00), és kiírja, hogy 6 nap hiányzik; ott a frissítés gomb', m7.includes('2 db') && m7.includes('20,00 USD') && m7.includes('14,00 USD') && m7.includes('6 nap adata hiányzik') && await page.isVisible('[data-testid=fin-body] [data-testid=refresh-go]'), m7);
     const s7 = (await page.textContent('[data-testid=fin-steam-7]')) ?? '';
     const s30 = (await page.textContent('[data-testid=fin-steam-30]')) ?? '';
     // előző 7 nap = C-13 … C-7: a C-7 (5 db, 50) és a C-10 (4 db, 40) is benne → 9 db, 90 USD

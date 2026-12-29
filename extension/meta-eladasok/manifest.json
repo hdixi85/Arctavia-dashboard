@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Arctavia – Meta-eladások",
+  "version": "1.0.0",
+  "description": "A saját Meta havi pénzügyi jelentésedet az Arctavia Desk appba küldi. Jelszót nem kér és nem olvas.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "downloads", "scripting", "alarms"],
+  "host_permissions": ["https://arctavia-desk.onrender.com/*", "https://developers.meta.com/*", "https://*.fbcdn.net/*", "https://*.fbsbx.com/*"],
+  "background": { "service_worker": "sw.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["https://arctavia-desk.onrender.com/*"], "js": ["app.js"], "run_at": "document_start" },
+    { "matches": ["https://developers.meta.com/*"], "js": ["figyelo.js"], "run_at": "document_start" },
+    { "matches": ["https://developers.meta.com/*"], "js": ["fajl.js"], "run_at": "document_start", "world": "MAIN" }
+  ]
+}

@@ -1885,3 +1885,13 @@ Dani: „a játék mehetne asztalra, utána viszont a fejlesztővel kéne időpo
 - **Ok:** a kívánságlista-letöltés csak az eladási sorokból vette a játékok azonosítóját. Amíg eladás nem jön (rossz fajta kulcs, készülő játék), kívánságlista sem jött.
 - **Javítás** (`OWN_APPS` a `steam-financial.ts`-ben): a stúdió saját játékainak listája (migráció 136) is forrás. Ha egy listás játék másik partnerfiókban van, a Steam elutasítása csak arra az egyre vonatkozik; ha mindegyiket elutasítja, az kulcshiba.
 - Kulcs továbbra is kell hozzá (`STEAM_FINANCIAL_API_KEY`, Financial API Group). Migráció nincs. Teszt: `tests/steam-financial.test.ts`.
+
+## 151. Meta-eladások + „Eladások frissítése” gomb – munkaágon (2026-12-29)
+Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a metasok is engedelyeztek szoban”. Leírás: `docs/META-ELADASOK.md`.
+- **Gomb** (`OwnRefresh.tsx`, `own-refresh.ts`): Steam-eladás, kívánságlista, Meta – mindegyiknél külön állapot és „adat eddig” dátum. Csak admin.
+- **Bővítmény** (`extension/meta-eladasok`, Chrome / Edge): Dani belépett böngészőjében, háttérlapon tölti le a havi jelentést. A gombokat egy kézi letöltésből tanulja meg; csak a valódi napi jelentést küldi el; saját, visszavonható kulcs. Lejárt belépésnél megáll és kiírja.
+- **Kapcsolók:** alapból KI, bekapcsoláshoz engedély-megjegyzés kell; a napi magától futás külön, alapból KI.
+- **Adat** (migráció 144; `meta-daily.ts`, `meta-sales.ts`): egy nap = egy fájl, újratöltéskor cserélődik; csonka vagy hibás fájlból semmi nem kerül be; fizetési azonosítót nem tárolunk. Kézi feltöltés telefonról is megy.
+- **Ma → Saját eladások:** Meta 7 / 30 nap, játékonként, havi sor a Steammel összeadva (csak ha nincs hiányzó nap). Nettó = adó nélkül, a jutalék előtt; mellette, mennyi jut nekünk.
+- **Nem ismert:** a jelentésből a játékon belüli vásárlás nem választható szét; a valódi Meta-oldalon még nincs kipróbálva.
+- Teszt: `tests/meta-sales.test.ts`, `npm run e2e:bovitmeny` (valódi Chromium, kitalált Meta-oldal), e2e.

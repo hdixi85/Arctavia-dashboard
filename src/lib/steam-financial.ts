@@ -51,8 +51,8 @@ const pause = (ms: number) => new Promise((res) => setTimeout(res, testDelay ?? 
 // ---------------------------------------------------------------------------------------------
 // Beállítás (app_settings 'steam_financial'): highwatermark, kézi kérés, utolsó siker – titok nincs benne
 // ---------------------------------------------------------------------------------------------
-type State = { highwatermark: string; requestedAt: string | null; lastSuccessAt: string | null };
-const DEFAULT: State = { highwatermark: '0', requestedAt: null, lastSuccessAt: null };
+type State = { highwatermark: string; requestedAt: string | null; lastSuccessAt: string | null; wlRequestedAt: string | null };
+const DEFAULT: State = { highwatermark: '0', requestedAt: null, lastSuccessAt: null, wlRequestedAt: null };
 export async function getSteamState(): Promise<State> {
   const r = await q1<{ value: Partial<State> }>(`SELECT value FROM app_settings WHERE key = 'steam_financial'`);
   return { ...DEFAULT, ...(r?.value ?? {}) };
@@ -121,6 +121,15 @@ export async function restartSteamSync(by: string) {
 export async function requestSteamSync(by: string) {
   await setState({ requestedAt: new Date().toISOString() });
   await audit({ userId: by, action: 'steam_fin_sync_requested', entityType: 'settings', entityId: 'steam_financial' });
+}
+
+/** „Eladások frissítése” gomb: eladás ÉS kívánságlista a következő percben. Ha egy percen belül már kérték, nem kérjük újra. */
+export async function requestSteamAll(by: string) {
+  const s = await getSteamState();
+  if (s.wlRequestedAt && Date.now() - new Date(s.wlRequestedAt).getTime() < 60_000) return;
+  const at = new Date().toISOString();
+  await setState({ requestedAt: at, wlRequestedAt: at });
+  await audit({ userId: by, action: 'steam_fin_sync_requested', entityType: 'settings', entityId: 'steam_financial', details: { wishlist: true } });
 }
 
 /** Kell-e most futni: kézi kérés, várakozó nap (10 percenként újra), vagy 23 órája nem volt sikeres futás. */
@@ -293,6 +302,8 @@ const OWN_APPS = `${SOLD_APPS} UNION SELECT (a->>'steam')::bigint FROM app_setti
 export async function wishlistDue(now = new Date()): Promise<boolean> {
   if (!steamConfigured()) return false;
   const last = await q1<{ started_at: Date; ok: boolean | null }>(`SELECT started_at, ok FROM steam_fin_runs WHERE kind = 'wishlist' ORDER BY started_at DESC LIMIT 1`);
+  const { wlRequestedAt } = await getSteamState();
+  if (wlRequestedAt && (!last || new Date(wlRequestedAt) > last.started_at)) return true;   // kézi kérés: egyszer, rögtön
   const since = last ? now.getTime() - last.started_at.getTime() : Infinity;
   if (since < 10 * 60_000) return false;
   if (last?.ok === false && since < 60 * 60_000) return false;
