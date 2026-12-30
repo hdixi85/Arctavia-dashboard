@@ -730,6 +730,7 @@ try {
 
   // 9) Navigáció és apróságok mobilon
   await page.goto(BASE + '/levelek');
+  await page.waitForSelector('[data-testid="badge-levelek"]', { timeout: 10000 }).catch(() => null);   // a szám külön érkezik
   check('alsó menü: olvasatlan levelek száma a Levelek ikonon', await page.isVisible('[data-testid="badge-levelek"]'));
   check('kártyán 1–2 fontos pont', (await page.locator('[data-testid=key-points]').count()) > 0);
   const anyProj = await one(`SELECT id FROM projects WHERE kind = 'futo' AND deleted_at IS NULL LIMIT 1`);
@@ -5055,7 +5056,7 @@ try {
     await pv2.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
     await pv2.click('button:has-text("Belépés")');
     await pv2.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
-    await pv2.goto(BASE + '/hang');
+    await pv2.goto(BASE + '/hang'); await pv2.waitForSelector('[data-testid=voice-info]', { timeout: 10000 }).catch(() => null);
     check('Csapattag: a hangoldal elérhető, Dani beszélgetését és várakozó levelét nem látja; csak kérdezhet', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')) && !(await pv2.isVisible('[data-testid=voice-waiting]')) && ((await pv2.textContent('[data-testid=voice-info]')) ?? '').includes('szóban nem hajt végre'));
     const r = await pv2.evaluate(async () => (await fetch('/api/settings/voice', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).status);
     check('Csapattag: a hangasszisztenst nem kapcsolhatja ki (403)', r === 403);
@@ -5170,6 +5171,8 @@ try {
     const cover = await page.evaluate(() => { const c = document.querySelector('[data-testid=mail-card]'); c.scrollIntoView({ block: 'center' }); const b = c.getBoundingClientRect(); let ok = 0, n = 0;
       for (let y = Math.max(b.top, 80) + 4; y < Math.min(b.bottom, innerHeight - 100); y += 8) for (let x = b.left + 6; x < b.right; x += 12) { n++; if (document.elementFromPoint(x, y)?.closest('a[href^="/levelek/"]')) ok++; } return ok / n; });
     check('Levelek: a kártya legalább 80%-a megnyitja a levelet', cover >= 0.8, String(cover));
+    // betöltés közben sem lehet két alsó menü az oldalon (kicserélt menün elveszne a koppintás): a szerver válaszában egy van
+    { const html = await (await page.request.get(BASE + '/ma')).text(); check('Alsó menü: egyetlen példány a szerver válaszában', (html.match(/<nav class="tabbar"/g) ?? []).length === 1, String((html.match(/<nav class="tabbar"/g) ?? []).length)); }
     await page.evaluate(() => sessionStorage.setItem('e2e-zarva', '1'));
     const lts = (await db.query(`SELECT t.id, t.subject, EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts x ON x.id = a.draft_id WHERE x.thread_id = t.id AND j.status IN ('sikertelen', 'ellenorzes_alatt')) AS failed
       FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' ORDER BY failed DESC, t.id LIMIT 12`)).rows;

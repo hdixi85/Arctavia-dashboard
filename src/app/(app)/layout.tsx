@@ -16,11 +16,11 @@ import { areasOf, canEdit, hasArea, homeOf, ROLE_LABEL } from '@/lib/permissions
 export const dynamic = 'force-dynamic';
 
 const ZERO: Record<string, number> = {};
-/** Jelvények az alsó menüsoron: olvasatlan levelek, lejárt projekttételek. Külön töltődik, hogy az oldal ne várjon rá (Dani 2026-12-30: „lassan tölt be az app”). */
-async function Badges({ user }: { user: User }) {
+/** Jelvények az alsó menüsoron: olvasatlan levelek, lejárt projekttételek. Ígéretként megy a menünek, hogy az oldal ne várjon rá (Dani 2026-12-30: „lassan tölt be az app”). */
+async function badgesOf(user: User): Promise<Record<string, number>> {
   const [c, late] = await Promise.all([hasArea(user, 'levelek') ? counts().catch(() => ZERO) : Promise.resolve(ZERO),
     hasArea(user, 'projektek') ? q1<{ n: number }>(`SELECT (SELECT count(*) FROM project_decisions d JOIN projects p ON p.id = d.project_id WHERE d.status = 'nyitott' AND p.deleted_at IS NULL AND p.status = 'aktiv' AND d.due < (now() AT TIME ZONE 'Europe/Budapest')::date)::int AS n`).catch(() => null) : Promise.resolve(null)]);
-  return <TabBar areas={areasOf(user)} role={user.role} badges={{ '/levelek': c.uj ?? 0, '/projektek': late?.n ?? 0 }} />;
+  return { '/levelek': c.uj ?? 0, '/projektek': late?.n ?? 0 };
 }
 async function StopBanner() {
   const stops = await stopsView().catch(() => null);
@@ -40,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavTracker />
       <Flash />
       <Suspense fallback={null}><Ux /></Suspense>
-      <Suspense fallback={<TabBar areas={areasOf(user)} role={user.role} />}><Badges user={user} /></Suspense>
+      <TabBar areas={areasOf(user)} role={user.role} badges={badgesOf(user)} />
       <AppMenu areas={areasOf(user)} role={user.role} />
     </>
   );

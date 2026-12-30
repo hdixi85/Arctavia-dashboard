@@ -1944,7 +1944,7 @@ Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlathatatlan. Lassan tolt be az app es nem a maval kezdodik”. Migráció nincs.
 - **Koppintás:** a kártyát lefedő link egy 2026-12-20-i stílusszabály miatt csak a szövegére szűkült (a kártya 7–25%-a volt koppintható, most 92–98%). A Levelek kártyáján a videó képe is a levélhez visz.
 - **Levéloldal** (`ThreadView.tsx`, `Fold.tsx`): fent a tárgy, a játék és egy „Röviden”; utána „Mit válaszolnánk” az Elküldöm / Átírom gombokkal, a következő lépés, majd az utolsó levél. A többi (játék, pont, összefoglaló, küldések, kezelés) becsukott „Részletek”; az idézett régi szöveg is becsukva (`splitQuoted`, `quoted.ts`).
-- **Betöltés:** a Levelek nem tölti be az összes témát csak egy szám miatt (`activeTopicCount`); a menü számai később érkeznek (`Suspense`), a felhasználót kérésenként egyszer olvassuk (`currentUser`, `cache`).
+- **Betöltés:** a Levelek nem tölti be az összes témát csak egy szám miatt (`activeTopicCount`); a menü számai később érkeznek (`use` + `Suspense` a `TabBar`-ban; maga a menü egy példány, nem cserélődik), a felhasználót kérésenként egyszer olvassuk (`currentUser`, `cache`).
 - **Indulás:** a telepített app a Ma oldalon nyílik (`manifest.ts`, `proxy.ts`), és 30 perc szünet után oda tér vissza, kivéve ha gépelsz vagy értesítésből nyitottad (`ResumeHome.tsx`).
 - Teszt: `tests/letter-view.test.ts`, e2e (koppintható terület, becsukott alaphelyzet, Átírom, indulás). Valódi iPhone-on még nincs kipróbálva.
 
