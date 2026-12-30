@@ -42,10 +42,12 @@ const r2Server = createServer((req, res) => {
 const browser = await chromium.launch();
 // Beállítások: az összecsukott szakaszokat a próba betöltés után kinyitja (az alapállapotot külön ellenőrizzük: „menü 2. lépés”)
 const openSecs = (p) => p.evaluate(() => { if (location.pathname === '/beallitasok') document.querySelectorAll('details.set-sec:not([open])').forEach((d) => { d.open = true; }); }).catch(() => null);
+// a betöltési váz (loading.tsx) után jön a tartalom: minden oldalnyitás megvárja, különben az azonnali ellenőrzés a vázat nézné (2026-12-30)
+const shown = (p) => p.waitForFunction(() => !document.querySelector('.skeleton'), null, { timeout: 15000 }).catch(() => null);
 const rawContext = browser.newContext.bind(browser);
 browser.newContext = async (o) => {
   const c = await rawContext(o); const np = c.newPage.bind(c);
-  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await openSecs(p); return x; }; } return p; };
+  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await shown(p); await openSecs(p); return x; }; } return p; };
   return c;
 };
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
