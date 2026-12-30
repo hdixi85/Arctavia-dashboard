@@ -70,6 +70,10 @@ textarea { min-height: 220px; line-height: 1.5; resize: vertical; }
 .alert.bad { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .alert.warn { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .alert.ok { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+/* „Nem ezt akartam”: csak akkor látszik, ha a rögzítés be van kapcsolva (UxRecorder jelöli) */
+html:not([data-ux]) .uxmiss { display: none !important; }
+/* aloldalon négy ikon levágná a címet: ott a Beállítások ikon helyén van (a Beállítások az „A” menüből nyílik) */
+html[data-ux] .topbar.compact .hset { display: none; }
 .flash { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabbar) + 72px + env(safe-area-inset-bottom)); z-index: 60; margin: 0 auto; max-width: 420px; padding: 12px 14px; border-radius: 12px; text-align: center; font-weight: 600; color: var(--ok); border: 1px solid var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); pointer-events: none; }
 .alert.info { color: var(--info); border-color: var(--info); background: color-mix(in srgb, var(--info) 8%, transparent); }
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
@@ -680,3 +684,9 @@ html[data-haptic-off] [data-haptic-overlay] { display: none !important; }
 .topbar .sheet { color: var(--ink); text-align: left; }
 [aria-invalid=true] { border-color: var(--bad) !important; box-shadow: 0 0 0 1px var(--bad); }
 .errline { display: block; width: 100%; min-height: 40px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; }
+/* „Nem ezt akartam” sor az „A” menüben – úgy néz ki, mint a Beállítások sor */
+button.uxmiss:not(.iconbtn) { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 15.5px; text-align: left; cursor: pointer; }
+button.uxmiss > span { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+button.uxmiss > small { flex: 1; min-width: 0; text-align: right; font-size: 12px; line-height: 1.3; color: var(--quiet); }
+button.uxmiss svg { color: var(--quiet); }
+.iconbtn.uxmiss svg { color: inherit; }

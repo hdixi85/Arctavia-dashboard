@@ -147,6 +147,8 @@ describe('adatbázis', () => {
   it('gomb → egy feladat, egyszer viszik el; „kész” csak megjött fájllal', async () => {
     await setMetaAuto(true, 'szóbeli engedély, teszt', admin);
     expect(await requestMeta(admin)).toEqual({ started: false, reason: 'nincs_gep' });
+    // Dani 2026-12-29: a bővítmény fent volt, csak nem volt összekapcsolva – az üzenet erre a lépésre mutasson, ne csak telepítésre
+    expect((await refreshState()).meta).toMatchObject({ installed: false, auto: true, text: expect.stringMatching(/már fent van.*Összekapcsolás/) });
     const u = await key();
     await requestMeta(admin); await requestMeta(admin);
     expect((await q1<{ n: number }>(`SELECT count(*)::int AS n FROM meta_fin_runs`))!.n).toBe(1);

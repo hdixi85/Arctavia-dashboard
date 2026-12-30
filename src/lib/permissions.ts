@@ -58,8 +58,9 @@ export function apiArea(pathname: string): Area | 'altalanos' | 'admin' {
     threads: 'levelek', 'mail-files': 'levelek', drafts: 'levelek', batch: 'levelek', briefing: 'levelek', digest: 'levelek', metrics: 'levelek', 'sender-rules': 'levelek', spam: 'levelek',
     sync: 'levelek', topics: 'levelek', suggestions: 'levelek', optouts: 'levelek', stops: 'levelek', coach: 'levelek', voice: 'levelek', rules: 'levelek', autonomy: 'levelek', gmail: 'admin', import: 'admin', 'own-data': 'admin', settings: 'admin', users: 'admin', demo: 'levelek',
     projects: 'projektek', desk: 'projektek', decisions: 'projektek', todos: 'projektek', tasks: 'projektek', reminders: 'projektek', jobs: 'projektek',
-    qa: 'teszteles', games: 'jatekok', 'similar-games': 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', influencers: 'kreatorok',
+    qa: 'teszteles', games: 'jatekok', 'similar-games': 'jatekok', content: 'jatekok', social: 'jatekok', marketing: 'levelek', media: 'levelek', creators: 'kreatorok', outreach: 'kreatorok', templates: 'kreatorok', influencers: 'kreatorok',
     changes: 'altalanos', notifications: 'altalanos', oauth: 'altalanos', // oauth/authorize: a szerepet az issueCode ellenőrzi (Admin, Csapattag)
+    ux: 'altalanos',   // használat rögzítése: mindenki a saját lépéseit küldi; a listát és a döntést a végpont csak adminnak engedi
     push: 'altalanos', auth: 'altalanos', health: 'altalanos',
     'saved-filters': 'altalanos',   // személyes mentett szűrők; az oldalhoz (Levelek / Játékok) való hozzáférést a lib ellenőrzi
     'dev-outreach': 'jatekok',     // proaktív fejlesztő-megkeresés – egyelőre csak admin (lásd apiDenied)

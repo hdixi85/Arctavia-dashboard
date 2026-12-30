@@ -2,10 +2,13 @@
 import { useState } from 'react';
 import { Note, useAct } from './MarketingPlan';
 import { CHANNEL_LABEL, type Channel } from '@/lib/marketing-plan-shared';
+import { Decide, decided, LinkImport, Pub, PublishBox, Trust, VideoMode } from './VideoPublish';
+import { VideoUpload } from './VideoUpload';
+import type { PubView } from '@/lib/video-results';
 import type { GameVideos, IdeaRow, VideoView } from '@/lib/marketing-video';
 import { avgShot, canReview, clock, CRITERIA, HOOK_TYPES, IDEA_STATUS_LABEL, MIN_VIDEOS, type PlatformLearning, SENTIMENT, type Sentiment, SEVERITY, TAGS, VERDICTS, VIDEO_STATUS_LABEL } from '@/lib/marketing-video-shared';
 
-/** Videók (V1.8 13., 14.1; Dani 2026-12-23): heti ötlet → ti felveszitek → pontozás kiposztolás előtt → tanulás a kint lévőkből. Az app nem vág és nem publikál. */
+/** Videók (V1.8 13., 14.1; Dani 2026-12-23): heti ötlet → ti felveszitek → pontozás kiposztolás előtt → tanulás a kint lévőkből. Videótár, jóváhagyás, kitétel: Dani 2026-12-29. */
 type AssetOpt = { id: string; title: string; url: string };
 const hu = (n: number) => Math.round(n).toLocaleString('hu-HU');
 const dec = (n: number) => String(n).replace('.', ',');
@@ -40,18 +43,22 @@ function Idea({ i }: { i: IdeaRow }) {
   );
 }
 
-function Video({ v, onFixed }: { v: VideoView; onFixed?: () => void }) {
+type Ctx = { mode: 'gomb' | 'terv' | 'auto'; admin: boolean; approver: boolean; channels: Channel[]; youtube: string | null; pubs: PubView[] };
+function Video({ v, onFixed, ctx }: { v: VideoView; onFixed?: () => void; ctx?: Ctx }) {
   const { busy, msg, act } = useAct();
   const [link, setLink] = useState('');
   const go = (body: unknown, ok: string) => act(`/api/marketing/videos/${v.id}`, 'POST', body, ok);
-  const r = v.result, m = v.measures;
+  const r = v.result, m = v.measures, pubs = ctx?.pubs.filter((p) => p.video_id === v.id) ?? [], playable = v.file?.status === 'kesz' && v.file_id;
   return (
     <div className="card stack" style={{ gap: 8 }} data-testid="mv-video" data-status={v.status} data-kind={v.kind}>
       <div className="row"><b>{v.title}</b><span className="spacer" />{v.status === 'kesz' && v.verdict ? <span className={`badge ${BADGE[v.verdict]}`} data-testid="mv-verdict">{v.kind === 'uj' ? `${VERDICTS[v.verdict]} · ` : ''}{v.score} pont</span> : <span className={`badge ${v.status === 'hiba' ? 'b-bad' : 'b-info'}`}>{VIDEO_STATUS_LABEL[v.status]}</span>}</div>
       <div className="tiny muted">{CHANNEL_LABEL[v.channel]}{m ? ` · ${dec(Math.round(m.durationS * 10) / 10)} mp · kb. ${m.cuts} vágás · egy snitt átlagosan kb. ${dec(avgShot(m))} mp` : ''}{v.prev_score !== null && v.score !== null ? ` · az előző változat ${v.prev_score} pont volt` : ''}</div>
+      {playable && <video controls playsInline preload="metadata" src={`/api/media/${v.file_id}`} style={{ width: '100%', maxHeight: 420, borderRadius: 12, background: '#000' }} data-testid="mv-player" />}
+      {v.file?.status === 'torolve' && <div className="tiny muted">A videófájlt 90 nappal a kitétel után töröltem a tárhelyről.</div>}
       {v.status === 'hiba' && <div className="alert bad small" data-testid="mv-error">{v.error}</div>}
       {r && <>
         <div className="small" data-testid="mv-diagnosis">{r.diagnosis}</div>
+        {r.versus && <div className="small" data-testid="mv-versus"><b>A versenytársak trailereihez képest:</b> {r.versus}</div>}
         {r.critical && v.kind === 'uj' && <div className="alert bad small"><b>Így nem mehet ki:</b> {r.critical}</div>}
         {r.changes && <div className="small"><b>Az előzőhöz képest:</b> {r.changes}</div>}
         {v.kind === 'uj' && r.fixes.length > 0 && <div className="small" data-testid="mv-fixes"><b>Ezt javítsátok:</b>
@@ -74,12 +81,20 @@ function Video({ v, onFixed }: { v: VideoView; onFixed?: () => void }) {
       </>}
       {v.hasComments && <div className="tiny muted">A bemásolt kommentek az átnézés után törlődnek.</div>}
       <Note msg={msg} id="mv-video-msg" />
+      {v.kind === 'uj' && v.status === 'kesz' && ctx && !v.file_id && <div className="tiny muted">Kitenni innen csak a videótárba feltöltött videót lehet. Töltsd fel a fájlt.</div>}
+      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx?.approver && <Decide v={v} admin={ctx.admin} />}
+      {v.kind === 'uj' && v.status === 'kesz' && v.file_id && ctx && !ctx.approver && <div className="tiny muted">{v.human ? decided(v) : 'Az admin vagy a felelős marketinges jóváhagyására vár.'}</div>}
+      {ctx?.approver && !ctx.admin && v.human === 'nem' && v.human_admin && <div className="tiny muted">Az admin utasította el, ezért csak ő engedheti ki.</div>}
+      {ctx?.approver && !ctx.admin && v.human === 'igen' && playable && pubs.length === 0 && <div className="tiny muted">{ctx.mode === 'gomb' ? 'Kitenni az admin tudja.' : ctx.mode === 'terv' ? 'A YouTube-ra a jóváhagyott heti csomag szerint magától kimegy; gombbal kitenni az admin tudja.' : 'A YouTube-ra magától kimegy; máshová az admin teszi ki.'}</div>}
+      {pubs.map((p) => <Pub key={`${p.id}${p.status}`} p={p} admin={ctx!.admin} fileId={playable ? v.file_id : null} />)}
+      {ctx?.admin && v.human === 'igen' && playable && <PublishBox v={v} channels={ctx.channels} pubs={pubs} youtube={ctx.youtube} />}
       {v.status === 'hiba' && <div className="stack" style={{ gap: 6 }}>
-        <div className="field"><label htmlFor={`f${v.id}`}>Új link a videófájlhoz (ha a régi rossz)</label><input id={`f${v.id}`} type="text" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} /></div>
+        {!v.file_id && <div className="field"><label htmlFor={`f${v.id}`}>Új link a videófájlhoz (ha a régi rossz)</label><input id={`f${v.id}`} type="text" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} /></div>}
         <button className="btn small" disabled={busy} onClick={() => go({ action: 'retry', fileUrl: link }, 'A Claude újra megnézi.')} data-testid="mv-retry">Nézd meg újra</button></div>}
       <div className="row" style={{ gap: 6 }}>
-        {v.kind === 'uj' && v.status === 'kesz' && v.verdict !== 'mehet' && onFixed && <button className="btn primary small" onClick={onFixed} data-testid="mv-fixed">Kész a javított változat</button>}
-        <a className="btn ghost small" href={v.file_url} target="_blank" rel="noopener noreferrer">Videó ↗</a>
+        {v.kind === 'uj' && v.status === 'kesz' && v.verdict !== 'mehet' && v.human !== 'igen' && onFixed && <button className="btn primary small" onClick={onFixed} data-testid="mv-fixed">Kész a javított változat</button>}
+        {!v.file_id && <a className="btn ghost small" href={v.file_url} target="_blank" rel="noopener noreferrer">Videó ↗</a>}
+        {playable && <a className="btn ghost small" href={`/api/media/${v.file_id}?letoltes=1`}>Letöltés</a>}
         {v.post_url && <a className="btn ghost small" href={v.post_url} target="_blank" rel="noopener noreferrer">A poszt ↗</a>}
         <button className="btn ghost small" disabled={busy} onClick={() => confirm(`Leveszed a listáról: ${v.title}?`) && go({ action: 'archive' }, 'Levéve.')}>Levétel</button>
       </div>
@@ -106,9 +121,11 @@ const OLD = { title: '', fileUrl: '', postUrl: '', publishedAt: '', views: '', l
 const NUMS = [['views', 'Nézés'], ['likes', 'Lájk'], ['comments', 'Komment'], ['shares', 'Megosztás'], ['saves', 'Mentés']] as const;
 const int = (s: string) => { const t = s.replace(/[\s.\u00a0\u202f]/g, ''); return t === '' ? null : /^\d+$/.test(t) ? Number(t) : NaN; };
 
-export function MarketingVideos({ gameId, d, channels, assets, admin }: { gameId: string; d: GameVideos; channels: Channel[]; assets: AssetOpt[]; admin: boolean }) {
+export function MarketingVideos({ gameId, d, channels, assets, admin, approver, pubs, youtube, store, mode, hour }: { gameId: string; d: GameVideos; channels: Channel[]; assets: AssetOpt[]; admin: boolean; approver: boolean; pubs: PubView[]; youtube: string | null; store: boolean; mode: 'gomb' | 'terv' | 'auto'; hour: number }) {
   const { busy, msg, setMsg, act } = useAct();
   const [f, setF] = useState({ ...NEW, channel: channels[0] ?? '' }), [o, setO] = useState(OLD);
+  const [fix, setFix] = useState<{ id: string; title: string; channel: Channel; caption: string } | null>(null), [openUp, setOpenUp] = useState(false);
+  const ctx: Ctx = { mode, admin, approver, channels, youtube, pubs };
   const [openNew, setOpenNew] = useState(false), [openOld, setOpenOld] = useState(false);
   const url = `/api/marketing/games/${gameId}/videos`;
   const news = d.videos.filter((v) => v.kind === 'uj'), olds = d.videos.filter((v) => v.kind === 'regi');
@@ -123,7 +140,7 @@ export function MarketingVideos({ gameId, d, channels, assets, admin }: { gameId
     if (Object.values(metrics).some((x) => Number.isNaN(x))) return setMsg({ t: 'bad', m: 'A számokhoz csak számjegyet írj (pl. 12400).' });
     if (await act(url, 'POST', { kind: 'regi', title: o.title, fileUrl: o.fileUrl, postUrl: o.postUrl, publishedAt: o.publishedAt || null, metrics, comments: o.text }, 'Felvéve. A Claude a következő munkanapi futásában megnézi.')) { setO(OLD); setOpenOld(false); }
   };
-  const fixed = (v: VideoView) => { setF({ title: v.title, channel: v.channel, fileUrl: '', caption: v.caption, assetId: '', prevId: v.id, ideaId: '' }); setOpenNew(true); setTimeout(() => document.getElementById('mv-new')?.scrollIntoView({ block: 'start' }), 50); };
+  const fixed = (v: VideoView) => { if (store) { setFix({ id: v.id, title: v.title, channel: v.channel, caption: v.caption }); setOpenUp(true); setTimeout(() => document.getElementById('mv-up')?.scrollIntoView({ block: 'start' }), 50); return; } setF({ title: v.title, channel: v.channel, fileUrl: '', caption: v.caption, assetId: '', prevId: v.id, ideaId: '' }); setOpenNew(true); setTimeout(() => document.getElementById('mv-new')?.scrollIntoView({ block: 'start' }), 50); };
   return (
     <div className="stack" data-testid="mk-videos">
       <Note msg={msg} id="mv-msg" />
@@ -132,9 +149,14 @@ export function MarketingVideos({ gameId, d, channels, assets, admin }: { gameId
       {live.length === 0 && <div className="card stack" data-testid="mv-no-idea"><div className="small muted">{d.active ? 'Most nincs ötlet. Csütörtökönként magától kérek egyet a következő hétre.' : 'Ötlet akkor készül, ha a játék profilja aktív.'}</div>
         {d.active && <div><button className="btn small" disabled={busy} onClick={() => act(`/api/marketing/games/${gameId}/ideas`, 'POST', {}, 'A Claude a következő munkanapi futásában megírja.')} data-testid="mv-idea-ask">Kérek egy ötletet</button></div>}</div>}
 
-      <h2 id="mv-new" style={{ margin: 0 }}>Pontozás kiposztolás előtt</h2>
-      {news.filter((v) => !superseded.has(v.id)).map((v) => <Video key={`${v.id}${v.status}`} v={v} onFixed={() => fixed(v)} />)}
-      <details className="card" open={openNew} onToggle={(e) => setOpenNew(e.currentTarget.open)} data-testid="mv-new-form"><summary><b>{f.prevId ? 'Javított változat' : 'Új videó pontozása'}</b></summary>
+      <h2 id="mv-new" style={{ margin: 0 }}>Videóitok</h2>
+      <div className="tiny muted" data-testid="mv-queue">Ezen a héten a Claude még {d.queue.left} videót tud átnézni ({d.queue.max} a heti keret). A többi sorban vár.</div>
+      {store ? <details className="card" id="mv-up" open={openUp} onToggle={(e) => setOpenUp(e.currentTarget.open)} data-testid="mv-up"><summary><b>{fix ? `Javított változat: ${fix.title}` : 'Videók feltöltése'}</b></summary>
+        <div className="stack" style={{ marginTop: 8 }}><VideoUpload key={fix?.id ?? 'uj'} gameId={gameId} channels={channels} prev={fix} ideas={d.ideas.filter((i) => i.status === 'uj' || i.status === 'felvesszuk').map((i) => ({ id: i.id, title: i.title }))} />
+          {fix && <div><button className="btn ghost small" onClick={() => setFix(null)}>Mégsem javított változat</button></div>}</div></details>
+        : <div className="card small muted" data-testid="mv-no-store">Feltölteni akkor lehet, ha a videótár be van kötve.{admin && <> <a href="/beallitasok?f=marketing#videotar">Beállítás</a></>}</div>}
+      {news.filter((v) => !superseded.has(v.id)).map((v) => <Video key={`${v.id}${v.status}`} v={v} onFixed={() => fixed(v)} ctx={ctx} />)}
+      <details className="card" open={openNew} onToggle={(e) => setOpenNew(e.currentTarget.open)} data-testid="mv-new-form"><summary><b>{f.prevId ? 'Javított változat' : 'Csak pontozás, linkről'}</b></summary>
         <div className="stack" style={{ marginTop: 8 }}>
           <div className="field"><label htmlFor="vt">A videó neve</label><input id="vt" type="text" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} data-testid="mv-new-title" /></div>
           <div className="field"><label htmlFor="vc">Hova kerül ki?</label><select id="vc" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value as Channel })} data-testid="mv-new-channel">{channels.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}</select></div>
@@ -144,6 +166,14 @@ export function MarketingVideos({ gameId, d, channels, assets, admin }: { gameId
           {!f.prevId && d.ideas.some((i) => i.status === 'uj' || i.status === 'felvesszuk') && <div className="field"><label htmlFor="vi">Melyik ötletből készült?</label><select id="vi" value={f.ideaId} onChange={(e) => setF({ ...f, ideaId: e.target.value })} data-testid="mv-new-idea"><option value="">– egyikből sem –</option>{d.ideas.filter((i) => i.status === 'uj' || i.status === 'felvesszuk').map((i) => <option key={i.id} value={i.id}>{i.title}</option>)}</select></div>}
           <div className="row"><button className="btn primary small" disabled={busy || !f.title.trim() || !f.channel || (!f.fileUrl.trim() && !(a && canReview(a.url)))} onClick={saveNew} data-testid="mv-new-save">Pontozást kérek</button>{f.prevId && <button className="btn ghost small" onClick={() => setF({ ...NEW, channel: channels[0] ?? '' })}>Mégsem javított változat</button>}</div>
         </div></details>
+      {admin && <VideoMode key={`${mode}${hour}`} gameId={gameId} mode={mode} hour={hour} />}
+      {admin && <Trust a={d.agreement} />}
+      {admin && <LinkImport />}
+
+      <h2 style={{ margin: 0 }}>Versenytársak trailerei</h2>
+      <div className="card small stack" style={{ gap: 4 }} data-testid="mv-rivals">
+        {d.rivals.length === 0 && <span className="muted">{d.rivalsPending ? 'A Claude a következő futásaiban nézi meg őket.' : 'A játék Versenytársak listájából jönnek, ha van Steam-oldaluk és trailerük.'}</span>}
+        {d.rivals.map((x) => <div key={x.title}><b>{x.title}</b> · {dec(Math.round(x.durationS))} mp · egy snitt kb. {dec(x.avgShotS)} mp{x.firstActionS !== null ? ` · az első akció ${dec(Math.round(x.firstActionS * 10) / 10)} mp-nél` : ''}</div>)}</div>
 
       <h2 style={{ margin: 0 }}>Mi működött eddig?</h2>
       {olds.length === 0 && <div className="card small muted" data-testid="mv-no-old">Még nincs régi videó. Vegyetek fel platformonként legalább {MIN_VIDEOS} videót: jól és gyengén sikerültet is.</div>}
@@ -161,7 +191,7 @@ export function MarketingVideos({ gameId, d, channels, assets, admin }: { gameId
           <div><button className="btn primary small" disabled={busy || !o.title.trim() || !o.fileUrl.trim() || !o.postUrl.trim()} onClick={saveOld} data-testid="mv-old-save">Felvétel</button></div>
         </div></details>
       {olds.length > 0 && <details className="card"><summary><b>Felvett régi videók ({olds.length})</b></summary><div className="stack" style={{ marginTop: 8 }}>{olds.map((v) => <Video key={`${v.id}${v.status}`} v={v} />)}</div></details>}
-      <p className="tiny muted" style={{ margin: 0 }}>Az app nem vág videót és nem tesz ki semmit. A pontszám tanács, a posztot ti hagyjátok jóvá.</p>
+      <p className="tiny muted" style={{ margin: 0 }}>Az app nem vág videót, és csak azt teszi ki, amit az admin vagy a felelős marketinges jóváhagyott. A pontszám tanács.</p>
     </div>
   );
 }

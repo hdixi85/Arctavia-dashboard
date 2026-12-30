@@ -17,6 +17,7 @@ const GLYPHS = {
   close: <path d="m6 6 12 12M6 18 18 6" />,
   refresh: <path d="M20 5v5h-5M4 19v-5h5M4.6 9a8 8 0 0 1 14.8-1L20 10M4 14l.6 2a8 8 0 0 0 14.8-1" />,
   reply: <path d="M10 5 3 11l7 6v-4q7 0 11 6c0-8-4-11-11-11z" />,
+  miss: <><circle cx="12" cy="12" r="9" /><path d="M8.5 16.2q3.5-3 7 0M9 9.6v.6m6-.6v.6" /></>,
   more: <g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></g>,
   trash: <path d="M3 6h18M9 6V3h6v3m-10 0 1.1 14q0 1 2 1h7.8q2 0 2-1L19 6M10 10v7m4-7v7" />,
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4" />,

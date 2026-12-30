@@ -42,6 +42,10 @@ import { SenderRules } from './SenderRules';
 import { GmailConnect } from './GmailConnect';
 import { hasArea, homeOf, ROLE_DESC, ROLE_LABEL } from '@/lib/permissions';
 import { baseUrl } from '@/lib/mail/gmail-oauth';
+import { corsJson, r2Missing } from '@/lib/r2';
+import { dailyMax, MAX_DAILY } from '@/lib/video-publish';
+import { ytClientReady, ytView } from '@/lib/youtube-account';
+import { VideoSettings } from './VideoSettings';
 import { headers } from 'next/headers';
 import { fmtDateTime } from '@/lib/time';
 import { LogoutButton } from './LogoutButton';
@@ -58,6 +62,13 @@ import { refreshAiMode } from '@/lib/ai';
 import { aiCostByPurpose, aiGuardStatus } from '@/lib/ai/budget';
 import { autoAssignEnabled } from '@/lib/qa-auto';
 
+import { uxEnabled } from '@/lib/ux';
+
+/** Mindenkinek látszik, akinél a rögzítés be van kapcsolva: mit jegyez fel az app a használatáról. */
+async function UxNote() {
+  return (await uxEnabled()) ? <div className="card small muted" data-testid="ux-note">Az app feljegyzi, melyik oldalon melyik gombot nyomod meg, és sikerült-e, hogy könnyebben használható legyen. A neved nem kerül mellé, csak a szereped. Beírt szöveget, levelet, kulcsot, keresőszót soha nem ment. 90 nap után törlődik.</div> : null;
+}
+
 export const dynamic = 'force-dynamic';
 /** A Beállítások fülei (Dani 2026-12-21: „egy globális beállítások, és aztán a sub agentek alatt nekik egy külön beállítás fül”). A Ma csoportnak nincs saját beállítása. */
 const SET_TABS = [['altalanos', 'Általános'], ['levelezes', 'Levelezés'], ['projektek', 'Projektek'], ['marketing', 'Marketing']] as const;
@@ -71,12 +82,12 @@ const ACTION: Record<string, string> = {
   thread_priority: 'Prioritás felülbírálat', thread_link: 'Projekthez kapcsolás', thread_linked_auto: 'Automatikus projektkapcsolás', thread_category: 'Kategória', sync_manual: 'Kézi frissítés',
   ai_fallback: 'AI nem volt elérhető – tartalék szabályok', gmail_connected: 'Gmail csatlakoztatva', gmail_disconnected: 'Gmail leválasztva', gmail_wrong_account: 'Gmail: rossz fiók', user_created: 'Felhasználó létrehozva', user_disabled: 'Felhasználó letiltva', user_enabled: 'Felhasználó engedélyezve', user_password_reset: 'Ideiglenes jelszó kiadva', user_role_changed: 'Szerep módosítva', invitation_created: 'Meghívó készült', invitation_sent: 'Meghívó elküldve', invitation_revoked: 'Meghívó visszavonva', invitation_accepted: 'Meghívó elfogadva', first_admin_created: 'Első admin létrehozva', followup_created: 'Utánkövetés-tervezet készült', sender_rule_set: 'Feladói szabály mentve', sender_rule_removed: 'Feladói szabály törölve', password_changed: 'Jelszó módosítva',
   login_password_ok: 'Jelszó jó – kódra vár (kétlépcsős)', login_mfa_failed: 'Hibás kétlépcsős kód', login_mfa_locked: 'Kétlépcsős belépés: túl sok hibás kód', mfa_enabled: 'Kétlépcsős belépés bekapcsolva', mfa_disabled: 'Kétlépcsős belépés kikapcsolva',
-  mfa_recovery_used: 'Tartalékkóddal belépés', mfa_recovery_regenerated: 'Új tartalékkódok', mfa_reset_by_admin: 'Kétlépcsős belépés visszaállítva (admin)', mfa_required_on: 'Kétlépcsős belépés kötelező lett', mfa_required_off: 'Kétlépcsős belépés már nem kötelező',
+  mfa_recovery_used: 'Tartalékkóddal belépés', mfa_recovery_regenerated: 'Új tartalékkódok', ux_on: 'Használat rögzítése bekapcsolva', ux_off: 'Használat rögzítése kikapcsolva', ux_decision: 'Használhatósági javaslat eldöntve', mfa_reset_by_admin: 'Kétlépcsős belépés visszaállítva (admin)', mfa_required_on: 'Kétlépcsős belépés kötelező lett', mfa_required_off: 'Kétlépcsős belépés már nem kötelező',
   optout_suggested: 'Leiratkozási kérés felismerve (javaslat)', optout_added: 'Leiratkozott cím felvéve', optout_approved: 'Leiratkozás jóváhagyva', optout_rejected: 'Leiratkozási javaslat elvetve', optout_removed: 'Leiratkozott cím levéve',
   project_created: 'Projekt létrehozva', finance_settings_changed: 'Pénzügyi beállítás módosítva', project_trashed: 'Projekt kukába', project_restored: 'Projekt visszaállítva', project_converted: 'Futó projektté alakítva', finance_saved: 'Pénzügyi elemzés mentve',
 };
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string; yt?: string }> }) {
   const sp = await searchParams;
   const [owners, people] = await Promise.all([waitingOwners(), assignees()]);
   const tab: Tab = (SET_TABS.map((t) => t[0]) as string[]).includes(sp.f ?? '') ? (sp.f as Tab) : sp.gmail ? 'levelezes' : 'altalanos';
@@ -93,6 +104,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'tesztelo' && <><div className="section-title">Értesítések</div>
         <div className="card"><PushToggle /></div>
         <div className="card"><HapticToggle /></div></>}
+        <UxNote />
         <LogoutButton />
       </div>
     </>
@@ -206,6 +218,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         <div className="card"><PushToggle /></div>
         <div className="card"><HapticToggle /></div>
 
+        {user.role === 'admin' ? <a className="card small row dlink" href="/beallitasok/hasznalat" data-testid="ux-link">🧭 <b>Használhatóság</b> – hol akadunk el az appban<span className="spacer" />›</a> : <UxNote />}
+
         <Sec title="Tevékenységnapló (legutóbbi 40)">
         <div className="card" style={{ overflowX: 'auto' }}>
           <table className="log"><thead><tr><th>Időpont</th><th>Ki</th><th>Mi</th><th>Részlet</th></tr></thead>
@@ -304,6 +318,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && <>
           <div className="section-title" id="marketing">Marketingbüdzsé – portfólió-plafon</div>
           <div className="card"><MarketingCapForm cap={await portfolioCap()} /></div>
+        </>}
+
+        {user.role === 'admin' && <>
+          <div className="section-title">Videók kitétele</div>
+          <VideoSettings missing={r2Missing()} cors={corsJson(new URL(redirectUri).origin)} yt={await ytView()} ytClient={ytClientReady()} redirect={`${new URL(redirectUri).origin}/api/settings/video/youtube/callback`} result={sp.yt} daily={await dailyMax()} max={MAX_DAILY} />
         </>}
 
         <div className="section-title">Tartalmak és közösség</div>

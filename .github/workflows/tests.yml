@@ -44,6 +44,12 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:   # ál-videótár a végigpróbához (scripts/e2e.mjs indítja, csak a gépen belül)
+      R2_TEST_ENDPOINT: http://127.0.0.1:3199
+      R2_ACCOUNT_ID: proba
+      R2_ACCESS_KEY_ID: proba
+      R2_SECRET_ACCESS_KEY: proba
+      R2_BUCKET: proba-videok
     services: *pg
     steps:
       - uses: actions/checkout@v6
