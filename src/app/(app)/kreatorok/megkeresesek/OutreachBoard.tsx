@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
 import { Icon } from '@/components/Icon';
+import { Toggle } from '@/components/Toggle';
 import type { OutreachDraft } from '@/lib/outreach';
 
 const GOAL: Record<string, string> = GOAL_LABEL;
@@ -55,6 +56,8 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
         {d.reminder_due && <span className="badge b-warn" data-testid="reminder-due">{FOLLOWUP_DAYS[0]} napja nincs válasz</span>}
         <span className="tiny muted">v{d.version}</span>
       </div>
+      {d.status === 'piszkozat' && d.auto_send_at && <div className="row small" style={{ gap: 8, flexWrap: 'wrap' }} data-testid="outreach-auto"><span suppressHydrationWarning>⏱ Ha nem nyúlsz hozzá, magától kimegy: <b>{dt(d.auto_send_at)}</b></span>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={() => call(`/api/outreach/${d.id}/auto-stop`, 'POST', {}, 'Nem megy ki magától – csak az „Elküldöm” gombbal.')} data-testid="outreach-auto-stop">Ne küldd magától</button></div>}
       <div className="tiny muted">{CH[d.channel] ?? d.channel} · {GOAL[d.goal]} · {BRAND[d.brand]} · {d.mode === 'sablon' ? 'sablonból, szó szerint' : d.mode === 'sablon_ai' ? 'sablonból, AI-val személyre szabva' : 'AI-tervezet'}
         {d.recent_outreach > 0 && !locked ? ` · ⚠ az elmúlt 30 napban ${d.recent_outreach} elküldött megkeresés` : ''}{d.creator_blocked ? ' · ⚠ tiltólistán' : ''}</div>
       <dl className="kv small" data-testid="outreach-preview">
@@ -72,7 +75,7 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
         <dt>Hivatkozott videó</dt><dd>{d.example_url ? <a className="lnk" href={d.example_url} target="_blank" rel="noopener noreferrer">{d.example_title || 'videó'}</a> : 'nincs címmel mért videó – a szöveg nem hivatkozik videóra'}</dd>
         {d.embargo_at && <><dt>Embargo</dt><dd>{new Date(d.embargo_at).toLocaleString('hu-HU')}</dd></>}
         {d.queued_at && d.status === 'sorban' && <><dt>Sorba állítva</dt><dd>{dt(d.queued_at)}</dd></>}
-        {d.sent_at && <><dt>Elküldve</dt><dd>{dt(d.sent_at)}{d.sent_manually ? ' (kézzel)' : ''}</dd></>}
+        {d.sent_at && <><dt>Elküldve</dt><dd>{dt(d.sent_at)}{d.sent_manually ? ' (kézzel)' : d.auto_queued_at ? ' (magától, 12 óra után)' : ''}</dd></>}
         {d.replied_at && <><dt>Válasz</dt><dd>{dt(d.replied_at)}{d.reply_thread_id && <> · <Link className="lnk" href={`/levelek/${d.reply_thread_id}`}>levél megnyitása</Link></>}</dd></>}
         {d.last_error && <><dt>Hiba</dt><dd className="b-bad">{d.last_error}</dd></>}
       </dl>
@@ -106,7 +109,17 @@ function OutreachCard({ d, games, from, selected, onSelect, canSend }: { canSend
   );
 }
 
-export function OutreachBoard({ items, games, stats, from, filter, writing = 0, canSend }: { canSend: boolean; items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
+/** Creator-megkeresés 12 óra után magától (Dani 2026-12-30) – állítani csak admin tudja. */
+function AutoSend({ auto }: { auto: { enabled: boolean; dailyMax: number } }) {
+  const router = useRouter(), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
+  const put = async (enabled: boolean) => { setBusy(true); const r = await api<{ error?: string }>('/api/settings/outreach-auto', 'PUT', { enabled }); setBusy(false); setMsg(r.ok ? 'Mentve.' : r.data?.error ?? 'Nem sikerült.'); router.refresh(); };
+  return <div className="card small stack" style={{ gap: 6 }}>
+    <Toggle on={auto.enabled} busy={busy} onChange={(v) => { if (v || confirm('Kikapcsolod? A várakozó levelek csak az „Elküldöm” gombbal mennek ki.')) put(v); }} label="Elküldés 12 óra után magától" testid="outreach-auto-toggle" />
+    <div className="tiny muted">Csak annak, akit leokéztál, naponta legfeljebb {auto.dailyMax}. Fizetett és embargós anyagot mindig te küldesz.</div>
+    {msg && <div className="tiny" role="status">{msg}</div>}</div>;
+}
+
+export function OutreachBoard({ items, games, stats, from, filter, writing = 0, canSend, auto, admin }: { auto: { enabled: boolean; dailyMax: number }; admin: boolean; canSend: boolean; items: OutreachDraft[]; games: { id: string; name: string }[]; from: string; filter: string;
   stats: { sent24: number; queued: number; limit: number; last: string | null }; writing?: number }) {
   const router = useRouter();
   const [sel, setSel] = useState<string[]>([]);
@@ -129,6 +142,7 @@ export function OutreachBoard({ items, games, stats, from, filter, writing = 0, 
       <div className="card small" data-testid="outreach-stats">Elmúlt 24 órában elküldve: <b>{stats.sent24} / {stats.limit}</b> · sorban: <b>{stats.queued}</b>
         {writing > 0 && <> · <span data-testid="outreach-writing">a Claude írja: <b>{writing}</b></span></>}
         <div className="tiny muted">E-mail: {from} címről, minden creatornak külön levél (nincs közös címzettlista). X / Instagram / Discord / TikTok: kézi küldés – a szöveget kimásolod, a profilt megnyitod, utána „Elküldtem kézzel”.</div></div>
+      {admin && <AutoSend auto={auto} />}
       <nav className="chips2" aria-label="Állapot">
         {FILTERS.map(([k, l]) => <Link key={k} href={k ? `/kreatorok/megkeresesek?s=${k}` : '/kreatorok/megkeresesek'} className={`chip2 ${filter === k ? 'on' : ''}`} data-testid={`of-${k || 'mind'}`}>{l}</Link>)}
       </nav>

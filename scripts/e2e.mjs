@@ -42,13 +42,18 @@ const r2Server = createServer((req, res) => {
 const browser = await chromium.launch();
 // Beállítások: az összecsukott szakaszokat a próba betöltés után kinyitja (az alapállapotot külön ellenőrizzük: „menü 2. lépés”)
 const openSecs = (p) => p.evaluate(() => { if (location.pathname === '/beallitasok') document.querySelectorAll('details.set-sec:not([open])').forEach((d) => { d.open = true; }); }).catch(() => null);
+// a betöltési váz (loading.tsx) után jön a tartalom: minden oldalnyitás megvárja, különben az azonnali ellenőrzés a vázat nézné (2026-12-30)
+const shown = (p) => p.waitForFunction(() => !document.querySelector('.skeleton'), null, { timeout: 15000 }).catch(() => null);
 const rawContext = browser.newContext.bind(browser);
 browser.newContext = async (o) => {
   const c = await rawContext(o); const np = c.newPage.bind(c);
-  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await openSecs(p); return x; }; } return p; };
+  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await shown(p); await openSecs(p); return x; }; } return p; };
   return c;
 };
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+// Dani 2026-12-30: a levél oldalán a részletek összecsukva vannak. A részleteket vizsgáló ellenőrzésekhez itt magától kinyitjuk; az összecsukott alapállapotot külön pont nézi.
+await ctx.addInitScript(() => { const seen = new WeakSet(); const go = () => { if (sessionStorage.getItem('e2e-zarva')) return; document.querySelectorAll('details.fold').forEach((d) => { if (!seen.has(d)) { seen.add(d); d.open = true; } }); };
+  new MutationObserver(go).observe(document, { childList: true, subtree: true }); });
 // HAPTIC_FORCE=1: a teljes próba az iPhone-os kapcsoló-réteggel fut (minden gomb a rétegen át kapja a koppintást)
 if (process.env.HAPTIC_FORCE) await ctx.addInitScript(() => { try { localStorage.setItem('arctavia.hapticOverlay', 'force'); } catch {} });
 const page = await ctx.newPage();
@@ -727,6 +732,7 @@ try {
 
   // 9) Navigáció és apróságok mobilon
   await page.goto(BASE + '/levelek');
+  await page.waitForSelector('[data-testid="badge-levelek"]', { timeout: 10000 }).catch(() => null);   // a szám külön érkezik
   check('alsó menü: olvasatlan levelek száma a Levelek ikonon', await page.isVisible('[data-testid="badge-levelek"]'));
   check('kártyán 1–2 fontos pont', (await page.locator('[data-testid=key-points]').count()) > 0);
   const anyProj = await one(`SELECT id FROM projects WHERE kind = 'futo' AND deleted_at IS NULL LIMIT 1`);
@@ -3457,7 +3463,7 @@ try {
       await page.locator('[data-testid=evening-card]').screenshot({ path: `${SHOTS}/123-esti-jelentes.png` });
     }
     await page.goto(BASE + '/levelek/' + lt.id);
-    check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+    check('🧵 Eddig a levél oldalán is látszik', ((await page.textContent('[data-testid=thread-short]').catch(() => '')) ?? '').includes('Röviden:'));
   }
 
   // 26) Automatikus olvasottság: Ki / Csak ami nem igényel választ / Minden feldolgozott (csak admin); Dani 2026-12-15: „Csak ami nem kell” (migráció 057); a Ma oldal szövege követi
@@ -3813,7 +3819,8 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 10 téma (az új „Üzleti kérdés Steam- / Quest-build nélkül” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 10
+    check('önállóság: 11 téma (az új „Folytatás” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 11
+      && await page.locator('[data-testid=cat-folytatas] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-build_elobb] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-lezaras] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-qa_visszajelzes] [data-testid=cat-activate]').isEnabled()
@@ -5051,7 +5058,7 @@ try {
     await pv2.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
     await pv2.click('button:has-text("Belépés")');
     await pv2.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
-    await pv2.goto(BASE + '/hang');
+    await pv2.goto(BASE + '/hang'); await pv2.waitForSelector('[data-testid=voice-info]', { timeout: 10000 }).catch(() => null);
     check('Csapattag: a hangoldal elérhető, Dani beszélgetését és várakozó levelét nem látja; csak kérdezhet', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')) && !(await pv2.isVisible('[data-testid=voice-waiting]')) && ((await pv2.textContent('[data-testid=voice-info]')) ?? '').includes('szóban nem hajt végre'));
     const r = await pv2.evaluate(async () => (await fetch('/api/settings/voice', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).status);
     check('Csapattag: a hangasszisztenst nem kapcsolhatja ki (403)', r === 403);
@@ -5158,6 +5165,32 @@ try {
     if (asgN) { await db.query(`DELETE FROM slack_outbox WHERE assignment_id = $1`, [asgN.id]); await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgN.id]); }
     await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgR]); await db.query(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [p]);
     await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a.g, b.g]]); await db.query(`DELETE FROM mail_threads WHERE id = ANY($1::uuid[])`, [[a.t, b.t]]);
+  }
+
+  // Levelek: az egész kártya koppintható; a levél oldalán felül a lényeg, a többi összecsukva; indulás a Mán (Dani 2026-12-30)
+  {
+    await page.goto(BASE + '/levelek'); await page.waitForSelector('[data-testid=mail-card]');
+    const cover = await page.evaluate(() => { const c = document.querySelector('[data-testid=mail-card]'); c.scrollIntoView({ block: 'center' }); const b = c.getBoundingClientRect(); let ok = 0, n = 0;
+      for (let y = Math.max(b.top, 80) + 4; y < Math.min(b.bottom, innerHeight - 100); y += 8) for (let x = b.left + 6; x < b.right; x += 12) { n++; if (document.elementFromPoint(x, y)?.closest('a[href^="/levelek/"]')) ok++; } return ok / n; });
+    check('Levelek: a kártya legalább 80%-a megnyitja a levelet', cover >= 0.8, String(cover));
+    // betöltés közben sem lehet két alsó menü az oldalon (kicserélt menün elveszne a koppintás): a szerver válaszában egy van
+    { const html = await (await page.request.get(BASE + '/ma')).text(); check('Alsó menü: egyetlen példány a szerver válaszában', (html.match(/<nav class="tabbar"/g) ?? []).length === 1, String((html.match(/<nav class="tabbar"/g) ?? []).length)); }
+    await page.evaluate(() => sessionStorage.setItem('e2e-zarva', '1'));
+    const lts = (await db.query(`SELECT t.id, t.subject, EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts x ON x.id = a.draft_id WHERE x.thread_id = t.id AND j.status IN ('sikertelen', 'ellenorzes_alatt')) AS failed
+      FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' ORDER BY failed DESC, t.id LIMIT 12`)).rows;
+    const badLetters = [];   // minden váró levélen, nem egy véletlen levélen; nyitva csak a sikertelen küldés lehet
+    for (const lt of lts) {
+      await page.goto(BASE + '/levelek/' + lt.id); await page.waitForSelector('[data-testid=quick-send]', { timeout: 10000 }).catch(() => null);
+      const r = await page.evaluate(() => { const b = document.querySelector('[data-testid=quick-send]')?.getBoundingClientRect(); return { gomb: !!b && b.bottom < innerHeight, nyitva: [...document.querySelectorAll('details.fold[open]')].map((x) => x.id).join(), fej: document.querySelectorAll('[data-testid=thread-head]').length }; });
+      if (!r.gomb || r.nyitva !== (lt.failed ? 'kuldesek' : '') || r.fej !== 1 || !(await noOverflow())) badLetters.push(`${lt.subject}: ${JSON.stringify(r)}`);
+    }
+    check('Levél: a lényeg és a válaszgombok az első képernyőn, a részletek összecsukva (minden váró levélnél)', lts.length > 0 && badLetters.length === 0, badLetters.join(' | ') || `${lts.length} levél`);
+    await shot('level-uj');
+    await page.click('[data-testid=quick-edit]'); await page.waitForTimeout(500);
+    check('Levél: az „Átírom” kinyitja a válasz szövegét', await page.isVisible('[data-testid=draft-body]'));
+    await page.evaluate(() => sessionStorage.removeItem('e2e-zarva'));
+    await page.goto(BASE + '/'); check('Indulás: a Ma nyílik', new URL(page.url()).pathname === '/ma', page.url());
+    const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json(); check('Telepített app: a Ma a kezdőoldal', mf.start_url === '/ma' && mf.id === '/');
   }
 
   // Menü 2. lépés (Dani 2026-12-25: „Megépítheted”): egy csoport minden oldalán ugyanaz a fülsor, a cím = a fül neve, nincs vissza nyíl; Beállítások összecsukva

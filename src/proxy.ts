@@ -29,6 +29,7 @@ export async function proxy(req: NextRequest) {
   }
   // kötelező kétlépcsős belépés: amíg be nem állítja, csak a beállító oldal érhető el
   if (u.mfa_required && !u.mfa && !/^\/beallitasok\/ketlepcsos(\/|$)/.test(path)) return NextResponse.redirect(new URL('/beallitasok/ketlepcsos', req.url));
+  if (path === '/') return NextResponse.redirect(new URL(homeOf(u), req.url));   // induláskor ne épüljön fel egy külön oldal csak az átirányításért
   const area = pageArea(path);
   if (area && !hasArea(u, area)) return NextResponse.redirect(new URL(homeOf(u), req.url));
   // Beállítások: mindenki eléri (a saját fiókját); a csapatbeállításokat az oldal maga szűri szerep szerint

@@ -13,6 +13,8 @@ export const GOAL_LABEL: Record<Goal, string> = {
 };
 /** Creator-megkeresés, amellyel embernek van teendője (Megkeresések → „Rád vár” szűrő és a Ma oldal „Még rád vár” sora ugyanebből számol). */
 export const TODO_STATUS = ['piszkozat', 'jovahagyva', 'kezi_atvetel', 'sikertelen', 'ellenorizendo'];
+/** Ennyi óra után megy ki magától a creator-megkeresés, és naponta alapból ennyi (Dani 2026-12-30). */
+export const OUTREACH_AUTO_HOURS = 12, OUTREACH_AUTO_MAX = 10;
 export const GoalEnum = z.enum(GOALS);
 
 /** Utánkövetés: csak válasz nélküli, elküldött megkeresés után, játékonként egy (V1.8 5.: „max. 2” – Dani döntése 2026-12-19: creatornál egy, a 12. napon). */

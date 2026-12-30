@@ -6,6 +6,7 @@ import { givesSteamOrQuestBuild, windowsOnlyBuild } from '@/lib/build-detect';
 import { asksToSign } from '@/lib/draft-tags';
 import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
 import { resetSendAsCache } from '@/lib/send';
+import { earlierReply } from './_earlier-reply';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 import { scoreSeedPitches } from './_scored-pitches';
@@ -83,6 +84,8 @@ describe('Önálló küldés', () => {
   it('más témában a jogi szó továbbra is megállítja', async () => {
     const t = await offer();
     await send(t, { autoCategory: 'elso_pitch' });
+    expect(await why(t.id)).not.toContain('jogi');                                          // első levelünk, semleges válasz (Dani 2026-12-30)
+    await earlierReply(t.id);
     expect(await why(t.id)).toContain('jogi');
   });
 
@@ -145,6 +148,7 @@ describe('Bekapcsolás az élesítéskor (112)', () => {
     const sql = (await import('fs')).readFileSync('db/migrations/112_auto_build_elobb.sql', 'utf8');
     expect((await mode()).mode).toBe('jovahagyas');
     await q(`UPDATE autonomy_categories SET mode = 'auto', dry_run = true, changed_by = $1 WHERE key = 'koszono'`, [dani.id]);
+    await q(`DELETE FROM autonomy_categories WHERE key = 'folytatas'`);                      // a 112 idején még nem volt
     await pool().query(sql);
     expect((await mode()).mode).toBe('jovahagyas');                                          // próbaüzemből nem
     await q(`UPDATE autonomy_categories SET dry_run = false WHERE key = 'koszono'`);

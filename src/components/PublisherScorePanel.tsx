@@ -161,7 +161,7 @@ export function PublisherScorePanel({ s, threadId }: { s: PublisherScoreView; th
   }
 
   return (
-    <details className="card" data-testid="publisher-score" open={s.prescreen !== 'atment' || s.gate.status === 'DONTESRE_KESZ'}>
+    <details className="card" data-testid="publisher-score" open>
       <summary className="small">
         <b>Publisher Score</b> <span className="badge" data-testid="ps-value">{scoreText(s)}</span> <span className="tiny muted">{s.complete ? 'teljes' : 'előzetes'}</span>{' '}
         <span className={`badge ${p.cls}`} data-testid="ps-prescreen">{screenName(f.stage)}: {p.t}</span>{' '}
