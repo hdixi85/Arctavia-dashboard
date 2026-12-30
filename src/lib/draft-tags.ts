@@ -110,3 +110,21 @@ const SIGN = new RegExp(`${B}(NDAs?|non[- ]?disclosure|confidentiality agreement
 export function asksToSign(text: string): boolean {
   return SIGN.test(text);
 }
+
+/**
+ * Dani 2026-12-30 (első levelünk és a „folytatas” téma): ígér-e a MI válaszunk valamit, amiről ember dönt – kiadás, együttműködés elfogadása,
+ * hívás / találkozó időpontja, határidő. A tagadó mondat („we can't commit to a partnership”) nem ígéret.
+ */
+const COMMIT = new RegExp(`${B}((we|i)('d| would| will|'ll| are| can)?( be)?( happy| glad| pleased| ready| excited| delighted| keen)?( to)? (publish|sign|fund|finance|invest|accept|partner with|move forward with (a|the) (deal|partnership)|guarantee|promise)|we (agree to|have decided|decided|want to publish)|(schedule|book|set up|arrange|jump on|hop on) (a|an|the) (\\p{L}+ )?(call|meeting|chat)|let's (meet|talk|schedule|have a call)|within \\d+ (hours?|days?|weeks?|business days?)|by (monday|tuesday|wednesday|thursday|friday|next week|the end of)|vállaljuk|megígérjük|kiadjuk|elfogadjuk|időpontot)${E}`, 'iu');
+const NEGATED = new RegExp(`${B}(not|no|cannot|never|unable|until|nem|sem|nincs)${E}|n['’]t${E}`, 'iu');
+export function commits(body: string): boolean {
+  return body.replace(/’/g, "'").split(/(?<=[.!?])\s+|\n/).some((x) => COMMIT.test(x) && !NEGATED.test(x));
+}
+/**
+ * Dani 2026-12-19-i szabálya szerint későbbi pénzkérésnél azt írjuk: „ebben a szakaszban nem vállalunk finanszírozást, az értékelés után térünk vissza rá”.
+ * Az ilyen – szám és pénznem nélküli, nemet mondó vagy az értékelés utánra halasztó – mondat nem ajánlat (csak az első levelünknél és a „folytatas” témában hagyjuk figyelmen kívül, 2026-12-30).
+ */
+const DEFER = new RegExp(`${B}((do|does|did|can|could|will|would) ?(not|n't)|cannot|not able to|unable to|only (be )?(discuss\\p{L}*|consider\\p{L}*|look\\p{L}*)|(discuss\\p{L}*|talk\\p{L}*|look\\p{L}*|come back|return)${E}[^.!?]{0,60}${B}after)${E}`, 'iu');
+export function moneyOfferBeyondDeferral(body: string): boolean {
+  return moneyOffer(body.replace(/’/g, "'").split(/(?<=[.!?])\s+|\n/).filter((x) => /[\d€$£%]/.test(x) || !DEFER.test(x) || commits(x)).join('\n'));
+}

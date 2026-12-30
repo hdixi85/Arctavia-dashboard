@@ -11,6 +11,7 @@ import { createIngestKey, ingestBriefing, pendingForChat } from '@/lib/ingest';
 import { stageMini, stageText } from '@/lib/ps-subs';
 import { KPI_SQL } from '@/lib/overview';
 import { chatThreadActions, spamToDecide } from '@/lib/chat-thread-actions';
+import { earlierReply } from './_earlier-reply';
 import { migrate } from '../scripts/migrate';
 import { seed } from '../scripts/seed';
 import { scoreSeedPitches } from './_scored-pitches';
@@ -104,6 +105,8 @@ describe('5A: szerződés / NDA / kizárólagosság', () => {
     const why = async () => (await autoWaiting()).find((w) => w.threadId === t.id)?.reasons.map((r) => r.code) ?? null;
     expect(await why()).toEqual([]);
     await q(`UPDATE mail_messages SET body_text = body_text || E'\n\nCould you send us your standard publishing contract?' WHERE id = (SELECT last_inbound_id FROM mail_threads WHERE id = $1)`, [t.id]);
+    expect(await why()).toEqual([]);                    // az első levelünk semleges választ kap (Dani 2026-12-30)
+    await earlierReply(t.id);
     expect(await why()).toEqual(['jogi']);
   });
 });

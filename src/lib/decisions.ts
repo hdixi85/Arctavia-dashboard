@@ -39,6 +39,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
   szabaly_utkozes: 'Két szabály ellentmond egymásnak',
   lezaras_feltetel: 'Lezárás – a feltételei nem teljesülnek',
   nincs_elutasitasi_alap: 'Elutasítás, de az első szűrés nem bukott el biztosan',
+  folytatas_feltetel: 'Már tesztelt játék, „Kell” döntés vagy ígéret a válaszban – te döntesz',
   build_elobb_feltetel: 'Van Steam- / Quest-build, vagy már kétszer kértük – te döntesz',
   build_kiprobalatlan: 'A buildet még senki nem próbálta ki',
   pont_var: 'Pontozásra vár',
