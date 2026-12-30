@@ -1947,3 +1947,13 @@ Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlath
 - **Betöltés:** a Levelek nem tölti be az összes témát csak egy szám miatt (`activeTopicCount`); a menü számai később érkeznek (`Suspense`), a felhasználót kérésenként egyszer olvassuk (`currentUser`, `cache`).
 - **Indulás:** a telepített app a Ma oldalon nyílik (`manifest.ts`, `proxy.ts`), és 30 perc szünet után oda tér vissza, kivéve ha gépelsz vagy értesítésből nyitottad (`ResumeHome.tsx`).
 - Teszt: `tests/letter-view.test.ts`, e2e (koppintható terület, becsukott alaphelyzet, Átírom, indulás). Valódi iPhone-on még nincs kipróbálva.
+
+## 156. Több levél magától: „Folytatás” téma, semleges első levél, creator-megkeresés 12 óra után (Dani 2026-12-30) – munkaágon
+
+Dani: „az elso levelezesek 100 a masodik 90 a harmadik 70 szazaleka maguktol menjen ki”; „1. Level build kerese ha kaptunk akkor koszonjuk teszteljuk es jelentkezunk … 2. Ok 3. Ok”. Migráció 148, 149.
+Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. levelünk 25 / 47, 3. levelünk 12 / 22 ment magától; a kézi levelek fő oka: egyik témába sem illett.
+- **Első levelünk:** buildet kér, vagy ha kaptunk, megköszöni, teszteljük és jelentkezünk. A bejövő levélben lévő pénz- vagy szerződésszó nem állítja meg. Ember dönt: aláírandó irat / NDA, összeg, ígéret vagy hívás-időpont a mi válaszunkban (`commits`, `moneyOfferBeyondDeferral` a `draft-tags.ts`-ben).
+- **Új téma, `folytatas`:** rutin második vagy későbbi válasz (új anyag, build kérése vagy megköszönése, egyszerű kérdés). Nem megy ki magától: szerződésszó a bejövőben, „Kell” döntés, már tesztelt játék, összeg vagy ígéret a válaszban, vagy ha négy ilyen már kiment (`folytatas_feltetel`). Élesítéskor bekapcsol, ha a „Köszönő” témát aktív admin már élesben bekapcsolta. A már kész, el nem küldött tervezeteket a Claude egyszer újra besorolja.
+- **Creator-megkeresés** (`src/lib/outreach-auto.ts`): a leokézott creatornak írt, ellenőrzött levél 12 óra után magától sorba áll, naponta legfeljebb 10; „Ne küldd magától”, átírás vagy kikapcsolás megállítja. Fizetett és embargós anyagot ember küld. TUDATOS ELTÉRÉS a „creatorokat az app nem keres meg magától” szabálytól.
+- Videót továbbra is ember hagy jóvá.
+- Teszt: `tests/auto-folytatas.test.ts`, `tests/outreach-auto.test.ts`. Valódi levelekkel még nincs igazolva, a hatás az Önállóság oldal heti számain látszik majd.
