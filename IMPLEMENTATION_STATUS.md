@@ -1939,7 +1939,7 @@ Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 - **Mellette javítva:** a Meta-bővítmény telepítve, de össze nem kapcsolva „telepítsd a bővítményt” üzenetet adott → most „Összekapcsolás” gomb.
 - Teszt: `tests/video-publish.test.ts`, `tests/meta-sales.test.ts`, e2e ál-tárhellyel, `npm run e2e:bovitmeny`.
 
-## 155. Levelek: könnyebb koppintás, áttekinthető levéloldal, gyorsabb betöltés, indulás a Mán (Dani 2026-12-30) – munkaágon
+## 155. Levelek: könnyebb koppintás, áttekinthető levéloldal, gyorsabb betöltés, indulás a Mán (Dani 2026-12-30) – élesben, PR #177 (Dani: „1 ok 2 ok”, 2026-12-30)
 
 Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlathatatlan. Lassan tolt be az app es nem a maval kezdodik”. Migráció nincs.
 - **Koppintás:** a kártyát lefedő link egy 2026-12-20-i stílusszabály miatt csak a szövegére szűkült (a kártya 7–25%-a volt koppintható, most 92–98%). A Levelek kártyáján a videó képe is a levélhez visz.
@@ -1949,7 +1949,7 @@ Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlath
 - **Indulás:** a telepített app a Ma oldalon nyílik (`manifest.ts`, `proxy.ts`), és 30 perc szünet után oda tér vissza, kivéve ha gépelsz vagy értesítésből nyitottad (`ResumeHome.tsx`).
 - Teszt: `tests/letter-view.test.ts`, e2e (koppintható terület, becsukott alaphelyzet, Átírom, indulás). Valódi iPhone-on még nincs kipróbálva.
 
-## 156. Több levél magától: „Folytatás” téma, semleges első levél, creator-megkeresés 12 óra után (Dani 2026-12-30) – munkaágon
+## 156. Több levél magától: „Folytatás” téma, semleges első levél, creator-megkeresés 12 óra után (Dani 2026-12-30) – élesben, PR #177 (Dani: „1 ok 2 ok”, 2026-12-30)
 
 Dani: „az elso levelezesek 100 a masodik 90 a harmadik 70 szazaleka maguktol menjen ki”; „1. Level build kerese ha kaptunk akkor koszonjuk teszteljuk es jelentkezunk … 2. Ok 3. Ok”. Migráció 148, 149.
 Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. levelünk 25 / 47, 3. levelünk 12 / 22 ment magától; a kézi levelek fő oka: egyik témába sem illett.
