@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
+import { Fold } from '@/components/Fold';
 import { FinanceEditor, type FinanceProps } from '@/components/FinanceEditor';
 import { MarketingBudgetCard } from '@/components/MarketingBudgetCard';
 import type { BudgetView } from '@/lib/marketing-budget';
@@ -20,7 +21,7 @@ import type { GameQa } from '@/lib/qa';
 import type { MonthRow } from '@/lib/own-data';
 import { PLATFORM_LABEL, type PostRow } from '@/lib/content/shared';
 import { BALL_LABEL, FIELD_LABEL, STAGE_LABEL, STAGES, type Stage } from '@/lib/games/util';
-import { screenName } from '@/lib/ps-subs';
+import { screenName, shownScore } from '@/lib/ps-subs';
 import { PsBadge, prescreenLabel } from '@/components/PsBadge';
 import { ReleaseTracking } from '@/components/ReleaseTracking';
 import type { ReleaseRow } from '@/lib/release-tracking';
@@ -36,7 +37,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar }: { /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar, top, qaExtra }: { /** a játék útja és a következő lépés (GamePath) */ top?: React.ReactNode; qaExtra?: React.ReactNode; /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -61,20 +62,6 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
   return (
     <div className="stack" data-testid="game">
       {msg && <div className="card small" role="status">{msg}</div>}
-      <div className="card stack" style={{ gap: 6 }}>
-        <div className="tiny muted">{[g.platforms.join(', ') || g.platform_group, g.genre, g.developer && `Fejlesztő: ${g.developer}`, g.release_state].filter(Boolean).join(' · ')}</div>
-        {g.aliases.length > 0 && <div className="tiny muted">Más néven: {g.aliases.join(', ')}</div>}
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <span className="badge b-info" data-testid="game-stage">{STAGE_LABEL[g.stage]}</span>
-          {g.ball && <span className={`badge ${g.ball === 'nalunk' ? 'b-warn' : 'b-muted'}`} data-testid="game-ball">{BALL_LABEL[g.ball as keyof typeof BALL_LABEL]}</span>}
-          {g.has_demo && <span className="badge">van demó</span>}
-          <span className="tiny muted">{g.stage_by === 'kezi' ? 'kézzel beállítva' : 'a levelezésből'}</span>
-        </div>
-        {g.next_step && <div className="small"><b>Következő lépés:</b> {g.next_step}</div>}
-        {g.stage_reason && <div className="tiny muted">{g.stage_reason}{g.stage_quote ? <> – „<i>{g.stage_quote}</i>”</> : null}</div>}
-        <div className="tiny muted">Első kapcsolat: {day(g.first_contact_at)} · Utolsó: {day(g.last_contact_at)}</div>
-      </div>
-
       {d.merges.length > 0 && d.merges.map((m) => (
         <div key={m.id} className="alert warn small" data-testid="game-merge">Lehet, hogy ugyanaz, mint <Link href={`/jatekok/${m.other_id}`}><b>{m.other_name}</b></Link>: {m.reason}
           <div className="row" style={{ gap: 6, marginTop: 6 }}>
@@ -82,34 +69,29 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
             <button className="btn ghost small" disabled={busy} onClick={() => act('/api/games/merge', { action: 'reject', id: m.id }, 'Külön maradnak.')}>Nem ugyanaz</button>
           </div></div>
       ))}
-
-      {/* Dani 2026-12-28: a rossz (levéltárgyból lett) játéknév itt javítható; amit ember ír, azt a Claude nem írja felül */}
-      {qa && <details className="card small" style={{ marginTop: 8 }} data-testid="game-rename"><summary>Név javítása</summary>
-        <div className="row" style={{ gap: 6, marginTop: 8 }}>
-          <input type="text" style={{ flex: 1, minWidth: 0 }} aria-label="A játék neve" maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="game-rename-input" />
-          <button className="btn small" disabled={busy || newName.trim().length < 2 || newName.trim() === g.name} data-testid="game-rename-save"
-            onClick={rename}>Mentés</button>
-        </div>
-        {nameMsg && <div className="muted" role="status" style={{ marginTop: 6 }}>{nameMsg}</div>}</details>}
-
-      <div className="sec">Publisher Score</div>
-      {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
-      <div className="card row" style={{ gap: 8 }} data-testid="game-score">
-        <PsBadge ps={d.ps ?? null} />
-        {d.ps ? <span className="small">{screenName(d.ps.stage)}: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
-          : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
-      </div>
-
-      {similar && <div className="card" style={{ marginTop: 8 }} data-testid="game-similar"><SimilarGames v={similar} target={{ gameId: g.id }} canEdit /></div>}
-
-      {qa && <QaSummary gameId={g.id} qa={qa} />}
-
-      {competitors && <Competitors gameId={g.id} v={competitors} sug={suggest} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
-      {release && <ReleaseTracking r={release} admin={admin} />}
-      {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
-
+      {top}
       {steps && intel?.onDesk && <DeskStepsCard s={steps} admin={admin} />}
-      {intel && (intel.advice || intel.onDesk) && <AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />}
+      <div className="folds" data-testid="game-folds">
+        {intel && (intel.advice || intel.onDesk) && <Fold id="g-elemzes" title="Átfogó elemzés" note={intel.advice ? 'kész' : 'készül'}>
+<AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />
+        </Fold>}
+        <Fold id="g-level" title="Levelezés és projektek" note={d.threads.length ? `${d.threads.length} levelezés` : 'még nincs'}>
+      <div className="sec">Levelezés és projektek</div>
+      <div className="card stack" style={{ gap: 4 }}>
+        {d.threads.length === 0 && d.projects.length === 0 && <div className="tiny muted">Még nincs kapcsolódó levél vagy projekt.</div>}
+        {d.threads.map((t) => <Link key={t.id} href={`/levelek/${t.id}`} className="lnk small">{t.internal ? 'Belső: ' : ''}{t.subject} <span className="tiny muted">{day(t.last_message_at)}</span></Link>)}
+        {d.projects.map((p) => <Link key={p.id} href={`/${p.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${p.id}`} className="lnk small">Projekt: {p.name}</Link>)}
+      </div>
+      {d.contacts.length > 0 && <>
+        <div className="sec">Kapcsolattartók</div>
+        <div className="card stack" style={{ gap: 4 }}>{d.contacts.map((c) => <div key={c.email} className="small">{c.name || c.email} <span className="tiny muted">{c.name ? c.email : ''} · utoljára {day(c.last_at)}</span></div>)}</div>
+      </>}
+      {internal.length > 0 && <>
+        <div className="sec">Márk és a csapat visszajelzései</div>
+        <div className="card stack" style={{ gap: 6 }} data-testid="game-internal">{internal.map((e) => <div key={e.id} className="small"><span className="tiny muted">{day(e.at)}</span> {e.text}</div>)}</div>
+      </>}
+        </Fold>
+        <Fold id="g-megtudtuk" title="Amit eddig megtudtunk" note={fields.length ? `${fields.length} adat` : 'még nincs adat'}>
       <div className="sec" id="megtudtuk">Amit eddig megtudtunk</div>
       {intel && intel.siblings.length > 0 && <div className="tiny" data-testid="game-siblings">Ugyanabban a levelezésben: {intel.siblings.map((s, i) => <span key={s.id}>{i > 0 && ', '}<Link href={`/jatekok/${s.id}`}>{s.name}</Link></span>)}</div>}
       {intel?.pending && <div className="tiny muted" data-testid="game-intel-pending">Van olyan levél, amit a Claude még nem olvasott ki. A következő futáskor kerül ide.</div>}
@@ -130,9 +112,43 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
 
       {intel && <IntelImages v={intel} />}
       {intel && <IntelHistory v={intel} />}
+        </Fold>
+        {(qa || qaExtra) && <Fold id="g-teszt" title="Teszt" note={qa?.reports.length ? `${qa.scoreMedian} / 100` : 'még nincs'}>
+      {qa && <QaSummary gameId={g.id} qa={qa} />}
+{qaExtra}
+        </Fold>}
+        <Fold id="g-pont" title="Pontszám" note={d.ps ? `${shownScore(d.ps.scoreMin, d.ps.scoreMax)} pont` : 'még nincs'}>
+      <div className="sec">Publisher Score</div>
+      {/* Dani 2026-12-16: a régi, szabályalapú pontszám helyett a Publisher Score látszik (a játék levelezései közül a legjobb legutóbbi) */}
+      <div className="card row" style={{ gap: 8 }} data-testid="game-score">
+        <PsBadge ps={d.ps ?? null} />
+        {d.ps ? <span className="small">{screenName(d.ps.stage)}: {prescreenLabel(d.ps.prescreen)} · adatbizalom {d.ps.trust}/100 {d.ps.threadId ? <> · <Link className="lnk" href={`/levelek/${d.ps.threadId}`}>részletek és döntés a levelezésnél</Link></> : ' · levelezés nélkül, bolti adatból (felderített játék)'}</span>
+          : <span className="small muted">{d.threads.length ? 'Még nincs – a Claude a következő futáskor pontozza (ha a levelezés játékbeküldés).' : 'Nincs levelezés ehhez a játékhoz, ezért Publisher Score sincs.'}</span>}
+      </div>
 
+      {similar && <div className="card" style={{ marginTop: 8 }} data-testid="game-similar"><SimilarGames v={similar} target={{ gameId: g.id }} canEdit /></div>}
+        </Fold>
+        <Fold id="g-piac" title="Piac és versenytársak">
+      {competitors && <Competitors gameId={g.id} v={competitors} sug={suggest} top={(voice.latest?.actions ?? []).map((a, i) => ({ title: a.title, kind: a.kind, decision: voice.latest?.decisions[i] ?? null })).filter((a) => a.decision !== 'elutasitva').slice(0, 3)} />}
+      {release && <ReleaseTracking r={release} admin={admin} />}
+      {competitors && <PlayerVoice gameId={g.id} v={voice} hasCompetitors={competitors.active.length > 0} />}
+      {d.metrics.length > 0 && <>
+        <div className="sec">Nyilvános bolti mutatók időben</div>
+        <div className="card small" data-testid="game-metrics">
+          {d.metrics.map((m) => <div key={m.store + m.day} className="row" style={{ gap: 8 }}><span className="tiny muted" style={{ minWidth: 86 }}>{m.day}</span><span>{m.store === 'steam'
+            ? `Steam: ${m.reviews_total ?? '–'} értékelés${m.positive_pct ? `, ${Number(m.positive_pct)}% pozitív` : ''}${m.ccu_avg ? ` · átl. ${Number(m.ccu_avg)} egyidejű játékos` : ''}`
+            : `Quest: ${m.rating ?? '–'} ★ (${m.rating_count ?? '–'} értékelés)`}</span></div>)}
+          <div className="tiny muted">Az értékelések száma nem eladás, a letöltés nem egyedi játékos.</div>
+        </div>
+      </>}
+        </Fold>
+        {(finance || marketing || sales) && <Fold id="g-penz" title="Pénzügy">
+      {finance && <div id="penzugy" data-testid="game-finance"><FinanceEditor {...finance} /></div>}
+      {marketing && <MarketingBudgetCard gameId={g.id} admin={admin} initial={marketing} />}
+      <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
       {sales && <OwnSales rows={sales} />}
-
+        </Fold>}
+        <Fold id="g-tartalom" title="Tartalmak és linkek" note={posts.length ? `${posts.length} poszt` : undefined}>
       <div className="sec">Kiment tartalmak</div>
       <div className="card stack" style={{ gap: 4 }} data-testid="game-content">
         {posts.length === 0 && <div className="tiny muted">Még nincs ehhez a játékhoz felvett tartalom.</div>}
@@ -144,51 +160,40 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
         ))}
         <Link className="lnk tiny" href={`/tartalmak?game=${g.id}`} data-testid="game-content-link">Összes tartalom és új felvétele →</Link>
       </div>
-
-      {finance && <div id="penzugy" data-testid="game-finance"><FinanceEditor {...finance} /></div>}
-      {marketing && <MarketingBudgetCard gameId={g.id} admin={admin} initial={marketing} />}
-      <div className="tiny muted">Minden szám a megadott bemenetből számolódik; amit nem adsz meg, azzal nem számol (nem talál ki sávot). A játék összbevétele és az Arctavia eredménye külön sorban.</div>
-
       {d.links.length > 0 && <>
         <div className="sec">Linkek</div>
         <div className="card stack" style={{ gap: 4 }}>
           {d.links.map((l) => <div key={l.id} className="small"><a className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{LINK[l.kind] ?? l.kind}</a> <span className="tiny muted">{SRC[l.source_type] ?? l.source_type}{l.checked_at ? ` · ellenőrizve ${day(l.checked_at)}` : l.source_at ? ` · ${day(l.source_at)}` : ''}</span></div>)}
         </div>
       </>}
-
-      {d.metrics.length > 0 && <>
-        <div className="sec">Nyilvános bolti mutatók időben</div>
-        <div className="card small" data-testid="game-metrics">
-          {d.metrics.map((m) => <div key={m.store + m.day} className="row" style={{ gap: 8 }}><span className="tiny muted" style={{ minWidth: 86 }}>{m.day}</span><span>{m.store === 'steam'
-            ? `Steam: ${m.reviews_total ?? '–'} értékelés${m.positive_pct ? `, ${Number(m.positive_pct)}% pozitív` : ''}${m.ccu_avg ? ` · átl. ${Number(m.ccu_avg)} egyidejű játékos` : ''}`
-            : `Quest: ${m.rating ?? '–'} ★ (${m.rating_count ?? '–'} értékelés)`}</span></div>)}
-          <div className="tiny muted">Az értékelések száma nem eladás, a letöltés nem egyedi játékos.</div>
+        </Fold>
+        <Fold id="g-adatlap" title="Adatlap, előzmények, kezelés">
+      <div className="card stack" style={{ gap: 6 }}>
+        <div className="tiny muted">{[g.platforms.join(', ') || g.platform_group, g.genre, g.developer && `Fejlesztő: ${g.developer}`, g.release_state].filter(Boolean).join(' · ')}</div>
+        {g.aliases.length > 0 && <div className="tiny muted">Más néven: {g.aliases.join(', ')}</div>}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className="badge b-info" data-testid="game-stage">{STAGE_LABEL[g.stage]}</span>
+          {g.ball && <span className={`badge ${g.ball === 'nalunk' ? 'b-warn' : 'b-muted'}`} data-testid="game-ball">{BALL_LABEL[g.ball as keyof typeof BALL_LABEL]}</span>}
+          {g.has_demo && <span className="badge">van demó</span>}
+          <span className="tiny muted">{g.stage_by === 'kezi' ? 'kézzel beállítva' : 'a levelezésből'}</span>
         </div>
-      </>}
-
-      {internal.length > 0 && <>
-        <div className="sec">Márk és a csapat visszajelzései</div>
-        <div className="card stack" style={{ gap: 6 }} data-testid="game-internal">{internal.map((e) => <div key={e.id} className="small"><span className="tiny muted">{day(e.at)}</span> {e.text}</div>)}</div>
-      </>}
-
-      {d.contacts.length > 0 && <>
-        <div className="sec">Kapcsolattartók</div>
-        <div className="card stack" style={{ gap: 4 }}>{d.contacts.map((c) => <div key={c.email} className="small">{c.name || c.email} <span className="tiny muted">{c.name ? c.email : ''} · utoljára {day(c.last_at)}</span></div>)}</div>
-      </>}
-
-      <div className="sec">Levelezés és projektek</div>
-      <div className="card stack" style={{ gap: 4 }}>
-        {d.threads.length === 0 && d.projects.length === 0 && <div className="tiny muted">Még nincs kapcsolódó levél vagy projekt.</div>}
-        {d.threads.map((t) => <Link key={t.id} href={`/levelek/${t.id}`} className="lnk small">{t.internal ? 'Belső: ' : ''}{t.subject} <span className="tiny muted">{day(t.last_message_at)}</span></Link>)}
-        {d.projects.map((p) => <Link key={p.id} href={`/${p.kind === 'asztalon' ? 'asztalon' : 'projektek'}/${p.id}`} className="lnk small">Projekt: {p.name}</Link>)}
+        {g.next_step && <div className="small"><b>Következő lépés:</b> {g.next_step}</div>}
+        {g.stage_reason && <div className="tiny muted">{g.stage_reason}{g.stage_quote ? <> – „<i>{g.stage_quote}</i>”</> : null}</div>}
+        <div className="tiny muted">Első kapcsolat: {day(g.first_contact_at)} · Utolsó: {day(g.last_contact_at)}</div>
       </div>
-
+      {/* Dani 2026-12-28: a rossz (levéltárgyból lett) játéknév itt javítható; amit ember ír, azt a Claude nem írja felül */}
+      {qa && <details className="card small" style={{ marginTop: 8 }} data-testid="game-rename"><summary>Név javítása</summary>
+        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+          <input type="text" style={{ flex: 1, minWidth: 0 }} aria-label="A játék neve" maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="game-rename-input" />
+          <button className="btn small" disabled={busy || newName.trim().length < 2 || newName.trim() === g.name} data-testid="game-rename-save"
+            onClick={rename}>Mentés</button>
+        </div>
+        {nameMsg && <div className="muted" role="status" style={{ marginTop: 6 }}>{nameMsg}</div>}</details>}
       <div className="sec">Idővonal</div>
       <div className="tl" data-testid="game-timeline">
         {d.events.length === 0 && <div className="tiny muted">Még nincs esemény.</div>}
         {d.events.map((e) => <div key={e.id} className="small"><div className="tiny muted">{day(e.at)}</div>{e.text}</div>)}
       </div>
-
       <details className="card small" data-testid="game-manage"><summary>Állapot kézzel</summary>
         <div className="stack" style={{ gap: 6, marginTop: 8 }}>
           <select value={stage} onChange={(e) => setStage(e.target.value as Stage)} aria-label="Állapot">{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>
@@ -200,6 +205,8 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
           </div>
         </div>
       </details>
+        </Fold>
+      </div>
     </div>
   );
 }

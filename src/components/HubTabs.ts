@@ -1,4 +1,5 @@
-import { canSendMail, hasArea, isAdmin, type Who } from '@/lib/permissions';
+import { PATH_LABEL, PATH_STAGES, stageHref, type PathStage } from '@/lib/game-path-shared';
+import { canSendMail, hasArea, isAdmin, isQaManager, type Who } from '@/lib/permissions';
 
 /**
  * A csoportok fülei és alnézetei – EGY helyen (Dani 2026-12-25: „nekem meg kicsit össze-vissza néhol a rendszer” → „Megépítheted”).
@@ -16,13 +17,14 @@ export const maTabs = (u: Who, a: 'teendok' | 'feladatok' | 'csapat') => row(a, 
   hasArea(u, 'ma') && ['csapat', '/csapat', 'Csapat'],
 ]);
 
-export const projectTabs = (u: Who, a: 'projektek' | 'jatekok' | 'kereso' | 'teszteles') => row(a, [
-  // a játék útja (Dani 2026-12-28): megtaláljuk → levelezünk → teszteljük → dolgozunk rajta
-  hasArea(u, 'jatekok') && ['kereso', '/jatekok?nezet=bejovo', 'Kereső'],
-  hasArea(u, 'jatekok') && ['jatekok', '/jatekok', 'Játékok'],
-  hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'],
-  hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek'],
-]);
+/** A régi listák helye a játék útján: Kereső → Új, Játékok → Érdekel, Tesztelés → Teszt, Projektek → Projekt. */
+const AT = { kereso: 'uj', jatekok: 'erdekel', teszteles: 'teszt', projektek: 'projekt' } as const;
+/** A játékok közös fülsora: az öt szakasz (Dani 2026-12-30: egy lista a négy külön oldal helyett). Akinek nincs Játékok-joga, a saját oldalát látja. */
+export const projectTabs = (u: Who, a: keyof typeof AT | PathStage, c?: Partial<Record<PathStage, number>>): HubTab[] => {
+  const at = a in AT ? AT[a as keyof typeof AT] : (a as PathStage), staff = isQaManager(u);
+  if (!hasArea(u, 'jatekok')) return row(a as string, [hasArea(u, 'teszteles') && ['teszteles', '/teszteles', 'Tesztelés'], hasArea(u, 'projektek') && ['projektek', '/projektek', 'Projektek']]);
+  return row<string>(at, PATH_STAGES.map((s) => ((s === 'teszt' || s === 'dontes') && !staff) || (s === 'projekt' && !hasArea(u, 'projektek')) ? false : [s, stageHref(s), n(PATH_LABEL[s], c?.[s])]));
+};
 // Dani 2026-12-29: az „Új témák” fül megszűnt – a játék a Játékok fülön van, a többi „Javaslat levélből” néven a Futó oldal alján
 export const projectSubs = (a: 'futo' | 'asztalon', c: { futo?: number; asztalon?: number } = {}) => row(a, [
   ['asztalon', '/asztalon', n('Asztalon', c.asztalon)], ['futo', '/projektek', n('Futó', c.futo)],
