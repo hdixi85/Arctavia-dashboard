@@ -18,6 +18,13 @@ export type TopicRow = {
   followup: boolean; priority: 'surgos' | 'fontos' | 'alacsony';
 };
 
+const ACTIVE_WHERE = `t.category = 'normal' AND t.hidden_at IS NULL AND t.state IN ('valaszra_var', 'megvalaszolva', 'kesobbre') AND ${HAS_OUT}
+        AND t.last_message_at > now() - interval '${ACTIVE_DAYS} days'`;
+/** Csak a darabszám a fül feliratához: a teljes lista (a levelek szövegével) minden Levelek-megnyitást lassított (2026-12-30). */
+export async function activeTopicCount(): Promise<number> {
+  return (await q1<{ n: number }>(`SELECT count(DISTINCT ${TOPIC_KEY_SQL})::int AS n FROM mail_threads t WHERE ${ACTIVE_WHERE}`))?.n ?? 0;
+}
+
 /** „Folyamatban”: olyan szálak témánként, amelyekben már válaszoltunk, és az elmúlt 30 napban mozogtak. */
 export async function activeTopics(): Promise<TopicRow[]> {
   // 2026-12-21 (gyorsítás): a témánkénti „legutolsó levél / résztvevők” eddig minden csoportban a teljes levéltáblát nézte
@@ -29,8 +36,7 @@ export async function activeTopics(): Promise<TopicRow[]> {
       FROM mail_threads t
       LEFT JOIN LATERAL (SELECT m.from_name, m.direction, m.sent_at, left(regexp_replace(left(m.body_text, 4000), '\\s+', ' ', 'g'), 220) AS text
         FROM mail_messages m WHERE m.thread_id = t.id ORDER BY m.sent_at DESC LIMIT 1) lm ON true
-      WHERE t.category = 'normal' AND t.hidden_at IS NULL AND t.state IN ('valaszra_var', 'megvalaszolva', 'kesobbre') AND ${HAS_OUT}
-        AND t.last_message_at > now() - interval '${ACTIVE_DAYS} days'),
+      WHERE ${ACTIVE_WHERE}),
     ppl AS (
       SELECT th.key, array_agg(DISTINCT split_part(m.from_name, ' ', 1)) AS people
       FROM th JOIN mail_messages m ON m.thread_id = th.id WHERE m.from_name <> '' GROUP BY th.key),

@@ -49,6 +49,9 @@ browser.newContext = async (o) => {
   return c;
 };
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+// Dani 2026-12-30: a levél oldalán a részletek összecsukva vannak. A részleteket vizsgáló ellenőrzésekhez itt magától kinyitjuk; az összecsukott alapállapotot külön pont nézi.
+await ctx.addInitScript(() => { const seen = new WeakSet(); const go = () => { if (sessionStorage.getItem('e2e-zarva')) return; document.querySelectorAll('details.fold').forEach((d) => { if (!seen.has(d)) { seen.add(d); d.open = true; } }); };
+  new MutationObserver(go).observe(document, { childList: true, subtree: true }); });
 // HAPTIC_FORCE=1: a teljes próba az iPhone-os kapcsoló-réteggel fut (minden gomb a rétegen át kapja a koppintást)
 if (process.env.HAPTIC_FORCE) await ctx.addInitScript(() => { try { localStorage.setItem('arctavia.hapticOverlay', 'force'); } catch {} });
 const page = await ctx.newPage();
@@ -3457,7 +3460,7 @@ try {
       await page.locator('[data-testid=evening-card]').screenshot({ path: `${SHOTS}/123-esti-jelentes.png` });
     }
     await page.goto(BASE + '/levelek/' + lt.id);
-    check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+    check('🧵 Eddig a levél oldalán is látszik', ((await page.textContent('[data-testid=thread-short]').catch(() => '')) ?? '').includes('Röviden:'));
   }
 
   // 26) Automatikus olvasottság: Ki / Csak ami nem igényel választ / Minden feldolgozott (csak admin); Dani 2026-12-15: „Csak ami nem kell” (migráció 057); a Ma oldal szövege követi
@@ -5158,6 +5161,25 @@ try {
     if (asgN) { await db.query(`DELETE FROM slack_outbox WHERE assignment_id = $1`, [asgN.id]); await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgN.id]); }
     await db.query(`DELETE FROM qa_assignments WHERE id = $1`, [asgR]); await db.query(`UPDATE projects SET deleted_at = now() WHERE id = $1`, [p]);
     await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a.g, b.g]]); await db.query(`DELETE FROM mail_threads WHERE id = ANY($1::uuid[])`, [[a.t, b.t]]);
+  }
+
+  // Levelek: az egész kártya koppintható; a levél oldalán felül a lényeg, a többi összecsukva; indulás a Mán (Dani 2026-12-30)
+  {
+    await page.goto(BASE + '/levelek'); await page.waitForSelector('[data-testid=mail-card]');
+    const cover = await page.evaluate(() => { const c = document.querySelector('[data-testid=mail-card]'); c.scrollIntoView({ block: 'center' }); const b = c.getBoundingClientRect(); let ok = 0, n = 0;
+      for (let y = Math.max(b.top, 80) + 4; y < Math.min(b.bottom, innerHeight - 100); y += 8) for (let x = b.left + 6; x < b.right; x += 12) { n++; if (document.elementFromPoint(x, y)?.closest('a[href^="/levelek/"]')) ok++; } return ok / n; });
+    check('Levelek: a kártya legalább 80%-a megnyitja a levelet', cover >= 0.8, String(cover));
+    await page.evaluate(() => sessionStorage.setItem('e2e-zarva', '1'));
+    const lt = (await one(`SELECT t.id FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' LIMIT 1`)).id;
+    await page.goto(BASE + '/levelek/' + lt); await page.waitForSelector('[data-testid=quick-send]', { timeout: 10000 }).catch(() => null);
+    check('Levél: a lényeg és a válaszgombok az első képernyőn, a részletek összecsukva', await page.evaluate(() => { const b = document.querySelector('[data-testid=quick-send]')?.getBoundingClientRect(); return !!b && b.bottom < innerHeight; })
+      && await page.locator('details.fold[open]').count() === 0 && await page.locator('[data-testid=thread-head]').count() === 1 && await noOverflow());
+    await shot('level-uj');
+    await page.click('[data-testid=quick-edit]'); await page.waitForTimeout(500);
+    check('Levél: az „Átírom” kinyitja a válasz szövegét', await page.isVisible('[data-testid=draft-body]'));
+    await page.evaluate(() => sessionStorage.removeItem('e2e-zarva'));
+    await page.goto(BASE + '/'); check('Indulás: a Ma nyílik', new URL(page.url()).pathname === '/ma', page.url());
+    const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json(); check('Telepített app: a Ma a kezdőoldal', mf.start_url === '/ma' && mf.id === '/');
   }
 
   // Menü 2. lépés (Dani 2026-12-25: „Megépítheted”): egy csoport minden oldalán ugyanaz a fülsor, a cím = a fül neve, nincs vissza nyíl; Beállítások összecsukva

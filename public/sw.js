@@ -10,6 +10,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== STATIC).map((k) => caches.delete(k)))));
   self.clients.claim();
+  // az oldal kérése ne várjon a háttérprogram elindulására (telefonon ez induláskor érezhető)
+  if (self.registration.navigationPreload) e.waitUntil(self.registration.navigationPreload.enable());
 });
 self.addEventListener('fetch', (e) => {
   const r = e.request;
@@ -26,7 +28,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (r.mode !== 'navigate') return;
-  e.respondWith(fetch(r).catch(() => caches.match('/offline.html')));
+  e.respondWith(Promise.resolve(e.preloadResponse).then((p) => p || fetch(r)).catch(() => caches.match('/offline.html')));
 });
 // a régi verziók fájljai ne gyűljenek a végtelenségig
 async function trim(c) {
@@ -45,7 +47,7 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/projektek';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
-    for (const c of cs) if ('focus' in c) { c.navigate(url); return c.focus(); }
+    for (const c of cs) if ('focus' in c) { c.postMessage({ type: 'ertesites' }); c.navigate(url); return c.focus(); }
     return self.clients.openWindow(url);
   }));
 });

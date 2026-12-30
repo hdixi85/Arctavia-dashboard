@@ -8,7 +8,8 @@ import type { NextStep } from '@/lib/next-step';
 const STEPS = ['Teszt', 'Átnézés', 'Döntés', 'Asztal'];
 /** A pontozás dobozát kinyitja, és a döntéshez görget. */
 function toDecision() {
-  document.querySelector<HTMLDetailsElement>('[data-testid=publisher-score]')?.setAttribute('open', '');
+  const box = document.querySelector<HTMLDetailsElement>('[data-testid=publisher-score]');
+  for (let d = box?.closest('details') ?? null; d; d = d.parentElement?.closest('details') ?? null) d.open = true;   // a levél oldalán a pontszám egy összecsukott részben van
   document.getElementById('dontes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 export function NextStepBox({ s, threadId, inline = false }: { s: NextStep; threadId: string; inline?: boolean }) {
