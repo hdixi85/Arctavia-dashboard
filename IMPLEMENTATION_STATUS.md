@@ -1938,3 +1938,12 @@ Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 - **Nem kipróbált:** valódi R2-vel, valódi YouTube-csatornával és valódi Steam / Meta exporttal még nem futott (utánzattal igen); a két export oszlopneveit a hivatalos leírás nem adja meg.
 - **Mellette javítva:** a Meta-bővítmény telepítve, de össze nem kapcsolva „telepítsd a bővítményt” üzenetet adott → most „Összekapcsolás” gomb.
 - Teszt: `tests/video-publish.test.ts`, `tests/meta-sales.test.ts`, e2e ál-tárhellyel, `npm run e2e:bovitmeny`.
+
+## 155. Levelek: könnyebb koppintás, áttekinthető levéloldal, gyorsabb betöltés, indulás a Mán (Dani 2026-12-30) – munkaágon
+
+Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlathatatlan. Lassan tolt be az app es nem a maval kezdodik”. Migráció nincs.
+- **Koppintás:** a kártyát lefedő link egy 2026-12-20-i stílusszabály miatt csak a szövegére szűkült (a kártya 7–25%-a volt koppintható, most 92–98%). A Levelek kártyáján a videó képe is a levélhez visz.
+- **Levéloldal** (`ThreadView.tsx`, `Fold.tsx`): fent a tárgy, a játék és egy „Röviden”; utána „Mit válaszolnánk” az Elküldöm / Átírom gombokkal, a következő lépés, majd az utolsó levél. A többi (játék, pont, összefoglaló, küldések, kezelés) becsukott „Részletek”; az idézett régi szöveg is becsukva (`splitQuoted`, `quoted.ts`).
+- **Betöltés:** a Levelek nem tölti be az összes témát csak egy szám miatt (`activeTopicCount`); a menü számai később érkeznek (`Suspense`), a felhasználót kérésenként egyszer olvassuk (`currentUser`, `cache`).
+- **Indulás:** a telepített app a Ma oldalon nyílik (`manifest.ts`, `proxy.ts`), és 30 perc szünet után oda tér vissza, kivéve ha gépelsz vagy értesítésből nyitottad (`ResumeHome.tsx`).
+- Teszt: `tests/letter-view.test.ts`, e2e (koppintható terület, becsukott alaphelyzet, Átírom, indulás). Valódi iPhone-on még nincs kipróbálva.
