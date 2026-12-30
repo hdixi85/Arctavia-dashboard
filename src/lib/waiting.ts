@@ -24,7 +24,7 @@ export async function waitingItems(u: Viewer): Promise<WaitingItem[]> {
     u.role === 'admin' ? uxTodo() : 0,
     q1<{ videos: number; vgame: string | null; vbad: number; creators: number; sugg: number; late: number }>(`SELECT (SELECT count(*) FROM marketing_videos WHERE kind = 'uj' AND status = 'kesz' AND file_id IS NOT NULL AND human IS NULL AND archived_at IS NULL AND ($3 OR EXISTS (SELECT 1 FROM marketing_profiles mp WHERE mp.game_id = marketing_videos.game_id AND mp.owner_id::text = $4)) AND NOT EXISTS (SELECT 1 FROM marketing_videos n WHERE n.prev_id = marketing_videos.id AND n.archived_at IS NULL))::int AS videos,
       (SELECT count(*) FROM video_publications WHERE $3 AND status IN ('hiba', 'ellenorizni'))::int AS vbad, (SELECT min(game_id::text) FROM (SELECT game_id FROM marketing_videos WHERE kind = 'uj' AND status = 'kesz' AND file_id IS NOT NULL AND human IS NULL AND archived_at IS NULL AND ($3 OR EXISTS (SELECT 1 FROM marketing_profiles mp WHERE mp.game_id = marketing_videos.game_id AND mp.owner_id::text = $4)) UNION SELECT game_id FROM video_publications WHERE $3 AND status IN ('hiba', 'ellenorizni')) x HAVING count(DISTINCT game_id) = 1) AS vgame,
-      (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1))::int AS creators,
+      (SELECT count(*) FROM outreach_drafts WHERE status = ANY($1) AND auto_send_at IS NULL)::int AS creators,
       (SELECT count(*) FROM qa_suggestions WHERE status = 'nyitott')::int AS sugg,
       (SELECT count(*) FROM qa_assignments WHERE status IN ('assigned', 'in_progress') AND due_on < $2::date)::int AS late`, [TODO_STATUS, budapestDay(new Date()), u.role === 'admin', u.id]),
   ]);

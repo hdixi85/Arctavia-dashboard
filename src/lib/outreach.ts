@@ -41,7 +41,7 @@ export type OutreachDraft = { id: string; creator_id: string; creator_name: stri
   subject: string; body: string; example_url: string | null; example_title: string; key_note: string; embargo_at: string | null; version: number; status: string;
   approved_version: number | null; approved_at: string | null; recent_outreach: number; channel: OutreachChannel; to_contact: string | null; contact_url: string | null; cc: string[];
   mode: Mode; template_id: string | null; queued_at: string | null; sent_at: string | null; sent_manually: boolean; last_error: string | null; replied_at: string | null;
-  reply_thread_id: string | null; provider_thread_id: string | null; reminder_due: boolean; creator_blocked: boolean };
+  reply_thread_id: string | null; provider_thread_id: string | null; reminder_due: boolean; creator_blocked: boolean; auto_send_at: string | null; auto_queued_at: string | null };
 
 export async function gameContext(gameId: string) {
   const g = await q1<{ name: string; genre: string; platforms: string[]; developer: string; release_state: string }>(`SELECT name, genre, platforms, developer, release_state FROM games WHERE id = $1`, [gameId]);
@@ -234,7 +234,7 @@ export async function updateOutreach(id: string, expectedVersion: number, p: { s
   const r = await q(`UPDATE outreach_drafts SET subject = coalesce($3, subject), body = coalesce($4, body), key_note = coalesce($5, key_note), embargo_at = $6,
       game_id = coalesce($7, game_id), example_url = CASE WHEN $8::text IS NOT NULL THEN $8 ELSE example_url END, example_title = CASE WHEN $8::text IS NOT NULL THEN $9 ELSE example_title END,
       cc = coalesce($10, cc), version = version + 1,
-      status = CASE WHEN channel = 'email' AND to_email IS NULL THEN 'kezi_atvetel' ELSE 'piszkozat' END, approved_version = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL, updated_at = now()
+      status = CASE WHEN channel = 'email' AND to_email IS NULL THEN 'kezi_atvetel' ELSE 'piszkozat' END, approved_version = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL, auto_send_at = NULL, updated_at = now()
     WHERE id = $1 AND version = $2 RETURNING version`,
   [id, expectedVersion, subject?.slice(0, 140) ?? null, body?.slice(0, 5000) ?? null, p.keyNote?.slice(0, 300) ?? null, embargo, p.gameId ?? null, ex?.url ?? null, ex?.title ?? '', cc]);
   if (!r.length) throw new ConflictError('VERSION_CONFLICT', 'Közben módosult – frissítsd az oldalt.');
@@ -243,7 +243,7 @@ export async function updateOutreach(id: string, expectedVersion: number, p: { s
 }
 
 /** Jóváhagyás – csak a megtekintett verzióra; kétszeri kattintás nem hoz létre második jóváhagyást. Kontakt nélkül és hiányzó adattal nem hagyható jóvá. */
-export async function approveOutreach(id: string, version: number, userId: string) {
+export async function approveOutreach(id: string, version: number, userId: string | null) {
   const d = await q1<{ version: number; status: string; to_email: string | null; channel: OutreachChannel; to_contact: string | null; subject: string; body: string; blocked: boolean; creator_id: string; goal: Goal; embargo_at: string | null }>(
     `SELECT d.version, d.status, d.to_email, d.channel, d.to_contact, d.subject, d.body, c.blocked, d.creator_id, d.goal, d.embargo_at FROM outreach_drafts d JOIN creators c ON c.id = d.creator_id WHERE d.id = $1`, [id]);
   if (!d) throw new ConflictError('NOT_FOUND', 'Nincs ilyen megkeresés.');
@@ -259,7 +259,7 @@ export async function approveOutreach(id: string, version: number, userId: strin
   if (hasMissing(d.subject) || hasMissing(d.body)) throw new ConflictError('MISSING_DATA', 'A szövegben hiányzó adat van ([[HIÁNYZIK: …]]) – pótold vagy töröld, és mentsd.');
   const ph = incompleteParts(d.subject + '\n' + d.body);
   if (ph.length) throw new ConflictError('INCOMPLETE', 'Kitöltetlen sablonrész maradt a szövegben: ' + ph.join(', ') + ' – javítsd, és mentsd.');
-  const r = await q(`UPDATE outreach_drafts SET status = 'jovahagyva', approved_version = version, approved_by = $3, approved_at = now(), updated_at = now()
+  const r = await q(`UPDATE outreach_drafts SET status = 'jovahagyva', approved_version = version, approved_by = $3, approved_at = now(), auto_send_at = NULL, updated_at = now()
     WHERE id = $1 AND version = $2 AND status = 'piszkozat' RETURNING id`, [id, version, userId]);
   if (!r.length) throw new ConflictError('VERSION_CONFLICT', 'Ez a megkeresés most nem hagyható jóvá – frissítsd az oldalt.');
   await q(`UPDATE creator_outreach SET status = 'jóváhagyva' WHERE id = (SELECT id FROM creator_outreach WHERE creator_id = (SELECT creator_id FROM outreach_drafts WHERE id = $1) ORDER BY at DESC LIMIT 1)`, [id]);
@@ -268,7 +268,7 @@ export async function approveOutreach(id: string, version: number, userId: strin
 }
 
 export async function discardOutreach(id: string, userId: string) {
-  await q(`UPDATE outreach_drafts SET status = 'elvetve', updated_at = now() WHERE id = $1 AND status NOT IN ('sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt')`, [id]);
+  await q(`UPDATE outreach_drafts SET status = 'elvetve', auto_send_at = NULL, updated_at = now() WHERE id = $1 AND status NOT IN ('sorban', 'kuldes_alatt', 'elkuldve', 'ellenorizendo', 'valaszolt')`, [id]);
   await audit({ userId, action: 'outreach_discarded', entityType: 'outreach', entityId: id });
 }
 
@@ -276,7 +276,7 @@ export async function discardOutreach(id: string, userId: string) {
  * Küldés indítása (csak e-mail): a megtekintett verziók jóváhagyása (ha még nem) és sorba állítása. Minden tétel a saját
  * verziójával jön a kliensről – ha közben változott, kimarad. A worker egyesével küldi, napi limittel és szünetekkel.
  */
-export async function queueOutreach(items: { id: string; version: number }[], userId: string) {
+export async function queueOutreach(items: { id: string; version: number }[], userId: string | null) {
   const queued: string[] = [];
   const skipped: { id: string; reason: string }[] = [];
   for (const it of items.slice(0, MAX_TEMPLATE_BATCH)) {

@@ -2,7 +2,7 @@
  * YouTuber-felkutatás → megkeresés (Dani 2026-12-18): „Felkutat, levelet még nem ír, de ha leokézom, felveszi a listára és ír nekik” – „Elküldöm gombbal legyen”.
  *  1) A keresési találatnál az „OK – felvesz és megkeres”: a creator felkerül a Creator-listára, és egy megkeresés-kérés a Claude-ra vár.
  *  2) A Claude (külső AI mód) megírja a levelet; az app ellenőrzi (teljes, kitöltendő rész nélkül; szám csak a játék adataiból; ár / díj soha),
- *     és PISZKOZATKÉNT menti – semmi nem megy ki. Kiküldés csak a Megkeresésekben az „Elküldöm” gombbal (napi limit, Márk CC).
+ *     és PISZKOZATKÉNT menti. Kiküldés a Megkeresésekben az „Elküldöm” gombbal, vagy ha senki nem nyúl hozzá, 12 óra után magától (outreach-auto.ts; napi limit, Márk CC).
  */
 import { z } from 'zod';
 import { guardInventedFigures } from './ai/guard';
@@ -11,6 +11,8 @@ import { q, q1 } from './db';
 import { ConflictError } from './errors';
 import { addToCreators } from './influencers/database';
 import { CHANNEL_LABEL, type Channel } from './influencers/util';
+import { scheduleOutreachAuto } from './outreach-auto';
+import { notifyAdmins } from './rule-conflicts';
 import { incompleteParts } from './placeholders';
 import { FIELD_LABEL } from './games/util';
 import { BRAND_LABEL, type Brand, ensureSignature, exampleTerms, exampleVideo, gameContext, GOAL_LABEL, type Goal, insertOutreachDraft, markCc, type OutreachChannel, outreachSkipReason, SIGNATURE } from './outreach';
@@ -74,7 +76,7 @@ export async function outreachForChat() {
   return {
     requests, remaining,
     howTo: [
-      'Megkereső levél egy creatornak (YouTuber stb.), akit Dani jóváhagyott („OK”). A levél PISZKOZAT lesz: Dani átnézi, és ő küldi el az „Elküldöm” gombbal. Te semmit nem küldesz.',
+      'Megkereső levél egy creatornak (YouTuber stb.), akit Dani jóváhagyott („OK”). A levél PISZKOZAT lesz: Dani átnézheti; ha 12 óráig nem nyúl hozzá, az app magától kiküldi, ezért csak teljesen kész, hibátlan szöveget adj be. Te semmit nem küldesz.',
       'Nyelv: a creator nyelve (creator.languages első eleme), ha ismert; különben angol. Rövid (kb. 80–180 szó), személyes, udvarias; a tárgy rövid (max. 140 karakter).',
       'Tartalom: ki vagyunk (a brand), melyik játékunkról van szó (game.name, game.about), miért pont ő (creator.topics vagy egy példavideó a exampleVideos-ból – CSAK onnan, cím szerint; ha üres, ne hivatkozz videóra), mit kérünk a cél szerint (goal / goalLabel: bemutatkozás, tesztkulcs, preview, launch coverage, fizetett együttműködés), és a store link, ha van (game.storeLink).',
       'Cél szerinti különbségek: „embargo” – embargós anyag, az embargó időpontját (embargo) egyértelműen írd bele; „utankovetes” – rövid (40–80 szó) utánkövetés a korábbi levelünkre, nyomás nélkül, és írd bele, hogy ha most nem aktuális, szóljon, és nem keressük tovább; „frissites” – frissítés / DLC hír, csak a game.facts tényeivel; „koszonet” – köszönet a játékról készült tartalmáért, semmit nem kérünk. Pozitív értékelést SOHA ne kérj, és ne is sugallj.',
@@ -96,6 +98,7 @@ export const OutreachIngest = z.object({ items: z.array(Item).min(1).max(10) });
 /** POST /api/ingest/outreach: a Claude által írt megkeresés ellenőrzése és mentése piszkozatként (semmi nem megy ki). */
 export async function ingestOutreach(items: z.infer<typeof Item>[]) {
   const results: { requestId: string; ok: boolean; draftId?: string; reason?: string }[] = [];
+  let auto = 0;
   for (const it of items) {
     const r = await q1<ReqRow>(`SELECT * FROM outreach_requests WHERE id = $1 AND status = 'chatre_var'`, [it.requestId]);
     if (!r) { results.push({ requestId: it.requestId, ok: false, reason: 'Nincs ilyen váró kérés (már kész vagy kihagyva).' }); continue; }
@@ -134,8 +137,10 @@ export async function ingestOutreach(items: z.infer<typeof Item>[]) {
       throw e;
     }
     await q(`UPDATE outreach_requests SET draft_id = $2 WHERE id = $1`, [r.id, draftId]);
+    if (await scheduleOutreachAuto(draftId)) auto++;
     await audit({ userId: null, action: 'outreach_written_by_chat', entityType: 'outreach_draft', entityId: draftId, details: { requestId: r.id } });
     results.push({ requestId: r.id, ok: true, draftId });
   }
+  if (auto) await notifyAdmins('Creator-megkeresés 12 óra múlva magától', `${auto} új levél: ha 12 órán belül nem nyúlsz hozzá, magától elküldöm.`, '/kreatorok/megkeresesek?s=piszkozat').catch(() => {});
   return { results, remaining: await openRequestCount() };
 }
