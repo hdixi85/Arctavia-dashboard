@@ -5171,10 +5171,15 @@ try {
       for (let y = Math.max(b.top, 80) + 4; y < Math.min(b.bottom, innerHeight - 100); y += 8) for (let x = b.left + 6; x < b.right; x += 12) { n++; if (document.elementFromPoint(x, y)?.closest('a[href^="/levelek/"]')) ok++; } return ok / n; });
     check('Levelek: a kártya legalább 80%-a megnyitja a levelet', cover >= 0.8, String(cover));
     await page.evaluate(() => sessionStorage.setItem('e2e-zarva', '1'));
-    const lt = (await one(`SELECT t.id FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' LIMIT 1`)).id;
-    await page.goto(BASE + '/levelek/' + lt); await page.waitForSelector('[data-testid=quick-send]', { timeout: 10000 }).catch(() => null);
-    check('Levél: a lényeg és a válaszgombok az első képernyőn, a részletek összecsukva', await page.evaluate(() => { const b = document.querySelector('[data-testid=quick-send]')?.getBoundingClientRect(); return !!b && b.bottom < innerHeight; })
-      && await page.locator('details.fold[open]').count() === 0 && await page.locator('[data-testid=thread-head]').count() === 1 && await noOverflow());
+    const lts = (await db.query(`SELECT t.id, t.subject, EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts x ON x.id = a.draft_id WHERE x.thread_id = t.id AND j.status IN ('sikertelen', 'ellenorzes_alatt')) AS failed
+      FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' ORDER BY failed DESC, t.id LIMIT 12`)).rows;
+    const badLetters = [];   // minden váró levélen, nem egy véletlen levélen; nyitva csak a sikertelen küldés lehet
+    for (const lt of lts) {
+      await page.goto(BASE + '/levelek/' + lt.id); await page.waitForSelector('[data-testid=quick-send]', { timeout: 10000 }).catch(() => null);
+      const r = await page.evaluate(() => { const b = document.querySelector('[data-testid=quick-send]')?.getBoundingClientRect(); return { gomb: !!b && b.bottom < innerHeight, nyitva: [...document.querySelectorAll('details.fold[open]')].map((x) => x.id).join(), fej: document.querySelectorAll('[data-testid=thread-head]').length }; });
+      if (!r.gomb || r.nyitva !== (lt.failed ? 'kuldesek' : '') || r.fej !== 1 || !(await noOverflow())) badLetters.push(`${lt.subject}: ${JSON.stringify(r)}`);
+    }
+    check('Levél: a lényeg és a válaszgombok az első képernyőn, a részletek összecsukva (minden váró levélnél)', lts.length > 0 && badLetters.length === 0, badLetters.join(' | ') || `${lts.length} levél`);
     await shot('level-uj');
     await page.click('[data-testid=quick-edit]'); await page.waitForTimeout(500);
     check('Levél: az „Átírom” kinyitja a válasz szövegét', await page.isVisible('[data-testid=draft-body]'));
