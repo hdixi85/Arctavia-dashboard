@@ -113,7 +113,7 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
       {intel && <IntelImages v={intel} />}
       {intel && <IntelHistory v={intel} />}
         </Fold>
-        {(qa || qaExtra) && <Fold id="g-teszt" title="Teszt" note={qa?.reports.length ? `${qa.scoreMedian} / 100` : 'még nincs'}>
+        {(qa || qaExtra) && <Fold id="g-teszt" title="Teszt" note={qa?.reports.length ? `${qa.scoreMedian} / 100` : 'még nincs értékelés'}>
       {qa && <QaSummary gameId={g.id} qa={qa} />}
 {qaExtra}
         </Fold>}
