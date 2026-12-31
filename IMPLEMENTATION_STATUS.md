@@ -1939,7 +1939,7 @@ Leírás és beállítás: `docs/VIDEOTAR-BEALLITAS.md`. Migráció 146.
 - **Mellette javítva:** a Meta-bővítmény telepítve, de össze nem kapcsolva „telepítsd a bővítményt” üzenetet adott → most „Összekapcsolás” gomb.
 - Teszt: `tests/video-publish.test.ts`, `tests/meta-sales.test.ts`, e2e ál-tárhellyel, `npm run e2e:bovitmeny`.
 
-## 155. Levelek: könnyebb koppintás, áttekinthető levéloldal, gyorsabb betöltés, indulás a Mán (Dani 2026-12-30) – munkaágon
+## 155. Levelek: könnyebb koppintás, áttekinthető levéloldal, gyorsabb betöltés, indulás a Mán (Dani 2026-12-30) – élesben, PR #177 (Dani: „1 ok 2 ok”, 2026-12-30)
 
 Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlathatatlan. Lassan tolt be az app es nem a maval kezdodik”. Migráció nincs.
 - **Koppintás:** a kártyát lefedő link egy 2026-12-20-i stílusszabály miatt csak a szövegére szűkült (a kártya 7–25%-a volt koppintható, most 92–98%). A Levelek kártyáján a videó képe is a levélhez visz.
@@ -1949,7 +1949,7 @@ Dani: „a levelek ha belekattintok (ami szinten nehezen megy) … nagyon atlath
 - **Indulás:** a telepített app a Ma oldalon nyílik (`manifest.ts`, `proxy.ts`), és 30 perc szünet után oda tér vissza, kivéve ha gépelsz vagy értesítésből nyitottad (`ResumeHome.tsx`).
 - Teszt: `tests/letter-view.test.ts`, e2e (koppintható terület, becsukott alaphelyzet, Átírom, indulás). Valódi iPhone-on még nincs kipróbálva.
 
-## 156. Több levél magától: „Folytatás” téma, semleges első levél, creator-megkeresés 12 óra után (Dani 2026-12-30) – munkaágon
+## 156. Több levél magától: „Folytatás” téma, semleges első levél, creator-megkeresés 12 óra után (Dani 2026-12-30) – élesben, PR #177 (Dani: „1 ok 2 ok”, 2026-12-30)
 
 Dani: „az elso levelezesek 100 a masodik 90 a harmadik 70 szazaleka maguktol menjen ki”; „1. Level build kerese ha kaptunk akkor koszonjuk teszteljuk es jelentkezunk … 2. Ok 3. Ok”. Migráció 148, 149.
 Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. levelünk 25 / 47, 3. levelünk 12 / 22 ment magától; a kézi levelek fő oka: egyik témába sem illett.
@@ -1958,3 +1958,12 @@ Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. l
 - **Creator-megkeresés** (`src/lib/outreach-auto.ts`): a leokézott creatornak írt, ellenőrzött levél 12 óra után magától sorba áll, naponta legfeljebb 10; „Ne küldd magától”, átírás vagy kikapcsolás megállítja. Fizetett és embargós anyagot ember küld. TUDATOS ELTÉRÉS a „creatorokat az app nem keres meg magától” szabálytól.
 - Videót továbbra is ember hagy jóvá.
 - Teszt: `tests/auto-folytatas.test.ts`, `tests/outreach-auto.test.ts`. Valódi levelekkel még nincs igazolva, a hatás az Önállóság oldal heti számain látszik majd.
+
+## 157. Egyszerűbb app: egy teendő egyszerre, egy lista öt szakasszal, egy játék = egy oldal (Dani 2026-12-30: „1 ok” a képekre) – munkaágon
+
+Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom mit kell csinalnom”; „ha valaki kulsoos is … hasznalja az appot egyertelmu legyen neki”. Migráció nincs; levelezési és döntési szabály nem változott.
+- **Ma** (`TodoQueue.tsx`): alapból egyszerre egy teendő, számlálóval; sorrend: kész teszt → döntési javaslat → levelek → projekt-döntések → egyéb. „Kihagyom most” a sor végére teszi. Ha elfogyott: „Mára kész vagy ✓”, alatta, mi ment ki magától és mi vár másnál. „Minden egyben” a régi, részletes nézet (készülékenként megmarad, `ma_nezet` süti).
+- **Játékok** (`/jatekok/szakaszok`, `src/lib/game-path.ts`): Új → Érdekel → Teszt → Döntés → Projekt. Egy játék mindig egy szakaszban van (`PATH_SQL`), minden sor kiírja a következő lépést és hogy kinél van. A régi részletes listák a szakasz alján és a „Továbbiak” alatt érhetők el. Akinek nincs teszt- vagy projektjoga, annak ezek az „Érdekel”-ben látszanak, részletek nélkül.
+- **Játék oldala** (`GamePath.tsx`): fent az út és a következő lépés gombbal, a döntés is itt hozható meg; a többi (elemzés, levelezés, teszt, pont, piac, pénzügy, adatlap) becsukva. A régi `#…` linkek kinyitják a megfelelő részt (`Fold.tsx`).
+- **Menü:** négy pont (Ma, Levelek, Játékok, Marketing), a ritkán kellő oldalak a „Továbbiak” alatt. Belépés után a csak játékjoggal rendelkező is az új listára érkezik.
+- Teszt: `tests/game-path.test.ts`, `tests/menu.test.ts`, e2e („egyszerűbb app” blokk; a régi ellenőrzések a Ma teljes nézetén futnak). Külsős emberrel még nincs kipróbálva.

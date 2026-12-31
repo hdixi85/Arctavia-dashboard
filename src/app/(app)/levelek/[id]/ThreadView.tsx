@@ -18,7 +18,7 @@ import { placeholders } from '@/lib/placeholders';
 import { isFreeMailDomain } from '@/lib/email';
 import type { GameCard } from '@/lib/game-cards';
 import { GameHero, LetterVideos } from './GameHero';
-import { Fold, openFold } from './Fold';
+import { Fold, openFold } from '@/components/Fold';
 import { splitQuoted } from '@/lib/quoted';
 import type { ThreadMedia } from '@/lib/thread-media';
 

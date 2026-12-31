@@ -16,6 +16,7 @@ import { FeaturedGames } from '@/components/FeaturedGames';
 import type { Overview, OverviewItem } from '@/lib/overview';
 import { fmtShort } from '@/lib/time';
 import { TestDecisions } from './TestDecisions';
+import { setMaView, type Todo, TodoLink, TodoQueue } from './TodoQueue';
 import type { TestDecision } from '@/lib/test-decisions';
 import { SyncStatusLine } from '@/components/SyncStatusLine';
 import { RecapLine } from '@/components/RecapLine';
@@ -31,10 +32,13 @@ type WaitingItem = import('@/lib/waiting').WaitingItem;
 /** A belépett felhasználó feladatai; suggestions: null, ha nem dönthet a javaslatokról (csak Admin / Csapattag). */
 export type TaskTiles = { mine: number; overdue: number; suggestions: number | null; /** divízióra / emberre kiosztásra váró feladat (Dani 2026-12-22) */ assign: number };
 
-export function OverviewBoard({ testCards = { items: [], total: 0 }, waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { testCards?: { items: TestDecision[]; total: number }; waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
+/** Döntési javaslat a végső kapunál (csak admin). */
+export type MaProposal = { id: string; threadId: string; title: string; label: string; due: string | null };
+
+export function OverviewBoard({ single = false, proposals = [], testCards = { items: [], total: 0 }, waitingItems = [], doneTests = [], data, briefing, syncState, evening, finance, tasks, canChoose = false, openRest = false }: { /** egyszerre egy teendő (alap) – különben a teljes, részletes nézet */ single?: boolean; proposals?: MaProposal[]; testCards?: { items: TestDecision[]; total: number }; waitingItems?: WaitingItem[]; doneTests?: import('@/lib/waiting').DoneTest[]; openRest?: boolean; data: Overview; tasks?: TaskTiles | null; canChoose?: boolean; briefing?: Parameters<typeof BriefingCard>[0]['b'] | null; syncState?: SyncStatus; evening?: ReactNode; finance?: ReactNode }) {
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(''), [note, setNote] = useState('');
   const [sendFor, setSendFor] = useState<string | null>(null);
   const [batch, setBatch] = useState(false);
   // „További infók”: alapból becsukva; a „Frissítés most” után (API-mód) kinyílik, hogy a friss összefoglaló-táblázat látszódjon
@@ -86,8 +90,44 @@ export function OverviewBoard({ testCards = { items: [], total: 0 }, waitingItem
     ...(data.week ? WEEK_KINDS.filter((kind) => !(tasks && kind === 'tartalom')).map((kind) => newsTile(kind, data.week![kind], WEEK_INFO[kind].label, WEEK_INFO[kind].period)) : []),
     ...(tasks ? [newsTile('projekt', Number(KN.projekt[0]), KPI_INFO.projekt.label, KPI_INFO.projekt.period, KN.projekt[1])] : []),
   ].filter((x) => x.n > 0);
+  const sheets = <>
+    {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
+    {batch && <BatchSheet draftIds={ready.ids} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}</>;
+  const status = <>{syncState && <SyncStatusLine s={syncState} busy={syncing} onRefresh={sync} />}
+    {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}</>;
+
+  // Dani 2026-12-30: egyszerre egy teendő. Sorrend: kész teszt → döntési javaslat → levél → projekt-döntés → a többi, ami rád vár → feladatok
+  if (single) {
+    const todos: Todo[] = [
+      ...testCards.items.map((t) => ({ key: `teszt-${t.assignmentId}`, el: <TestDecisions items={[t]} total={1} admin={canChoose} onDecided={setNote} /> })),
+      ...proposals.map((p) => ({ key: `javaslat-${p.id}`, el: <TodoLink testid="todo-proposal" text={`${p.title}: a javaslatom „${p.label}”.${p.due ? ` Ha nem döntesz, ${fmtShort(p.due)} után magától így lesz.` : ' Ezt csak te döntheted el.'}`} href={`/levelek/${p.threadId}`} button="Megnézem és döntök" /> })),
+      ...mine.map((c) => ({ key: `level-${c.id}`, el: <ItemCard c={c} onSend={() => setSendFor(c.draft_id!)} /> })),
+      ...(k.projectDecisions ? [{ key: 'projekt', el: <TodoLink testid="todo-projects" n={k.projectDecisions} text="projekt-döntés vár rád" href="/ma/lista/dontes" /> }] : []),
+      ...waitingItems.map((w) => ({ key: `var-${w.key}`, el: <TodoLink testid={`todo-${w.key}`} n={w.key === 'asztal' && w.n === 1 ? undefined : w.n} text={w.text} href={w.href} /> })),
+      ...(tasks?.mine ? [{ key: 'feladat', el: <TodoLink testid="todo-tasks" n={tasks.mine} text={`saját feladat${tasks.overdue ? `, ebből ${tasks.overdue} lejárt` : ''}`} href="/feladatok?n=ember" /> }] : []),
+      ...(tasks && (tasks.suggestions || tasks.assign) ? [{ key: 'kiosztas', el: <TodoLink testid="todo-assign" text={[tasks.suggestions ? `${tasks.suggestions} feladat-javaslat vár elfogadásra` : '', tasks.assign ? `${tasks.assign} feladat vár kiosztásra` : ''].filter(Boolean).join(', ')} href="/feladatok?n=kiosztas" /> }] : []),
+    ];
+    const hidden = Math.max(0, letters - atTests - mine.length) + Math.max(0, testCards.total - testCards.items.length);
+    return (
+      <div className="stack" data-testid="overview" data-view="egyesevel">
+        <TodoQueue items={todos} more={hidden} note={note} done={<div className="card stack small" style={{ gap: 0 }} data-testid="todo-done">
+          <Link className="donerow" href="/levelek/onallosag"><span>Magától kiment levél tegnap óta</span><b>{data.exec?.autoSent.length ?? 0}</b></Link>
+          <Link className="donerow" href="/ma/lista/claude"><span>Levél, amin a Claude dolgozik</span><b>{k.claude}</b></Link>
+          <Link className="donerow" href="/ma/lista/dontes?masnal=1"><span>Másnál vár</span><b>{k.others}</b></Link>
+          <div className="tiny muted" style={{ paddingTop: 10 }}>Ha új teendő jön, itt jelenik meg.</div></div>} />
+        {ready.ids.length > 1 && <button className="btn" onClick={() => setBatch(true)} data-testid="ov-ok-all">Minden kész válasz jóváhagyása egyszerre ({ready.ids.length})</button>}
+        {status}
+        <details className="card small" data-testid="todo-news"><summary><b>Hírek és számok</b> <span className="muted">– tájékoztató, nem teendő</span></summary>
+          <div className="stack" style={{ gap: 10, marginTop: 8 }}><ExecBox data={data} />
+            {news.length > 0 && <div className="kpis kpis-week">{news.map((x) => x.el)}</div>}
+            {data.featured.length > 0 && <Link className="lnk" href="/ma/lehetosegek">Kiemelt lehetőségek ({data.featuredTotal}) ›</Link>}</div></details>
+        <button type="button" className="btn ghost small" onClick={() => setMaView('egyben')} data-testid="todo-all">Minden egyben (részletes nézet)</button>
+        {sheets}
+      </div>
+    );
+  }
   return (
-    <div className="stack" data-testid="overview">
+    <div className="stack" data-testid="overview" data-view="egyben">
       <div className="kpis" data-testid="kpis">
         {/* Dani 2026-12-23: a „rád vár” kiírja, miből áll; mellette a javaslatok és a saját feladatok (a fejléc 📋 gombja helyett) */}
         {tile('dontes', <em className="kpi-per" data-testid="kpi-dontes-parts">{waiting.length ? waiting.map((w) => <span key={w} className="kpi-line">{w}</span>) : 'nincs semmi'}</em>)}
@@ -98,8 +138,8 @@ export function OverviewBoard({ testCards = { items: [], total: 0 }, waitingItem
           ? <Link href="/feladatok?n=ember" className={`kpi ${tasks.overdue ? 'r' : tasks.mine ? 'o' : ''}`} data-testid="ma-tasks"><b>{tasks.mine}</b><span>saját feladat{tasks.overdue > 0 && <em className="kpi-per b-bad" data-testid="ma-tasks-overdue">{tasks.overdue} lejárt</em>}</span></Link>
           : tile('projekt')}
       </div>
-      {syncState && <SyncStatusLine s={syncState} busy={syncing} onRefresh={sync} />}
-      {msg && <div className="tiny muted" role="status" data-testid="ov-msg">{msg}</div>}
+      {status}
+      <button type="button" className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => setMaView('egyesevel')} data-testid="todo-single">‹ Egyesével (egyszerű nézet)</button>
       {data.aiPending && <div className="tiny muted" role="status" data-testid="ai-pending-status">⏳ {data.aiPending.n} levél AI-feldolgozásra vár – {data.aiPending.note}</div>}
 
       {doneTests.length > 0 && <div className="card small waitline" data-testid="ma-tests">
@@ -202,8 +242,7 @@ export function OverviewBoard({ testCards = { items: [], total: 0 }, waitingItem
         </div>
       </details>
 
-      {sendFor && <SendSheet draftId={sendFor} mode="lista" onClose={() => setSendFor(null)} onDone={() => router.refresh()} />}
-      {batch && <BatchSheet draftIds={ready.ids} onClose={() => setBatch(false)} onDone={() => router.refresh()} />}
+      {sheets}
     </div>
   );
 }

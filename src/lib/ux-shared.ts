@@ -23,7 +23,7 @@ const SEGMENTS = new Set((''
   + 'qa-summaries qa-threads queue read rebuild reconcile refresh register release reminder reminders results retry review rule-conflicts rule-suggestions rules sablonok '
   + 'sajat-adatok saved-filters scan scores scout send sender-rules sent-kinds settings setup similar-games slack social sources spam stage steam stops store studio-checks '
   + 'studio-size subscribe suggestions summary sync szabalyok tartalmak tasks tema templates testers teszteles thread-actions threads todos token topics tts undeliverable '
-  + 'auto-stop outreach-auto undo unqueue users versions videos voice waiting waiting-owners watch worker youtube'
+  + 'auto-stop outreach-auto szakaszok undo unqueue users versions videos voice waiting waiting-owners watch worker youtube'
   + ' ux hasznalat findings tidy meta meta-sales bovitmeny media links publications publish uploads upload video video-mode decide'
 ).split(/\s+/));
 /** Nézetváltó paraméterek ismert értékei; minden más paraméter (pl. keresőszó) elmarad. */
