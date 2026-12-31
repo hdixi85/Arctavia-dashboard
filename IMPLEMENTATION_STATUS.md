@@ -1959,7 +1959,7 @@ Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. l
 - Videót továbbra is ember hagy jóvá.
 - Teszt: `tests/auto-folytatas.test.ts`, `tests/outreach-auto.test.ts`. Valódi levelekkel még nincs igazolva, a hatás az Önállóság oldal heti számain látszik majd.
 
-## 157. Egyszerűbb app: egy teendő egyszerre, egy lista öt szakasszal, egy játék = egy oldal (Dani 2026-12-30: „1 ok” a képekre) – munkaágon
+## 157. Egyszerűbb app: egy teendő egyszerre, egy lista öt szakasszal, egy játék = egy oldal (Dani 2026-12-30: „1 ok” a képekre) – élesben, PR #178 (Dani: „Elesitheted”, 2026-12-31)
 
 Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom mit kell csinalnom”; „ha valaki kulsoos is … hasznalja az appot egyertelmu legyen neki”. Migráció nincs; levelezési és döntési szabály nem változott.
 - **Ma** (`TodoQueue.tsx`): alapból egyszerre egy teendő, számlálóval; sorrend: kész teszt → döntési javaslat → levelek → projekt-döntések → egyéb. „Kihagyom most” a sor végére teszi. Ha elfogyott: „Mára kész vagy ✓”, alatta, mi ment ki magától és mi vár másnál. „Minden egyben” a régi, részletes nézet (készülékenként megmarad, `ma_nezet` süti).
