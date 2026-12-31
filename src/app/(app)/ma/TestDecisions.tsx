@@ -9,7 +9,7 @@ import { NoVideo, ThreadVideo } from '@/components/ThreadVideo';
 import type { TestDecision } from '@/lib/test-decisions';
 
 /** Kész teszt = egy döntési kártya a Ma oldalon: minden, ami a döntéshez kell, és a három gomb (Dani 2026-12-29). */
-export function TestDecisions({ items, total, admin }: { items: TestDecision[]; total: number; admin: boolean }) {
+export function TestDecisions({ items, total, admin, onDecided }: { items: TestDecision[]; total: number; admin: boolean; /** az egyesével haladó Ma oldalon a kártya eltűnik – az eredményt a sor írja ki */ onDecided?: (text: string) => void }) {
   const [done, setDone] = useState<{ id: string; text: string; projectId: string | null; game: string }[]>([]);
   const open = items.filter((i) => !done.some((d) => d.id === i.assignmentId));
   return (
@@ -17,7 +17,7 @@ export function TestDecisions({ items, total, admin }: { items: TestDecision[]; 
       {done.map((d) => <div key={d.id} className="card small stack" style={{ gap: 6 }} role="status" data-testid="ma-test-done"><div><b>✓ {d.game}</b></div><div>{d.text}</div>
         {d.projectId && <Link className="btn small" href={`/asztalon/${d.projectId}`} data-testid="ma-test-desk">Megnézem az Asztalon ›</Link>}</div>)}
       {admin && open.length > 0 && <div className="tiny muted" data-testid="ma-test-hint">Koppints a kártyára a részletekért. Húzd jobbra: továbbvisszük, balra: nem folytatjuk – előtte rákérdezek.</div>}
-      {open.map((t) => <Card key={t.assignmentId} t={t} admin={admin} onDone={(text, projectId) => setDone([...done, { id: t.assignmentId, text, projectId, game: t.game }])} />)}
+      {open.map((t) => <Card key={t.assignmentId} t={t} admin={admin} onDone={(text, projectId) => { onDecided?.(`✓ ${t.game}: ${text}`); setDone([...done, { id: t.assignmentId, text, projectId, game: t.game }]); }} />)}
       {total > items.length && <Link href="/teszteles#atnezes" className="lnk small">További {total - items.length} játék kész tesztje ›</Link>}
     </div>
   );

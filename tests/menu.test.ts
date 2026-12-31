@@ -16,7 +16,7 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
   it('admin: a jóváhagyott fülek, sorrendben', () => {
     const h = hubs(WHO.admin);
     expect(labels(h.ma)).toBe('Teendők|Feladatok|Csapat');
-    expect(labels(h.projektek)).toBe('Kereső|Játékok|Tesztelés|Projektek');
+    expect(labels(h.projektek)).toBe('Új|Érdekel|Teszt|Döntés|Projekt');   // Dani 2026-12-30: egy lista öt szakasszal
     expect(labels(h.marketing)).toBe('Creatorok|Heti csomag|Tartalmak|Social');
     expect(labels(projectSubs('futo', { futo: 3, asztalon: 0 }))).toBe('Asztalon|Futó · 3');
     expect(labels(gameSubs(WHO.admin, 'osszes'))).toBe('Folyamatban|Elutasított|Megjelenés után|Játékfigyelő');
@@ -29,13 +29,21 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
   it('a lenyíló menüben ugyanazok az oldalak ugyanazzal a névvel, minden szerepnél', () => {
     for (const [name, u] of Object.entries(WHO)) {
       const groups = groupsFor(areasOf(u), u.role), h = hubs(u);
-      for (const id of ['ma', 'projektek', 'marketing'] as const) {
+      for (const id of ['ma', 'marketing'] as const) {
         const menu = (groups.find((g) => g.id === id)?.items ?? []).filter((i) => !i.settings && !i.adminOnly).map((i) => `${i.href}=${i.label}`);
         // Olvasónak nincs Ma-joga: a Ma csoport nem látszik (a Feladatok oldal a projektekről linkelve nyílik)
         if (id === 'ma' && !areasOf(u).includes('ma')) { expect(menu, name).toEqual([]); continue; }
-        expect(h[id].map((t) => `${t.href}=${t.label}`), `${name} / ${id}`).toEqual(menu);
+        expect(h[id].map((t) => `${t.href}=${t.label}`), `${name} / ${id}`).toEqual(menu.map((m) => m.replace(/^\/ma=Ma$/, '/ma=Teendők')));
       }
     }
+  });
+
+  it('négy fő menüpont, a többi a „Továbbiak” alatt; a régi oldalak onnan is elérhetők (Dani 2026-12-30)', () => {
+    const g = groupsFor(areasOf(WHO.admin), 'admin');
+    expect(g.map((x) => x.items[0].label)).toEqual(['Ma', 'Levelek', 'Játékok', 'Creatorok']);
+    for (const x of g) { expect(x.items[0].more).toBeFalsy(); expect(x.items.slice(1).every((i) => i.more), x.id).toBe(true); }
+    const all = g.flatMap((x) => x.items.map((i) => i.href));
+    for (const h of ['/feladatok', '/csapat', '/jatekok?nezet=bejovo', '/teszteles', '/projektek', '/marketing', '/tartalmak', '/tartalmak/social']) expect(all).toContain(h);
   });
 
   it('fül csak olyan oldalra visz, amihez a szerepnek joga van', () => {
@@ -57,9 +65,9 @@ describe('menü: egy oldal = egy név, egy csoport = egy fülsor', () => {
 
   it('az alsó menü a régi: csoportonként egy fül, az első látható oldalra', () => {
     const t = (u: Who) => tabsFor(areasOf(u), u.role).map((x) => `${x.label}=${x.href}`).join(' ');
-    expect(t(WHO.admin)).toBe('Ma=/ma Levelek=/levelek Projektek=/projektek Marketing=/kreatorok');
-    expect(t(WHO.kozremukodo)).toBe('Játékok=/jatekok Marketing=/kreatorok');
+    expect(t(WHO.admin)).toBe('Ma=/ma Levelek=/levelek Játékok=/jatekok/szakaszok Marketing=/kreatorok');
+    expect(t(WHO.kozremukodo)).toBe('Játékok=/jatekok/szakaszok Marketing=/kreatorok');
     expect(t(WHO.tesztelo)).toBe('Tesztelés=/teszteles');
-    expect(t(WHO.olvaso)).toBe('Játékok=/jatekok Marketing=/tartalmak');
+    expect(t(WHO.olvaso)).toBe('Játékok=/jatekok/szakaszok Marketing=/tartalmak');
   });
 });

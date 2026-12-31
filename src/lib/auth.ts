@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
@@ -65,7 +66,8 @@ export async function logout(): Promise<void> {
   c.delete(COOKIE);
 }
 
-export async function currentUser(): Promise<User | null> {
+/** Egy oldalkérésen belül egyszer olvassa (a keret, az oldalrész és az oldal is kéri). */
+export const currentUser = cache(async (): Promise<User | null> => {
   const t = (await cookies()).get(COOKIE)?.value;
   if (!t) return null;
   return q1<User>(
@@ -73,7 +75,7 @@ export async function currentUser(): Promise<User | null> {
        coalesce((SELECT value = 'true'::jsonb FROM app_settings WHERE key = 'auth.mfa_required'), false) AS mfa_required
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [hash(t)]);
-}
+});
 
 /** Oldalakhoz: bejelentkezés nélkül a belépő oldalra irányít. */
 export async function requirePageUser(): Promise<User> {

@@ -65,6 +65,7 @@ import { recoverStuckJobs } from '../src/lib/send';
 import { watchWeb } from '../src/lib/web-watch';
 import { checkJobAlerts, jobError, resetRunningJobs, runJob } from '../src/lib/worker-jobs';
 import { detectOutreachReplies, outreachSendTick, recoverStuckOutreach } from '../src/lib/outreach';
+import { outreachAutoTick } from '../src/lib/outreach-auto';
 import { detectDevOutreachEvents, devOutreachAutoTick, devOutreachSendTick, recoverStuckDevOutreach } from '../src/lib/dev-outreach';
 import { failStaleSearches, runNextInfluencerSearch } from '../src/lib/influencers';
 import { refreshPending } from '../src/lib/influencers/database';
@@ -351,6 +352,8 @@ async function outreach() {
   try {
     const st = await recoverStuckOutreach();   // QA 2026-12-19: megszakadt küldés → visszaellenőrzés (újra nem küld)
     if (st.moved || st.reconciled) console.log(new Date().toISOString(), 'creator-megkeresés: megszakadt küldés', st);
+    const ca = await outreachAutoTick();       // 12 óra után magától (Dani 2026-12-30)
+    if (ca.queued || ca.skipped) console.log(new Date().toISOString(), 'creator-megkeresés magától:', JSON.stringify(ca));
     const r = await outreachSendTick();
     if (r === 'kuldve' || r === 'hiba') console.log(new Date().toISOString(), 'creator-megkeresés:', r);
     const n = await detectOutreachReplies();

@@ -102,7 +102,7 @@ export function MailBoard({ media, noVideo, waiting = null, filter, cards, count
           {c.draft_decision_deadline && <span className="ptag bad">Határidő: {fmtDate(c.draft_decision_deadline)}</span>}
           {f.verdict && <span className={`ptag ${f.verdict[1] === 'b-ok' ? 'ok' : f.verdict[1] === 'b-bad' ? 'bad' : 'info'}`} data-testid="store-verdict">{f.verdict[0]}</span>}
         </div>
-        {media[c.id] ? <div className="p-video"><ThreadVideo m={media[c.id]} /></div> : noVideo.includes(c.id) && <NoVideo />}
+        {media[c.id] ? <div className="p-video"><ThreadVideo m={media[c.id]} href={`/levelek/${c.id}`} label={f.title} /></div> : noVideo.includes(c.id) && <NoVideo />}
         {c.no_reply_suggested && c.state === 'valaszra_var' && (
           <div className="tiny muted" data-testid="noreply-suggestion">{c.no_reply_reason || 'Kéretlen ajánlat'} – általában nem válaszolunk rá.</div>
         )}

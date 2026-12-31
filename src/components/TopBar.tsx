@@ -12,7 +12,7 @@ type Tab = { href: string; label: string; active: boolean; testid?: string };
 /** A fülek sora (pl. Új / Folyamatban / Lezárt) – a fejléc alatt, görgetéskor felül marad. */
 function TopTabs({ tabs }: { tabs: Tab[] }) {
   return (
-    <nav className="toptabs" aria-label="Nézetek">
+    <nav className={`toptabs ${tabs.length > 4 ? 'five' : ''}`} aria-label="Nézetek">
       {tabs.map((t) => <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} data-testid={t.testid}>{t.label}</Link>)}
       <TabsIntoView key={tabs.find((t) => t.active)?.href ?? ''} />
     </nav>
@@ -39,15 +39,15 @@ function HeaderIcons() {
  * narancs ponttal, mögötte a napszakhoz illő illusztráció. Aloldalakon (`back`) kisebb fejléc vissza gombbal.
  * A kép és a színek az arculatból jönnek (src/theme) – itt nincs beégetett szín.
  */
-export function TopBar({ title, back, children, tabs, subs }: {
-  title: string; back?: string; children?: React.ReactNode; tabs?: Tab[]; subs?: Tab[];
+export function TopBar({ title, back, children, tabs, subs, slim = false }: {
+  /** alacsonyabb fejléc, ahol a teendő és a gombjai férjenek az első képernyőre (Ma) */ slim?: boolean; title: string; back?: string; children?: React.ReactNode; tabs?: Tab[]; subs?: Tab[];
 }) {
   if (back === undefined) {
     const size = title.length > 22 ? 'xlong' : title.length > 13 ? 'long' : '';
     const dot = !/[.!?]$/.test(title);
     return (
       <>
-        <header className="topbar hero">
+        <header className={`topbar hero ${slim ? 'slim' : ''}`}>
           <div className="hero-top">
             <AutoBack />
             <MenuButton withName />

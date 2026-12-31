@@ -21,7 +21,7 @@ export const ROLE_DESC: Record<Role, string> = {
   tesztelo: 'csak a neki kiosztott játéktesztet (brief, build, kulcs, értékelő űrlap) és feladatot látja; levelet, pénzügyet nem',
 };
 export const AREA_LABEL: Record<Area, string> = { ma: 'Ma', levelek: 'Levelek', projektek: 'Projektek', jatekok: 'Játékok', kreatorok: 'Creatorok', teszteles: 'Tesztelés' };
-export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok', kreatorok: '/kreatorok', teszteles: '/teszteles' };
+export const AREA_HOME: Record<Area, string> = { ma: '/ma', levelek: '/levelek', projektek: '/projektek', jatekok: '/jatekok/szakaszok', kreatorok: '/kreatorok', teszteles: '/teszteles' };
 /** Olvasónak választható fülek (levelek nem: a levelezés csak Adminnak és Csapattagnak látszik). */
 export const READER_TABS: Area[] = ['projektek', 'jatekok', 'kreatorok'];
 const ALL: Area[] = ['ma', 'levelek', 'projektek', 'jatekok', 'kreatorok', 'teszteles'];

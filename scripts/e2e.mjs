@@ -42,13 +42,19 @@ const r2Server = createServer((req, res) => {
 const browser = await chromium.launch();
 // Beállítások: az összecsukott szakaszokat a próba betöltés után kinyitja (az alapállapotot külön ellenőrizzük: „menü 2. lépés”)
 const openSecs = (p) => p.evaluate(() => { if (location.pathname === '/beallitasok') document.querySelectorAll('details.set-sec:not([open])').forEach((d) => { d.open = true; }); }).catch(() => null);
+// a betöltési váz (loading.tsx) után jön a tartalom: minden oldalnyitás megvárja, különben az azonnali ellenőrzés a vázat nézné (2026-12-30)
+const shown = (p) => p.waitForFunction(() => !document.querySelector('.skeleton'), null, { timeout: 15000 }).catch(() => null);
 const rawContext = browser.newContext.bind(browser);
 browser.newContext = async (o) => {
-  const c = await rawContext(o); const np = c.newPage.bind(c);
-  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await openSecs(p); return x; }; } return p; };
+  const c = await rawContext(o); await c.addCookies([{ name: 'ma_nezet', value: 'egyben', url: BASE }]);   // a régi ellenőrzések a Ma teljes nézetét nézik; az egyesével nézetnek külön blokkja van
+  const np = c.newPage.bind(c);
+  c.newPage = async () => { const p = await np(); for (const m of ['goto', 'reload']) { const f = p[m].bind(p); p[m] = async (...a) => { const x = await f(...a); await shown(p); await openSecs(p); return x; }; } return p; };
   return c;
 };
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' });
+// Dani 2026-12-30: a levél oldalán a részletek összecsukva vannak. A részleteket vizsgáló ellenőrzésekhez itt magától kinyitjuk; az összecsukott alapállapotot külön pont nézi.
+await ctx.addInitScript(() => { const seen = new WeakSet(); const go = () => { if (sessionStorage.getItem('e2e-zarva')) return; document.querySelectorAll('details.fold').forEach((d) => { if (!seen.has(d)) { seen.add(d); d.open = true; } }); };
+  new MutationObserver(go).observe(document, { childList: true, subtree: true }); });
 // HAPTIC_FORCE=1: a teljes próba az iPhone-os kapcsoló-réteggel fut (minden gomb a rétegen át kapja a koppintást)
 if (process.env.HAPTIC_FORCE) await ctx.addInitScript(() => { try { localStorage.setItem('arctavia.hapticOverlay', 'force'); } catch {} });
 const page = await ctx.newPage();
@@ -727,6 +733,7 @@ try {
 
   // 9) Navigáció és apróságok mobilon
   await page.goto(BASE + '/levelek');
+  await page.waitForSelector('[data-testid="badge-levelek"]', { timeout: 10000 }).catch(() => null);   // a szám külön érkezik
   check('alsó menü: olvasatlan levelek száma a Levelek ikonon', await page.isVisible('[data-testid="badge-levelek"]'));
   check('kártyán 1–2 fontos pont', (await page.locator('[data-testid=key-points]').count()) > 0);
   const anyProj = await one(`SELECT id FROM projects WHERE kind = 'futo' AND deleted_at IS NULL LIMIT 1`);
@@ -1964,11 +1971,10 @@ try {
     name: 'E2E Scout Alpha', status: 'elorendelheto', availability: 'PreOrder', price: 9.99, currency: 'USD', category: 'Games', subCategories: ['Action'], devices: ['Quest 3'],
     publisher: 'E2E Pub', creator: 'E2E Dev', ratingCount: null, fetchedAt: '2026-12-17T08:00:00.000Z' })]);
   await page.goto(BASE + '/jatekok');
-  check('Kereső: külön fül; a játékok fő listáján nincsenek ott a talált játékok', ((await page.textContent('[data-testid=tab-kereso]')) ?? '') === 'Kereső'
-    && !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
+  check('A játékok fő listáján nincsenek ott a talált játékok', !(await page.isVisible('[data-testid=game-card]:has-text("E2E Scout Alpha")')));
   const noteG = (await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? '';
-  check('Fülek a játék útja szerint: Kereső → Játékok → Tesztelés → Projektek', (await page.locator('.toptabs a').allTextContents()).join('|') === 'Kereső|Játékok|Tesztelés|Projektek');
-  await page.click('[data-testid=tab-kereso]'); await page.waitForURL(/nezet=bejovo/, { timeout: 10000 }).catch(() => null); await page.click('[data-testid=tab-talalatok]');
+  check('Fülek a játék útja szerint: Új → Érdekel → Teszt → Döntés → Projekt', (await page.locator('.toptabs a').allTextContents()).join('|') === 'Új|Érdekel|Teszt|Döntés|Projekt');
+  await page.goto(BASE + '/jatekok?nezet=bejovo'); await page.click('[data-testid=tab-talalatok]');
   await page.waitForSelector('[data-testid=scout-intro]', { timeout: 10000 }).catch(() => null);
   check('Kereső és Játékok: egy mondat a fül tetején, mi van itt', /Ami érdekel minket/.test(noteG) && /még nem levelezünk/.test((await page.textContent('[data-testid=flow-note]').catch(() => '')) ?? ''), noteG);
   {   // túl nagy stúdió (Dani 2026-12-28): külön lista, becslés a kártyán; levél magától nem megy
@@ -2124,12 +2130,13 @@ try {
   // 16) Creator Network: felvétel, CSV-videóminta, fit vs. nyers rendezés, tiltólista
   await page.goto(BASE + '/jatekok');
   const tabs = await page.locator('nav.tabbar a').allTextContents();
-  check('alsó menü: 4 csoport-fül (Ma · Levelek · Projektek · Marketing; Dani 2026-12-20); az Asztalon a Projektek alnézete', tabs.length === 4 && tabs.some((t) => t.includes('Marketing')) && !tabs.some((t) => t.includes('Asztalon')) && !(await page.isVisible('[data-testid=tab-asztalon]')), tabs.join(' | '));
+  check('alsó menü: 4 csoport-fül (Ma · Levelek · Játékok · Marketing; Dani 2026-12-20); az Asztalon a Projektek alnézete', tabs.length === 4 && tabs.some((t) => t.includes('Marketing')) && !tabs.some((t) => t.includes('Asztalon')) && !(await page.isVisible('[data-testid=tab-asztalon]')), tabs.join(' | '));
   check('fő fülön nincs vissza gomb', !(await page.isVisible('[data-testid=back]')));
   // UI 7. szakasz (Dani 2026-12-20): az „A” logóra koppintva lenyíló, agent-csoportos menü
   await page.click('[data-testid=app-menu-button]');
   await page.waitForSelector('[data-testid=app-menu]');
-  check('„A” menü: Ma · Levelezés · Projektek / Játékok · Marketing; adminnak a Saját eladások is', (await page.locator('[data-testid=app-menu] section[data-testid^=app-menu-]').count()) === 4
+  check('„A” menü: Ma · Levelezés · Projektek / Játékok · Marketing; adminnak a Saját eladások is', (await page.locator('[data-testid=app-menu] section[data-testid^=app-menu-]').count()) === 4 && !(await page.isVisible('[data-testid=app-menu] >> text=Saját eladások'))
+    && await page.locator('[data-testid=app-menu-more] > summary').click().then(() => true)
     && await page.isVisible('[data-testid=app-menu] >> text=Saját eladások') && await page.isVisible('[data-testid=app-menu] a[href="/tartalmak"] >> text=Tartalmak') && !/Videó kreátor/.test((await page.textContent('[data-testid=app-menu]')) ?? ''));
   await page.keyboard.press('Escape');
   await page.locator('nav.tabbar a[href="/kreatorok"]').dispatchEvent('click');
@@ -2524,7 +2531,7 @@ try {
   await page.goto(BASE + '/beallitasok');
   check('Beállítások: a felhasználókezelés helyett link a Csapat oldalra', await page.isVisible('[data-testid=set-team-link]') && !(await page.isVisible('[data-testid=users-admin]')));
   await page.click('[data-testid=app-menu-button]');
-  await page.click('[data-testid=app-menu] a[href="/csapat"]');
+  await page.click('[data-testid=app-menu-more] > summary'); await page.click('[data-testid=app-menu] a[href="/csapat"]');
   await page.waitForURL('**/csapat');
   await page.waitForSelector('[data-testid=users-admin]');
   check('Csapat: emberek és a három divízió', (await page.locator('[data-testid=user-row]').count()) >= 2 && (await page.locator('[data-testid^=team-division-]').count()) === 3);
@@ -2679,7 +2686,7 @@ try {
     // admin: kiosztás + kulcstár
     await page.goto(BASE + '/teszteles?game=' + ownGame);
     await page.waitForSelector('[data-testid=qa-board]', { timeout: 15000 }).catch(() => null);
-    check('Projektek → Tesztelés fül (Admin): QA-beérkező, kiosztás, kulcstár', await page.isVisible('[data-testid=tab-teszteles][aria-current=page]') && await page.isVisible('[data-testid=qa-new]') && await page.isVisible('[data-testid=qa-keys]'));
+    check('Projektek → Tesztelés fül (Admin): QA-beérkező, kiosztás, kulcstár', await page.isVisible('[data-testid=tab-teszt][aria-current=page]') && await page.isVisible('[data-testid=qa-new]') && await page.isVisible('[data-testid=qa-keys]'));
     const teoId = (await one(`SELECT id FROM users WHERE email = 'teo@example.com'`)).id;
     await page.selectOption('[data-testid=qa-new-tester]', teoId);
     await page.click('[data-testid=qa-new-more] summary');
@@ -3457,7 +3464,7 @@ try {
       await page.locator('[data-testid=evening-card]').screenshot({ path: `${SHOTS}/123-esti-jelentes.png` });
     }
     await page.goto(BASE + '/levelek/' + lt.id);
-    check('🧵 Eddig a levél oldalán is látszik', await page.isVisible('[data-testid=recap]'));
+    check('🧵 Eddig a levél oldalán is látszik', ((await page.textContent('[data-testid=thread-short]').catch(() => '')) ?? '').includes('Röviden:'));
   }
 
   // 26) Automatikus olvasottság: Ki / Csak ami nem igényel választ / Minden feldolgozott (csak admin); Dani 2026-12-15: „Csak ami nem kell” (migráció 057); a Ma oldal szövege követi
@@ -3813,7 +3820,8 @@ try {
     await page.goto(BASE + '/levelek');
     await page.click('[data-testid=autonomy-link]');
     await page.waitForSelector('[data-testid=autonomy]');
-    check('önállóság: 10 téma (az új „Üzleti kérdés Steam- / Quest-build nélkül” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 10
+    check('önállóság: 11 téma (az új „Folytatás” is), mind jóváhagyásos, a bekapcsolás tiltva', (await page.locator('section[data-testid^=cat-][data-mode=jovahagyas]').count()) === 11
+      && await page.locator('[data-testid=cat-folytatas] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-build_elobb] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-lezaras] [data-testid=cat-activate]').isEnabled()
       && await page.locator('[data-testid=cat-qa_visszajelzes] [data-testid=cat-activate]').isEnabled()
@@ -5051,7 +5059,7 @@ try {
     await pv2.fill('#pw', process.env.DEMO_PASSWORD ?? 'arctavia-demo');
     await pv2.click('button:has-text("Belépés")');
     await pv2.waitForURL((u) => !u.pathname.startsWith('/belepes'), { timeout: 15000 }).catch(() => null);
-    await pv2.goto(BASE + '/hang');
+    await pv2.goto(BASE + '/hang'); await pv2.waitForSelector('[data-testid=voice-info]', { timeout: 10000 }).catch(() => null);
     check('Csapattag: a hangoldal elérhető, Dani beszélgetését és várakozó levelét nem látja; csak kérdezhet', await pv2.isVisible('[data-testid=voice-chat]') && !(await pv2.isVisible('[data-testid=voice-q]')) && !(await pv2.isVisible('[data-testid=voice-waiting]')) && ((await pv2.textContent('[data-testid=voice-info]')) ?? '').includes('szóban nem hajt végre'));
     const r = await pv2.evaluate(async () => (await fetch('/api/settings/voice', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) })).status);
     check('Csapattag: a hangasszisztenst nem kapcsolhatja ki (403)', r === 403);
@@ -5111,7 +5119,7 @@ try {
     const has = (n) => page.locator(`[data-testid=game-card]:has-text("${n}")`).count();
     await page.goto(BASE + '/jatekok'); await page.waitForSelector('[data-testid=games]');
     check('Játékok: a szűrőn átment játék magától itt van, a még el nem döntött nincs', await has('E2E Rend Beta') === 1 && await has('E2E Rend Alfa') === 0);
-    await page.click('[data-testid=tab-kereso]'); await page.waitForURL(/nezet=bejovo/); await page.waitForSelector('[data-testid=game-card]:has-text("E2E Rend Alfa")', { state: 'attached', timeout: 10000 }).catch(() => null);
+    await page.goto(BASE + '/jatekok?nezet=bejovo'); await page.waitForSelector('[data-testid=game-card]:has-text("E2E Rend Alfa")', { state: 'attached', timeout: 10000 }).catch(() => null);
     check('Kereső → „Minket kerestek”: az el nem döntött, levélben jött játék; mellette külön „Mi kerestük”', await has('E2E Rend Alfa') === 1 && await has('E2E Rend Beta') === 0 && /Mi kerestük/.test((await page.textContent('nav.subtabs')) ?? '') && await noOverflow());
     await shot('rend-minket-kerestek');
     const more = page.locator('[data-testid=games-more] > summary'); if (!(await page.locator('[data-testid=game-card]:has-text("E2E Rend Alfa")').isVisible()) && await more.count()) await more.click();
@@ -5160,26 +5168,54 @@ try {
     await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a.g, b.g]]); await db.query(`DELETE FROM mail_threads WHERE id = ANY($1::uuid[])`, [[a.t, b.t]]);
   }
 
+  // Levelek: az egész kártya koppintható; a levél oldalán felül a lényeg, a többi összecsukva; indulás a Mán (Dani 2026-12-30)
+  {
+    await page.goto(BASE + '/levelek'); await page.waitForSelector('[data-testid=mail-card]');
+    const cover = await page.evaluate(() => { const c = document.querySelector('[data-testid=mail-card]'); c.scrollIntoView({ block: 'center' }); const b = c.getBoundingClientRect(); let ok = 0, n = 0;
+      for (let y = Math.max(b.top, 80) + 4; y < Math.min(b.bottom, innerHeight - 100); y += 8) for (let x = b.left + 6; x < b.right; x += 12) { n++; if (document.elementFromPoint(x, y)?.closest('a[href^="/levelek/"]')) ok++; } return ok / n; });
+    check('Levelek: a kártya legalább 80%-a megnyitja a levelet', cover >= 0.8, String(cover));
+    // betöltés közben sem lehet két alsó menü az oldalon (kicserélt menün elveszne a koppintás): a szerver válaszában egy van
+    { const html = await (await page.request.get(BASE + '/ma')).text(); check('Alsó menü: egyetlen példány a szerver válaszában', (html.match(/<nav class="tabbar"/g) ?? []).length === 1, String((html.match(/<nav class="tabbar"/g) ?? []).length)); }
+    await page.evaluate(() => sessionStorage.setItem('e2e-zarva', '1'));
+    const lts = (await db.query(`SELECT t.id, t.subject, EXISTS (SELECT 1 FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id JOIN drafts x ON x.id = a.draft_id WHERE x.thread_id = t.id AND j.status IN ('sikertelen', 'ellenorzes_alatt')) AS failed
+      FROM mail_threads t JOIN drafts d ON d.thread_id = t.id AND d.status = 'aktiv' AND d.summary <> '' WHERE t.state = 'valaszra_var' AND t.hidden_at IS NULL AND t.category = 'normal' ORDER BY failed DESC, t.id LIMIT 12`)).rows;
+    const badLetters = [];   // minden váró levélen, nem egy véletlen levélen; nyitva csak a sikertelen küldés lehet
+    for (const lt of lts) {
+      await page.goto(BASE + '/levelek/' + lt.id); await page.waitForSelector('[data-testid=quick-send]', { timeout: 10000 }).catch(() => null);
+      const r = await page.evaluate(() => { const b = document.querySelector('[data-testid=quick-send]')?.getBoundingClientRect(); return { gomb: !!b && b.bottom < innerHeight, nyitva: [...document.querySelectorAll('details.fold[open]')].map((x) => x.id).join(), fej: document.querySelectorAll('[data-testid=thread-head]').length }; });
+      if (!r.gomb || r.nyitva !== (lt.failed ? 'kuldesek' : '') || r.fej !== 1 || !(await noOverflow())) badLetters.push(`${lt.subject}: ${JSON.stringify(r)}`);
+    }
+    check('Levél: a lényeg és a válaszgombok az első képernyőn, a részletek összecsukva (minden váró levélnél)', lts.length > 0 && badLetters.length === 0, badLetters.join(' | ') || `${lts.length} levél`);
+    await shot('level-uj');
+    await page.click('[data-testid=quick-edit]'); await page.waitForTimeout(500);
+    check('Levél: az „Átírom” kinyitja a válasz szövegét', await page.isVisible('[data-testid=draft-body]'));
+    await page.evaluate(() => sessionStorage.removeItem('e2e-zarva'));
+    await page.goto(BASE + '/'); check('Indulás: a Ma nyílik', new URL(page.url()).pathname === '/ma', page.url());
+    const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json(); check('Telepített app: a Ma a kezdőoldal', mf.start_url === '/ma' && mf.id === '/');
+  }
+
   // Menü 2. lépés (Dani 2026-12-25: „Megépítheted”): egy csoport minden oldalán ugyanaz a fülsor, a cím = a fül neve, nincs vissza nyíl; Beállítások összecsukva
   {
     const GROUPS = [
       ['Teendők|Feladatok|Csapat', { '/ma': 'Teendők', '/feladatok': 'Feladatok', '/csapat': 'Csapat' }],
-      ['Kereső|Játékok|Tesztelés|Projektek', { '/projektek': 'Projektek', '/projektek?f=temak': 'Projektek', '/jatekok?nezet=bejovo': 'Kereső', '/asztalon': 'Projektek', '/jatekok': 'Játékok', '/jatekok/megjelenes': 'Játékok', '/jatekok/figyelo': 'Játékok', '/jatekok?nezet=uj': 'Kereső', '/jatekok/megkeresesek': 'Kereső', '/teszteles': 'Tesztelés' }],
+      ['Új|Érdekel|Teszt|Döntés|Projekt', { '/projektek': 'Projekt|Projektek', '/projektek?f=temak': 'Projekt|Projektek', '/jatekok?nezet=bejovo': 'Új|Kereső', '/asztalon': 'Projekt|Projektek', '/jatekok': 'Érdekel|Játékok', '/jatekok/megjelenes': 'Érdekel|Játékok', '/jatekok/figyelo': 'Érdekel|Játékok', '/jatekok?nezet=uj': 'Új|Kereső', '/jatekok/megkeresesek': 'Új|Kereső', '/teszteles': 'Teszt|Tesztelés', '/jatekok/szakaszok': 'Új|Játékok', '/jatekok/szakaszok?s=dontes': 'Döntés|Játékok' }],
       ['Creatorok|Heti csomag|Tartalmak|Social', { '/kreatorok': 'Creatorok', '/kreatorok/kereses': 'Creatorok', '/kreatorok/megkeresesek': 'Creatorok', '/kreatorok/sablonok': 'Creatorok', '/marketing': 'Heti csomag', '/tartalmak': 'Tartalmak', '/tartalmak/kimutatas': 'Tartalmak', '/tartalmak/social': 'Social' }],
     ];
     const bad = [];
-    for (const [want, pages] of GROUPS) for (const [path, on] of Object.entries(pages)) {
+    for (const [want, pages] of GROUPS) for (const [path, name] of Object.entries(pages)) {
+      const [on, title = on] = name.split('|');   // aktív fül | az oldal címe (a játékoknál a kettő eltér)
       await page.goto(BASE + path);
       const v = await page.evaluate(() => ({ tabs: [...document.querySelectorAll('nav.toptabs a')].map((a) => a.textContent), on: [...document.querySelectorAll('nav.toptabs a[aria-current=page]')].map((a) => a.textContent),
         sub: document.querySelectorAll('nav.subtabs a[aria-current=page]').length, subs: document.querySelectorAll('nav.subtabs a').length, h1: (document.querySelector('h1')?.textContent ?? '').replace(/\.$/, ''), back: !!document.querySelector('[data-testid=back]') }));
-      const titleOk = path === '/ma' ? v.h1.startsWith('Ma') : v.h1 === on;
+      for (const k of ['tabs', 'on']) v[k] = v[k].map((x) => x.replace(/ · \d+$/, ''));   // a szakaszok füle mellett darabszám is van
+      const titleOk = path === '/ma' ? v.h1.startsWith('Ma') : v.h1 === title;
       if (v.tabs.join('|') !== want || v.on.join('|') !== on || !titleOk || v.back || (v.subs > 0 && v.sub !== 1) || !(await noOverflow())) bad.push(`${path}: ${JSON.stringify(v)}`);
     }
-    check('menü: minden oldalon ugyanaz a fülsor, a cím a fül neve, nincs vissza nyíl és túlcsordulás (21 oldal)', bad.length === 0, bad.join(' · '));
+    check('menü: minden oldalon ugyanaz a fülsor, egy oldal = egy cím, nincs vissza nyíl és túlcsordulás', bad.length === 0, bad.join(' · '));
     await page.goto(BASE + '/jatekok?nezet=uj'); await page.click('[data-testid=app-menu-button]');
-    check('menü: a Keresőben csak a „Kereső” aktív a lenyílóban', (await page.locator('[data-testid=app-menu] a[aria-current=page]').allTextContents()).map((x) => x.slice(0, 6)).join('|') === 'Kereső');
-    await page.click('[data-testid=app-menu] a[href="/jatekok"]'); await page.waitForURL((u) => !u.search, { timeout: 10000 }).catch(() => null);
-    check('menü: Keresőből a Játékokra váltva a lenyíló becsukódik', await page.waitForSelector('[data-testid=app-menu]', { state: 'detached', timeout: 5000 }).then(() => true, () => false) && page.url().endsWith('/jatekok'));
+    check('menü: a Keresőben a „Továbbiak” nyitva, és csak a „Kereső” aktív benne', (await page.locator('[data-testid=app-menu-more][open] a[aria-current=page]').allTextContents()).map((x) => x.slice(0, 6)).join('|') === 'Kereső');
+    await page.click('[data-testid=app-menu-head-projektek]'); await page.waitForURL((u) => !u.search, { timeout: 10000 }).catch(() => null);
+    check('menü: Keresőből a Játékokra váltva a lenyíló becsukódik', await page.waitForSelector('[data-testid=app-menu]', { state: 'detached', timeout: 5000 }).then(() => true, () => false) && page.url().endsWith('/jatekok/szakaszok'));
     await rawGoto(BASE + '/beallitasok#ai-keret'); await page.waitForTimeout(800);
     check('Beállítások: a #link kinyitja a szakaszt', await page.evaluate(() => document.getElementById('ai-keret')?.open === true));
     const plain = await rawContext({ storageState: await ctx.storageState(), ...devices['iPhone 13'] }); const pp = await plain.newPage();
@@ -5237,6 +5273,43 @@ try {
     await up.goto(BASE + '/levelek'); await up.waitForTimeout(800);
     check('használhatóság: kikapcsolva nem jegyez fel többet', (await evs()).length === cnt && (await up.request.post(BASE + '/api/ux', { data: { sid: '3f2b8c1e-0000-4000-8000-000000000001', sent: 1, ev: [{}] } })).status() === 202);
     await db.query('DELETE FROM ux_findings'); await db.query('DELETE FROM ux_events'); await uc.close();
+  }
+
+  // Egyszerűbb app (Dani 2026-12-30: „egyértelmű legyen … a learning curve kicsi”): Ma = egyszerre egy teendő, Játékok = egy lista öt szakasszal, egy játék = egy oldal
+  {
+    const sc = await rawContext({ storageState: await ctx.storageState(), ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest' }); await sc.clearCookies({ name: 'ma_nezet' });
+    const sp = await sc.newPage(); sp.on('pageerror', (e) => errors.push('egyszerű nézet: ' + e.message));
+    const go = async (u) => { await sp.goto(BASE + u); await sp.waitForFunction(() => !document.querySelector('.skeleton')); await sp.waitForTimeout(500); };
+    const fits = () => sp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    const key = () => sp.getAttribute('[data-testid=todo-item]', 'data-key');
+    await go('/ma');
+    check('Ma: alapból egyszerre egy teendő, számlálóval; a régi hosszú lista nincs ott', await sp.locator('[data-testid=todo-item]').count() === 1 && /^1 \/ \d+ teendő$/.test((await sp.textContent('[data-testid=todo-count]')) ?? '') && await fits());
+    await sp.screenshot({ path: `${SHOTS}/egyszeru-ma.png` });
+    const n = Number(await sp.getAttribute('[data-testid=todo-queue]', 'data-left')), k1 = await key();
+    await sp.click('[data-testid=todo-skip]'); await sp.waitForTimeout(300);
+    check('Ma: „Kihagyom most” a következőt hozza, a kihagyott nem vész el', await key() !== k1 && Number(await sp.getAttribute('[data-testid=todo-queue]', 'data-left')) === n);
+    await go('/ma?esti=1'); check('Ma: az esti jelentés linkje a teljes nézetet nyitja', await sp.locator('[data-testid=todo-queue]').count() === 0);
+    await go('/ma'); await sp.click('[data-testid=todo-all]'); await sp.waitForSelector('[data-testid=todo-single]', { timeout: 10000 }).catch(() => null);
+    const full = await sp.locator('[data-testid=todo-queue]').count() === 0; await go('/ma');
+    check('Ma: „Összes egyben” a teljes nézet, és megmarad; onnan vissza lehet váltani', full && await sp.isVisible('[data-testid=todo-single]'));
+    await sp.click('[data-testid=todo-single]'); await sp.waitForSelector('[data-testid=todo-queue]', { timeout: 10000 }).catch(() => null);
+    check('Ma: vissza az egyesével nézetre', await sp.isVisible('[data-testid=todo-queue]'));
+
+    const g = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group) VALUES ('E2E Út Játék', 'e2e ut jatek', 'kezi', 'uj_megkereses', '{Quest}', 'vr') RETURNING id`)).id;
+    const where = async () => { const r = []; for (const s of ['uj', 'erdekel', 'teszt', 'dontes', 'projekt']) { await go(`/jatekok/szakaszok?s=${s}`); if (await sp.locator(`[data-testid=path-game][href="/jatekok/${g}"]`).count()) r.push(s); if (!(await fits())) r.push(`túllóg: ${s}`); } return r.join(); };
+    check('Játékok: a játék egyetlen szakaszban van (Érdekel)', await where() === 'erdekel');
+    const who = (await one(`SELECT id FROM users WHERE email = 'dani@arctavia.games'`)).id;
+    const as = (await one(`INSERT INTO qa_assignments (game_id, tester_id, assigned_by, status, due_on) VALUES ($1, $2, $2, 'assigned', current_date + 3) RETURNING id`, [g, who])).id;
+    check('Játékok: kiosztott teszt után a Teszt szakaszban, máshol nem', await where() === 'teszt');
+    await go('/jatekok/szakaszok?s=teszt'); await sp.screenshot({ path: `${SHOTS}/egyszeru-szakasz.png` });
+    await sp.click(`[data-testid=path-game][href="/jatekok/${g}"]`); await sp.waitForURL(`**/jatekok/${g}`); await sp.waitForSelector('[data-testid=path-next]');
+    await sp.waitForTimeout(600);
+    const box = await sp.evaluate(() => { const b = document.querySelector('[data-testid=path-next]').getBoundingClientRect(); return { top: b.top, open: [...document.querySelectorAll('details.fold[open]')].length }; });
+    check('Játék oldala: a következő lépés az első képernyőn, a részletek becsukva', box.top < 664 && box.open === 0 && /teszteli/.test((await sp.textContent('[data-testid=path-next]')) ?? '') && await fits(), JSON.stringify(box));
+    await sp.screenshot({ path: `${SHOTS}/egyszeru-jatek.png` });
+    await go('/jatekok/szakaszok?s=teszt'); await sp.fill('[data-testid=path-search]', 'E2E Út'); await sp.press('[data-testid=path-search]', 'Enter'); await sp.waitForURL(/q=/, { timeout: 10000 }).catch(() => null); await sp.waitForTimeout(500);
+    check('Játékok: a kereső név szerint megtalálja a játékot', await sp.locator(`a[href="/jatekok/${g}"]`).count() > 0, sp.url());
+    await db.query('DELETE FROM qa_assignments WHERE id = $1', [as]); await db.query('UPDATE games SET deleted_at = now() WHERE id = $1', [g]); await sc.close();
   }
 
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));

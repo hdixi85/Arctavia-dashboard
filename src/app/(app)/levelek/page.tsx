@@ -5,7 +5,7 @@ import { SavedFilters } from '@/components/SavedFilters';
 import { MailFilters } from './MailFilters';
 import { dueToday, openSuggestions } from '@/lib/projects';
 import { sendConfigProblems } from '@/lib/send';
-import { activeTopics } from '@/lib/topics';
+import { activeTopicCount, activeTopics } from '@/lib/topics';
 import { MailBoard } from './MailBoard';
 import { splitDecisions } from '@/lib/overview';
 import { gameThreads, mediaForThreads } from '@/lib/thread-media';
@@ -31,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const sp = await searchParams;
   const u = await requirePageUser();
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
-  const [c, problems, due, sugg, topics, spam, pendingNote, inboxSpam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), activeTopics(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
+  const [c, problems, due, sugg, topics, topicCount, spam, pendingNote, inboxSpam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), view === 'folyamatban' ? activeTopics() : Promise.resolve([]), view === 'folyamatban' ? Promise.resolve(0) : activeTopicCount(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
   // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
   const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
   const cardView = view !== 'folyamatban' && view !== 'spam';
@@ -56,7 +56,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const closedSet = ['lezart', 'tajekoztato', 'kesobbre', 'osszes', 'spam', 'torolt'];
   // a nézetválasztó felirata (a mintában „2 új megkeresés ˅”) – a valódi darabszámokkal
   const TITLE: Record<V, string> = {
-    uj: `${c.uj ?? 0} olvasatlan levél`, dontes: `Válaszra vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
+    uj: `${c.uj ?? 0} olvasatlan levél`, dontes: `Válaszra vár · ${c.dontes ?? 0}`, folyamatban: `Folyamatban · ${topics.length || topicCount}`, lezart: 'Lezárt', kesobbre: 'Későbbre',
     osszes: 'Összes levél', spam: 'Spam-ellenőrzés', tajekoztato: 'Elrejtett levelek', torolt: 'Törölt',
   };
   return (
@@ -64,7 +64,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
       <TopBar title="Levelek" />
       <MailHead title={TITLE[view]} views={[
         tab('uj', `Olvasatlan · ${c.uj ?? 0}`, view === 'uj' || view === 'dontes'),
-        tab('folyamatban', `Folyamatban · ${topics.length}`, view === 'folyamatban'),
+        tab('folyamatban', `Folyamatban · ${topics.length || topicCount}`, view === 'folyamatban'),
         tab('lezart', 'Lezárt', closedSet.includes(view)),
       ]} />
       <SavedFilters page="levelek" base="/levelek" current={current} items={saved} canSave={current !== 'f=uj' && !saved.some((x) => x.query === current)} />

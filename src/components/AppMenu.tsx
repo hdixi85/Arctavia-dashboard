@@ -42,7 +42,7 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
   }, []);
   useEffect(() => { setOpen(false); }, [path, view]);
   if (!open) return null;
-  const groups = groupsFor(areas, role);
+  const groups = groupsFor(areas, role), more = groups.flatMap((g) => g.items.slice(1));
   // a Kereső a Játékok oldal egyik nézete (?nezet=bejovo / uj) – a kettő közül csak az egyik lehet aktív
   const isOn = (href: string) => (path === '/jatekok' && (view === 'uj' || view === 'bejovo') ? href === '/jatekok?nezet=bejovo' : path === href);
   return (
@@ -55,14 +55,17 @@ export function AppMenu({ areas, role }: { areas: Area[]; role: Role }) {
         </div>
         {groups.map((g) => (
           <section key={g.id} className="appmenu-group" data-testid={`app-menu-${g.id}`}>
-            <h2><Link href={g.items[0].href} onClick={() => setOpen(false)} data-testid={`app-menu-head-${g.id}`}><Icon name={g.icon} size={19} />{g.label}<Icon name="next" size={15} stroke={2} /></Link></h2>
-            {g.items.map((it) => (
-              <Link key={it.href} href={it.href} aria-current={isOn(it.href) ? 'page' : undefined} onClick={() => setOpen(false)}>
-                <span>{it.settings && <Icon name="settings" size={17} />}{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
-              </Link>
-            ))}
+            <h2><Link href={g.items[0].href} aria-current={g.match.some((m) => path === m || path.startsWith(m + '/')) ? 'page' : undefined} onClick={() => setOpen(false)} data-testid={`app-menu-head-${g.id}`}><Icon name={g.icon} size={19} />{g.id === 'projektek' && g.items[0].more ? g.items[0].label : g.label}<Icon name="next" size={15} stroke={2} /></Link></h2>
+            {g.items[0].hint && <small className="appmenu-hint">{g.items[0].hint}</small>}
           </section>
         ))}
+        {more.length > 0 && <details className="appmenu-group appmenu-more" open={more.some((it) => isOn(it.href))} data-testid="app-menu-more"><summary>Továbbiak</summary>
+          {more.map((it) => (
+            <Link key={it.href} href={it.href} aria-current={isOn(it.href) ? 'page' : undefined} onClick={() => setOpen(false)}>
+              <span>{it.settings && <Icon name="settings" size={17} />}{it.label}</span>{it.hint && <small>{it.hint}</small>}<Icon name="next" size={15} stroke={2} />
+            </Link>
+          ))}
+        </details>}
         <section className="appmenu-group">
           <Link href="/beallitasok" aria-current={isOn('/beallitasok') ? 'page' : undefined} onClick={() => setOpen(false)}>
             <span><Icon name="settings" size={18} /> Beállítások</span><Icon name="next" size={15} stroke={2} />

@@ -374,7 +374,7 @@ html, body { overflow-x: clip; }
 .pitch .tiny.muted { margin-top: 6px; }
 .p-actions { display: flex; align-items: center; gap: 16px; margin-top: 9px; min-height: 44px; }
 .p-actions .spacer { flex: 1; }
-.pitch a, .pitch button, .pitch details { position: relative; z-index: 1; }
+.pitch a:not(.stretch), .pitch button, .pitch details { position: relative; z-index: 1; }   /* a .stretch linket nem szabad pozicionálni: attól csak a saját szövege lenne koppintható, nem az egész kártya (Dani 2026-12-30: „nehezen megy”) */
 .cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 9px; background: var(--cta); color: var(--cta-ink);
   font-size: 14.5px; font-weight: 700; letter-spacing: -0.3px; text-decoration: none; white-space: nowrap; }
 .pbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer; text-decoration: none; white-space: nowrap;
@@ -690,3 +690,59 @@ button.uxmiss > span { flex: none; display: inline-flex; align-items: center; ga
 button.uxmiss > small { flex: 1; min-width: 0; text-align: right; font-size: 12px; line-height: 1.3; color: var(--quiet); }
 button.uxmiss svg { color: var(--quiet); }
 .iconbtn.uxmiss svg { color: inherit; }
+
+/* ===== Levél oldala: felül a lényeg, a többi összecsukva (Dani 2026-12-30) ===== */
+.fold { background: var(--panel); border-radius: 16px; scroll-margin-top: 90px; }
+.fold > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 16px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: '›'; margin-left: auto; font-size: 20px; color: var(--quiet); transition: transform .15s; }
+.fold[open] > summary::after { transform: rotate(90deg); }
+.fold > summary > b { flex: none; max-width: 75%; }
+.fold-note { font-size: 13px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fold > div { padding: 0 12px 12px; }
+.fold-body { gap: 10px; }
+.fold .card { background: none; padding: 4px; border-radius: 0; }
+.folds { display: grid; gap: 8px; }
+.gamerow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); text-align: left; cursor: pointer; }
+.gamerow img, .gamerow-no { width: 72px; height: 42px; flex: none; border-radius: 8px; object-fit: cover; background: var(--line); display: grid; place-items: center; }
+.gamerow b, .gamerow small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gamerow small { color: var(--quiet); font-size: 13px; }
+
+/* ===== Játékok: egy lista öt szakasszal; Ma: egyszerre egy teendő (Dani 2026-12-30) ===== */
+.pathlist, .pathtools { background: var(--panel); border-radius: 16px; overflow: hidden; }
+.pathlist > a, .pathtools > a { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; color: inherit; text-decoration: none; border-top: 1px solid var(--line); }
+.pathlist > a:first-child, .pathtools > a:first-child { border-top: 0; }
+.pathtools > a { min-height: 48px; justify-content: space-between; font-size: 15px; }
+.pathlist img, .pathlist .noimg { width: 72px; height: 42px; flex: none; border-radius: 8px; object-fit: cover; background: var(--line); display: grid; place-items: center; }
+.pathtext { flex: 1; min-width: 0; }
+.pathtext b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathtext small { display: block; color: var(--quiet); font-size: 13.5px; line-height: 1.3; }
+.pathsteps { display: flex; list-style: none; margin: 14px 0 2px; padding: 0; }
+.pathsteps li { flex: 1; position: relative; text-align: center; font-size: 13px; }
+.pathsteps li::before { content: ''; position: relative; z-index: 1; display: block; width: 16px; height: 16px; margin: 0 auto; border-radius: 50%; background: var(--line); }
+.pathsteps li::after { content: ''; position: absolute; top: 7px; left: -50%; width: 100%; height: 2px; background: var(--line); }
+.pathsteps li:first-child::after { display: none; }
+.pathsteps li.done::before { background: var(--ok); }
+.pathsteps li.now::before { background: var(--cta); }
+.pathsteps li a { display: block; padding: 6px 0 10px; color: var(--quiet); text-decoration: none; }
+.pathsteps li.now a { color: var(--ink); font-weight: 700; }
+.pathnext.mine { border-color: var(--cta); background: var(--soft); }
+.appmenu-hint { display: block; padding: 0 8px 4px 27px; font-size: 13px; color: var(--quiet); line-height: 1.3; }
+.appmenu-more > summary { display: flex; align-items: center; min-height: 48px; padding: 0 8px 0 27px; cursor: pointer; font-size: 16px; font-weight: 700; }
+.todo-bar { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; }
+.todo-bar > i { display: block; height: 100%; background: var(--cta); border-radius: 9px; transition: width .25s; }
+.todo-bar.full > i { background: var(--ok); }
+.todo-head { display: flex; align-items: baseline; gap: 10px; }
+.todo-head > b { font-size: 24px; letter-spacing: -0.5px; }
+.donerow { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 48px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; font-size: 15px; }
+.donerow:first-child { border-top: 0; }
+.toptabs.five { gap: 0; justify-content: space-between; }
+.toptabs.five a { padding-left: 7px; padding-right: 7px; font-size: 14.5px; }
+[data-testid="game-path"] .swbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 0 0; }
+[data-testid="game-path"] .swbtns .pbtn { justify-content: center; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); min-height: 50px; font-weight: 700; }
+[data-testid="game-path"] .swbtns .pbtn.accent { background: var(--cta); border-color: var(--cta); color: var(--cta-ink); }
+.topbar.hero.slim { padding-bottom: 12px; }
+.topbar.hero.slim .hero-text { padding-top: 6px; display: flex; align-items: center; gap: 12px; }
+.topbar.hero.slim .hero-sub { display: none; }
+.topbar.hero.slim h1 { font-size: 30px; }
+.topbar.hero.slim .hero-actions { margin: 0 0 0 auto; }
