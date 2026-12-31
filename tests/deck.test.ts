@@ -120,9 +120,10 @@ describe('talált játék', () => {
   it('jobbra: a Claude írja a megkeresést; visszavonva a kérés leáll; balra: levél nem készül; Csapattag jobbra húzása nem indít levelet', async () => {
     const g = await createGame({ name: 'Ködváros Futár', origin: 'scout', platforms: ['Quest'], vr: true });
     await q(`UPDATE games SET stage = 'felderitve', scout_decision = NULL WHERE id = $1`, [g]);
-    await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) VALUES ($1, 'p', 'Ködváros Futár', '{}', '{"stage":{"proof":"video"}}', 40, 70, 'atment', 60, 7)`, [g]);
+    await q(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) VALUES ($1, 'p', 'Ködváros Futár', '{}', '{"stage":{"stage":1,"stageMin":78,"stageMax":79,"available":79,"threshold":45,"prop":99,"limit":"vr","proof":"video"}}', 40, 70, 'atment', 60, 7)`, [g]);
     await q(`UPDATE games SET store_check = '{"items":[{"store":"sidequest","url":"https://sidequestvr.com/app/1","sq":{"description":"Gyors futárjáték egy ködös városban.","genres":[],"developers":[],"publishers":[],"hardware":[]}}]}' WHERE id = $1`, [g]);
     expect((await gameDeck(dani)).cards.find((c) => c.id === g)?.about).toBe('Gyors futárjáték egy ködös városban.');
+    expect((await gameDeck(dani)).cards.find((c) => c.id === g)?.badges).toContain('Várható pont: 55');
     const inDeck = async () => (await gameDeck(dani)).cards.some((c) => c.id === g && c.kind === 'scout'), open = async () => (await q1<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outreach WHERE game_id = $1 AND status <> 'elvetve'`, [g]))!.n;
     expect(await inDeck()).toBe(true);
     expect(await chooseGame('scout', g, 'erdekel', dani)).toMatchObject({ needsRun: true }); expect(await open()).toBe(1); expect(await inDeck()).toBe(false);

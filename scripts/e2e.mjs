@@ -5315,7 +5315,7 @@ try {
   // Húzogatós válogatás (Dani 2026-12-31: „mint a Tinder … undo … megnézhessem, miket dobtam el”)
   {
     const mkG = async (name, sc) => { const g = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ($1, $2, 'scout', 'felderitve', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`, [name, name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')])).id;
-      await db.query(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) VALUES ($1, 'e2e-pakli', $2, '{}', '{"stage":{"proof":"video"}}', $3, $3, 'atment', 60, 7)`, [g, name, sc]); return g; };
+      await db.query(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) VALUES ($1, 'e2e-pakli', $2, '{}', '{"stage":{"stage":1,"stageMin":78,"stageMax":79,"available":79,"threshold":45,"prop":99,"limit":"vr","proof":"video"}}', $3, $3, 'atment', 60, 7)`, [g, name, sc]); return g; };
     const a = await mkG('E2E Pakli Egy', 99), b = await mkG('E2E Pakli Kettő', 98), cdp = await page.context().newCDPSession(page);
     const cur = () => page.getAttribute('[data-testid=deck-card]', 'data-key').catch(() => null), dec = async (g) => (await one(`SELECT scout_decision AS d FROM games WHERE id = $1`, [g])).d;
     const until = async (f) => { for (let i = 0; i < 40; i++) { if (await f()) return true; await page.waitForTimeout(250); } return false; };
