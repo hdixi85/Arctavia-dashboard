@@ -746,3 +746,16 @@ button.uxmiss svg { color: var(--quiet); }
 .topbar.hero.slim .hero-sub { display: none; }
 .topbar.hero.slim h1 { font-size: 30px; }
 .topbar.hero.slim .hero-actions { margin: 0 0 0 auto; }
+/* Húzogatós válogatás (Dani 2026-12-31) */
+.deckseg { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); }
+.deckseg a { flex: 1; text-align: center; padding: 9px 6px; border-radius: 11px; color: var(--sub); text-decoration: none; font-weight: 600; font-size: 15px; }
+.deckseg a[aria-current="page"] { background: var(--cta); color: var(--cta-ink); }
+.deck .swipe { overflow: visible; } .deck { overflow-x: clip; }
+.deckcard { width: 100%; max-width: none; } .deckname { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; }
+.deckabout { font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.deckhint { display: grid; gap: 4px; padding: 9px 12px; border-radius: 12px; background: var(--soft); line-height: 1.4; }
+.deckbar { display: grid; grid-template-columns: 1fr .8fr 1fr; gap: 10px; position: sticky; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 4; padding: 8px 0; background: var(--bg); }
+.deckbar .btn { min-height: 50px; justify-content: center; }
+.droprow { display: flex; align-items: center; gap: 12px; } .droprow img, .droprow .noimg { width: 64px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--soft); }
+.droprow .btn { white-space: nowrap; }
+.deckcard .fimg { height: clamp(170px, 30vh, 300px); }

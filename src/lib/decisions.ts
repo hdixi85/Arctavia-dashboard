@@ -60,7 +60,7 @@ export const BLOCK_SHORT: Record<AutoBlock, string> = {
 };
 /** Ezek nem emberi döntést jelentenek: a tervezet magától kimegy / épp megy / a Claude még dolgozik rajta. */
 const TRANSIENT = new Set<AutoBlock>(['varakozas', 'kuldes_folyamatban', 'ai_var', 'pont_var', 'pont_regi']);
-/** Húzással már elutasított játék (2026-12-25): a döntés megvan, a levél a 10 perc után megy ki – nem kérdezzük meg újra. */
+/** Húzással már elutasított játék (2026-12-25): a döntés megvan, a levél az 1 óra után megy ki – nem kérdezzük meg újra. */
 const decided = (w: { reasons: { code: AutoBlock }[] }) => w.reasons.some((r) => r.code === 'huzas_elutasit');
 /** Ezek nem „miért te” okok, csak a kép teljességéhez – a rövid indoklásból kimaradnak, ha van más ok. */
 const MINOR = new Set<AutoBlock>(['tema_ki', 'mar_megprobalta']);

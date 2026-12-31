@@ -1967,3 +1967,14 @@ Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom
 - **Játék oldala** (`GamePath.tsx`): fent az út és a következő lépés gombbal, a döntés is itt hozható meg; a többi (elemzés, levelezés, teszt, pont, piac, pénzügy, adatlap) becsukva. A régi `#…` linkek kinyitják a megfelelő részt (`Fold.tsx`).
 - **Menü:** négy pont (Ma, Levelek, Játékok, Marketing), a ritkán kellő oldalak a „Továbbiak” alatt. Belépés után a csak játékjoggal rendelkező is az új listára érkezik.
 - Teszt: `tests/game-path.test.ts`, `tests/menu.test.ts`, e2e („egyszerűbb app” blokk; a régi ellenőrzések a Ma teljes nézetén futnak). Külsős emberrel még nincs kipróbálva.
+
+## 158. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – munkaágon
+
+Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kepekkel videokkal infokkal en meg jobbra valra huzogatom. Jo lenne ha lenne undo es olyan h megnezhessem miket "dobtam el" es azokat kesobb ujra valszathassam”. Migráció 150.
+- **Képernyő** (`/jatekok/valogatas`, `/kreatorok/valogatas`, `Deck.tsx`, `POST /api/deck`): egyszerre egy kártya, a legjobb pontú elöl; húzás vagy gomb; a kártya kiírja, mi történik jobbra / balra. A mentés a háttérben, sorban megy; ha nem sikerül, a kártya visszajön az okkal. Csak Admin / Csapattag; a levélben jött játékról csak admin dönt.
+- **Nincs új döntési szabály** (`src/lib/deck.ts`): talált játék = `decideScout` + `requestDevOutreach`, levélben jött = `chooseLead`, creator = `okResult` (bemutatkozó megkeresés, Arctavia nevében). A pontszám nélküli beküldés nem kerül a pakliba, mert nem lehetne elutasítani.
+- **„Vissza”:** az utolsó döntést vonja vissza, a még ki nem ment levelet is leállítja; a csak emiatt felvett creator lekerül a listáról. Küldés alatt lévő vagy kiment levélnél nem lehet, és ezt kiírja.
+- **Eldobottak:** játékok (ugyanaz a szabály, mint az Elutasított lista) és creatorok (`creator_choices`, profilonként, nem tiltólista). „Mégis érdekel” = jobbra húzás; ha az elutasító levél már kiment, előre kiírja.
+- **Elutasító levél: 10 perc helyett 1 óra** (Dani: „A”) mindenhol, ahol húzással vagy gombbal utasítunk el levélben jött játékot (`REJECT_DELAY_MIN`).
+- A Claude-ot a válogatás végén egyszer indítja, nem húzásonként. Creatornál kép nincs tárolva: a talált YouTube-videó látszik, ha van.
+- Teszt: `tests/deck.test.ts`, e2e „Válogatás”. Valódi iPhone-on még nincs kipróbálva.

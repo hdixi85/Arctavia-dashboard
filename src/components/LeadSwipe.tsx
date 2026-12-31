@@ -6,7 +6,7 @@ import { Swipe } from './Swipe';
 
 /**
  * Kiemelt lehetőség húzása (Dani 2026-12-25): jobbra = érdekel (a Játékok közé kerül, nem „Kell”), balra = elutasítjuk – ott valódi levél megy a fejlesztőnek,
- * ezért a sávban és a gombon is látszik, és 10 percig visszavonható. Csak admin (enabled).
+ * ezért a sávban és a gombon is látszik, és 1 óráig visszavonható. Csak admin (enabled).
  */
 export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, onChange, children }: { /** a már korábban eldöntött játék kártyája is látszik a sáv alatt (Játékok lista) */ keepCard?: boolean; threadId: string; name: string; choice?: LeadState | null; enabled: boolean; onChange?: (decided: boolean) => void; children: React.ReactNode }) {
   const [st, setSt] = useState<{ text: string; right: boolean; undo: boolean; again?: boolean } | null>(choice ? { text: choice.text, right: choice.choice === 'tovabb', undo: choice.undo, again: choice.again } : null);
@@ -45,4 +45,4 @@ export function LeadSwipe({ threadId, name, choice, enabled, keepCard = false, o
     </>
   );
 }
-export const LEAD_HINT = 'Húzd jobbra: érdekel, a Játékok közé kerül · balra: elutasítjuk, és levél megy a fejlesztőnek – 10 percig visszavonhatod.';
+export const LEAD_HINT = 'Húzd jobbra: érdekel, a Játékok közé kerül · balra: elutasítjuk, és levél megy a fejlesztőnek – 1 óráig visszavonhatod.';

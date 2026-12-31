@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/components/api';
-import { GamePicker, type PickGame } from './GamePicker';
+import { GamePicker, type PickGame } from '@/components/GamePicker';
 import type { InboxItem as Task, KeyListItem } from '@/lib/qa';
 import type { GameTags } from '@/lib/qa-filter';
 import { TagBadges } from './QaFilterBar';

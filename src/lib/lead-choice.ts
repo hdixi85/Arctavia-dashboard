@@ -14,11 +14,11 @@ import { emailStopped } from './stops';
  * Kiemelt lehetőségek húzása (Dani 2026-12-25, az állapotlista-szálon át: „huzassal valszthatnam ki h elutasitjuk vagy nem es felvesszuk a projectekbe”, „1 oke 2. Igen”):
  *  - jobbra: érdekel – a játék a Játékok közé kerül (Dani 2026-12-29; előtte rögtön Asztalon-projekt lett, ezért telt meg az Asztal). NEM „Kell”.
  *    Az Asztalra csak a teszt utáni „Továbbvisszük”, a „Kell” utáni „Asztalra” gomb vagy a kézi felvétel teszi (desk: true).
- *  - balra: elutasítás – valódi levél megy a fejlesztőnek, 10 perc visszavonható várakozás után. Ha nincs kész, teljes elutasító tervezet, most semmi nem megy ki:
- *    a Claude megírja, és a 10 perc az elkészültétől indul (értesítéssel). A „Nem kell” döntés csak a levél kimenetelekor rögzül, így a visszavonás nyom nélküli.
+ *  - balra: elutasítás – valódi levél megy a fejlesztőnek, 1 óra visszavonható várakozás után. Ha nincs kész, teljes elutasító tervezet, most semmi nem megy ki:
+ *    a Claude megírja, és az 1 óra az elkészültétől indul (értesítéssel). A „Nem kell” döntés csak a levél kimenetelekor rögzül, így a visszavonás nyom nélküli.
  * A küldés a szokásos jóváhagyás + küldés útvonalon megy (vészleállítás, kitöltetlen rész, leiratkozott címzett, friss levél ellenőrzése). Csak admin.
  */
-export const REJECT_DELAY_MIN = 10;
+export const REJECT_DELAY_MIN = 60;   // Dani 2026-12-31: „A” – gyors húzogatásnál könnyű mellényúlni, ezért 10 perc helyett 1 óra
 export type LeadChoice = 'tovabb' | 'elutasit';
 export type LeadState = { choice: LeadChoice; status: string; text: string; undo: boolean;
   /** már kiment elutasítás: továbbvihető */ again?: boolean };
@@ -124,7 +124,7 @@ export async function undoLead(threadId: string, u: Who): Promise<void> {
   await audit({ userId: u.id, action: 'lead_choice_undone', entityType: 'thread', entityId: threadId, details: { id: r.id, choice: r.choice } });
 }
 
-/** Worker: az elkészült elutasító levél 10 perces várakozása, majd a kiküldés. */
+/** Worker: az elkészült elutasító levél 1 órás várakozása, majd a kiküldés. */
 export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: number; failed: number }> {
   const out = { ready: 0, sent: 0, failed: 0 };
   const tell = async (r: Row, title: string, body: string) => {
@@ -153,7 +153,7 @@ export async function leadChoiceTick(limit = 5): Promise<{ ready: number; sent: 
     if (unsafe(r.d_body)) { await fail(r, 'A levélben pénzügyi vagy jogi szó van – nézd át, és küldd el te.'); continue; }
     const ok = await q(`UPDATE lead_choices SET status = 'varakozik', draft_id = $2, draft_version = $3, last_message_id = $4, execute_at = now() + make_interval(mins => $5), updated_at = now()
       WHERE id = $1 AND status = 'level_keszul' RETURNING id`, [r.id, r.d_id, r.d_version, r.last_msg, REJECT_DELAY_MIN]);
-    if (ok.length) { out.ready++; await tell(r, `Elutasító levél kész – ${REJECT_DELAY_MIN} perc múlva kimegy`, 'Addig visszavonhatod: Játékok → Elutasított.'); }
+    if (ok.length) { out.ready++; await tell(r, `Elutasító levél kész – ${REJECT_DELAY_MIN / 60} óra múlva kimegy`, 'Addig visszavonhatod: Játékok → Válogatás → Eldobottak.'); }
   }
   // 2) letelt a várakozás (vészleállításnál a sor vár)
   if (await emailStopped()) return out;

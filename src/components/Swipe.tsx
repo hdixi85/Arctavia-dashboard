@@ -10,9 +10,10 @@ export type SwipeSide = 'right' | 'left';
  * Húzással dönthető kártya (Dani 2026-12-25). Csak érintéssel (gépen a gombok); a függőleges görgetést nem zavarja.
  * right / left: a zöld, ill. szürke sávban látszó felirat; blocked: ezt az irányt nem lehet (már ez a döntés), ott csak rugózik.
  */
-export function Swipe({ right, left, blocked, busy, enabled = true, onSwipe, footer, children }: { right: string; left: string; blocked?: SwipeSide | null; busy?: boolean; enabled?: boolean; onSwipe: (s: SwipeSide) => Promise<unknown> | void; footer?: React.ReactNode; children: React.ReactNode }) {
+export function Swipe({ right, left, blocked, busy, enabled = true, fly = false, onSwipe, footer, children }: { /** elengedéskor a kártya kirepül, csak utána jön a döntés (Válogatás) */ fly?: boolean; right: string; left: string; blocked?: SwipeSide | null; busy?: boolean; enabled?: boolean; onSwipe: (s: SwipeSide) => Promise<unknown> | void; footer?: React.ReactNode; children: React.ReactNode }) {
   const [dx, setDx] = useState(0);
   const g = useRef<{ id: number; x: number; y: number; axis: 'x' | 'y' | null; need: number; armed: boolean; dx: number } | null>(null);
+  const [gone, setGone] = useState(false);
   const suppress = useRef(false);
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     suppress.current = false;
@@ -41,13 +42,14 @@ export function Swipe({ right, left, blocked, busy, enabled = true, onSwipe, foo
     g.current = null;
     if (!s || s.id !== e.pointerId || s.axis !== 'x') return;
     suppress.current = true;
-    try { if (s.armed) await onSwipe(s.dx > 0 ? 'right' : 'left'); } finally { setDx(0); }
+    if (s.armed && fly) { setGone(true); setDx(Math.sign(s.dx) * window.innerWidth); await new Promise((r) => setTimeout(r, 170)); }
+    try { if (s.armed) await onSwipe(s.dx > 0 ? 'right' : 'left'); } finally { setDx(0); setGone(false); }
   };
   const side: SwipeSide = dx > 0 ? 'right' : 'left';
   return (
     <div className="swipe" data-testid="swipe" data-side={dx ? side : undefined}>
       {dx !== 0 && <div className={`swbg ${side}`} aria-hidden><span>{side === 'right' ? right : left}</span></div>}
-      <div className="swcard" style={dx ? { transform: `translateX(${dx}px)`, transition: 'none' } : undefined}
+      <div className="swcard" style={dx ? { transform: `translateX(${dx}px)${fly ? ` rotate(${Math.max(-7, Math.min(7, dx / 30))}deg)` : ''}`, transition: gone ? 'transform .17s ease-in' : 'none' } : undefined}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { g.current = null; setDx(0); }}
         onClickCapture={(e) => { if (suppress.current) { suppress.current = false; e.preventDefault(); e.stopPropagation(); } }}>
         {children}
