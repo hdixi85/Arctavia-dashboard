@@ -5315,7 +5315,27 @@ try {
     await sp.screenshot({ path: `${SHOTS}/egyszeru-ma.png` });
     const n = Number(await sp.getAttribute('[data-testid=todo-queue]', 'data-left')), k1 = await key();
     await sp.click('[data-testid=todo-skip]'); await sp.waitForTimeout(300);
-    check('Ma: „Kihagyom most” a következőt hozza, a kihagyott nem vész el', await key() !== k1 && Number(await sp.getAttribute('[data-testid=todo-queue]', 'data-left')) === n);
+    // Dani 2027-01-01: „mindig 1/10 marad … amikor megnezek egy feladatot es visszalepek ujra a feladatok elejere megy”
+    const num = async () => ((await sp.textContent('[data-testid=todo-count]')) ?? '').match(/\d+/g)?.map(Number) ?? [], [, tot] = await num();
+    check('Ma: „Következő” a következőt hozza, a számláló lép (2 / n), semmi nem vész el', await key() !== k1 && (await num()).join() === `2,${tot}` && Number(await sp.getAttribute('[data-testid=todo-queue]', 'data-left')) === n);
+    await sp.click('[data-testid=todo-prev]'); await sp.waitForTimeout(200); const back1 = await key() === k1 && (await num())[0] === 1;
+    for (let i = 0; i < n; i++) { await sp.click('[data-testid=todo-skip]'); await sp.waitForTimeout(120); }
+    check('Ma: „Előző” visszalép; a végén körbeér, és ezt kiírja', back1 && await key() === k1 && (await num())[0] === 1 && await sp.isVisible('[data-testid=todo-round]'));
+    // egy levél-teendőig lapozunk (nem az első), megnyitjuk, visszalépünk
+    for (let i = 0; i < n && ((await num())[0] === 1 || !(await key())?.startsWith('level-')); i++) { await sp.click('[data-testid=todo-skip]'); await sp.waitForTimeout(120); }
+    const kl = await key(), pl = (await num())[0], tid = kl?.replace('level-', '');
+    await sp.screenshot({ path: `${SHOTS}/teendo-szamlalo.png` });
+    await sp.locator(`[data-testid=todo-item] a[href^="/levelek/${tid}"]`).first().click(); await sp.waitForURL('**/levelek/**'); await sp.waitForSelector('[data-testid=back]');
+    await sp.click('[data-testid=back]'); await sp.waitForSelector('[data-testid=todo-item]', { timeout: 15000 }).catch(() => null); await sp.waitForTimeout(600);
+    check('Ma: megnyitott teendőből visszalépve ugyanott folytatódik', kl?.startsWith('level-') && pl > 1 && await key() === kl && (await num()).join() === `${pl},${tot}`, `${kl} ${pl} → ${await key()} ${await num()}`);
+    await go('/ma'); check('Ma: újratöltés után is ugyanott', await key() === kl, `${await key()}`);
+    // közben elkészül: az összes eggyel kevesebb, a helyére a következő lép
+    await sp.locator(`[data-testid=todo-item] a[href^="/levelek/${tid}"]`).first().click(); await sp.waitForURL('**/levelek/**'); await sp.waitForSelector('[data-testid=back]');
+    await one(`UPDATE mail_threads SET hidden_at = now() WHERE id = $1 RETURNING 1`, [tid]);
+    await sp.click('[data-testid=back]'); await sp.waitForFunction((k) => { const e = document.querySelector('[data-testid=todo-item]'); return e && e.getAttribute('data-key') !== k; }, kl, { timeout: 15000 }).catch(() => null);
+    const after = await num();
+    check('Ma: elkészült teendő után eggyel kevesebb van, és a helyén a következő jön', after[1] === tot - 1 && (after[0] === pl || after[0] === 1) && await key() !== kl, `${pl}/${tot} → ${after.join('/')}`);
+    await one(`UPDATE mail_threads SET hidden_at = NULL WHERE id = $1 RETURNING 1`, [tid]);
     await go('/ma?esti=1'); check('Ma: az esti jelentés linkje a teljes nézetet nyitja', await sp.locator('[data-testid=todo-queue]').count() === 0);
     await go('/ma'); await sp.click('[data-testid=todo-all]'); await sp.waitForSelector('[data-testid=todo-single]', { timeout: 10000 }).catch(() => null);
     const full = await sp.locator('[data-testid=todo-queue]').count() === 0; await go('/ma');

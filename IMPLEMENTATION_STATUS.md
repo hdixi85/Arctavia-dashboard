@@ -2007,3 +2007,11 @@ Migráció nincs.
 - **Küldés közben megszakadt kapcsolat:** „nem tudom, elment-e”, újra nyomható; ugyanaz a kulcs miatt kétszer nem megy ki.
 - **Adatbázis-kapcsolat:** a nyitva tartott kapcsolatok 10 mp után életjelet kapnak (elővigyázatosság; ez nem igazolt ok).
 - Teszt: `tests/preview-no-hang.test.ts`, e2e (megszakadt előnézet, megszakadt küldés).
+
+## 162. Ma: a teendők számlálója lép, és visszalépéskor ott folytatódik (Dani 2027-01-01: „mindig 1/10 marad … visszalepek ujra a feladatok elejere megy”) – munkaágon
+
+Migráció nincs. `src/app/(app)/ma/TodoQueue.tsx`.
+- **Ok:** a számláló csak az elkészült teendőket számolta, a továbblapozást nem; a hely pedig csak addig élt, amíg az oldal nyitva volt.
+- **Most:** lapozáskor 1 / 10 → 2 / 10; „‹ Előző” és „Következő ›” gomb; a végén elölről, kiírva. Elkészült teendőnél az összes csökken (x / 9), és a helyére a következő lép. Az összesbe az is beleszámít, ami nem fért a listába.
+- **Visszalépés és újratöltés:** ugyanaz a teendő jön (aznap, az eszközön megjegyezve; másnap a legfontosabbtól). Visszalépéskor az oldal friss adatot kér, hogy az elkészült eltűnjön.
+- Teszt: `tests/todo-place.test.ts`, e2e („Ma: …”).
