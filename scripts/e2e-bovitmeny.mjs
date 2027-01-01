@@ -22,6 +22,8 @@ const zip = (files) => { const a = [], d = []; let at = 0; for (const [n, t] of 
   const x = Buffer.concat(d), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(x.length, 12); e.writeUInt32LE(at, 16); return Buffer.concat([...a, x, e]); };
 const iso = (d) => d.toISOString().slice(0, 10);
 const now = new Date(), first = (back) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
+// elsején a folyó hónap jelentése még üres, abból nem lehet tanulni: ilyenkor az előző hónapéval tanítunk (2027-01-01: a próba minden hónap elsején elbukott)
+const teach = now.getUTCDate() === 1 ? 1 : 0;
 const report = (back) => { const out = []; for (let d = first(back); iso(d) < iso(now) && d.getUTCMonth() === first(back).getUTCMonth(); d = new Date(d.getTime() + 864e5)) { const x = iso(d);
   out.push([`${x}.csv`, `RH, 77, daily_detail, ${x} 00:00:00 PST, ${x} 23:59:59 PST, 1\nSH, 77, payment_detail\nCH, date, app_id, action_type, geo_country, payment_id, count, recv_currency, recv_amount, recv_usd_amount, dev_usd_amount, fb_usd_amount, tax_usd_amount\nSD, ${x}, 9001000000000009, S, HU, ${x.replace(/-/g, '')}, 1, EUR, 11, 12, 7, 3, 2\nSF, 1\nRF, 1\n`]); }
   return zip(out.length ? out : [['ures.csv', 'x']]); };
@@ -82,8 +84,8 @@ try {
   check('más letöltés: nem kerül az appba, és nem tanulja meg', !(await mem()).places && !(await one(`SELECT 1 FROM meta_fin_days`)));
 
   // 1. alak: sima letöltő link
-  await meta.reload(); await meta.locator('.dl').first().click();
-  check('betanítás: az egyszeri kézi letöltésből megtanulja, és a fájlt be is küldi', !!(await until(async () => (await mem()).places?.length === 1)) && !!(await until(() => one(`SELECT 1 FROM meta_fin_runs WHERE source = 'bovitmeny' AND status = 'kesz'`))) || now.getUTCDate() === 1, JSON.stringify(await mem()).replace(/mu_[\w-]+/, 'mu_…'));
+  await meta.reload(); await meta.locator('.dl').nth(teach).click();
+  check('betanítás: az egyszeri kézi letöltésből megtanulja, és a fájlt be is küldi', !!(await until(async () => (await mem()).places?.length === 1)) && !!(await until(() => one(`SELECT 1 FROM meta_fin_runs WHERE source = 'bovitmeny' AND status = 'kesz'`))), JSON.stringify(await mem()).replace(/mu_[\w-]+/, 'mu_…'));
   await db.query(`DELETE FROM meta_fin_days`);
   r = await press();
   const cov = await one(`SELECT min(day)::text AS a, max(day)::text AS b, count(*)::int AS n FROM meta_fin_days`);
@@ -96,7 +98,7 @@ try {
 
   // 2. alak: hónapválasztó + blob
   await sw.evaluate(() => chrome.storage.local.remove('places')); await db.query(`DELETE FROM meta_fin_days`);
-  await meta.goto('https://developers.meta.com/vr/manage/menu/'); await meta.click('#m'); await meta.locator('[role=option]').first().click(); await meta.click('#d');
+  await meta.goto('https://developers.meta.com/vr/manage/menu/'); await meta.click('#m'); await meta.locator('[role=option]').nth(teach).click(); await meta.click('#d');
   await until(async () => (await mem()).places?.length === 1); await db.query(`DELETE FROM meta_fin_days`);
   r = await press();
   const c2 = await one(`SELECT min(day)::text AS a, max(day)::text AS b FROM meta_fin_days`);
@@ -111,7 +113,7 @@ try {
   // módosító gombot soha nem tanul meg
   await sw.evaluate(() => chrome.storage.local.remove('places'));
   await meta.goto('https://developers.meta.com/vr/manage/link/'); await meta.evaluate(() => { const b = document.createElement('button'); b.id = 'del'; b.textContent = 'Delete account'; document.body.append(b); });
-  await meta.click('#del'); await meta.locator('.dl').first().click();
+  await meta.click('#del'); await meta.locator('.dl').nth(teach).click();
   await until(async () => (await mem()).issue, 8000);
   check('módosító gombot (pl. törlés) nem tanul meg', !(await mem()).places && /biztonságosan/.test((await mem()).issue ?? ''));
 
