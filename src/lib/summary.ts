@@ -38,12 +38,13 @@ export async function dailySummary(now = new Date(), at = process.env.DAILY_SUMM
   const data = { counts: c, surgos: x?.surgos ?? 0, followups: x?.followups ?? 0, today, overdueDecisions: due.overdueDecisions, overdueTodos: due.overdueTodos, suggestions: x?.suggestions ?? 0 };
   const ins = await q(`INSERT INTO daily_summaries (day, data) VALUES ($1, $2) ON CONFLICT (day) DO NOTHING RETURNING day`, [day, JSON.stringify(data)]);
   if (!ins.length) return { sent: false };      // párhuzamos futás: más már elküldte
+  // a Ma oldalt nyitja: reggel ezzel indul az app, és a benne lévő számok is ott vannak (Dani 2027-01-01: „nem a mával kezdődik, hanem a levelekkel”)
   // személyre szólóan (Dani 2026-12-28): mindenkinek a saját „Rád vár” száma megy
   for (const p of await assignees()) {
     const { mine } = await splitDecisions(p);
     const own = mine.size === human.length ? body : bodyFor(mine.size, await urgent([...mine.keys()]));
-    await q(`INSERT INTO notifications (user_id, title, body, url) VALUES ($1, $2, $3, '/levelek')`, [p.id, 'Napi összefoglaló', own]);
-    await pushToUsers([p.id], { title: 'Napi összefoglaló', body: own, url: '/levelek' });
+    await q(`INSERT INTO notifications (user_id, title, body, url) VALUES ($1, $2, $3, '/ma')`, [p.id, 'Napi összefoglaló', own]);
+    await pushToUsers([p.id], { title: 'Napi összefoglaló', body: own, url: '/ma' });
   }
   return { sent: true, body };
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import '../scripts/env';
 import { readFileSync } from 'node:fs';
-import { RESUME_MIN, shouldGoHome } from '@/components/ResumeHome';
+import { isDraftField, RESUME_MIN, shouldGoHome } from '@/components/ResumeHome';
 import { closePool, pool } from '@/lib/db';
 import { splitQuoted } from '@/lib/quoted';
 import { activeTopicCount, activeTopics } from '@/lib/topics';
@@ -30,6 +30,12 @@ describe('az app a Mán nyílik', () => {
   it('hosszabb szünet után igen; rövid szünet, elkezdett szöveg vagy böngészőlap esetén marad', () => {
     expect(shouldGoHome(b)).toBe(true);
     expect([shouldGoHome({ ...b, hiddenMs: 60_000 }), shouldGoHome({ ...b, typed: true }), shouldGoHome({ ...b, standalone: false }), shouldGoHome({ ...b, path: '/ma' })]).toEqual([false, false, false, false]);
+  });
+  // Dani 2027-01-01: „nem a mával kezdődik, hanem a levelekkel”
+  it('a Levelek keresője és a már elküldött (üres) szöveg nem tartja ott az appot, az elkezdett válasz igen', () => {
+    const f = { isConnected: true, tagName: 'INPUT', type: 'text', name: '', value: 'kitalált szó' };
+    expect([isDraftField({ ...f, tagName: 'TEXTAREA', type: 'textarea' }), isDraftField(f)]).toEqual([true, true]);
+    expect([isDraftField({ ...f, name: 'q' }), isDraftField({ ...f, type: 'search' }), isDraftField({ ...f, value: ' ' }), isDraftField({ ...f, isConnected: false }), isDraftField({ ...f, tagName: 'SELECT' })]).toEqual([false, false, false, false, false]);
   });
 });
 

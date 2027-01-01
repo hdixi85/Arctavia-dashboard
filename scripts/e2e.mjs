@@ -5312,6 +5312,23 @@ try {
     await db.query('DELETE FROM qa_assignments WHERE id = $1', [as]); await db.query('UPDATE games SET deleted_at = now() WHERE id = $1', [g]); await sc.close();
   }
 
+  // ——— Az app a Mán nyílik akkor is, ha a telefon közben bezárta, vagy a Levelek keresőjébe írtál (Dani 2027-01-01) ———
+  {
+    const rc = await rawContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest', storageState: await ctx.storageState() });
+    await rc.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { get: () => true }); let v = 'visible'; Object.defineProperty(document, 'visibilityState', { get: () => v }); window.__lat = (x) => { v = x; document.dispatchEvent(new Event('visibilitychange')); }; });
+    const rp = await rc.newPage(); rp.on('pageerror', (e) => errors.push(`indulas: ${e.message}`));
+    const ago = (min) => rp.evaluate((m) => localStorage.setItem('desk.hatterben', String(Date.now() - m * 60_000)), min);
+    const open = async (u) => { await rp.goto(BASE + u); await shown(rp); await rp.waitForTimeout(700); };
+    const at = async () => { await rp.waitForTimeout(1500); return new URL(rp.url()).pathname; };
+    await open('/levelek'); await ago(20); await rp.reload(); const killed = await at();
+    await open('/levelek'); await ago(3); await rp.reload(); const short = await at();
+    await open('/levelek'); await rp.fill('[data-testid=mail-search]', 'valami'); await rp.evaluate(() => window.__lat('hidden')); await ago(20); await rp.evaluate(() => window.__lat('visible')); const searched = await at();
+    await rp.goBack(); const backTo = await at();
+    await open('/levelek'); await ago(20); await rp.evaluate(() => caches.open('desk-shell-v4').then((c) => c.put('/__ertesites', new Response(String(Date.now()))))); await rp.reload(); const pushed = await at();
+    check('Indulás: bezárt app és kereső után a Ma oldalon nyílik; rövid szünet és értesítés után marad', killed === '/ma' && short === '/levelek' && searched === '/ma' && backTo === '/levelek' && pushed === '/levelek', JSON.stringify({ killed, short, searched, backTo, pushed }));
+    await rc.close();
+  }
+
   check('nincs JavaScript-hiba az oldalakon', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('a teszt végigfutott', false, e.message);
