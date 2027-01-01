@@ -1987,7 +1987,7 @@ Migráció nincs.
 - **Mérés** (helyben, kitalált adat, 80 000 eladási sor, adatbázis 0,1, web 0,5 processzor; a szerver válaszideje, régi → új, medián): Általános 73 → 33 ms, Levelezés 48 → 22, Projektek 768 → 450, Marketing 53 → 16, Saját eladási adatok 2485 → 567. Élesben, belépve nincs mérve.
 - Teszt: `tests/quick-mail-status.test.ts`, e2e („kapcsoló: mentés közben csak a megkoppintott jelez…”).
 
-## 160. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – munkaágon
+## 160. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – élesben, PR #181 (Dani: „Igen”, 2027-01-01)
 
 Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kepekkel videokkal infokkal en meg jobbra valra huzogatom. Jo lenne ha lenne undo es olyan h megnezhessem miket "dobtam el" es azokat kesobb ujra valszathassam”. Migráció 150.
 - **Képernyő** (`/jatekok/valogatas`, `/kreatorok/valogatas`, `Deck.tsx`, `POST /api/deck`): egyszerre egy kártya, a legjobb pontú elöl; húzás vagy gomb; a kártya kiírja, mi történik jobbra / balra. A mentés a háttérben, sorban megy; ha nem sikerül, a kártya visszajön az okkal. Csak Admin / Csapattag; a levélben jött játékról csak admin dönt.
