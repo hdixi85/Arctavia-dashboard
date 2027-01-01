@@ -1968,7 +1968,7 @@ Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom
 - **Menü:** négy pont (Ma, Levelek, Játékok, Marketing), a ritkán kellő oldalak a „Továbbiak” alatt. Belépés után a csak játékjoggal rendelkező is az új listára érkezik.
 - Teszt: `tests/game-path.test.ts`, `tests/menu.test.ts`, e2e („egyszerűbb app” blokk; a régi ellenőrzések a Ma teljes nézetén futnak). Külsős emberrel még nincs kipróbálva.
 
-## 158. Lassú oldalak és az indulás helye (Dani 2027-01-01: „Ellenorizd a betoltesi/futasi sebesseget es nem a maval lezdodik hanem a levelekkel”) – munkaágon
+## 158. Lassú oldalak és az indulás helye (Dani 2027-01-01: „Ellenorizd a betoltesi/futasi sebesseget es nem a maval lezdodik hanem a levelekkel”) – élesben, PR #179 (Dani: „Elesitheted”, 2027-01-01)
 
 Migráció nincs.
 - **Lassúság – gyökérok:** a PostgreSQL JIT-je a sok alkérdéses lekérdezéseket futás előtt lefordította, és ez többszöröse volt a futásnak. Az appban minden kapcsolaton ki van kapcsolva (`makePool`, `src/lib/db.ts`).
@@ -1976,3 +1976,13 @@ Migráció nincs.
 - A webalkalmazás 3 adatbázis-kapcsolatot nyitva tart, hogy szünet után ne kelljen újat nyitni.
 - **Indulás – három ok:** (1) a reggeli „Napi összefoglaló” értesítés a Leveleket nyitotta → a Mát nyitja; (2) ha a telefon a háttérben bezárta az appot, a szünet hossza elveszett → a készüléken megmarad; (3) a Levelek keresőjébe írt szó „elkezdett szövegnek” számított → csak a ki nem ürített szövegmező számít. A szünet 30 helyett 10 perc; a „vissza” oda visz, ahol abbahagytad. Értesítésből nyitva marad az értesítés oldalán (`sw.js` jelzés).
 - Teszt: `tests/db-connection.test.ts`, `tests/letter-view.test.ts`, `tests/ai.test.ts`, e2e („Indulás”). Valódi iPhone-on még nincs kipróbálva.
+
+## 159. Gyorsabb Beállítások (Dani 2027-01-01: „Meg nezz utana hogy a beallitasok gyorsan mukodik e”) – munkaágon
+
+Migráció nincs.
+- **Kapcsolók:** a felderítési források kapcsolója csak az egész oldal újratöltése után váltott át (helyben mérve 0,5–1,7 mp), közben semmi nem jelzett. Most a megkoppintott kapcsoló mentés közben „Mentés…” feliratot mutat, és a mentés után rögtön átvált. A jelzés a közös `Toggle`-ben van, ezért minden olyan kapcsolónál működik, amely `busy`-t kap.
+- **Csak a megnyitott fül adatai töltődnek,** egyszerre, nem egymás után (`on([...fülek], ...)` a `beallitasok/page.tsx`-ben – új adatnál írd mellé, melyik fül használja).
+- **Google-várakozás:** az oldal legfeljebb 2,5 mp-et vár a Gmail-állapotra (eddig akár 30-at, közben a Vészleállítás sem látszott). Ha nincs válasz: „Nem ellenőrzött” – nem „Él”, és nem is „a küldés engedélyezett” (`src/lib/mail/quick-status.ts`). A küldés előtti ellenőrzés nem változott.
+- **Sok eladási sor:** a Saját eladási adatok és a Projektek fül lekérdezése előbb összesít, utána keres nevet; az eredmény a régivel soronként azonos.
+- **Mérés** (helyben, kitalált adat, 80 000 eladási sor, adatbázis 0,1, web 0,5 processzor; a szerver válaszideje, régi → új, medián): Általános 73 → 33 ms, Levelezés 48 → 22, Projektek 768 → 450, Marketing 53 → 16, Saját eladási adatok 2485 → 567. Élesben, belépve nincs mérve.
+- Teszt: `tests/quick-mail-status.test.ts`, e2e („kapcsoló: mentés közben csak a megkoppintott jelez…”).

@@ -69,8 +69,9 @@ export async function ownCalibration(): Promise<Calibration> {
        SELECT g.id, g.name, l.external_id AS appid FROM games g LEFT JOIN game_links l ON l.game_id = g.id AND l.kind = 'steam' AND l.external_id ~ '^[0-9]+$'
         WHERE g.merged_into IS NULL AND g.deleted_at IS NULL AND g.origin <> 'versenytars'
      ), fin AS (
-       SELECT o.id, sum(r.net_units_sold)::int AS units, sum(r.net_sales_usd)::text AS net_usd, min(r.date)::text AS first_sale FROM own o
-         JOIN steam_fin_rows r ON r.primary_appid::text = o.appid AND coalesce(r.line_item_type, '') !~* 'micro'
+       SELECT o.id, sum(r.units)::int AS units, sum(r.net)::text AS net_usd, min(r.first)::text AS first_sale FROM own o
+         JOIN (SELECT primary_appid::text AS appid, line_item_type, sum(net_units_sold) AS units, sum(net_sales_usd) AS net, min(date) AS first
+                 FROM steam_fin_rows GROUP BY 1, 2) r ON r.appid = o.appid AND coalesce(r.line_item_type, '') !~* 'micro'
         GROUP BY o.id
      ), csv AS (
        SELECT s.game_id, s.platform, sum(s.units)::int AS units,

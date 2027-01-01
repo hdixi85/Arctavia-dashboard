@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '@/components/api';
 import { Status, Toggle } from '@/components/Toggle';
 import { SCOUT_TOGGLE_KEYS } from './scout-keys';
@@ -20,10 +20,13 @@ const fmt = (d: string) => new Date(d).toLocaleString('hu-HU', { timeZone: 'Euro
 function ScoutSources({ sources, isAdmin, busy, run }: { sources: Source[]; isAdmin: boolean; busy: boolean;
   run: (fn: () => Promise<{ ok: boolean; data: { error?: string } & Record<string, unknown> }>, ok: (d: Record<string, unknown>) => string) => Promise<void> }) {
   const [note, setNote] = useState('');
-  const mine = sources.filter((s) => ORDER.includes(s.key)).sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+  // a sikeres mentés után azonnal átvált; eddig csak az egész oldal újratöltése után látszott (2027-01-01)
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  useEffect(() => setSaved({}), [sources]);
+  const mine = sources.filter((s) => ORDER.includes(s.key)).map((s) => (s.key in saved ? { ...s, active: saved[s.key] } : s)).sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
   const toggle = (s: Source) => {
     if (!s.active && NEEDS_NOTE.includes(s.key) && note.trim().length < 5) { alert('Előbb írd be, kitől és mikor kaptad az engedélyt (pl. „SideQuest, szóban, 2026-12-17, Dani”).'); return; }
-    run(() => api('/api/games/scout/sources', 'POST', { key: s.key, active: !s.active, note: note.trim() }), () => (s.active ? `Kikapcsolva: ${s.label}` : `Bekapcsolva: ${s.label}`));
+    run(() => api('/api/games/scout/sources', 'POST', { key: s.key, active: !s.active, note: note.trim() }), () => { setSaved((x) => ({ ...x, [s.key]: !s.active })); return s.active ? `Kikapcsolva: ${s.label}` : `Bekapcsolva: ${s.label}`; });
   };
   return (
     <div className="card small stack" style={{ gap: 6 }} data-testid="scout-sources-panel">
