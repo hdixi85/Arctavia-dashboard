@@ -1997,3 +1997,13 @@ Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kep
 - **Elutasító levél: 10 perc helyett 1 óra** (Dani: „A”) mindenhol, ahol húzással vagy gombbal utasítunk el levélben jött játékot (`REJECT_DELAY_MIN`).
 - A Claude-ot a válogatás végén egyszer indítja, nem húzásonként. Creatornál kép nincs tárolva: a talált YouTube-videó látszik, ha van.
 - Teszt: `tests/deck.test.ts`, e2e „Válogatás”. Valódi iPhone-on még nincs kipróbálva.
+
+## 161. Az „OK és küldés” ablak nem maradhat „betöltése…” állapotban (Dani 2027-01-01, képernyőkép: „Ez nem tolt be”) – munkaágon
+
+Migráció nincs.
+- **Ok a kódban:** megszakadt kérésnél az `api()` hibát dobott, amit az ablak nem kezelt, így a felirat örökre maradt; időkorlát sem volt. Az előnézet emellett a Google válaszára is várt (akár 30 mp-et). Hogy a képernyőképen melyik történt, a naplók nélkül nem igazolható; az élő szerver pár perccel később gyors volt, háttérfeladat-hiba 0.
+- **Általános javítás:** az `api()` soha nem dob, a lekérés 30 mp után hibával tér vissza (minden hívóra érvényes). Előnézet: 12 mp, egyszer magától újra, utána hibaszöveg + „Újra” gomb.
+- **Google:** az előnézet és a „Minden OK” lista legfeljebb 2,5 mp-et vár rá (a köteg egyszer, nem levelenként), a Levelek oldal is. A küldés előtti ellenőrzés változatlanul kivárja. A nemleges válasz nem marad meg egy percig.
+- **Küldés közben megszakadt kapcsolat:** „nem tudom, elment-e”, újra nyomható; ugyanaz a kulcs miatt kétszer nem megy ki.
+- **Adatbázis-kapcsolat:** a nyitva tartott kapcsolatok 10 mp után életjelet kapnak (elővigyázatosság; ez nem igazolt ok).
+- Teszt: `tests/preview-no-hang.test.ts`, e2e (megszakadt előnézet, megszakadt küldés).

@@ -27,7 +27,7 @@ const REASON: Record<string, string> = {
 export function statusBadge(s: string) {
   const map: Record<string, [string, string]> = {
     elkuldve: ['Elküldve', 'b-ok'], sikertelen: ['Sikertelen', 'b-bad'], ellenorzes_alatt: ['Ellenőrzés alatt', 'b-warn'],
-    elutasitva: ['Nem küldtük el', 'b-bad'], mar_jovahagyva: ['Már jóváhagyva', 'b-info'], kuldes_alatt: ['Küldés alatt', 'b-info'], sorban: ['Sorban', 'b-info'],
+    elutasitva: ['Nem küldtük el', 'b-bad'], bizonytalan: ['Nem tudni', 'b-warn'], mar_jovahagyva: ['Már jóváhagyva', 'b-info'], kuldes_alatt: ['Küldés alatt', 'b-info'], sorban: ['Sorban', 'b-info'],
   };
   const [t, c] = map[s] ?? [s, ''];
   return <span className={`badge ${c}`}>{t}</span>;
@@ -47,9 +47,20 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
   const key = useRef(newKey('s'));
   const sent = useRef(false);
 
+  // Dani 2027-01-01 („Ez nem tolt be”): megszakadt vagy néma kérés nem hagyhatja itt a „betöltése…” feliratot – egyszer magától újrapróbálja, utána gomb
+  const [round, setRound] = useState(0);
+  const [loadErr, setLoadErr] = useState('');
   useEffect(() => {
-    api<PreviewData & { error?: string }>(`/api/drafts/${draftId}/preview`).then((r) => (r.ok ? setPv(r.data) : setErr(r.data?.error ?? 'Hiba')));
-  }, [draftId]);
+    let gone = false;
+    void (async () => {
+      const get = () => api<PreviewData & { error?: string }>(`/api/drafts/${draftId}/preview`, 'GET', undefined, 12_000);
+      let r = await get();
+      if (r.status === 0 && !gone) r = await get();
+      if (gone) return;
+      if (r.ok && r.data?.draftId) setPv(r.data); else setLoadErr(r.data?.error ?? 'Az előnézet nem töltődött be.');
+    })();
+    return () => { gone = true; };
+  }, [draftId, round]);
 
   const blocked = !pv || pv.problems.length > 0 || pv.blockers.length > 0 || pv.individualReasons.includes('frissult_szal') || (mode === 'lista' && pv.individualReasons.length > 0) || (!!pv.optedOut?.length && !ack);
 
@@ -62,6 +73,12 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
     });
     setBusy(false);
     if (r.data?.status === 'elkuldve') { flash('Elküldve'); onClose(); (onSent ?? onDone)(); return; }
+    // megszakadt kapcsolat: nem tudjuk, elment-e. Az újrapróbálás ugyanazzal a kulccsal megy, ezért kétszer nem küldheti el.
+    if (!r.data?.status && (r.status === 0 || r.status >= 500)) {
+      sent.current = false;
+      setOut({ ok: false, status: 'bizonytalan', message: 'Megszakadt a kapcsolat, ezért nem tudom, elment-e a levél. Nyomd meg újra nyugodtan: kétszer nem megy ki.', draftId });
+      return;
+    }
     setOut(r.data?.status ? r.data : { ok: false, status: 'elutasitva', message: r.data?.error ?? 'Hiba', draftId });
     if (r.data?.status === 'elutasitva') sent.current = false;
   }
@@ -86,7 +103,9 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
       <div className="sheet">
         <div className="row sheet-head"><button className="btn ghost small" aria-label="Vissza" data-testid="sheet-back" onClick={() => { if (out) onDone(); onClose(); }}>‹ Vissza</button><h2>OK és küldés</h2><span className="spacer" /><button className="btn ghost small" onClick={() => { if (out) onDone(); onClose(); }}>Bezár</button></div>
         {err && <div className="alert bad">{err}</div>}
-        {!pv && !err && <p className="muted">Előnézet betöltése…</p>}
+        {!pv && !loadErr && <p className="muted">Előnézet betöltése…</p>}
+        {!pv && loadErr && <div className="alert bad stack" role="alert" data-testid="preview-error"><div>{loadErr} A levél nem ment ki.</div>
+          <button className="btn small" onClick={() => { setLoadErr(''); setRound((n) => n + 1); }} data-testid="preview-retry">Újra</button></div>}
         {pv && (
           <>
             <dl className="kv" aria-label="Tényleges címzettek">
@@ -116,7 +135,7 @@ export function SendSheet({ draftId, mode, onClose, onDone, onSent }: { draftId:
               </div>
             )}
             {out && (
-              <div className={`alert ${out.ok ? 'ok' : out.status === 'ellenorzes_alatt' ? 'warn' : 'bad'}`} role="status" data-testid="send-result">
+              <div className={`alert ${out.ok ? 'ok' : out.status === 'ellenorzes_alatt' || out.status === 'bizonytalan' ? 'warn' : 'bad'}`} role="status" data-testid="send-result">
                 {statusBadge(out.status)} {out.message}
                 {out.status === 'ellenorzes_alatt' && <div style={{ marginTop: 8 }}><button className="btn small" disabled={busy} onClick={reconcile}>Visszaellenőrzés az elküldött levelek között</button></div>}
               </div>

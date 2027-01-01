@@ -126,8 +126,17 @@ try {
   await page.waitForSelector('[data-testid=draft-body]');
   const body = await page.inputValue('[data-testid=draft-body]');
   await page.fill('[data-testid=draft-body]', body.replace('Thank you for reaching out', 'Thank you very much for reaching out'));
+  // Dani 2027-01-01 (képernyőkép: „Ez nem tolt be”): megszakadt előnézet nem maradhat örökre „betöltése…”-n
+  let cut = 0;
+  await page.route('**/api/drafts/*/preview', (r) => { cut++; return r.abort(); });
   await page.click('[data-testid=detail-send]');
+  await page.waitForSelector('[data-testid=preview-retry]', { timeout: 10000 }).catch(() => null);
+  check('megszakadt előnézet: magától újrapróbálja, utána hibaüzenet és „Újra” gomb, nem örök „betöltése…”', cut === 2 && await page.isVisible('[data-testid=preview-retry]') && !(await page.isVisible('text=Előnézet betöltése…')), `${cut} kérés`);
+  await shot('03a-elonezet-hiba');
+  await page.unroute('**/api/drafts/*/preview');
+  await page.click('[data-testid=preview-retry]');
   await page.waitForSelector('[data-testid=pv-mark]');
+  check('„Újra” után az előnézet megjelenik', await page.isVisible('[data-testid=confirm-send]'));
   const ccText = await page.textContent('[data-testid=pv-cc]');
   check('az előnézet mutatja Márkot CC-ben (alapértelmezés)', ccText.includes('mark.ablonczy@arctavia.games') && (await page.textContent('[data-testid=pv-mark]')).includes('CC'));
   check('…és nincs külön BCC (sosem mindkettő)', !(await page.isVisible('[data-testid=pv-bcc]')));
@@ -4495,6 +4504,15 @@ try {
       const sheet = (await page.textContent('.sheet').catch(() => '')) ?? '', can = await page.isEnabled('[data-testid=confirm-send]').catch(() => false);
       await page.screenshot({ path: `${SHOTS}/130-kuldes.png` });
       check('teszt utáni levél: a saját régebbi levelünk nem „új levél”, a küldés gomb él', can && !sheet.includes('új levél'), sheet.slice(0, 200));
+      if (can) {
+        // Dani 2027-01-01: a szerver elküldte, de a válasz útközben elveszett → „nem tudni”, az újranyomás nem küld másodszor (lásd a darabszámot lent)
+        const u = '**/api/drafts/*/send';
+        await page.route(u, async (r) => { await r.fetch().catch(() => null); await r.abort(); });
+        await page.click('[data-testid=confirm-send]'); await page.waitForSelector('[data-testid=send-result]', { timeout: 15000 }).catch(() => null);
+        const res = (await page.textContent('[data-testid=send-result]').catch(() => '')) ?? '';
+        check('küldés közben megszakadt kapcsolat: nem állítja, hogy nem ment el, és újra nyomható', res.includes('nem tudom, elment-e') && !res.includes('Nem küldtük el') && await page.isEnabled('[data-testid=confirm-send]').catch(() => false), res);
+        await page.unroute(u);
+      }
       if (can) { await page.click('[data-testid=confirm-send]'); await page.waitForURL((u) => !u.pathname.includes(dt.id), { timeout: 15000 }).catch(() => null); }
       const gone = await one(`SELECT (SELECT status FROM drafts WHERE thread_id = $1 ORDER BY created_at DESC LIMIT 1) AS d, (SELECT count(*)::int FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id WHERE a.thread_id = $1 AND j.status = 'elkuldve') AS n`, [dt.id]);
       check('teszt utáni levél: egyszer, tényleg kiment', gone.d === 'elkuldve' && gone.n === 1, JSON.stringify(gone));

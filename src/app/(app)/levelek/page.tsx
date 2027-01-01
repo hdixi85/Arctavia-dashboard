@@ -1,3 +1,4 @@
+import { within } from '@/lib/within';
 import { TopBar } from '@/components/TopBar';
 import { counts, listCards, parseCardOpts, type CardFilter } from '@/lib/inbox';
 import { cleanQuery, listSaved } from '@/lib/saved-filters';
@@ -31,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const sp = await searchParams;
   const u = await requirePageUser();
   const view: V = (VIEWS as readonly string[]).includes(sp.f ?? '') ? (sp.f as V) : 'uj';
-  const [c, problems, due, sugg, topics, topicCount, spam, pendingNote, inboxSpam] = await Promise.all([counts(), sendConfigProblems(), dueToday(), openSuggestions(), view === 'folyamatban' ? activeTopics() : Promise.resolve([]), view === 'folyamatban' ? Promise.resolve(0) : activeTopicCount(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
+  const [c, problems, due, sugg, topics, topicCount, spam, pendingNote, inboxSpam] = await Promise.all([counts(), within(sendConfigProblems(), 2_500).then((p) => p ?? []), dueToday(), openSuggestions(), view === 'folyamatban' ? activeTopics() : Promise.resolve([]), view === 'folyamatban' ? Promise.resolve(0) : activeTopicCount(), openSpamCandidates(), aiPendingNote(), inboxSpamSuggestions()]);
   // lapozás: egyszerre 40 kártya (+1, hogy tudjuk, van-e még) – mobilon ez a legnagyobb tétel a betöltésnél
   const n = Math.min(Math.max(Number(sp.n) || PAGE, PAGE), 400);
   const cardView = view !== 'folyamatban' && view !== 'spam';
