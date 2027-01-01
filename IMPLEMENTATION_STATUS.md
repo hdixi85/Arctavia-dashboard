@@ -1977,7 +1977,7 @@ Migráció nincs.
 - **Indulás – három ok:** (1) a reggeli „Napi összefoglaló” értesítés a Leveleket nyitotta → a Mát nyitja; (2) ha a telefon a háttérben bezárta az appot, a szünet hossza elveszett → a készüléken megmarad; (3) a Levelek keresőjébe írt szó „elkezdett szövegnek” számított → csak a ki nem ürített szövegmező számít. A szünet 30 helyett 10 perc; a „vissza” oda visz, ahol abbahagytad. Értesítésből nyitva marad az értesítés oldalán (`sw.js` jelzés).
 - Teszt: `tests/db-connection.test.ts`, `tests/letter-view.test.ts`, `tests/ai.test.ts`, e2e („Indulás”). Valódi iPhone-on még nincs kipróbálva.
 
-## 159. Gyorsabb Beállítások (Dani 2027-01-01: „Meg nezz utana hogy a beallitasok gyorsan mukodik e”) – munkaágon
+## 159. Gyorsabb Beállítások (Dani 2027-01-01: „Meg nezz utana hogy a beallitasok gyorsan mukodik e”) – élesben, PR #180 (2027-01-01)
 
 Migráció nincs.
 - **Kapcsolók:** a felderítési források kapcsolója csak az egész oldal újratöltése után váltott át (helyben mérve 0,5–1,7 mp), közben semmi nem jelzett. Most a megkoppintott kapcsoló mentés közben „Mentés…” feliratot mutat, és a mentés után rögtön átvált. A jelzés a közös `Toggle`-ben van, ezért minden olyan kapcsolónál működik, amely `busy`-t kap.
