@@ -5319,12 +5319,14 @@ try {
     const rp = await rc.newPage(); rp.on('pageerror', (e) => errors.push(`indulas: ${e.message}`));
     const ago = (min) => rp.evaluate((m) => localStorage.setItem('desk.hatterben', String(Date.now() - m * 60_000)), min);
     const open = async (u) => { await rp.goto(BASE + u); await shown(rp); await rp.waitForTimeout(700); };
+    // a telefon bezárta az appot: esemény nélkül szűnt meg, csak a feljegyzett idő maradt (az újratöltés maga is eseményt ad, ezért semleges oldalról állítjuk be)
+    const revive = async (min) => { await rp.goto(BASE + '/offline.html'); await ago(min); await rp.goto(BASE + '/levelek'); };
     const at = async () => { await rp.waitForTimeout(1500); return new URL(rp.url()).pathname; };
-    await open('/levelek'); await ago(20); await rp.reload(); const killed = await at();
-    await open('/levelek'); await ago(3); await rp.reload(); const short = await at();
-    await open('/levelek'); await rp.fill('[data-testid=mail-search]', 'valami'); await rp.evaluate(() => window.__lat('hidden')); await ago(20); await rp.evaluate(() => window.__lat('visible')); const searched = await at();
+    await revive(20); const killed = await at();
+    await revive(3); const short = await at();
+    await open('/levelek'); await rp.evaluate(() => { for (let d = document.querySelector('[data-testid=mail-search]')?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true; }); await rp.fill('[data-testid=mail-search]', 'valami', { timeout: 5000 }); await rp.evaluate(() => window.__lat('hidden')); await ago(20); await rp.evaluate(() => window.__lat('visible')); const searched = await at();
     await rp.goBack(); const backTo = await at();
-    await open('/levelek'); await ago(20); await rp.evaluate(() => caches.open('desk-shell-v4').then((c) => c.put('/__ertesites', new Response(String(Date.now()))))); await rp.reload(); const pushed = await at();
+    await rp.evaluate(() => caches.open('desk-shell-v4').then((c) => c.put('/__ertesites', new Response(String(Date.now()))))); await revive(20); const pushed = await at();
     check('Indulás: bezárt app és kereső után a Ma oldalon nyílik; rövid szünet és értesítés után marad', killed === '/ma' && short === '/levelek' && searched === '/ma' && backTo === '/levelek' && pushed === '/levelek', JSON.stringify({ killed, short, searched, backTo, pushed }));
     await rc.close();
   }
