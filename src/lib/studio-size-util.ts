@@ -7,7 +7,7 @@ import type { Range, Store } from './ps-data';
 import { CHECK_FROM_USD, companyLines, officialCounts, type CompanyLine, type StudioCheck } from './studio-check-util';
 
 export const STUDIO_LIMIT_USD = 1_000_000;
-export type StudioGame = { store: Store; id: string; name: string; reviews: number | null; priceUsd: number | null; free: boolean };
+export type StudioGame = { store: Store; id: string; name: string; reviews: number | null; priceUsd: number | null; free: boolean; /** ÉÉÉÉ-HH-NN, ha ismert */ releaseOn?: string | null };
 export type StudioSize = {
   key: string; name: string; status: 'ismert' | 'ismeretlen';
   games: StudioGame[]; counted: number; min: number; mid: number; max: number;

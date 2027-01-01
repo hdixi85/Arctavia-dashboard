@@ -1998,7 +1998,7 @@ Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kep
 - A Claude-ot a válogatás végén egyszer indítja, nem húzásonként. Creatornál kép nincs tárolva: a talált YouTube-videó látszik, ha van.
 - Teszt: `tests/deck.test.ts`, e2e „Válogatás”. Valódi iPhone-on még nincs kipróbálva.
 
-## 161. Az „OK és küldés” ablak nem maradhat „betöltése…” állapotban (Dani 2027-01-01, képernyőkép: „Ez nem tolt be”) – munkaágon
+## 161. Az „OK és küldés” ablak nem maradhat „betöltése…” állapotban (Dani 2027-01-01, képernyőkép: „Ez nem tolt be”) – élesben, PR #182
 
 Migráció nincs.
 - **Ok a kódban:** megszakadt kérésnél az `api()` hibát dobott, amit az ablak nem kezelt, így a felirat örökre maradt; időkorlát sem volt. Az előnézet emellett a Google válaszára is várt (akár 30 mp-et). Hogy a képernyőképen melyik történt, a naplók nélkül nem igazolható; az élő szerver pár perccel később gyors volt, háttérfeladat-hiba 0.
@@ -2008,10 +2008,21 @@ Migráció nincs.
 - **Adatbázis-kapcsolat:** a nyitva tartott kapcsolatok 10 mp után életjelet kapnak (elővigyázatosság; ez nem igazolt ok).
 - Teszt: `tests/preview-no-hang.test.ts`, e2e (megszakadt előnézet, megszakadt küldés).
 
-## 162. Ma: a teendők számlálója lép, és visszalépéskor ott folytatódik (Dani 2027-01-01: „mindig 1/10 marad … visszalepek ujra a feladatok elejere megy”) – munkaágon
+## 162. Ma: a teendők számlálója lép, és visszalépéskor ott folytatódik (Dani 2027-01-01: „mindig 1/10 marad … visszalepek ujra a feladatok elejere megy”) – élesben, PR #182
 
 Migráció nincs. `src/app/(app)/ma/TodoQueue.tsx`.
 - **Ok:** a számláló csak az elkészült teendőket számolta, a továbblapozást nem; a hely pedig csak addig élt, amíg az oldal nyitva volt.
 - **Most:** lapozáskor 1 / 10 → 2 / 10; „‹ Előző” és „Következő ›” gomb; a végén elölről, kiírva. Elkészült teendőnél az összes csökken (x / 9), és a helyére a következő lép. Az összesbe az is beleszámít, ami nem fért a listába.
 - **Visszalépés és újratöltés:** ugyanaz a teendő jön (aznap, az eszközön megjegyezve; másnap a legfontosabbtól). Visszalépéskor az oldal friss adatot kér, hogy az elkészült eltűnjön.
 - Teszt: `tests/todo-place.test.ts`, e2e („Ma: …”).
+
+## 163. Kiadó a játékoknál, megjelenés platformonként, hol találtuk (Dani 2027-01-01; a tervre: „Igen annyit meg tegyel bele h az elejen lassuk h mikor jelent meg a jatek melyik platformra … es h hol talaltad”) – munkaágon
+
+Migráció 151 (`publisher_profiles`, `games.publisher_target`).
+- **Játék oldala:** legelöl platformonként a megjelenés (Steam, Meta Quest, SideQuest), hol találtuk, bolti értékelés, kiadó; lent a lenyíló „Kiadó” rész: ki ő, hány játéka van, a legismertebbek, a legrégebbi megnézett játéka, becsült összes eladása, hivatalos cégadat (ha van), mit jelent ez nekünk, források.
+- **Listák:** ugyanez röviden a szakaszos listában, a részletes kártyákon és a húzogatós válogatásban; a pont minden szakaszban látszik.
+- **Szín és szó:** zöld „saját” (a fejlesztő maga adja ki, vagy a boltban nincs kiadó); narancs „kicsi” (legfeljebb 10 játék ÉS 1 millió USD alatt); piros „nagy”; szürke „nem tudjuk”. Szürke marad: nincs bolti adat, ismeretlen fejlesztő, hiányzó értékelésszám, vagy nagy ingyenes játéka van (abból a bevétel nem becsülhető). Határok: Beállítások → Projektek.
+- **Adat:** a worker 5 percenként legfeljebb 2 cégnek néz utána (vrdb.app + a Steam nyilvános kiadó-keresője), cégenként 30 naponta; elöl az „Érdekel” és a levélben jött játékoké. A megjelenítés külső oldalt nem hív.
+- **Megjelenés:** hamarosan megjelenőnél a SideQuest elmúlt dátumát nem írjuk ki; ha a Meta saját oldalán még nem kapható, nem írjuk megjelentnek.
+- Nem változik: pontszám, első szűrés, döntés, levél. Becslés és cégadat csak levél-joggal látszik.
+- Teszt: `tests/publisher-info.test.ts`, e2e („kiadó …”). Élő adatokkal még nincs kipróbálva.

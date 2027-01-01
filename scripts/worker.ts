@@ -37,6 +37,7 @@ import { refreshDueCompetitors } from '../src/lib/games/competitors';
 import { recountDue, releaseSnapshotsDue } from '../src/lib/release-tracking';
 import { rescoreDue } from '../src/lib/publisher-score';
 import { checkStudioSizes } from '../src/lib/studio-size';
+import { checkPublisherProfiles } from '../src/lib/publisher-info';
 import { rescoreScoutDue, upgradeOldScoutScores } from '../src/lib/scout-vr';
 import { executeDueProposals, refreshProposals } from '../src/lib/ps-proposal';
 import { refreshOwnStoreData } from '../src/lib/ps-data';
@@ -146,6 +147,11 @@ async function tick() {
     const r = await checkStudioSizes(2);
     if (r.checked || r.failed || r.blocked) console.log(new Date().toISOString(), 'stúdióméret:', JSON.stringify(r));
   } catch (e) { jobError('stúdióméret hiba', e); }
+  try {
+    // a játékok kiadója (Dani 2027-01-01): 5 percenként legfeljebb 2 cég, 30 naponta újra (ugyanazok a források)
+    const r = await checkPublisherProfiles(2);
+    if (r.checked || r.failed || r.blocked) console.log(new Date().toISOString(), 'kiadói profil:', JSON.stringify(r));
+  } catch (e) { jobError('kiadói profil hiba', e); }
   try {
     // Projektkereső (Dani 2026-12-17): YouTube-videók naponta egyszer (hivatalos API, csak ha az admin bekapcsolta; a napi keresési keretből legfeljebb 20)
     const r = await scanYoutubeProjects();

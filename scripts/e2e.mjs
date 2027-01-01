@@ -5343,6 +5343,29 @@ try {
     await sp.click('[data-testid=todo-single]'); await sp.waitForSelector('[data-testid=todo-queue]', { timeout: 10000 }).catch(() => null);
     check('Ma: vissza az egyesével nézetre', await sp.isVisible('[data-testid=todo-queue]'));
 
+    // Dani 2027-01-01: kiadó színnel és lenyíló résszel; mikor, melyik platformra jelent meg, és hol találtuk
+    {
+      const mk = async (name, dev, pub, rel) => (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, scout_decision, developer, publisher, store_check) VALUES ($1, lower($1), 'scout', 'felderitve', '{Quest}', 'vr', 'erdekel', $2, $3, $4) RETURNING id`,
+        [name, dev, pub, JSON.stringify({ key: 'k', at: '', verdict: 'bizonytalan', reason: '', similar: [], items: [{ store: 'steam', url: 'https://store.steampowered.com/app/1', steam: { appId: 1, name, url: 'https://store.steampowered.com/app/1', releaseOn: rel, releaseDate: rel, comingSoon: false, genres: [], publishers: [pub], developers: [dev], reviews: { total: 321, pct: 88 } } }] })])).id;
+      const prof = (key, name, n, mid) => one(`INSERT INTO publisher_profiles (key, name, size) VALUES ($1, $2, $3) RETURNING 1`, [key, name, JSON.stringify({ key, name, status: 'ismert', counted: n, min: mid, mid, max: mid, more: false, steamTotal: n, sources: [{ label: 'Steam', url: 'https://store.steampowered.com/' }], at: '2027-01-01T00:00:00Z',
+        games: Array.from({ length: n }, (_, i) => ({ store: 'steam', id: String(i), name: `${name} játék ${i + 1}`, reviews: 500 - i, priceUsd: 9.99, free: false, releaseOn: '2021-04-02' })) })]);
+      const ids = [await mk('E2E Zöld Sziget', 'Holdfény', 'Holdfény', '2026-11-12'), await mk('E2E Narancs Part', 'Holdfény', 'Kis Part', '2026-10-01'), await mk('E2E Piros Hegy', 'Holdfény', 'Nagy Hegy', '2026-09-01')];
+      await prof('kis part', 'Kis Part', 3, 120000); await prof('nagy hegy', 'Nagy Hegy', 14, 5200000);
+      await go('/jatekok/szakaszok?s=erdekel');
+      const row = (id) => sp.locator(`[data-testid=path-game][href="/jatekok/${id}"]`), colors = [];
+      for (const id of ids) colors.push(await row(id).locator('[data-testid=pub-tag]').getAttribute('data-color'));
+      const rt = (await row(ids[0]).textContent()) ?? '';
+      check('Játékok lista: a kiadó zöld / narancs / piros, szóval is; megjelenés, hol találtuk, bolti értékelés', colors.join() === 'zold,narancs,piros' && rt.includes('saját') && rt.includes('Steam: megjelent 2026. nov. 12.') && rt.includes('Hol találtuk: Steam') && rt.includes('88% pozitív') && await fits(), `${colors} ${rt}`);
+      await row(ids[0]).scrollIntoViewIfNeeded(); await sp.screenshot({ path: `${SHOTS}/kiado-lista.png` });
+      await go('/jatekok/' + ids[2]);
+      const first = await sp.evaluate(() => { const a = document.querySelector('[data-testid=game-when]'), b = document.querySelector('[data-testid=game-path]'); return !!a && (!b || !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); });
+      check('játék oldala: legelöl a megjelenés platformmal és az, hogy hol találtuk', first && ((await sp.textContent('[data-testid=game-when]')) ?? '').includes('Hol találtuk'), await sp.textContent('[data-testid=game-when]').catch(() => ''));
+      await sp.screenshot({ path: `${SHOTS}/kiado-jatek.png` });
+      await sp.click('[data-testid=fold-g-kiado] > summary'); await sp.waitForTimeout(300); const pt = (await sp.textContent('[data-testid=publisher-card]')) ?? '';
+      check('játék oldala: lenyíló „Kiadó” rész: hány játéka van, melyek, becsült eladás, mit jelent nekünk', pt.includes('Nagy kiadó áll mögötte') && pt.includes('Játékai: 14') && pt.includes('Nagy Hegy játék 1') && pt.includes('5,2 millió USD') && await fits(), pt);
+      await sp.locator('[data-testid=fold-g-kiado]').scrollIntoViewIfNeeded(); await sp.screenshot({ path: `${SHOTS}/kiado-lenyilo.png` });
+      await db.query('DELETE FROM games WHERE id = ANY($1)', [ids]); await db.query(`DELETE FROM publisher_profiles WHERE key IN ('kis part', 'nagy hegy')`);
+    }
     const g = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group) VALUES ('E2E Út Játék', 'e2e ut jatek', 'kezi', 'uj_megkereses', '{Quest}', 'vr') RETURNING id`)).id;
     const where = async () => { const r = []; for (const s of ['uj', 'erdekel', 'teszt', 'dontes', 'projekt']) { await go(`/jatekok/szakaszok?s=${s}`); if (await sp.locator(`[data-testid=path-game][href="/jatekok/${g}"]`).count()) r.push(s); if (!(await fits())) r.push(`túllóg: ${s}`); } return r.join(); };
     check('Játékok: a játék egyetlen szakaszban van (Érdekel)', await where() === 'erdekel');

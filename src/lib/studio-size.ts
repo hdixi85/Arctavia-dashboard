@@ -1,6 +1,6 @@
 import { audit } from './audit';
 import { q, q1 } from './db';
-import { companiesOf } from './games/release-watch';
+import { companiesOf, PUB_SEARCH } from './games/release-watch';
 import { appIdsFromSearch, type SearchJson } from './games/scout';
 import type { StoreCheck } from './inbox';
 import { getJsonStatus, metaIdFromUrl, vrdbStudioPage } from './market/sources';
@@ -8,6 +8,7 @@ import { storePeer } from './ps-data';
 import { getPsSettings } from './publisher-score';
 import { SCOUT_BIG_SQL, SCOUT_PASSED_SQL } from './scout-filter';
 import { SCOUT_BASE_SQL } from './games';
+import { PUB_GAMES_LIMIT, type Limits } from './publisher-info-util';
 import { estimateStudio, STUDIO_LIMIT_USD, studioKey, type StudioGame, type StudioSize } from './studio-size-util';
 
 /**
@@ -19,11 +20,16 @@ export async function studioLimit(): Promise<number> {
   const n = Number((await q1<{ value: { usd?: number } }>(`SELECT value FROM app_settings WHERE key = $1`, [LIMIT_KEY]))?.value?.usd);
   return Number.isFinite(n) && n > 0 ? n : STUDIO_LIMIT_USD;
 }
-export async function saveStudioLimit(usd: number, userId: string) {
-  const before = await studioLimit();
+/** A kis és a nagy kiadó határa: a túl nagy stúdió összege és a játékok száma (Dani 2027-01-01). */
+export async function pubLimits(): Promise<Limits> {
+  const v = (await q1<{ value: { usd?: number; games?: number } }>(`SELECT value FROM app_settings WHERE key = $1`, [LIMIT_KEY]))?.value, usd = Number(v?.usd), games = Number(v?.games);
+  return { usd: Number.isFinite(usd) && usd > 0 ? usd : STUDIO_LIMIT_USD, games: Number.isInteger(games) && games > 0 ? games : PUB_GAMES_LIMIT };
+}
+export async function saveStudioLimit(usd: number, userId: string, games?: number) {
+  const before = await pubLimits(), after = { usd, games: games ?? before.games };
   await q(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [LIMIT_KEY, JSON.stringify({ usd }), userId]);
-  await audit({ userId, action: 'studio_size_limit', entityType: 'settings', entityId: null, details: { before, after: usd } });
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`, [LIMIT_KEY, JSON.stringify(after), userId]);
+  await audit({ userId, action: 'studio_size_limit', entityType: 'settings', entityId: null, details: { before, after } });
 }
 export async function isBigStudio(gameId: string): Promise<boolean> {
   return !!(await q1<{ big: boolean }>(`SELECT ${SCOUT_BIG_SQL} AS big FROM games g WHERE g.id = $1`, [gameId]))?.big;
@@ -41,14 +47,14 @@ export const nameSpellings = (name: string, storeTitle?: string | null) => {
 };
 
 /** null = a források most nem válaszoltak (később újra). */
-export async function lookupStudio(name: string, metaId: string | null): Promise<{ size: StudioSize | null; blocked: boolean }> {
+export async function lookupStudio(name: string, metaId: string | null, role: 'developer' | 'publisher' = 'developer'): Promise<{ size: (StudioSize & { steamTotal: number }) | null; blocked: boolean }> {
   const games: StudioGame[] = [], sources: StudioSize['sources'] = [];
   const v = await vrdbStudioPage(name, metaId);
   if (refused(v.status)) return { size: null, blocked: true };
   if (v.page) { games.push(...v.page.games); sources.push({ label: 'vrdb.app (Meta Quest)', url: v.page.url }); }
   const items: { id: number; name: string }[] = [], urls: string[] = [];
   for (const n of nameSpellings(name, v.page?.title)) {
-    const url = DEV_SEARCH(n), s = await getJsonStatus<SearchJson>(url);
+    const url = (role === 'publisher' ? PUB_SEARCH : DEV_SEARCH)(n), s = await getJsonStatus<SearchJson>(url);
     if (refused(s.status)) return { size: null, blocked: true };
     // ha bármelyik forrás kiesett, nem mentünk fél eredményt: abból egy nagy stúdió kicsinek látszana
     if (!s.json || (!v.page && v.status !== 200)) return { size: null, blocked: false };
@@ -57,12 +63,12 @@ export async function lookupStudio(name: string, metaId: string | null): Promise
   }
   for (const it of items.slice(0, MAX_STEAM)) {
     const p = await storePeer('steam', String(it.id), it.name);
-    if (p) games.push({ store: 'steam', id: p.id, name: p.name, reviews: p.reviews, priceUsd: p.listUsd, free: p.free });
+    if (p) games.push({ store: 'steam', id: p.id, name: p.name, reviews: p.reviews, priceUsd: p.listUsd, free: p.free, releaseOn: p.releaseOn });
   }
   sources.push(...urls.map((url) => ({ label: 'Steam', url })));
   const set = await getPsSettings();
   const est = estimateStudio(games, { steam: { min: set.sprSteamMin, max: set.sprSteamMax }, quest: { min: set.sprQuestMin, max: set.sprQuestMax } });
-  return { blocked: false, size: { key: studioKey(name), name, games, ...est, more: items.length > MAX_STEAM, sources, at: new Date().toISOString() } };
+  return { blocked: false, size: { key: studioKey(name), name, games, ...est, more: items.length > MAX_STEAM, steamTotal: items.length, sources, at: new Date().toISOString() } };
 }
 
 /** Worker: körönként legfeljebb `limit` stúdió. Elöl az „Érdekel”, utána a szűrőn átment, végül a többi – hogy a levél előtt meglegyen a méret. */

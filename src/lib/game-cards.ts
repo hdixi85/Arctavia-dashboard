@@ -13,6 +13,8 @@ import { maskKeys } from './keys';
 import { steamTrailerFor } from './market/sources';
 import type { GameListItem } from './games';
 import type { StoreCheck } from './inbox';
+import { gameInfo } from './publisher-info';
+import type { GameInfo } from './publisher-info-util';
 import { leadsForGames, type GameLead, LEAD_LABEL } from './project-leads';
 import { DEFAULT_PROJ, projectScore, type ProjInput, type ProjScore, type ProjSettings } from './project-score';
 import { getProjSettings } from './project-score-db';
@@ -37,6 +39,7 @@ export type Verdict = { tone: 'ok' | 'warn' | 'bad' | 'muted'; text: string };
 export type Decision = 'kell' | 'nem_kell' | 'tovabbi_adat';
 export type GameTrailer = { store: 'steam' | 'quest' | 'sidequest'; hls: string | null; mp4: string | null; webm: string | null; poster: string | null; page: string };
 export type GameCard = {
+  /** megjelenés platformonként, hol találtuk, bolti értékelés, kiadó (Dani 2027-01-01) */ info: GameInfo | null;
   id: string; name: string; meta: string; origin: string; /** minket kerestek / mi kerestük (és hol találtuk) / kézi, CSV (Dani 2026-12-29) */ came: string; stageLabel: string; ballLabel: string | null; nextStep: string; hasDemo: boolean;
   steam: string | null;
   score: number | null; scoreOf: number; noImage?: string; scoreTitle?: string; prescreen: 'atment' | 'nem_ment_at' | 'adat_kell' | null; trust: number | null; stage: StageBrief | null; decision: Decision | null;
@@ -130,6 +133,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
   const sentOnly = new Set((await q<{ id: string }>(`SELECT g.id FROM games g WHERE g.id = ANY($1) AND ${SCOUT_SENT_SQL}`, [ids])).map((r) => r.id));
   const scoutIds = games.filter((g) => !(g.threads > 0) || sentOnly.has(g.id)).map((g) => g.id);
   const limitUsd = await studioLimit();
+  const infos = await gameInfo(games.map((g) => g.id), { full: mailView });
   const checks = mailView ? await studioChecksOf(games.map((g) => (g.studio_size as StudioSize | null)?.key)) : new Map();
   const [leads, psDims, projSettings] = await Promise.all([leadsForGames(scoutIds),
     scoutIds.length ? q<{ game_id: string; dims: Record<string, { rating?: number | null } | undefined> | null }>(`SELECT DISTINCT ON (game_id) game_id, dims FROM publisher_scores
@@ -177,7 +181,7 @@ export async function gameCards(games: GameListItem[], mailView: boolean): Promi
     const letter = !g.rejected || scout ? null : live?.choice === 'elutasit' ? (live.status === 'elkuldve' ? 'igen' as const : 'nem' as const) : rej!.sent ? 'igen' as const : rej!.unknown ? 'nem_tudni' as const : 'nem' as const;
     const leadThread = chosen?.id ?? (rej ? ps?.threadId ?? ts[0]?.id ?? null : !scout && ps?.threadId && decision !== 'kell' && decision !== 'nem_kell' ? ps.threadId : null);
     return {
-      id: g.id, name: g.name,
+      id: g.id, name: g.name, info: infos.get(g.id) ?? null,
       meta: [g.platforms.join(', ') || (GROUP[g.platform_group] ?? g.platform_group), g.genre, g.developer].filter(Boolean).join(' · '),
       origin: g.origin, came: g.found ? `Mi kerestük${(scout?.sources ?? foundAt(e?.store_links ?? [])).length ? `: ${(scout?.sources ?? foundAt(e?.store_links ?? [])).map((x) => x.label).join(', ')}` : ''}` : CAME[g.origin] ?? g.origin, stageLabel: STAGE_LABEL[g.stage] ?? g.stage,
       ballLabel: g.ball && g.ball in BALL_LABEL ? BALL_LABEL[g.ball as keyof typeof BALL_LABEL] : null,

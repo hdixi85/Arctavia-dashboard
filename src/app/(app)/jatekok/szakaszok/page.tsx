@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { projectTabs } from '@/components/HubTabs';
+import { GameWhenLine } from '@/components/PublisherInfo';
+import { gameInfo } from '@/lib/publisher-info';
 import { TopBar } from '@/components/TopBar';
 import { requireArea } from '@/lib/auth';
 import { devOutreachCounts } from '@/lib/dev-outreach';
@@ -29,6 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
   const counts = await pathCounts(u);
   const stage = stages.includes(asked) ? asked : 'uj';
   const [items, waiting] = await Promise.all([pathList(stage, u), stage === 'uj' && isAdmin(u) ? devOutreachCounts().then((c) => c.waiting).catch(() => 0) : 0]);
+  const info = await gameInfo(items.map((g) => g.id), { full: hasArea(u, 'levelek') });
   return (
     <>
       <TopBar slim title="Játékok" tabs={projectTabs(u, stage, counts)} />
@@ -44,8 +47,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
               <Link key={g.id} href={`/jatekok/${g.id}`} data-testid="path-game" data-who={g.step.who}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {g.image ? <img src={g.image} alt="" loading="lazy" /> : <span className="noimg" aria-hidden>🎮</span>}
-                <span className="pathtext"><b>{g.name}</b><small>{g.step.text}</small></span>
-                {g.step.who === 'te' && stage !== 'uj' ? <span className="badge b-warn">{WHO_LABEL.te}</span> : stage === 'uj' && g.score !== null ? <span className="tiny muted" title="Publisher Score">{g.score} pont</span> : null}
+                <span className="pathtext"><b>{g.name}</b><small>{g.step.text}</small>{info.has(g.id) && <GameWhenLine i={info.get(g.id)!} />}</span>
+                {g.step.who === 'te' && stage !== 'uj' ? <span className="badge b-warn">{WHO_LABEL.te}</span> : g.score !== null ? <span className="tiny muted" title="Publisher Score" data-testid="path-score">{g.score} pont</span> : null}
                 <span aria-hidden>›</span>
               </Link>
             ))}

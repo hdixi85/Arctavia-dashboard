@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { GameWhenLine } from './PublisherInfo';
 import { useEffect, useRef, useState } from 'react';
 import type { DeckCard, Dropped } from '@/lib/deck';
 import { api } from './api';
@@ -77,6 +78,7 @@ export function Deck({ cards, games, creators, more, note }: { cards: DeckCard[]
               <b className="deckname">{card.name}</b>
               {card.line && <div className="small muted">{card.line}</div>}
               <div className="chips2">{card.badges.map((b) => <span key={b} className="chip2">{b}</span>)}</div>
+              {card.info && <div className="whenline" data-testid="deck-when"><GameWhenLine i={card.info} /></div>}
               {card.about && <div className="deckabout">{card.about}</div>}
               {card.links.length > 0 && <div className="row tiny" style={{ gap: 10, flexWrap: 'wrap' }}>{card.links.map((l) => <a key={l.url} className="lnk" href={l.url} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>}
               <div className="deckhint tiny" data-testid="deck-hint"><div><b>→ Érdekel:</b> {card.right}</div><div><b>← Nem:</b> {card.left}</div></div>
