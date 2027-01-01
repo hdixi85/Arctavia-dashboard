@@ -1967,3 +1967,12 @@ Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom
 - **Játék oldala** (`GamePath.tsx`): fent az út és a következő lépés gombbal, a döntés is itt hozható meg; a többi (elemzés, levelezés, teszt, pont, piac, pénzügy, adatlap) becsukva. A régi `#…` linkek kinyitják a megfelelő részt (`Fold.tsx`).
 - **Menü:** négy pont (Ma, Levelek, Játékok, Marketing), a ritkán kellő oldalak a „Továbbiak” alatt. Belépés után a csak játékjoggal rendelkező is az új listára érkezik.
 - Teszt: `tests/game-path.test.ts`, `tests/menu.test.ts`, e2e („egyszerűbb app” blokk; a régi ellenőrzések a Ma teljes nézetén futnak). Külsős emberrel még nincs kipróbálva.
+
+## 158. Lassú oldalak és az indulás helye (Dani 2027-01-01: „Ellenorizd a betoltesi/futasi sebesseget es nem a maval lezdodik hanem a levelekkel”) – munkaágon
+
+Migráció nincs.
+- **Lassúság – gyökérok:** a PostgreSQL JIT-je a sok alkérdéses lekérdezéseket futás előtt lefordította, és ez többszöröse volt a futásnak. Az appban minden kapcsolaton ki van kapcsolva (`makePool`, `src/lib/db.ts`).
+- **Mérés** (helyben, kitalált adat: 273 levelezés, 600 játék; az adatbázis 0,1, a web 0,5 processzorra korlátozva; a szerver válaszideje): Játékok öt szakasza 17,3 mp → 0,4 mp; Játékok részletes listái kb. 4 mp → 0,2–0,6 mp; Ma, Levelek, Projektek, Tesztelés nem változott (1 mp alatt). Élesben, belépve nincs mérve.
+- A webalkalmazás 3 adatbázis-kapcsolatot nyitva tart, hogy szünet után ne kelljen újat nyitni.
+- **Indulás – három ok:** (1) a reggeli „Napi összefoglaló” értesítés a Leveleket nyitotta → a Mát nyitja; (2) ha a telefon a háttérben bezárta az appot, a szünet hossza elveszett → a készüléken megmarad; (3) a Levelek keresőjébe írt szó „elkezdett szövegnek” számított → csak a ki nem ürített szövegmező számít. A szünet 30 helyett 10 perc; a „vissza” oda visz, ahol abbahagytad. Értesítésből nyitva marad az értesítés oldalán (`sw.js` jelzés).
+- Teszt: `tests/db-connection.test.ts`, `tests/letter-view.test.ts`, `tests/ai.test.ts`, e2e („Indulás”). Valódi iPhone-on még nincs kipróbálva.
