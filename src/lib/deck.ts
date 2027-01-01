@@ -16,7 +16,7 @@ import type { StoreCheck } from './inbox';
 export type DeckKind = 'scout' | 'lead' | 'creator';
 export type DeckCard = { key: string; kind: DeckKind; /** játék- / levelezés- / találat-azonosító */ id: string; name: string; line: string; badges: string[]; about: string;
   image: string | null; videos: FeaturedVideo[]; mainStore: 'steam' | 'quest' | null; noImage: string; /** részletek: saját oldal vagy külső link */ href: string; links: { label: string; url: string }[];
-  /** mi történik jobbra / balra húzáskor */ right: string; left: string; gameId?: string | null };
+  /** mi történik jobbra / balra húzáskor */ right: string; left: string; info?: GameCard['info']; gameId?: string | null };
 type Who = { id: string; role: string };
 
 /** A játék saját bolti leírása (Steam, SideQuest) – csak a talált játéknál, ahol a bolti adat biztosan ezé a játéké. */
@@ -36,8 +36,8 @@ export async function gameDeck(u: Who, limit = 40): Promise<{ cards: DeckCard[];
     if (scout ? c.scout?.outreach && c.scout.outreach.status !== 'elvetve' : c.lead?.choice) continue;
     if (!scout && !c.lead) { unscored++; continue; }   // pont nélkül nem lehet elutasítani – amint a Claude pontozta, megjelenik
     const s = score(c);
-    out.push({ s: s ?? -1, c: { key: `${scout ? 'scout' : 'lead'}-${c.id}`, kind: scout ? 'scout' : 'lead', id: scout ? c.id : c.lead!.threadId, name: c.name, line: c.meta, about: about(c, store.get(c.id) ?? ''), href: `/jatekok/${c.id}`,
-      badges: [scout ? 'Mi találtuk' : 'Minket kerestek', ...(s !== null ? [`Várható pont: ${s}`] : []), ...(c.scout?.release ? [c.scout.release] : []), ...(c.steam ? [`Steam: ${c.steam}`] : [])],
+    out.push({ s: s ?? -1, c: { key: `${scout ? 'scout' : 'lead'}-${c.id}`, kind: scout ? 'scout' : 'lead', id: scout ? c.id : c.lead!.threadId, name: c.name, info: c.info, line: c.meta, about: about(c, store.get(c.id) ?? ''), href: `/jatekok/${c.id}`,
+      badges: [scout ? 'Mi találtuk' : 'Minket kerestek', ...(s !== null ? [`Várható pont: ${s}`] : [])],
       image: c.image, videos: c.videos, mainStore: c.mainStore, noImage: 'nincs kép', links: (c.scout?.sources ?? []).slice(0, 3),
       right: !scout ? 'továbbmegy: az Érdekel közé kerül, levél nem megy' : !admin ? 'az Érdekel közé kerül; levelet az admin indíthat'
         : auto.enabled ? 'a Claude megírja a megkeresést; ha nem nyúlsz hozzá, 12 óra után kimegy' : 'a Claude megírja a megkeresést, te küldöd el',

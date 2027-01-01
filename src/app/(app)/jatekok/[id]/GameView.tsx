@@ -37,7 +37,7 @@ const SRC: Record<string, string> = { store: 'bolt', email: 'levél', deck: 'pit
 const LINK: Record<string, string> = { steam: 'Steam', quest: 'Meta Quest', store: 'Bolt', demo: 'Demó / build', trailer: 'Videó', deck: 'Pitch deck', web: 'Weboldal', egyeb: 'Egyéb' };
 const day = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZone: 'Europe/Budapest', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s)) : '—');
 
-export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar, top, qaExtra }: { /** a játék útja és a következő lépés (GamePath) */ top?: React.ReactNode; qaExtra?: React.ReactNode; /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
+export function GameView({ intel = null, steps = null, d, finance, competitors, sales, voice, qa, posts, release, admin, marketing, suggest, similar, top, publisher, qaExtra }: { /** lenyíló rész a kiadóról */ publisher?: React.ReactNode; /** a játék útja és a következő lépés (GamePath) */ top?: React.ReactNode; qaExtra?: React.ReactNode; /** csak Admin / Csapattag */ intel?: GameIntelView | null; steps?: DeskSteps | null; similar?: SimilarView | null; d: D; finance: FinanceProps | null; marketing: BudgetView | null; competitors: CompetitorView | null; suggest?: SuggestView | null; sales: MonthRow[] | null; voice: VoiceView; qa: GameQa | null; posts: PostRow[]; release: ReleaseRow | null; admin: boolean }) {
   const router = useRouter();
   const g = d.game;
   const [busy, setBusy] = useState(false);
@@ -72,6 +72,7 @@ export function GameView({ intel = null, steps = null, d, finance, competitors, 
       {top}
       {steps && intel?.onDesk && <DeskStepsCard s={steps} admin={admin} />}
       <div className="folds" data-testid="game-folds">
+        {publisher}
         {intel && (intel.advice || intel.onDesk) && <Fold id="g-elemzes" title="Átfogó elemzés" note={intel.advice ? 'kész' : 'készül'}>
 <AdviceCard a={intel.advice} at={intel.adviceAt} waiting={intel.onDesk} />
         </Fold>}

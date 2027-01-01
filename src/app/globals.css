@@ -759,3 +759,8 @@ button.uxmiss svg { color: var(--quiet); }
 .droprow { display: flex; align-items: center; gap: 12px; } .droprow img, .droprow .noimg { width: 64px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--soft); }
 .droprow .btn { white-space: nowrap; }
 .deckcard .fimg { height: clamp(170px, 30vh, 300px); }
+/* Kiadó színe (Dani 2027-01-01) – a szín mellett mindig szó is van */
+.pub { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; color: var(--quiet); }
+.pub i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: currentColor; }
+.pub-zold { color: var(--ok); } .pub-narancs { color: var(--warn); } .pub-piros { color: var(--bad); }
+.whenline { display: grid; gap: 3px; font-size: 13.5px; line-height: 1.35; } .whenline small { font-size: inherit; overflow-wrap: anywhere; }

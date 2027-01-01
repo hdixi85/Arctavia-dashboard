@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { GameWhenLine } from '@/components/PublisherInfo';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Media } from '@/components/FeaturedGames';
@@ -208,6 +209,7 @@ export function GameCards({ cards, canDecide = false, canOutreach = false }: { c
               <span className="ptag" data-testid="game-came">{g.came}</span>
             </div>
             <div className="stack ginfo" data-testid="game-card-info">
+              {g.info && <div className="whenline"><GameWhenLine i={g.info} /></div>}
               {g.mail?.summary && <p className="p-sum" data-testid="game-card-summary">{g.mail.summary}</p>}
               {g.mail && <BriefMore s={g.mail} />}
               {g.scout && <Scout gameId={g.id} s={g.scout} canDecide={canDecide} canOutreach={canOutreach} />}
