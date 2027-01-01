@@ -257,14 +257,17 @@ export async function steamView() {
         count(*) FILTER (WHERE status = 'done')::int AS done, count(*) FILTER (WHERE status = 'pending')::int AS pending, count(*) FILTER (WHERE status = 'failed')::int AS failed,
         (SELECT count(*)::int FROM steam_fin_rows) AS rows FROM steam_fin_dates`),
     q<SteamMonth>(
-      `SELECT r.primary_appid::text AS appid, n.name AS app_name, g.id AS game_id, g.name AS game_name, to_char(r.date, 'YYYY-MM') AS month,
-        sum(r.gross_units_sold)::int AS units_sold, sum(r.gross_units_returned)::int AS units_returned, sum(r.net_units_sold)::int AS net_units, sum(r.gross_units_activated)::int AS activations,
-        sum(r.gross_sales_usd)::text AS gross_usd, sum(r.gross_returns_usd)::text AS returns_usd, sum(r.net_tax_usd)::text AS tax_usd, sum(r.net_sales_usd)::text AS net_usd, count(DISTINCT r.date)::int AS days
-       FROM steam_fin_rows r
-       LEFT JOIN steam_fin_names n ON n.kind = 'app' AND n.ref = r.primary_appid::text
+      // 2027-01-01: előbb napra, aztán hónapra összesít, és csak a kész sorokhoz keres nevet – sok eladási sornál különben másodpercekig tart
+      `WITH d AS (SELECT primary_appid, date, sum(gross_units_sold) AS a, sum(gross_units_returned) AS b, sum(net_units_sold) AS c, sum(gross_units_activated) AS e,
+          sum(gross_sales_usd) AS f, sum(gross_returns_usd) AS h, sum(net_tax_usd) AS i, sum(net_sales_usd) AS j FROM steam_fin_rows GROUP BY 1, 2),
+        r AS (SELECT primary_appid::text AS appid, to_char(date, 'YYYY-MM') AS month, sum(a)::int AS units_sold, sum(b)::int AS units_returned, sum(c)::int AS net_units, sum(e)::int AS activations,
+          sum(f)::text AS gross_usd, sum(h)::text AS returns_usd, sum(i)::text AS tax_usd, sum(j)::text AS net_usd, count(*)::int AS days FROM d GROUP BY 1, 2)
+       SELECT r.appid, n.name AS app_name, g.id AS game_id, g.name AS game_name, r.month, r.units_sold, r.units_returned, r.net_units, r.activations, r.gross_usd, r.returns_usd, r.tax_usd, r.net_usd, r.days
+       FROM r
+       LEFT JOIN steam_fin_names n ON n.kind = 'app' AND n.ref = r.appid
        LEFT JOIN LATERAL (SELECT gg.id, gg.name FROM game_links l JOIN games gg ON gg.id = l.game_id
-          WHERE l.kind = 'steam' AND l.external_id = r.primary_appid::text AND gg.merged_into IS NULL AND gg.deleted_at IS NULL AND gg.origin <> 'versenytars' LIMIT 1) g ON true
-       GROUP BY 1, 2, 3, 4, 5 ORDER BY 5 DESC, 2 NULLS LAST LIMIT 600`),
+          WHERE l.kind = 'steam' AND l.external_id = r.appid AND gg.merged_into IS NULL AND gg.deleted_at IS NULL AND gg.origin <> 'versenytars' LIMIT 1) g ON true
+       ORDER BY r.month DESC, n.name NULLS LAST LIMIT 600`),
   ]);
   const syncedOk = runs.some((r) => r.kind === 'sync' && r.ok);
   const noData = syncedOk && !!dates && dates.done + dates.pending + dates.failed === 0;

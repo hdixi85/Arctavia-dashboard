@@ -2100,8 +2100,18 @@ try {
   check('SideQuest-forrás: megjegyzés nélkül 400, megjegyzéssel BE (naplózva, ki kapcsolta)', noNote === 400 && srcOn.active === true && srcOn.permission_note === 'SideQuest, szóban, e2e-teszt' && srcOn.by === true
     && /BE/.test((await srcTxt('sq_native')) ?? ''), `${noNote} ${JSON.stringify(srcOn)}`);
   await page.screenshot({ path: `${SHOTS}/p15c-forrasok.png`, fullPage: false });
+  // 2027-01-01: a kapcsoló mentés közben azonnal jelez, és a mentés után rögtön átvált – nem várja meg az oldal újratöltését (azt itt visszatartjuk)
+  let freeSave, freeRefresh; const saveHeld = new Promise((ok) => { freeSave = ok; }), refreshHeld = new Promise((ok) => { freeRefresh = ok; });
+  await setPg.route('**/api/games/scout/sources', async (r) => { await saveHeld; await r.continue(); });
+  await setPg.route((u) => u.pathname === '/beallitasok' && u.searchParams.has('_rsc'), async (r) => { await refreshHeld; await r.continue().catch(() => {}); });
   await setPg.click('[data-testid=scout-toggle-sq_native]');
-  await page.waitForTimeout(1200);
+  const savingTxt = await setPg.waitForFunction(() => /Mentés…/.test(document.querySelector('[data-testid=scout-src-sq_native]')?.textContent ?? ''), null, { timeout: 1500 }).then(() => true, () => false);
+  const othersSaving = await setPg.evaluate(() => [...document.querySelectorAll('[data-testid^=scout-src-]')].filter((e) => /Mentés…/.test(e.textContent)).length);
+  freeSave();
+  const flipped = await setPg.waitForFunction(() => document.querySelector('[data-testid=scout-toggle-sq_native]')?.checked === false && /KI/.test(document.querySelector('[data-testid=scout-src-sq_native] .toggle-state')?.textContent ?? ''), null, { timeout: 3000 }).then(() => true, () => false);
+  freeRefresh(); await setPg.waitForTimeout(800);
+  await setPg.unroute('**/api/games/scout/sources'); await setPg.unrouteAll({ behavior: 'ignoreErrors' });
+  check('kapcsoló: mentés közben csak a megkoppintott jelez, utána az oldal újratöltése nélkül átvált', savingTxt && othersSaving === 1 && flipped && !(await setPg.isChecked('[data-testid=scout-toggle-sq_native]')), JSON.stringify({ savingTxt, othersSaving, flipped }));
   check('SideQuest-forrás visszakapcsolva KI', (await one(`SELECT active FROM scout_sources WHERE key = 'sq_native'`)).active === false);
   // projektkereső-források: engedély-megjegyzés nélkül is bekapcsolhatók (a YouTube hivatalos API; a webkeresésnél az app semmit nem kér le)
   const ytOn = await page.evaluate(async () => (await fetch('/api/games/scout/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'web_projects', active: true, note: '' }) })).status);

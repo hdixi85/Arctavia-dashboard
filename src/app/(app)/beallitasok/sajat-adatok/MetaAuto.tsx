@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
 import { api } from '@/components/api';
 import { askExt, type ExtInfo, pairExt } from '@/components/meta-ext';
 import { Toggle } from '@/components/Toggle';
@@ -11,7 +11,9 @@ const when = (s: string | null) => (s ? new Intl.DateTimeFormat('hu-HU', { timeZ
 /** Meta (Quest) eladások: engedély + kapcsoló, a böngésző-bővítmény összekapcsolása, ismeretlen játék elnevezése. Csak admin. */
 export function MetaAuto({ v }: { v: MetaView }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [refreshing, startRefresh] = useTransition();   // a kapcsoló addig „Mentés…”, amíg az új állapot meg nem érkezik – különben egy pillanatra visszaugrana
+  const busy = working || refreshing;
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState(v.settings.note);
   const [ext, setExt] = useState<ExtInfo | null | undefined>(undefined);
@@ -24,7 +26,7 @@ export function MetaAuto({ v }: { v: MetaView }) {
     const r = await api<T & { error?: string }>('/api/own-data/meta', 'POST', b);
     setBusy(false);
     setMsg(r.ok ? { ok: true, text: ok } : { ok: false, text: r.data?.error ?? 'Nem sikerült.' });
-    if (r.ok) router.refresh();
+    if (r.ok) startRefresh(() => router.refresh());
     return r;
   };
   const pair = async () => {

@@ -13,7 +13,8 @@ import { aiStatus } from '@/lib/ai';
 import { requirePageUser } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { mailProvider } from '@/lib/mail';
-import { metrics, sendConfigProblems } from '@/lib/send';
+import { quickMailStatus } from '@/lib/mail/quick-status';
+import { metrics } from '@/lib/send';
 import { getFinanceSettings, getSendConfig } from '@/lib/settings';
 import { FinanceSettingsForm } from './FinanceSettingsForm';
 import { MarketingCapForm } from './MarketingCapForm';
@@ -89,7 +90,6 @@ const ACTION: Record<string, string> = {
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ gmail?: string; f?: string; yt?: string }> }) {
   const sp = await searchParams;
-  const [owners, people] = await Promise.all([waitingOwners(), assignees()]);
   const tab: Tab = (SET_TABS.map((t) => t[0]) as string[]).includes(sp.f ?? '') ? (sp.f as Tab) : sp.gmail ? 'levelezes' : 'altalanos';
   const user = await requirePageUser();
   // Közreműködő / Olvasó: csak a saját fiókja (a levelezés és a csapatbeállítások nem tartoznak rá)
@@ -110,42 +110,61 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
     </>
   );
   const SOURCE: Record<string, string> = { asztalra: 'Asztalra került', futo_projekt: 'futó projekt lett', elvetve: 'elvetve', nincs_valasz: '„Nincs válasz”', visszajelzes: 'visszajelzés' };
-  const optoutPending = await pendingOptoutCount();
-  const [status, cfg, problems, m, fin, scopes] = await Promise.all([mailProvider().status(), getSendConfig(), sendConfigProblems(), metrics(30), getFinanceSettings(), mailProvider().scopes?.() ?? Promise.resolve({ modify: true, calendar: true })]);
-  const decisions = await recentDecisions(20).catch(() => []);
-  const [stops, wj] = await Promise.all([stopsView(), workerJobs()]);
-  const when = (x: string | Date | null) => (x ? new Date(x).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
-  const ai = await aiStatus();
-  const [guard, byPurpose] = await Promise.all([aiGuardStatus(), aiCostByPurpose().catch(() => [])]);
-  const [aiMode, ingestKeys] = user.role === 'admin' ? await Promise.all([refreshAiMode(), listIngestKeys()]) : ['kulso' as const, []];
+  const admin = user.role === 'admin';
   const h = await headers();
   const redirectUri = `${baseUrl(new Request('http://x', { headers: { host: h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000', 'x-forwarded-proto': h.get('x-forwarded-proto') ?? '' } }))}/api/gmail/callback`;
-  const rules = await q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern');
-  const log = await q<{ at: string; action: string; entity_type: string; details: Record<string, unknown>; name: string | null }>(
-    `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id
-     ${user.role === 'admin' ? '' : `WHERE l.action NOT LIKE 'publisher%' AND l.action NOT LIKE 'sales%' AND l.action NOT LIKE 'steam_fin%' AND l.action <> 'finance_settings_changed'`}
-     ORDER BY l.id DESC LIMIT 40`);   // a bizalmas (csak admin) döntések / eladási adat naplója Csapattagnak nem látszik (2026-12-17)
-  const jobs = await q<{ id: string; status: string; subject: string; approved_at: string; last_error: string | null; thread_id: string }>(
-    `SELECT j.id, j.status, a.subject, a.approved_at, j.last_error, a.thread_id FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
-     WHERE j.status IN ('ellenorzes_alatt', 'sikertelen') ORDER BY a.approved_at DESC`);
-  // új fülek adatai (UI 8. szakasz): felderítési források, Projekt-pont (admin), önálló témák, aktív szabályok, „Mi fut most?”
-  const scoutSources = await q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
-    `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`).catch(() => []);
-  const projSettings = user.role === 'admin' ? await getProjSettings().catch(() => null) : null;
-  const autoOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM autonomy_categories WHERE mode = 'auto'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
-  const qaAuto = user.role === 'admin' ? await autoAssignEnabled().catch(() => false) : false;
-  const rulesOn = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM reply_rules WHERE kind = 'vallalati' AND status = 'aktiv'`).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
-  const arMode = await autoReadMode();
-  const [voiceOn, mcpOn] = await Promise.all([voiceEnabled().catch(() => false), mcpEnabled().catch(() => false)]);
-  const heartbeatOld = !wj.heartbeat || Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000;
-  const jobProblems = jobIssues(wj.jobs, { stopped: stops.workers.on }).length + wj.jobs.filter((j) => !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at))).length;
+  const when = (x: string | Date | null) => (x ? new Date(x).toLocaleString('hu-HU', { timeZone: 'Europe/Budapest', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+  // 2027-01-01 (Dani: „a beallitasok gyorsan mukodik e”): csak a megnyitott fül adatai töltődnek, egyszerre. Új adatnál írd mellé, melyik fül használja;
+  // a többi fülön az érték az üres alapérték (nem jelenik meg).
+  const on = <T, F>(tabs: Tab[], load: () => Promise<T>, empty: F): Promise<T | F> => (tabs.includes(tab) ? load() : Promise.resolve(empty));
+  const count = async (sql: string) => Number((await q<{ n: number }>(sql).catch(() => [{ n: 0 }]))[0]?.n ?? 0);
+  const mailOff = { status: { provider: mailProvider().name, connected: false, account: null, detail: '' }, slow: false, problems: [] as { code: string; message: string }[] };
+  const [mail, owners, people, optoutPending, cfg, m, fin, scopes, decisions, stops, wj, ai, guard, byPurpose, aiMode, ingestKeys, rules, log, jobs, scoutSources, projSettings, autoOn, qaAuto, rulesOn, arMode, voiceOn, mcpOn] = await Promise.all([
+    on(['altalanos', 'levelezes'], () => quickMailStatus(tab === 'levelezes'), mailOff),
+    on(['levelezes'], waitingOwners, null),
+    on(['levelezes'], assignees, []),
+    on(['levelezes'], pendingOptoutCount, 0),
+    on(['levelezes'], getSendConfig, null),
+    on(['levelezes'], () => metrics(30), null),
+    on(['projektek'], getFinanceSettings, null),
+    on(['levelezes'], async () => (await mailProvider().scopes?.()) ?? { modify: true, calendar: true }, { modify: true, calendar: true }),
+    on(['projektek'], () => recentDecisions(20).catch(() => []), []),
+    on(['altalanos'], stopsView, null),
+    on(['altalanos'], workerJobs, null),
+    on(['altalanos'], aiStatus, null),
+    on(['altalanos'], aiGuardStatus, null),
+    on(['altalanos'], () => aiCostByPurpose().catch(() => []), []),
+    on(['altalanos'], async () => (admin ? refreshAiMode() : ('kulso' as const)), 'kulso' as const),
+    on(['altalanos'], async () => (admin ? listIngestKeys() : []), []),
+    on(['levelezes'], () => q<{ id: string; pattern: string; category: 'tajekoztato' | 'normal' }>('SELECT id, pattern, category FROM sender_rules ORDER BY pattern'), []),
+    on(['altalanos'], () => q<{ at: string; action: string; entity_type: string; details: Record<string, unknown>; name: string | null }>(
+      `SELECT l.at, l.action, l.entity_type, l.details, u.name FROM audit_log l LEFT JOIN users u ON u.id = l.user_id
+       ${admin ? '' : `WHERE l.action NOT LIKE 'publisher%' AND l.action NOT LIKE 'sales%' AND l.action NOT LIKE 'steam_fin%' AND l.action <> 'finance_settings_changed'`}
+       ORDER BY l.id DESC LIMIT 40`), []),   // a bizalmas (csak admin) döntések / eladási adat naplója Csapattagnak nem látszik (2026-12-17)
+    on(['levelezes'], () => q<{ id: string; status: string; subject: string; approved_at: string; last_error: string | null; thread_id: string }>(
+      `SELECT j.id, j.status, a.subject, a.approved_at, j.last_error, a.thread_id FROM send_jobs j JOIN send_approvals a ON a.id = j.approval_id
+       WHERE j.status IN ('ellenorzes_alatt', 'sikertelen') ORDER BY a.approved_at DESC`), []),
+    // új fülek adatai (UI 8. szakasz): felderítési források, Projekt-pont (admin), önálló témák, aktív szabályok, „Mi fut most?”
+    on(['altalanos', 'projektek'], () => q<{ key: string; label: string; active: boolean; last_run_at: string | null; last_result: string; permission_note: string; enabled_at: string | null; blocked_at: string | null }>(
+      `SELECT key, label, active, last_run_at, last_result, permission_note, enabled_at, blocked_at FROM scout_sources ORDER BY active DESC, key`).catch(() => []), []),
+    on(['projektek'], async () => (admin ? getProjSettings().catch(() => null) : null), null),
+    on(['altalanos', 'levelezes'], () => count(`SELECT count(*)::int AS n FROM autonomy_categories WHERE mode = 'auto'`), 0),
+    on(['projektek'], async () => (admin ? autoAssignEnabled().catch(() => false) : false), false),
+    on(['levelezes'], () => count(`SELECT count(*)::int AS n FROM reply_rules WHERE kind = 'vallalati' AND status = 'aktiv'`), 0),
+    on(['altalanos', 'levelezes'], autoReadMode, 'ki' as const),
+    on(['altalanos'], () => voiceEnabled().catch(() => false), false),
+    on(['altalanos'], () => mcpEnabled().catch(() => false), false),
+  ]);
+  const { status, slow: mailSlow, problems } = mail;
+  const heartbeatOld = !!wj && (!wj.heartbeat || Date.now() - new Date(wj.heartbeat).getTime() > 5 * 60_000);
+  const jobProblems = !wj || !stops ? 0 : jobIssues(wj.jobs, { stopped: stops.workers.on }).length + wj.jobs.filter((j) => !!j.last_error_at && (!j.last_ok_at || new Date(j.last_error_at) >= new Date(j.last_ok_at))).length;
   const togglable = scoutSources.filter((x) => SCOUT_TOGGLE_KEYS.includes(x.key));
   const srcOn = togglable.filter((x) => x.active).length, srcBlocked = togglable.filter((x) => x.blocked_at && !x.active).length;
   const stopRow = (label: string, on: boolean): OverviewRow => ({ label, kind: on ? 'ki' : 'fut', text: on ? 'Leállítva' : 'Fut', href: '/beallitasok#veszleallitas' });
-  const overview: OverviewRow[] = [
+  const overview: OverviewRow[] = !stops || !ai ? [] : [
     stopRow('Levélküldés', stops.email.on), stopRow('Költés (fizetős hívások)', stops.spend.on), stopRow('Slack-üzenetek', stops.slack.on),
     { label: 'Háttérfolyamatok', kind: stops.workers.on ? 'ki' : heartbeatOld || jobProblems > 0 ? 'hiba' : 'fut', text: stops.workers.on ? 'Leállítva' : heartbeatOld ? 'Nem jelentkezik' : jobProblems > 0 ? `${jobProblems} hiba` : 'Fut', href: '/beallitasok#hatter' },
-    { label: 'Levelezés (postafiók)', kind: status.connected ? 'fut' : 'hiba', text: status.connected ? 'Él' : 'Nincs kapcsolat', href: '/beallitasok?f=levelezes#gmail' },
+    { label: 'Levelezés (postafiók)', kind: mailSlow ? 'var' : status.connected ? 'fut' : 'hiba', text: mailSlow ? 'Nem ellenőrzött' : status.connected ? 'Él' : 'Nincs kapcsolat', href: '/beallitasok?f=levelezes#gmail' },
     { label: 'AI', kind: ai.provider === 'demo' ? 'var' : process.env.ANTHROPIC_API_KEY ? (ai.lastError ? 'hiba' : 'fut') : 'hiba', text: ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? (ai.lastError ? 'Volt hiba' : 'Él') : 'Nincs kulcs', href: '/beallitasok#ai-keret' },
     { label: 'Önálló válaszolás', kind: autoOn > 0 ? 'fut' : 'ki', text: autoOn > 0 ? `${autoOn} téma` : 'KI', href: '/levelek/onallosag' },
     { label: 'Automatikus olvasottság', kind: arMode === 'ki' ? 'ki' : 'fut', text: arMode === 'ki' ? 'KI' : 'BE', href: '/beallitasok?f=levelezes#gmail' },
@@ -160,14 +179,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
       <TopBar title="Beállítások" back="/levelek" tabs={SET_TABS.map(([k, l]) => ({ href: `/beallitasok?f=${k}`, label: l, active: tab === k, testid: `set-tab-${k}` }))} />
       <SettingsHashTab />
       <div className="stack">
-        {tab === 'altalanos' && <>
+        {tab === 'altalanos' && stops && wj && ai && guard && <>
         <RunningOverview rows={overview} />
         <Sec title="Vészleállítás" id="veszleallitas" open>
         <div className="card"><StopsPanel initial={JSON.parse(JSON.stringify(stops))} isAdmin={user.role === 'admin'} /></div>
         </Sec>
         <Sec title="Kapcsolatok" open>
         <div className="card stack small">
-          <div className="row"><Status kind={status.connected ? 'fut' : 'hiba'}>{status.connected ? 'Él' : 'Nincs kapcsolat'}</Status>
+          <div className="row"><Status kind={mailSlow ? 'var' : status.connected ? 'fut' : 'hiba'} testid="mail-conn">{mailSlow ? 'Nem ellenőrzött' : status.connected ? 'Él' : 'Nincs kapcsolat'}</Status>
             <b>Levelezés: {status.provider === 'demo' ? 'Demó postafiók' : status.provider === 'gmail' ? 'Gmail / Google Workspace' : status.provider}</b></div>
           <div className="muted">{status.detail}{status.account ? ` Fiók: ${status.account}.` : ''}</div>
           <div className="row"><Status kind={ai.provider === 'demo' ? 'var' : process.env.ANTHROPIC_API_KEY ? 'fut' : 'hiba'}>{ai.provider === 'demo' ? 'Demó' : process.env.ANTHROPIC_API_KEY ? 'Él' : 'Nincs kulcs'}</Status><b>AI: {ai.provider === 'demo' ? 'szabályalapú demó' : `Anthropic (${ai.model})`}</b></div>
@@ -205,7 +224,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         {user.role === 'admin' && <Sec title="Hangasszisztens (az appban)" id="hangasszisztens" note={<Status kind={voiceOn ? 'fut' : 'ki'}>{voiceOn ? 'BE' : 'KI'}</Status>}>
         <div className="card"><VoicePanel {...JSON.parse(JSON.stringify(await voiceStatus()))} /></div></Sec>}
         {user.role === 'admin' && <Sec title="Claude-csatlakozó (hangasszisztens)" id="claude-csatlakozo" note={<Status kind={mcpOn ? 'fut' : 'ki'}>{mcpOn ? 'BE' : 'KI'}</Status>}>
-        <div className="card"><McpPanel on={await mcpEnabled()} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></Sec>}
+        <div className="card"><McpPanel on={mcpOn} grants={JSON.parse(JSON.stringify(await listGrants(user)))} url={redirectUri.replace(/\/api\/gmail\/callback$/, '/api/mcp')} isAdmin /></div></Sec>}
 
         {user.role === 'admin' && <><div className="section-title" id="felhasznalok">Csapat</div>
         <a className="card dlink" href="/csapat" data-testid="set-team-link">Felvétel, eltávolítás, jogosultságok: <b>Csapat</b> ›</a></>}
@@ -230,11 +249,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
         </div>
         </Sec>
         </>}
-        {tab === 'levelezes' && <>
+        {tab === 'levelezes' && owners && cfg && m && <>
         <div className="section-title" id="gmail">Gmail-kapcsolat</div>
         <div className="card"><GmailConnect provider={status.provider} connected={status.connected} account={status.account} redirect={redirectUri} result={sp.gmail}
           isAdmin={user.role === 'admin'} clientSet={!!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)} missing={[!scopes.calendar ? 'naptár (meeting)' : '', !scopes.modify ? 'olvasottság' : ''].filter(Boolean)} /></div>
-        <div className="card"><AutoReadToggle mode={await autoReadMode()} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
+        <div className="card"><AutoReadToggle mode={arMode} isAdmin={user.role === 'admin'} gmailModify={scopes.modify} /></div>
         <div className="section-title">Önálló válaszolás és szabályok</div>
         <a className="card small row dlink" href="/levelek/onallosag" data-testid="set-autonomy-link" style={{ display: 'flex' }}><span>🤖 <b>Önálló válaszolás – témák</b></span><span className="spacer" /><Status kind={autoOn > 0 ? 'fut' : 'ki'}>{autoOn > 0 ? `${autoOn} téma önálló` : 'Önálló: KI'}</Status> ›</a>
         <a className="card small row dlink" href="/levelek/szabalyok" data-testid="set-rules-link" style={{ display: 'flex' }}><span>📏 <b>Válaszszabályok</b></span><span className="spacer" /><Status kind={rulesOn > 0 ? 'fut' : 'var'}>{rulesOn} aktív</Status> ›</a>
@@ -274,7 +293,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
 
         </Sec>
         </>}
-        {tab === 'projektek' && <>
+        {tab === 'projektek' && fin && <>
         <div className="section-title" id="forrasok">Felderítési források</div>
         {user.role === 'admin' && <StudioLimit initial={await studioLimit()} />}
         <ScoutSettings sources={JSON.parse(JSON.stringify(scoutSources))} isAdmin={user.role === 'admin'} projSettings={projSettings ? JSON.parse(JSON.stringify(projSettings)) : null} />
