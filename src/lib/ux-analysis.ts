@@ -24,12 +24,12 @@ export const GOALS: Goal[] = [
   { key: 'lezaras', label: 'Levél lezárása válasz nélkül', start: /^(ov-noreply|bar-no-reply)$/, done: [{ path: /^\/api\/threads\/:x\/action$/, act: ['nem_igenyel'] }] },
   { key: 'teszt', label: 'Teszt kiosztása', start: /^(qa-new-save|qa-again-go|qa-sugg-assign|desk-assign)$/, done: [{ path: /^\/api\/qa$/ }, { path: /^\/api\/qa\/:x$/, act: ['again'] }, { path: /^\/api\/qa\/suggestions$/, act: ['assign'] }, { path: /^\/api\/games\/:x\/desk$/, act: ['assign'] }] },
   { key: 'bekuldes', label: 'Értékelés beküldése', start: /^qa-submit$/, done: [{ path: /^\/api\/qa\/:x$/, act: ['submit'] }] },
-  { key: 'tovabb', label: 'Játék továbbvitele', start: /^(ma-test-tovabb|qa-decide-(tovabb|folytatjuk)|lead-yes|lead-again|swipe-yes)$/,
-    done: [{ path: /^\/api\/qa\/:x$/, act: ['tovabb', 'folytatjuk'] }, { path: /^\/api\/threads\/:x\/lead-choice$/, act: ['tovabb'] }, { path: /^\/api\/games\/:x\/scout$/, act: ['erdekel'] }] },
-  { key: 'elutasitas', label: 'Játék elutasítása', start: /^(ma-test-nem|qa-decide-nem_folytatjuk|lead-no|swipe-no)$/,
-    done: [{ path: /^\/api\/qa\/:x$/, act: ['nem_folytatjuk'] }, { path: /^\/api\/threads\/:x\/lead-choice$/, act: ['elutasit'] }, { path: /^\/api\/games\/:x\/scout$/, act: ['nem_erdekel'] }] },
-  { key: 'visszavonas', label: 'Döntés visszavonása', start: /^(swipe-undo|lead-undo|topic-undo|topic-restore|desk-tidy-undo|restore)$/,
-    done: [{ path: /^\/api\/games\/:x\/scout$/ }, { path: /^\/api\/threads\/:x\/lead-choice$/ }, { path: /^\/api\/topics\// }, { path: /^\/api\/desk\/tidy$/ }, { path: /^\/api\/projects\/:x\/action$/ }] },
+  { key: 'tovabb', label: 'Játék továbbvitele', start: /^(ma-test-tovabb|qa-decide-(tovabb|folytatjuk)|lead-yes|lead-again|swipe-yes|deck-yes|drop-again)$/,
+    done: [{ path: /^\/api\/qa\/:x$/, act: ['tovabb', 'folytatjuk'] }, { path: /^\/api\/threads\/:x\/lead-choice$/, act: ['tovabb'] }, { path: /^\/api\/games\/:x\/scout$/, act: ['erdekel'] }, { path: /^\/api\/deck$/, act: ['erdekel'] }] },
+  { key: 'elutasitas', label: 'Játék elutasítása', start: /^(ma-test-nem|qa-decide-nem_folytatjuk|lead-no|swipe-no|deck-no)$/,
+    done: [{ path: /^\/api\/qa\/:x$/, act: ['nem_folytatjuk'] }, { path: /^\/api\/threads\/:x\/lead-choice$/, act: ['elutasit'] }, { path: /^\/api\/games\/:x\/scout$/, act: ['nem_erdekel'] }, { path: /^\/api\/deck$/, act: ['nem_erdekel'] }] },
+  { key: 'visszavonas', label: 'Döntés visszavonása', start: /^(swipe-undo|lead-undo|deck-undo|topic-undo|topic-restore|desk-tidy-undo|restore)$/,
+    done: [{ path: /^\/api\/deck$/ }, { path: /^\/api\/games\/:x\/scout$/ }, { path: /^\/api\/threads\/:x\/lead-choice$/ }, { path: /^\/api\/topics\// }, { path: /^\/api\/desk\/tidy$/ }, { path: /^\/api\/projects\/:x\/action$/ }] },
 ];
 export const goalLabel = (key: string) => GOALS.find((g) => g.key === key)?.label ?? key;
 const isDone = (g: Goal, e: UxRow) => e.kind === 'muvelet' && e.result === 'siker' && g.done.some((d) => d.path.test(e.page) && (!d.act || (!!e.act && d.act.includes(e.act))));

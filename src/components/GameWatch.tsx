@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { GamePicker } from '@/app/(app)/teszteles/GamePicker';
+import { GamePicker } from '@/components/GamePicker';
 import type { MentionRow, TopicLine, WatchedGame, WatchView } from '@/lib/game-watch';
 import { THEMES, TONE_LABEL, type Tone } from '@/lib/game-watch-shared';
 import { api } from './api';

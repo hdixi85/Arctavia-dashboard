@@ -1959,7 +1959,7 @@ Kiinduló mérés (`/api/ingest/auto-share`, 30 nap): 1. levelünk 30 / 60, 2. l
 - Videót továbbra is ember hagy jóvá.
 - Teszt: `tests/auto-folytatas.test.ts`, `tests/outreach-auto.test.ts`. Valódi levelekkel még nincs igazolva, a hatás az Önállóság oldal heti számain látszik majd.
 
-## 157. Egyszerűbb app: egy teendő egyszerre, egy lista öt szakasszal, egy játék = egy oldal (Dani 2026-12-30: „1 ok” a képekre) – munkaágon
+## 157. Egyszerűbb app: egy teendő egyszerre, egy lista öt szakasszal, egy játék = egy oldal (Dani 2026-12-30: „1 ok” a képekre) – élesben, PR #178 (Dani: „Elesitheted”, 2026-12-31)
 
 Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom mit kell csinalnom”; „ha valaki kulsoos is … hasznalja az appot egyertelmu legyen neki”. Migráció nincs; levelezési és döntési szabály nem változott.
 - **Ma** (`TodoQueue.tsx`): alapból egyszerre egy teendő, számlálóval; sorrend: kész teszt → döntési javaslat → levelek → projekt-döntések → egyéb. „Kihagyom most” a sor végére teszi. Ha elfogyott: „Mára kész vagy ✓”, alatta, mi ment ki magától és mi vár másnál. „Minden egyben” a régi, részletes nézet (készülékenként megmarad, `ma_nezet` süti).
@@ -1977,7 +1977,7 @@ Migráció nincs.
 - **Indulás – három ok:** (1) a reggeli „Napi összefoglaló” értesítés a Leveleket nyitotta → a Mát nyitja; (2) ha a telefon a háttérben bezárta az appot, a szünet hossza elveszett → a készüléken megmarad; (3) a Levelek keresőjébe írt szó „elkezdett szövegnek” számított → csak a ki nem ürített szövegmező számít. A szünet 30 helyett 10 perc; a „vissza” oda visz, ahol abbahagytad. Értesítésből nyitva marad az értesítés oldalán (`sw.js` jelzés).
 - Teszt: `tests/db-connection.test.ts`, `tests/letter-view.test.ts`, `tests/ai.test.ts`, e2e („Indulás”). Valódi iPhone-on még nincs kipróbálva.
 
-## 159. Gyorsabb Beállítások (Dani 2027-01-01: „Meg nezz utana hogy a beallitasok gyorsan mukodik e”) – munkaágon
+## 159. Gyorsabb Beállítások (Dani 2027-01-01: „Meg nezz utana hogy a beallitasok gyorsan mukodik e”) – élesben, PR #180
 
 Migráció nincs.
 - **Kapcsolók:** a felderítési források kapcsolója csak az egész oldal újratöltése után váltott át (helyben mérve 0,5–1,7 mp), közben semmi nem jelzett. Most a megkoppintott kapcsoló mentés közben „Mentés…” feliratot mutat, és a mentés után rögtön átvált. A jelzés a közös `Toggle`-ben van, ezért minden olyan kapcsolónál működik, amely `busy`-t kap.
@@ -1986,3 +1986,14 @@ Migráció nincs.
 - **Sok eladási sor:** a Saját eladási adatok és a Projektek fül lekérdezése előbb összesít, utána keres nevet; az eredmény a régivel soronként azonos.
 - **Mérés** (helyben, kitalált adat, 80 000 eladási sor, adatbázis 0,1, web 0,5 processzor; a szerver válaszideje, régi → új, medián): Általános 73 → 33 ms, Levelezés 48 → 22, Projektek 768 → 450, Marketing 53 → 16, Saját eladási adatok 2485 → 567. Élesben, belépve nincs mérve.
 - Teszt: `tests/quick-mail-status.test.ts`, e2e („kapcsoló: mentés közben csak a megkoppintott jelez…”).
+
+## 160. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – munkaágon
+
+Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kepekkel videokkal infokkal en meg jobbra valra huzogatom. Jo lenne ha lenne undo es olyan h megnezhessem miket "dobtam el" es azokat kesobb ujra valszathassam”. Migráció 150.
+- **Képernyő** (`/jatekok/valogatas`, `/kreatorok/valogatas`, `Deck.tsx`, `POST /api/deck`): egyszerre egy kártya, a legjobb pontú elöl; húzás vagy gomb; a kártya kiírja, mi történik jobbra / balra. A mentés a háttérben, sorban megy; ha nem sikerül, a kártya visszajön az okkal. Csak Admin / Csapattag; a levélben jött játékról csak admin dönt.
+- **Nincs új döntési szabály** (`src/lib/deck.ts`): talált játék = `decideScout` + `requestDevOutreach`, levélben jött = `chooseLead`, creator = `okResult` (bemutatkozó megkeresés, Arctavia nevében). A pontszám nélküli beküldés nem kerül a pakliba, mert nem lehetne elutasítani.
+- **„Vissza”:** az utolsó döntést vonja vissza, a még ki nem ment levelet is leállítja; a csak emiatt felvett creator lekerül a listáról. Küldés alatt lévő vagy kiment levélnél nem lehet, és ezt kiírja.
+- **Eldobottak:** játékok (ugyanaz a szabály, mint az Elutasított lista) és creatorok (`creator_choices`, profilonként, nem tiltólista). „Mégis érdekel” = jobbra húzás; ha az elutasító levél már kiment, előre kiírja.
+- **Elutasító levél: 10 perc helyett 1 óra** (Dani: „A”) mindenhol, ahol húzással vagy gombbal utasítunk el levélben jött játékot (`REJECT_DELAY_MIN`).
+- A Claude-ot a válogatás végén egyszer indítja, nem húzásonként. Creatornál kép nincs tárolva: a talált YouTube-videó látszik, ha van.
+- Teszt: `tests/deck.test.ts`, e2e „Válogatás”. Valódi iPhone-on még nincs kipróbálva.

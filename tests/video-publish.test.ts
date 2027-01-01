@@ -319,18 +319,20 @@ describe('adatbázis', () => {
     expect(yt.sessions).toBe(0);
   });
   it('napi határ és időzítés; a privátként kitett vagy elutasított videóról szól', async () => {
+    // rögzített napszak (holnap dél): este 10 után a „+2 óra” már másnapra esett, és a napi határ nem számított (2026-12-31)
+    const T = new Date(); T.setUTCDate(T.getUTCDate() + 1); T.setUTCHours(11, 0, 0, 0); const at = (min: number) => new Date(T.getTime() + min * 60_000);
     await setDailyMax(1, admin);
-    const a = await approved(), b = await approved({ data: video(3000, 2), title: 'Beta' }), ida = await queue(a.videoId, { at: new Date(Date.now() + 3600_000).toISOString() });
+    const a = await approved(), b = await approved({ data: video(3000, 2), title: 'Beta' }), ida = await queue(a.videoId, { at: at(-60).toISOString() });
     expect((await publishTick()).upload).toBe('nincs');
     yt.privacy = 'private';
-    expect((await publishTick(new Date(Date.now() + 2 * 3600_000))).upload).toBe('kesz');
+    expect((await publishTick(at(0))).upload).toBe('kesz');
     expect((await pub(ida)).note).toMatch(/privátként/);
     const idb = await queue(b.videoId, { title: 'Second clip' });
-    expect((await publishTick()).upload).toBe('var');
+    expect((await publishTick(at(1))).upload).toBe('var');
     expect((await pub(idb)).error).toMatch(/holnap/);
     expect(new Date((await pub(idb)).scheduled_at).getTime()).toBeGreaterThan(Date.now());
     yt.gone = true; await q(`UPDATE video_publications SET checked_at = NULL`);
-    await publishTick(new Date(Date.now() + 40 * 60_000));
+    await publishTick(at(41));
     expect((await pub(ida)).note).toMatch(/nincs meg/);
     await pubAction(idb, { action: 'cancel' }, admin);
     expect((await pub(idb)).status).toBe('visszavonva');

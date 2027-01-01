@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '@/components/api';
 import type { InstantResult } from '@/lib/qa-instant';
 import { Toggle } from '@/components/Toggle';
-import { GamePicker, type PickGame } from './GamePicker';
+import { GamePicker, type PickGame } from '@/components/GamePicker';
 import { instantText, warnText } from './instant-text';
 
 type Tester = { id: string; name: string; role: string };

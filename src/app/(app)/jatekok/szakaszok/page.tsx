@@ -16,8 +16,8 @@ const ABOUT: Record<PathStage, string> = {
 const EMPTY: Record<PathStage, string> = { uj: 'Most nincs új játék, amiről dönteni kell.', erdekel: 'Most nincs ilyen játék.', teszt: 'Most nincs teszten játék.', dontes: 'Most egy játék sem vár döntésre.', projekt: 'Most nincs projekt.' };
 /** A részletes listák, ahol szűrni, húzni, kezelni lehet – innen nyílnak, nem külön fülek. */
 const tools = (s: PathStage, u: Who, waiting: number): [string, string][] => ([
-  ...(s === 'uj' ? [['/jatekok?nezet=bejovo', 'Minket kerestek – döntés húzással'], ['/jatekok?nezet=uj', 'Mi kerestük – döntés húzással, szűrők'], isAdmin(u) && ['/jatekok/megkeresesek', `Fejlesztő-megkeresések${waiting ? ` (${waiting} rád vár)` : ''}`]] : []),
-  ...(s === 'erdekel' ? [['/jatekok', 'Kártyák videóval, szűrők'], ['/jatekok?s=elutasitott', 'Elutasított játékok'], ['/jatekok/megjelenes', 'Megjelenés után'], canSendMail(u) && ['/jatekok/figyelo', 'Játékfigyelő']] : []),
+  ...(s === 'uj' ? [['/jatekok?nezet=bejovo', 'Minket kerestek – részletes lista'], ['/jatekok?nezet=uj', 'Mi kerestük – részletes lista, szűrők'], isAdmin(u) && ['/jatekok/megkeresesek', `Fejlesztő-megkeresések${waiting ? ` (${waiting} rád vár)` : ''}`]] : []),
+  ...(s === 'erdekel' ? [['/jatekok', 'Kártyák videóval, szűrők'], canSendMail(u) ? ['/jatekok/valogatas?lista=eldobott', 'Eldobott játékok'] : ['/jatekok?s=elutasitott', 'Elutasított játékok'], ['/jatekok/megjelenes', 'Megjelenés után'], canSendMail(u) && ['/jatekok/figyelo', 'Játékfigyelő']] : []),
   ...(s === 'teszt' || s === 'dontes' ? [['/teszteles', 'Tesztek, tesztelők és kulcsok']] : []),
   ...(s === 'projekt' && hasArea(u, 'projektek') ? [['/asztalon', 'Asztalon'], ['/projektek', 'Futó projektek']] : []),
 ].filter(Boolean) as [string, string][]);
@@ -34,6 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       <TopBar slim title="Játékok" tabs={projectTabs(u, stage, counts)} />
       <div className="stack" data-testid="path" data-stage={stage}>
         <p className="small muted" style={{ margin: '10px 0 0' }} data-testid="path-about">{ABOUT[stage]}</p>
+        {stage === 'uj' && canSendMail(u) && counts.uj > 0 && <Link className="btn primary" href="/jatekok/valogatas" data-testid="path-deck">Válogatás húzással</Link>}
         <form action="/jatekok" className="row" role="search" style={{ gap: 8, flexWrap: 'nowrap' }}>
           <input type="hidden" name="s" value="minden" />
           <input type="text" name="q" placeholder="Játék keresése név szerint" aria-label="Játék keresése név szerint" style={{ flex: 1, minWidth: 0 }} data-testid="path-search" /><button className="btn">Keresés</button></form>

@@ -5322,6 +5322,54 @@ try {
     await db.query('DELETE FROM qa_assignments WHERE id = $1', [as]); await db.query('UPDATE games SET deleted_at = now() WHERE id = $1', [g]); await sc.close();
   }
 
+  // Húzogatós válogatás (Dani 2026-12-31: „mint a Tinder … undo … megnézhessem, miket dobtam el”)
+  {
+    const mkG = async (name, sc) => { const g = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group, developer) VALUES ($1, $2, 'scout', 'felderitve', '{Quest}', 'vr', 'Minta Stúdió') RETURNING id`, [name, name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')])).id;
+      await db.query(`INSERT INTO publisher_scores (game_id, basis_key, game_name, dims, facts, score_min, score_max, prescreen, trust, rubric_version) VALUES ($1, 'e2e-pakli', $2, '{}', '{"stage":{"stage":1,"stageMin":78,"stageMax":79,"available":79,"threshold":45,"prop":99,"limit":"vr","proof":"video"}}', $3, $3, 'atment', 60, 7)`, [g, name, sc]); return g; };
+    const a = await mkG('E2E Pakli Egy', 99), b = await mkG('E2E Pakli Kettő', 98), cdp = await page.context().newCDPSession(page);
+    const cur = () => page.getAttribute('[data-testid=deck-card]', 'data-key').catch(() => null), dec = async (g) => (await one(`SELECT scout_decision AS d FROM games WHERE id = $1`, [g])).d;
+    const until = async (f) => { for (let i = 0; i < 40; i++) { if (await f()) return true; await page.waitForTimeout(250); } return false; };
+    const drag = async (dx) => { const x0 = 195, y = await page.evaluate(() => { const r = document.querySelector('.deckname').getBoundingClientRect(); return r.top + r.height / 2; });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+      for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (dx * i) / 10, y }] }); await page.waitForTimeout(12); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(450); };
+    await page.goto(BASE + '/jatekok/szakaszok?s=uj'); await page.click('[data-testid=path-deck]'); await page.waitForSelector('[data-testid=deck-card]', { timeout: 10000 }).catch(() => null);
+    check('Válogatás: egyszerre egy kártya, a legjobb elöl, és kiírja, mi történik húzáskor', await page.locator('[data-testid=deck-card]').count() === 1 && await cur() === `scout-${a}` && /Claude megírja/.test((await page.textContent('[data-testid=deck-hint]')) ?? '') && await noOverflow(), String(await cur()));
+    const bar = await page.evaluate(() => { const r = document.querySelector('[data-testid=deck-yes]').getBoundingClientRect(), t = document.querySelector('nav.tabbar').getBoundingClientRect(); return r.bottom <= t.top + 1 && r.top > 0; });
+    check('Válogatás: a gombok az első képernyőn, az alsó menü fölött', bar); await shot('valogatas-jatek');
+    await drag(-190);
+    check('Válogatás: balra húzva eldobva, jön a következő kártya', await until(async () => await dec(a) === 'nem_erdekel') && await cur() === `scout-${b}`, `${await dec(a)} ${await cur()}`);
+    await page.click('[data-testid=deck-undo]');
+    check('Válogatás: „Vissza” visszahozza az előzőt', await until(async () => await dec(a) === null && await cur() === `scout-${a}`));
+    await drag(190);
+    check('Válogatás: jobbra húzva érdekel, a megkeresést a Claude írja, levél nem ment', await until(async () => await dec(a) === 'erdekel' && (await one(`SELECT count(*)::int AS n FROM dev_outreach WHERE game_id = $1 AND status = 'chatre_var'`, [a])).n === 1));
+    await page.click('[data-testid=deck-no]'); await until(async () => await dec(b) === 'nem_erdekel');
+    await page.waitForTimeout(400); await page.goto(BASE + '/jatekok/valogatas'); await page.click('[data-testid=deck-dropped]'); await page.waitForSelector('[data-testid=dropped]', { timeout: 10000 }).catch(() => null);
+    const row = page.locator('[data-testid=drop-row]:has-text("E2E Pakli Kettő")');
+    check('Eldobottak: az eldobott játék ott van, levél nem ment', /levél nem ment/.test((await row.textContent().catch(() => '')) ?? '') && await noOverflow()); await shot('valogatas-eldobottak');
+    await row.locator('[data-testid=drop-again]').click();
+    check('Eldobottak: „Mégis érdekel” visszaveszi, és kiírja, mi történt', await until(async () => await dec(b) === 'erdekel') && await row.locator('[data-testid=drop-msg]').waitFor({ timeout: 5000 }).then(() => true, () => false));
+
+    const s = (await one(`INSERT INTO influencer_searches (hardware, channels, status, label) VALUES ('vr', '{youtube}', 'kesz', 'e2e-pakli') RETURNING id`)).id;
+    const cr = (await one(`INSERT INTO influencer_results (search_id, channel, name, url, norm_key, followers, score, topics, contacts) VALUES ($1, 'youtube', 'E2E Pakli Csatorna', 'https://www.youtube.com/@e2epakli', 'e2epakli', 24500, 100, 'Quest akció', '[{"kind":"email","value":"hi@pakli.example","source":"https://pakli.example"}]') RETURNING id`, [s])).id;
+    const own = (await one(`INSERT INTO games (name, norm_name, origin, stage, platforms, platform_group) VALUES ('E2E Pakli Saját', 'e2e pakli sajat', 'kezi', 'uj_megkereses', '{Quest}', 'vr') RETURNING id`)).id;
+    const reqN = async (st) => (await one(`SELECT count(*)::int AS n FROM outreach_requests WHERE result_id = $1 AND status = $2`, [cr, st])).n;
+    await page.goto(BASE + '/kreatorok'); await page.click('[data-testid=creators-deck]'); await page.waitForSelector('[data-testid=deck-card]', { timeout: 10000 }).catch(() => null);
+    if (await page.locator('[data-testid=deck-game-change]').count()) await page.click('[data-testid=deck-game-change]');
+    await page.click('[data-testid=deck-yes]');
+    check('Creator-válogatás: játék nélkül nem enged jobbra, és megmondja, mi hiányzik', /válaszd ki/.test((await page.textContent('[data-testid=deck-msg]')) ?? '') && await cur() === `creator-${cr}`, String(await cur()));
+    await page.fill('[data-testid=deck-game-search]', 'Pakli Saj'); await page.click(`[data-testid=deck-game-option][data-id="${own}"]`); await shot('valogatas-creator');
+    await page.click('[data-testid=deck-yes]');
+    check('Creator-válogatás: jobbra a Claude kapja a levelet', await until(async () => await reqN('chatre_var') === 1) && await cur() !== `creator-${cr}`);
+    await page.click('[data-testid=deck-undo]');
+    check('Creator-válogatás: „Vissza” leállítja a levelet, a kártya visszajön', await until(async () => await reqN('chatre_var') === 0 && await cur() === `creator-${cr}`));
+    await page.click('[data-testid=deck-no]'); await until(async () => (await one(`SELECT count(*)::int AS n FROM creator_choices WHERE result_id = $1 AND choice = 'nem' AND undone_at IS NULL`, [cr])).n === 1);
+    await page.goto(BASE + '/kreatorok/valogatas?lista=eldobott');
+    check('Eldobott creator: megvan a listában, nincs tiltólistán', await page.isVisible('[data-testid=drop-row]:has-text("E2E Pakli Csatorna")') && (await one(`SELECT count(*)::int AS n FROM creators WHERE blocked AND name = 'E2E Pakli Csatorna'`)).n === 0 && await noOverflow());
+    const anonK = await browser.newContext(); check('Válogatás: belépés nélkül 401', (await anonK.request.post(BASE + '/api/deck', { data: { kind: 'scout', id: a, choice: 'erdekel' } })).status() === 401); await anonK.close();
+    await db.query(`DELETE FROM influencer_searches WHERE id = $1`, [s]); await db.query(`DELETE FROM dev_outreach WHERE game_id = ANY($1::uuid[])`, [[a, b]]); await db.query(`UPDATE games SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [[a, b, own]]); await cdp.detach().catch(() => null);
+  }
+
   // ——— Az app a Mán nyílik akkor is, ha a telefon közben bezárta, vagy a Levelek keresőjébe írtál (Dani 2027-01-01) ———
   {
     const rc = await rawContext({ ...devices['iPhone 13'], locale: 'hu-HU', timezoneId: 'Europe/Budapest', storageState: await ctx.storageState() });

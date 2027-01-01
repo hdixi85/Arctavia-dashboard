@@ -25,7 +25,8 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: 'projektek', label: 'Játékok', icon: 'folder', match: ['/projektek', '/jatekok', '/asztalon', '/teszteles'], items: [
     { href: '/jatekok/szakaszok', label: 'Játékok', area: 'jatekok', hint: 'Új → Érdekel → Teszt → Döntés → Projekt' },
-    { href: '/jatekok?nezet=bejovo', label: 'Kereső', area: 'jatekok', more: true, hint: 'minket kerestek, mi kerestük; döntés húzással' },
+    { href: '/jatekok/valogatas', label: 'Válogatás', area: 'levelek', more: true, hint: 'játékok és creatorok, húzással' },
+    { href: '/jatekok?nezet=bejovo', label: 'Kereső', area: 'jatekok', more: true, hint: 'minket kerestek, mi kerestük; szűrők' },
     { href: '/teszteles', label: 'Tesztelés', area: 'teszteles', more: true, hint: 'tesztek, tesztelők, kulcsok' },
     { href: '/projektek', label: 'Projektek', area: 'projektek', more: true, hint: 'futó projektek, Asztal' },
     { href: '/beallitasok?f=projektek', label: 'Játékok beállításai', settings: true, more: true, area: 'levelek', hint: 'források, pontozás, pénzügy' },
