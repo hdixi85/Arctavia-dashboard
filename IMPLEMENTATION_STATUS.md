@@ -1920,7 +1920,7 @@ Dani: „csinaljuk meg ugy h 1 kattintas legyen (mert sok a jatek …) amugy a m
 - **Rögzítés** (`src/lib/ux-recorder.ts` → `POST /api/ux`, migráció 145): alapból KI, admin kapcsolja. Kötegelve megy (20 mp / 40 lépés / oldal elhagyása). Csak a program saját szavai mehetnek át (`src/lib/ux-shared.ts`: oldalminta, gombazonosító, művelet-szólista), és a szerver újra szűr. A felhasználó azonosítója nem kerül a táblába, csak a szerepe.
 - **Elemzés** (`src/lib/ux-analysis.ts`): elakadás-jelek (ismételt gomb, oda-vissza, nem reagáló elem, letiltott gomb, hiba, félbehagyás, „Nem ezt akartam”) és célok (levél, teszt, továbbvitel, elutasítás, visszavonás). A „Mégse” / „Vissza” meggondolás, nem elakadás.
 - **Heti lista** (`uxTick`, worker): hétfő reggel legfeljebb 5 elakadás; a Claude javaslata a `/api/ingest/ux` végponton (pending `uxFindings`); döntés: `/beallitasok/hasznalat`, csak admin. 90 nap után a lépések és a listák is törlődnek.
-- **Napi lista** (Dani 2026-12-29: „Naponta kerem amlistat az elejen”; munkaágon, migráció 147): `ux.daily` alapból BE, `reportDay`; a kapcsolóval hetire állítható. Nyitott tétel (`OPEN`): az utolsó lista és az előtte lévő 7 nap döntés nélküli tételei, kulcsonként a legfrissebb.
+- **Napi lista** (Dani 2026-12-29: „Naponta kerem amlistat az elejen”; élesben, PR #176, migráció 147): `ux.daily` alapból BE, `reportDay`; a kapcsolóval hetire állítható. Nyitott tétel (`OPEN`): az utolsó lista és az előtte lévő 7 nap döntés nélküli tételei, kulcsonként a legfrissebb.
 - **Gombnevek:** a build végén a `scripts/ux-labels.ts` gyűjti ki a forráskódból (`.next/ux-labels.json`, nincs a repóban).
 - Új oldalnál / mappánál a `SEGMENTS` listát bővítsd (a teszt szól); ha egy cél gombjának `data-testid`-je változik, a `GOALS`-t is.
 - Bekapcsolt rögzítésnél az aloldalak fejlécében a Beállítások ikon helyén a „Nem ezt akartam” áll (négy ikon levágná a címet); a Beállítások az „A” menüből nyílik.
@@ -1967,3 +1967,12 @@ Dani: „nehezen megtalalhato es elohozhato nem eleg intuitiv … Kb sosem tudom
 - **Játék oldala** (`GamePath.tsx`): fent az út és a következő lépés gombbal, a döntés is itt hozható meg; a többi (elemzés, levelezés, teszt, pont, piac, pénzügy, adatlap) becsukva. A régi `#…` linkek kinyitják a megfelelő részt (`Fold.tsx`).
 - **Menü:** négy pont (Ma, Levelek, Játékok, Marketing), a ritkán kellő oldalak a „Továbbiak” alatt. Belépés után a csak játékjoggal rendelkező is az új listára érkezik.
 - Teszt: `tests/game-path.test.ts`, `tests/menu.test.ts`, e2e („egyszerűbb app” blokk; a régi ellenőrzések a Ma teljes nézetén futnak). Külsős emberrel még nincs kipróbálva.
+
+## 158. Lassú oldalak és az indulás helye (Dani 2027-01-01: „Ellenorizd a betoltesi/futasi sebesseget es nem a maval lezdodik hanem a levelekkel”) – munkaágon
+
+Migráció nincs.
+- **Lassúság – gyökérok:** a PostgreSQL JIT-je a sok alkérdéses lekérdezéseket futás előtt lefordította, és ez többszöröse volt a futásnak. Az appban minden kapcsolaton ki van kapcsolva (`makePool`, `src/lib/db.ts`).
+- **Mérés** (helyben, kitalált adat: 273 levelezés, 600 játék; az adatbázis 0,1, a web 0,5 processzorra korlátozva; a szerver válaszideje): Játékok öt szakasza 17,3 mp → 0,4 mp; Játékok részletes listái kb. 4 mp → 0,2–0,6 mp; Ma, Levelek, Projektek, Tesztelés nem változott (1 mp alatt). Élesben, belépve nincs mérve.
+- A webalkalmazás 3 adatbázis-kapcsolatot nyitva tart, hogy szünet után ne kelljen újat nyitni.
+- **Indulás – három ok:** (1) a reggeli „Napi összefoglaló” értesítés a Leveleket nyitotta → a Mát nyitja; (2) ha a telefon a háttérben bezárta az appot, a szünet hossza elveszett → a készüléken megmarad; (3) a Levelek keresőjébe írt szó „elkezdett szövegnek” számított → csak a ki nem ürített szövegmező számít. A szünet 30 helyett 10 perc; a „vissza” oda visz, ahol abbahagytad. Értesítésből nyitva marad az értesítés oldalán (`sw.js` jelzés).
+- Teszt: `tests/db-connection.test.ts`, `tests/letter-view.test.ts`, `tests/ai.test.ts`, e2e („Indulás”). Valódi iPhone-on még nincs kipróbálva.

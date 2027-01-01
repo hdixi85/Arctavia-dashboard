@@ -224,6 +224,8 @@ describe('napi összefoglaló', () => {
     expect((await dailySummary(new Date('2026-12-05T09:00:00Z'))).sent).toBe(false);   // szombat
     expect((await dailySummary(new Date('2026-12-01T07:00:00Z'))).sent).toBe(false);   // kedd 8:00
     const [a, b] = await Promise.all([dailySummary(new Date('2026-12-01T08:00:00Z')), dailySummary(new Date('2026-12-01T08:00:00Z'))]);
+    // a reggeli értesítés a Ma oldalt nyitja, nem a Leveleket (Dani 2027-01-01)
+    expect((await q<{ url: string }>(`SELECT DISTINCT url FROM notifications WHERE title = 'Napi összefoglaló'`)).map((x) => x.url)).toEqual(['/ma']);
     expect([a.sent, b.sent].filter(Boolean).length).toBe(1);
     expect((a.body ?? b.body)!).toContain('levél vár rád');
     expect((a.body ?? b.body)!).toContain('utánkövetés');
