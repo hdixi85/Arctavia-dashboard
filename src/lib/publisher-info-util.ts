@@ -64,7 +64,7 @@ export function publisherView(c: Companies, p: PubProfile | null, limits: Limits
     lines.push(n.n ? `Játékai: ${n.atLeast ? 'legalább ' : ''}${n.n} (Steam és Meta Quest együtt).` : 'Ezen a néven nem találtunk játékot a Steamen és a Meta Questen.');
     const first = p.games.map((g) => g.releaseOn).filter((x): x is string => !!x).sort()[0];
     if (first) lines.push(`A legrégebbi megnézett játéka: ${hu(first)}`);
-    if (p.status === 'ismert') lines.push(`Összes eladása: ${p.more ? 'legalább ' : ''}kb. ${usdText(p.mid)} (a mi becslésünk ${p.counted} fizetős játékból, nem tényadat).`);
+    if (p.status === 'ismert') lines.push(`Összes eladása: ${p.more ? 'legalább ' : ''}kb. ${usdText(p.mid)} (a mi becslésünk ${p.counted} bolti oldal alapján, nem tényadat).`);
     else if (n.n) lines.push('Összes eladása: nem ismert.');
   } else if (t.name) lines.push('A céget még nem néztük meg, magától sorra kerül.');
   if (official !== null) lines.push(`Hivatalos éves bevétele (${check!.official_year}): kb. ${usdText(official)}.`);
