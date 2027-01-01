@@ -22,7 +22,7 @@ export const QUERY_TIMEOUT_MS = 5 * 60_000;
 export const CONNECT_TIMEOUT_MS = 60_000;
 const WEB_MIN = 3;
 export function makePool(url: string, opts: { queryMs?: number; connectMs?: number } = {}): Pool {
-  const p = new Pool({ connectionString: url, max: 10, keepAlive: true, query_timeout: opts.queryMs ?? QUERY_TIMEOUT_MS, connectionTimeoutMillis: opts.connectMs ?? CONNECT_TIMEOUT_MS,
+  const p = new Pool({ connectionString: url, max: 10, keepAlive: true, keepAliveInitialDelayMillis: 10_000, query_timeout: opts.queryMs ?? QUERY_TIMEOUT_MS, connectionTimeoutMillis: opts.connectMs ?? CONNECT_TIMEOUT_MS,
     // a webalkalmazásnál pár kapcsolat nyitva marad: szünet után az első koppintásnak ne kelljen újat nyitnia (a scriptek viszont ki tudjanak lépni)
     min: process.env.NEXT_RUNTIME === 'nodejs' ? WEB_MIN : 0,
     // JIT ki (Dani 2027-01-01, lassú betöltés): a sok alkérdéses lekérdezések előfordítása tovább tartott, mint a futásuk. Ha nem sikerül, minden megy tovább.

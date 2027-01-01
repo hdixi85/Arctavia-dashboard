@@ -10,6 +10,7 @@ import { mailProvider } from './mail';
 import { ProviderTimeoutError } from './mail/types';
 import { type ConfigProblem, checkSendConfig, getSendConfig } from './settings';
 import { EMAIL_STOP_MESSAGE, emailStopped } from './stops';
+import { within } from './within';
 
 // ---------------------------------------------------------------------------------------------
 // Előnézet és ellenőrzések
@@ -46,8 +47,18 @@ let cachedCanSend: { at: number; from: string; ok: boolean } | null = null;
 async function canSendAs(from: string): Promise<boolean> {
   if (cachedCanSend && cachedCanSend.from === from && Date.now() - cachedCanSend.at < 60_000) return cachedCanSend.ok;
   const ok = await mailProvider().canSendAs(from);
-  cachedCanSend = { at: Date.now(), from, ok };
+  // csak az igen marad meg: egy pillanatnyi Google-hiba ne tiltsa még egy percig a küldést
+  cachedCanSend = ok ? { at: Date.now(), from, ok } : null;
   return ok;
+}
+/** Ennyit vár az előnézet a Google-re. */
+export const PREVIEW_WAIT_MS = 2_500;
+/**
+ * Előnézethez (Dani 2027-01-01: „Ez nem tolt be”): a levél szövege és a címzettek ne várjanak a Google-re. Ha nincs időben válasz, az előnézet
+ * enélkül jelenik meg – a feladói jogosultságot a küldés (approveAndSend) változatlanul, kivárva ellenőrzi.
+ */
+async function canSendForPreview(from: string): Promise<boolean> {
+  return (await within(canSendAs(from), PREVIEW_WAIT_MS)) ?? true;
 }
 export function resetSendAsCache() { cachedCanSend = null; }
 
@@ -85,7 +96,8 @@ async function freshDraft(d: DraftRow, t: { last_message_id: string | null; last
   return (c ? (await c.query(sql, args)).rows : await q(sql, args)).length > 0;
 }
 
-export async function preview(draftId: string): Promise<Preview | null> {
+/** canSend: már ismert feladói jogosultság (köteg); quick: csak megjelenítéshez, a Google-re legfeljebb PREVIEW_WAIT_MS-ig vár. Küldés előtt egyik sem használható. */
+export async function preview(draftId: string, opts: { quick?: boolean; canSend?: boolean } = {}): Promise<Preview | null> {
   const d = await q1<DraftRow>('SELECT * FROM drafts WHERE id = $1', [draftId]);
   if (!d) return null;
   const t = await q1<ThreadRow>('SELECT * FROM mail_threads WHERE id = $1', [d.thread_id]);
@@ -94,7 +106,7 @@ export async function preview(draftId: string): Promise<Preview | null> {
   // Márk alapból másolatot kap (V1.8: alapból CC, admin BCC-re állíthatja – egyszerre csak az egyik); tervezetenként kivehető –
   // ha kivették, a hiányzó/hibás másolat-cím sem blokkol. Ha Márk már címzett, nem kap még egy másolatot.
   const copyOn = (d as DraftRow & { bcc_on?: boolean }).bcc_on !== false;
-  const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? await canSendAs(cfg.fromAddress) : false)
+  const problems = checkSendConfig(cfg, isValidEmail(cfg.fromAddress) ? opts.canSend ?? await (opts.quick ? canSendForPreview : canSendAs)(cfg.fromAddress) : false)
     .filter((p) => copyOn || !p.code.startsWith('BCC_'));
   const to = uniq(d.to_addrs);
   const ownCc = uniq(d.cc_addrs, to);
@@ -390,8 +402,10 @@ export type BatchItem = Preview & { eligible: boolean; reasonText: string };
 
 export async function batchPrepare(draftIds: string[]): Promise<BatchItem[]> {
   const out: BatchItem[] = [];
+  const { fromAddress } = await getSendConfig();
+  const canSend = isValidEmail(fromAddress) ? await canSendForPreview(fromAddress) : false;   // egyszer, nem levelenként
   for (const id of draftIds.slice(0, 50)) {
-    const p = await preview(id);
+    const p = await preview(id, { canSend });
     if (!p) continue;
     const reasons = [
       ...p.problems.map((x) => x.message),

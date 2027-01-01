@@ -17,7 +17,7 @@ export function BatchSheet({ draftIds, onClose, onDone }: { draftIds: string[]; 
   const submitted = useRef(false);
 
   useEffect(() => {
-    api<{ items: Item[]; error?: string }>('/api/batch/prepare', 'POST', { draftIds }).then((r) => {
+    api<{ items: Item[]; error?: string }>('/api/batch/prepare', 'POST', { draftIds }, 30_000).then((r) => {
       if (!r.ok) { setErr(r.data?.error ?? 'Hiba'); return; }
       setItems([...r.data.items].sort((x, y) => Number(y.eligible) - Number(x.eligible)));   // a kimaradók (kitöltendő/kockázatos) a lista végén
       setSel(Object.fromEntries(r.data.items.map((i) => [i.draftId, i.eligible])));

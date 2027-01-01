@@ -1987,7 +1987,7 @@ Migráció nincs.
 - **Mérés** (helyben, kitalált adat, 80 000 eladási sor, adatbázis 0,1, web 0,5 processzor; a szerver válaszideje, régi → új, medián): Általános 73 → 33 ms, Levelezés 48 → 22, Projektek 768 → 450, Marketing 53 → 16, Saját eladási adatok 2485 → 567. Élesben, belépve nincs mérve.
 - Teszt: `tests/quick-mail-status.test.ts`, e2e („kapcsoló: mentés közben csak a megkoppintott jelez…”).
 
-## 160. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – munkaágon
+## 160. Húzogatós válogatás: játékok és creatorok (Dani 2026-12-31: „A. Igen epitsd meg”) – élesben, PR #181 (Dani: „Igen”, 2027-01-01)
 
 Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kepekkel videokkal infokkal en meg jobbra valra huzogatom. Jo lenne ha lenne undo es olyan h megnezhessem miket "dobtam el" es azokat kesobb ujra valszathassam”. Migráció 150.
 - **Képernyő** (`/jatekok/valogatas`, `/kreatorok/valogatas`, `Deck.tsx`, `POST /api/deck`): egyszerre egy kártya, a legjobb pontú elöl; húzás vagy gomb; a kártya kiírja, mi történik jobbra / balra. A mentés a háttérben, sorban megy; ha nem sikerül, a kártya visszajön az okkal. Csak Admin / Csapattag; a levélben jött játékról csak admin dönt.
@@ -1997,3 +1997,21 @@ Dani (az állapotlista-szálon át): „ugy mukodjenek mint a tinder jon fel kep
 - **Elutasító levél: 10 perc helyett 1 óra** (Dani: „A”) mindenhol, ahol húzással vagy gombbal utasítunk el levélben jött játékot (`REJECT_DELAY_MIN`).
 - A Claude-ot a válogatás végén egyszer indítja, nem húzásonként. Creatornál kép nincs tárolva: a talált YouTube-videó látszik, ha van.
 - Teszt: `tests/deck.test.ts`, e2e „Válogatás”. Valódi iPhone-on még nincs kipróbálva.
+
+## 161. Az „OK és küldés” ablak nem maradhat „betöltése…” állapotban (Dani 2027-01-01, képernyőkép: „Ez nem tolt be”) – munkaágon
+
+Migráció nincs.
+- **Ok a kódban:** megszakadt kérésnél az `api()` hibát dobott, amit az ablak nem kezelt, így a felirat örökre maradt; időkorlát sem volt. Az előnézet emellett a Google válaszára is várt (akár 30 mp-et). Hogy a képernyőképen melyik történt, a naplók nélkül nem igazolható; az élő szerver pár perccel később gyors volt, háttérfeladat-hiba 0.
+- **Általános javítás:** az `api()` soha nem dob, a lekérés 30 mp után hibával tér vissza (minden hívóra érvényes). Előnézet: 12 mp, egyszer magától újra, utána hibaszöveg + „Újra” gomb.
+- **Google:** az előnézet és a „Minden OK” lista legfeljebb 2,5 mp-et vár rá (a köteg egyszer, nem levelenként), a Levelek oldal is. A küldés előtti ellenőrzés változatlanul kivárja. A nemleges válasz nem marad meg egy percig.
+- **Küldés közben megszakadt kapcsolat:** „nem tudom, elment-e”, újra nyomható; ugyanaz a kulcs miatt kétszer nem megy ki.
+- **Adatbázis-kapcsolat:** a nyitva tartott kapcsolatok 10 mp után életjelet kapnak (elővigyázatosság; ez nem igazolt ok).
+- Teszt: `tests/preview-no-hang.test.ts`, e2e (megszakadt előnézet, megszakadt küldés).
+
+## 162. Ma: a teendők számlálója lép, és visszalépéskor ott folytatódik (Dani 2027-01-01: „mindig 1/10 marad … visszalepek ujra a feladatok elejere megy”) – munkaágon
+
+Migráció nincs. `src/app/(app)/ma/TodoQueue.tsx`.
+- **Ok:** a számláló csak az elkészült teendőket számolta, a továbblapozást nem; a hely pedig csak addig élt, amíg az oldal nyitva volt.
+- **Most:** lapozáskor 1 / 10 → 2 / 10; „‹ Előző” és „Következő ›” gomb; a végén elölről, kiírva. Elkészült teendőnél az összes csökken (x / 9), és a helyére a következő lép. Az összesbe az is beleszámít, ami nem fért a listába.
+- **Visszalépés és újratöltés:** ugyanaz a teendő jön (aznap, az eszközön megjegyezve; másnap a legfontosabbtól). Visszalépéskor az oldal friss adatot kér, hogy az elkészült eltűnjön.
+- Teszt: `tests/todo-place.test.ts`, e2e („Ma: …”).
