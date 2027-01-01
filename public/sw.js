@@ -46,7 +46,9 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/projektek';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+  // jelzés az appnak: értesítésből nyílt, ezért ne vigyen a Ma oldalra (ResumeHome) – akkor is, ha a telefon közben bezárta
+  const mark = caches.open(SHELL).then((c) => c.put('/__ertesites', new Response(String(Date.now())))).catch(() => {});
+  e.waitUntil(mark.then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then((cs) => {
     for (const c of cs) if ('focus' in c) { c.postMessage({ type: 'ertesites' }); c.navigate(url); return c.focus(); }
     return self.clients.openWindow(url);
   }));

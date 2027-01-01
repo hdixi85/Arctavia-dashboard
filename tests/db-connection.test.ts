@@ -46,3 +46,9 @@ it('a befagyott kapcsolat nem várakoztat örökké: időtúllépés, utána új
   await expect(p.query('SELECT 1')).rejects.toThrow(/timeout/i);
   expect((await p.query('SELECT 2 AS x')).rows[0].x).toBe(2);
 });
+it('a JIT minden új kapcsolaton ki van kapcsolva (Dani 2027-01-01: lassú betöltés), és az első lekérdezés sem előzi meg', async () => {
+  const { p, cut } = await gateway();
+  expect((await p.query('SHOW jit')).rows[0].jit).toBe('off');
+  cut(); await wait(100);
+  expect((await p.query('SHOW jit')).rows[0].jit).toBe('off');
+});
